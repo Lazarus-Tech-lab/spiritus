@@ -26,19 +26,19 @@
 
 Небольшие изменения, большой эффект. Детали — [REVIEW.md](REVIEW.md) §1.
 
-- [ ] **0.1** Закрыть порты Postgres/Redis/RabbitMQ в `docker-compose.yaml`, пароль Redis, убрать дефолтные секреты (`${JWT_SECRET:?...}`), `COOKIE_SECURE=true`.
-- [ ] **0.2** Android TLS: TOFU-пиннинг вместо «принимать всё». Cleartext — только debug + localhost/10.0.2.2.
+- [x] **0.1** Порты Postgres/Redis/RabbitMQ только на 127.0.0.1, `JWT_SECRET` обязателен (`${JWT_SECRET:?...}`). *Осталось: пароль Redis, `COOKIE_SECURE=true` (проверить с веб-клиентом по HTTP), закрыть Swagger в проде.*
+- [x] **0.2** Android TLS: TOFU-пиннинг вместо «принимать всё». Cleartext — только debug + localhost/10.0.2.2.
 - [ ] **0.3** Release: свой keystore, `isMinifyEnabled = true` + правила для kotlinx.serialization/OkHttp. `targetSdk 35`.
-- [ ] **0.4** Удалённые сообщения: не отдавать вложения и не пускать в `/content`; запретить `edit` для SECRET.
-- [ ] **0.5** `FfmpegCliAdapter`: `redirectOutput(DISCARD)` (иначе зависания).
+- [x] **0.4** Удалённые сообщения: не отдавать вложения и не пускать в `/content`; запретить `edit` для SECRET.
+- [x] **0.5** `FfmpegCliAdapter`: `redirectOutput(DISCARD)` (иначе зависания).
 
 ## Этап 1 — Баги, которые видит пользователь
 
-- [ ] **1.1 Тап по уведомлению → нужный чат.**
+- [x] **1.1 Тап по уведомлению → нужный чат.** *(backstack → saveable пока не сделан)*
   `AppRoot.kt`: `val pending by activity.pendingChatId.collectAsState()` и ключ `LaunchedEffect(pending, loggedIn)`. Backstack → `rememberSaveable` (или Navigation Compose).
   Как в TG: при открытии из уведомления «назад» ведёт в список чатов (уже так за счёт `replaceRoot`). Заодно: при открытии чата снимать его уведомления (`NotificationManager.cancel(chatId, …)`).
   *Готово, когда:* приложение свёрнуто на «Настройках» → пришло сообщение → тап → открыт этот чат; «назад» → список чатов.
-- [ ] **1.2 Бэклог уведомлений.** Помечать `notifications` прочитанными при `POST /chats/{id}/read`; снапшот при подписке — только непрочитанные за последние N часов и с лимитом. Убрать клиентский костыль «−30 секунд».
+- [x] **1.2 Бэклог уведомлений.** *(клиентская эвристика оставлена как страховка)* Помечать `notifications` прочитанными при `POST /chats/{id}/read`; снапшот при подписке — только непрочитанные за последние N часов и с лимитом. Убрать клиентский костыль «−30 секунд».
 - [ ] **1.3 Реалтайм-события** `message.updated`, `message.deleted`, `chat.read` (для галочек) через тот же SSE.
 
 ## Этап 2 — Поле ввода и медиа «как в Telegram»
@@ -155,7 +155,7 @@
 - [ ] N+1 на бэке (список чатов, история) — [REVIEW.md](REVIEW.md) §3.1.
 - [ ] Transactional outbox для событий; уникальный индекс на пару для DIRECT/SECRET.
 - [ ] Чистка неприкреплённых вложений старше суток.
-- [ ] CI: `mvn test` + `./gradlew testDebugUnitTest lint` на каждый push (GitHub Actions).
+- [x] CI: `mvn verify` + `./gradlew testDebugUnitTest assembleDebug` + web build + docker build на каждый push (`.github/workflows/build.yml`). Lint — позже.
 - [ ] Вынести `spiritus.json` / `spiritus.llmflow` из корня репозитория.
 
 ---

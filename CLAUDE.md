@@ -4,6 +4,14 @@
 
 Связанные документы: [docs/REVIEW.md](docs/REVIEW.md) (ревью), [docs/ROADMAP.md](docs/ROADMAP.md) (план, чек-листы задач), [spiritus.md](spiritus.md) (исходная спецификация API/схемы — «источник истины» для бэка), [README.md](README.md).
 
+## ⚠️ Обязательные правила (от владельца)
+
+1. **`spiritus.llmflow` — модель архитектуры, по которой работала локальная LLM.** Любая работа должна с ним сверяться, а **любое изменение кода отражается в нём**: описания методов/notes узлов (`diagrams[0].nodes`), таблицы (`db_schema_diagram`), сущности, композиты (`saved_services`), плюс запись в `changelog`. У изменённых узлов `template_version += 1`, у композитов `version += 1`; те же версии — в `sync.manifest.json` (`intent.elements.<id>.expected_version`), там же `project_info.spec_version += 1` на каждое изменение спеки.
+   - Файл — JSON с CRLF и `indent=2`, `ensure_ascii=False`. Править скриптом на Python (load → изменить → `json.dumps(..., ensure_ascii=False, indent=2) + '\n'` → заменить `\n` на `\r\n`), тогда diff минимальный. Пример — скрипт в журнале за 2026-12-15.
+2. **Меняется бэкенд → поднимается версия** в `pom.xml` (родитель + `<parent>` в трёх модулях; semver: новая миграция/поведение — minor, фикс — patch). Android — `versionCode`/`versionName` в `spiritus-android/app/build.gradle.kts`. Dockerfile'ы берут `target/<module>-*.jar`, версию в них менять не нужно. Postman-коллекция тоже несёт версию.
+3. **Работаем в отдельных ветках**, в `main` напрямую не коммитим; мёрж и конфликты решаются отдельно.
+4. **Сервер использует самоподписанный сертификат**, ключи только у владельца. На Android это решено TOFU-пиннингом (`CertMonitor`), не «доверять всему».
+
 ## Контекст
 
 - Мессенджер, ориентир по UX — **Telegram (Android)**. Основная платформа — Android-клиент; веб — вторичный.
@@ -64,7 +72,14 @@ cd spiritus-android
 cd spiritus-web && npm ci && npm run dev
 ```
 
-Окружение пользователя: Windows 11, репозиторий в `E:\spiritus`. Работоспособность сборок на этой машине ещё **не проверялась** (наличие JDK 21 / Android SDK / Docker — уточнить при первой сборке и записать сюда).
+Окружение пользователя: Windows 11, репозиторий в `E:\spiritus`. Есть JDK 17 (Temurin), Android SDK (`%LOCALAPPDATA%\Android\Sdk`, платформы 35/37; 34 Gradle докачивает), Docker, `gh`. **Нет Maven и JDK 21** — тесты бэка гонять в Docker:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -v "E:/spiritus:/src" -v spiritus-m2:/root/.m2 -w /src maven:3.9-eclipse-temurin-21 \
+  bash -c "apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null && mvn -q -B test"
+```
+
+CI: `.github/workflows/build.yml` — на каждый push в любую ветку и PR: `mvn verify` (Java 21), Android `testDebugUnitTest assembleDebug` (артефакт APK), web `npm run build`, сборка Docker-образов без публикации.
 
 ## Правила работы
 
@@ -77,10 +92,15 @@ cd spiritus-web && npm ci && npm run dev
 
 ## Известные грабли
 
-- `LaunchedEffect(activity?.pendingChatId, …)` ключуется объектом StateFlow, а не значением → тап по уведомлению не открывает чат у живого приложения (ROADMAP 1.1).
-- `notifications.is_read` никогда не становится `true`; при подписке SSE отдаётся весь бэклог; на Android он отсекается эвристикой «старше старта стрима − 30 с» (ROADMAP 1.2).
+- `pendingChatId` в `AppRoot` нужно читать через `collectAsState()` — ключ `LaunchedEffect` должен быть значением, а не объектом StateFlow (исправлено в 1.1.0).
+- Навигационный `backstack` в `remember`, а не `rememberSaveable` — сбрасывается при пересоздании Activity.
+- `notifications.is_read` выставляет `MessageService.markRead` (с 1.1.0, native UPDATE в app). App-сторона маппит все колонки `notifications`, т.к. тесты на H2 строят схему через `create-drop`, а не Flyway — **новые колонки таблиц нужно маппить в обоих модулях**, иначе native-запросы упадут в тестах.
+- Android-эвристика «уведомления старше старта стрима − 30 с не показывать» в `SseDaemonService` оставлена как страховка.
 - В реалтайм уходит только `message.created`; правки/удаления/прочтения — нет.
-- `FfmpegCliAdapter` не читает вывод процесса → возможны зависания на таймауте.
+- Тесты бэка на H2 без Flyway: SQL миграций (Postgres-специфичный) тестами **не проверяется** — проверять на `docker compose up`.
+- `docker compose up` требует `JWT_SECRET` в `.env` (с 1.1.0).
+- Интеграционный тест стикеров (`V4FlowIntegrationTest.stickerPackFlow`) вызывает **настоящий ffmpeg**: без него в PATH падает с «invalid PNG image». В Docker-команде выше доставлять `apt-get install -y ffmpeg`, в CI он ставится шагом.
+- В `spiritus-android/gradle.properties` нельзя прописывать `org.gradle.java.home` — путь машинно-специфичный и ломает сборку на Windows и в CI (был Linux-путь, убран в 1.1.0).
 - `RecordingWaveform` — статичная декорация, не уровень микрофона.
 - N+1 в `ChatService.listMyChats` и `ApiMapper.toMessageResponse` (на каждое сообщение — вложения, комментарии, все участники для readStats).
 - Сертификат nginx в `nginx/certs/` — самоподписанный dev; ключ генерируется локально и не в git.
@@ -90,3 +110,4 @@ cd spiritus-web && npm ci && npm run dev
 | Дата | Что сделано |
 |---|---|
 | 2026-12-15 | Репозиторий склонирован в `E:\spiritus`. Ветка `docs/review-and-roadmap`: добавлены `docs/REVIEW.md`, `docs/ROADMAP.md`, этот файл. Код не менялся, сборка не запускалась. |
+| 2026-12-15 | Ветка `fix/review-stage-0-1` (от `docs/review-and-roadmap`), **backend и Android 1.1.0**: deep-link из уведомления, TOFU-пиннинг TLS + cleartext только в debug, пометка уведомлений прочитанными + ограниченный SSE-снапшот + ретенция + миграция V5, скрытие вложений удалённых сообщений, запрет правки SECRET, ffmpeg без зависаний, порты инфраструктуры на 127.0.0.1, обязательный `JWT_SECRET`, CI GitHub Actions. llmflow/manifest обновлены скриптом (changelog `changelog_v1_1_0`). |
