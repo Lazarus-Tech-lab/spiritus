@@ -26,6 +26,9 @@
 - [x] **0.1** Порты Postgres/Redis/RabbitMQ только на 127.0.0.1, `JWT_SECRET` обязателен (`${JWT_SECRET:?...}`). *Осталось: пароль Redis, `COOKIE_SECURE=true` (проверить с веб-клиентом по HTTP), закрыть Swagger в проде.*
 - [x] **0.2** Android TLS: TOFU-пиннинг вместо «принимать всё». Cleartext — только debug + localhost/10.0.2.2.
 - [ ] **0.3** Release: свой keystore, `isMinifyEnabled = true` + правила для kotlinx.serialization/OkHttp. `targetSdk 35`.
+  - [x] R8 в release + Gradle 8.11.1 / AGP 8.7.3 / compileSdk 35 — #6, Android 1.5.1.
+  - [ ] `targetSdk 35` — вместе с #11: на Android 15 foreground-сервис `dataSync` (SSE-демон) работает не больше 6 ч в сутки.
+  - [ ] свой release-keystore — делает владелец (секреты `ANDROID_*` в CI), одна переустановка у всех.
 - [x] **0.4** Удалённые сообщения: не отдавать вложения и не пускать в `/content`; запретить `edit` для SECRET.
 - [x] **0.5** `FfmpegCliAdapter`: `redirectOutput(DISCARD)` (иначе зависания).
 

@@ -68,7 +68,7 @@ mvn -pl spiritus-notification spring-boot:run
 mvn test
 mvn -pl spiritus-app test -Dtest=MessageServiceTest
 
-# Android (нужны JDK 17+ и SDK 34; sdk.dir в local.properties)
+# Android (нужны JDK 17+ и SDK 35; sdk.dir в local.properties)
 cd spiritus-android
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest
@@ -110,6 +110,7 @@ CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
 - Тесты бэка на H2 без Flyway: SQL миграций (Postgres-специфичный) тестами **не проверяется** — проверять на `docker compose up`.
 - `docker compose up` требует `JWT_SECRET` в `.env` (с 1.1.0).
 - Интеграционный тест стикеров (`V4FlowIntegrationTest.stickerPackFlow`) вызывает **настоящий ffmpeg**: без него в PATH падает с «invalid PNG image». В Docker-команде выше доставлять `apt-get install -y ffmpeg`, в CI он ставится шагом.
+- Release собирается с R8 (с 1.5.1). Новые классы, которые достаются рефлексией, — правило в `app/proguard-rules.pro`; `@Serializable` уже покрыты. Проверять `assembleRelease` на эмуляторе, а не только debug. `targetSdk` не поднимать до 35 без #11 — Android 15 гасит `dataSync`-сервис через 6 ч в сутки.
 - В `spiritus-android/gradle.properties` нельзя прописывать `org.gradle.java.home` — путь машинно-специфичный и ломает сборку на Windows и в CI (был Linux-путь, убран в 1.1.0).
 - Волна голосовых настоящая (с 1.3.0); у старых сообщений без `waveform` рисуется псевдо-волна по id. В SECRET-чатах волна не отправляется.
 - `MediaStore`: `LIMIT` в `sortOrder` на Android 11+ запрещён — лимит через `Bundle` (`loadRecentMedia`).
@@ -129,3 +130,4 @@ CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
 | 2026-12-15 | `master` ← `feature/review-stage-0-1` (PR #32, совмещено с клиентом друга из PR #2). Задачи заведены (#3–#31), процесс — `docs/TEAM.md`. **#3** (`feature/3-chat-screen-split`): `ChatScreens.kt` 4053 → 1083 строки, состояние ленты и записи вынесено в держатели, поведение не менялось. llmflow: `changelog_merge_android_client_cache`, `changelog_3_chat_screen_split`. |
 | 2026-12-15 | **#4** (`feature/4-realtime-events`), **backend 1.3.0 + Android 1.4.0**: `ChatEvent` (message.updated/deleted, chat.read, chat.typing) → RabbitMQ `chat.#` → очередь `chat-events` (TTL 30 с) → `ChatEventService` → SSE; `GET` одного сообщения, `POST /typing`. Android: `SseEvent.Chat`, лента подтягивает изменения, «печатает…» в шапке. llmflow: `changelog_4_realtime_events`. |
 | 2026-12-15 | **#5** (`feature/5-theme-mode`), **Android 1.5.0**: тема = палитра + режим (`ui/theme/ThemeMode.kt`: как в системе / светлая / тёмная / по расписанию), старые id `material_dark`, `vim:x:dark` читаются без миграции, иконки статус-бара по теме приложения. Бэкенд не менялся. llmflow: `changelog_5_theme_mode`. |
+| 2026-12-15 | **#6** (`feature/6-maintenance`), **Android 1.5.1**: Gradle 8.11.1, AGP 8.7.3, compileSdk 35, R8 в release (проверено на эмуляторе с мок-сервером: вход, список чатов, лента). targetSdk 35 отложен до #11, свой keystore — за владельцем. llmflow: `changelog_6_maintenance`. |
