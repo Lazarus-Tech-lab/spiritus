@@ -121,7 +121,9 @@ class MessageServiceTest {
     // --- #4: события чата для реалтайма ---
 
     private Chat chat(ru.spiritus.domain.ChatType type) {
-        return new Chat(chatId, type, null, false, alice, Instant.now(), Instant.now());
+        // У группы и канала название обязательно (инвариант Chat).
+        String title = type == ru.spiritus.domain.ChatType.GROUP || type == ru.spiritus.domain.ChatType.CHANNEL ? "Test" : null;
+        return new Chat(chatId, type, title, false, alice, Instant.now(), Instant.now());
     }
 
     private ChatEvent publishedEvent() {
