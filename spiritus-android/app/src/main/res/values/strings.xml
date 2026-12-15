@@ -72,6 +72,10 @@
     <string name="cert_problem_not_yet_valid">Certificate is not yet valid</string>
     <string name="cert_problem_hostname">Certificate does not match the server hostname</string>
     <string name="cert_problem_other">Certificate verification failed</string>
+    <string name="cert_problem_pin_mismatch">Server certificate has changed since the first connection</string>
+    <string name="cert_pin_mismatch_hint">The connection was blocked: someone may be intercepting traffic. Forget the old certificate only if the server owner confirmed the certificate was replaced and the new fingerprint matches.</string>
+    <string name="cert_forget_pin">Forget certificate and trust the new one</string>
+    <string name="cert_pinned_valid">Server certificate is pinned and matches (self-signed)</string>
     <string name="cert_subject">Subject</string>
     <string name="cert_issuer">Issuer</string>
     <string name="cert_valid_from">Valid from</string>

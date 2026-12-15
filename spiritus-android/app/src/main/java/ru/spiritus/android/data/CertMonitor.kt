@@ -1,5 +1,7 @@
 package ru.spiritus.android.data
 
+import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,22 +12,34 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Locale
+import java.net.Socket
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 /**
- * Certificate validation that only *warns*: the connection proceeds even when
- * the peer certificate is expired, self-signed, untrusted or mismatched, but
- * every problem is recorded here and surfaced in the UI (banner + details).
- * This supports user-run Spiritus servers with custom/self-signed certs.
+ * Проверка сертификатов с TOFU-пиннингом (trust on first use, как в SSH).
+ *
+ * - Цепочка доверена системой (обычный CA) → стандартная проверка, включая имя хоста.
+ * - Цепочка НЕ доверена (самоподписанный сертификат своего сервера):
+ *   - первое подключение к host:port → отпечаток листового сертификата
+ *     запоминается («закрепляется»), проблемы показываются в баннере один раз;
+ *   - дальше соединение пускается только при совпадении отпечатка,
+ *     при несовпадении — обрыв хендшейка (возможна MITM-атака) и проблема
+ *     [Problem.PIN_MISMATCH] в UI с кнопкой «Забыть сертификат».
+ *
+ * Так самоподписанный сертификат владельца сервера продолжает работать,
+ * а подмена сертификата посередине — нет.
  */
-class CertMonitor {
+class CertMonitor(context: Context? = null) {
 
     enum class Problem {
-        SELF_SIGNED, UNTRUSTED, EXPIRED, NOT_YET_VALID, HOSTNAME_MISMATCH, OTHER
+        SELF_SIGNED, UNTRUSTED, EXPIRED, NOT_YET_VALID, HOSTNAME_MISMATCH, PIN_MISMATCH, OTHER
     }
 
     data class CertInfo(
@@ -37,7 +51,9 @@ class CertMonitor {
         val notAfterEpochMs: Long,
         val fingerprintSha256: String,
         val problems: Set<Problem>,
-        val checkedAtEpochMs: Long = System.currentTimeMillis()
+        val checkedAtEpochMs: Long = System.currentTimeMillis(),
+        /** Сертификат не доверен системой, но совпал с ранее закреплённым отпечатком. */
+        val pinned: Boolean = false
     ) {
         val isValid: Boolean get() = problems.isEmpty()
     }
@@ -48,6 +64,36 @@ class CertMonitor {
     // Verdict of the system trust manager for the most recent chain it saw.
     @Volatile private var lastUntrustedFingerprint: String? = null
     @Volatile private var lastTrustError: String? = null
+    // Отпечаток, который на этом хендшейке совпал с УЖЕ существовавшим пином.
+    @Volatile private var lastPinnedFingerprint: String? = null
+
+    // ---------- хранилище пинов (host:port -> SHA-256 листового сертификата) ----------
+
+    private val pinPrefs: SharedPreferences? =
+        context?.applicationContext?.getSharedPreferences("cert_pins", Context.MODE_PRIVATE)
+    // Без контекста (юнит-тесты) пины живут в памяти процесса.
+    private val memoryPins = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun pinFor(host: String, port: Int): String? =
+        pinPrefs?.getString(key(host, port), null) ?: memoryPins[key(host, port)]
+
+    private fun savePin(host: String, port: Int, fingerprint: String) {
+        if (pinPrefs != null) pinPrefs.edit().putString(key(host, port), fingerprint).apply()
+        else memoryPins[key(host, port)] = fingerprint
+    }
+
+    /** «Забыть сертификат»: следующее подключение снова закрепит тот, что пришлёт сервер. */
+    fun forgetPin(url: String) {
+        val (host, port) = hostPort(url) ?: return
+        pinPrefs?.edit()?.remove(key(host, port))?.apply()
+        memoryPins.remove(key(host, port))
+        synchronized(this) { _infos.value = _infos.value - key(host, port) }
+    }
+
+    fun hasPin(url: String): Boolean {
+        val (host, port) = hostPort(url) ?: return false
+        return pinFor(host, port) != null
+    }
 
     private fun key(host: String, port: Int) =
         "${host.lowercase(Locale.ROOT)}:$port"
@@ -82,7 +128,7 @@ class CertMonitor {
     fun isCleartext(url: String): Boolean =
         url.trim().startsWith("http://", ignoreCase = true)
 
-    // ---------- trust manager (warn-only) ----------
+    // ---------- trust manager (системная проверка + TOFU-пиннинг) ----------
 
     private val defaultTrustManager: X509TrustManager by lazy {
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -90,23 +136,74 @@ class CertMonitor {
         factory.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
-    val trustManager: X509TrustManager = object : X509TrustManager {
+    /**
+     * Решение по цепочке, которую система не приняла. host/port берутся из
+     * handshake-сессии (X509ExtendedTrustManager), иначе пиннинг невозможен →
+     * соединение отклоняется.
+     */
+    private fun checkUntrusted(
+        chain: Array<out X509Certificate>,
+        systemError: CertificateException,
+        host: String?,
+        port: Int
+    ) {
+        val leaf = chain.firstOrNull() ?: throw systemError
+        val fp = fingerprint(leaf)
+        lastUntrustedFingerprint = fp
+        lastTrustError = systemError.message
+        if (host.isNullOrBlank()) throw systemError
+        val effectivePort = if (port > 0) port else 443
+        val pin = pinFor(host, effectivePort)
+        when {
+            pin == null -> {
+                // Первое подключение: закрепляем (TOFU). Баннер покажет проблемы один раз.
+                savePin(host, effectivePort, fp)
+                lastPinnedFingerprint = null
+            }
+            pin.equals(fp, ignoreCase = true) -> lastPinnedFingerprint = fp
+            else -> {
+                lastPinnedFingerprint = null
+                val problems = analyzeProblems(chain.toList())
+                problems += Problem.PIN_MISMATCH
+                put(certInfo(host, effectivePort, leaf, fp, problems, pinned = false))
+                throw CertificateException(
+                    "Сертификат сервера $host:$effectivePort изменился (ожидался $pin, получен $fp). " +
+                        "Возможна подмена соединения."
+                )
+            }
+        }
+    }
+
+    val trustManager: X509TrustManager = object : X509ExtendedTrustManager() {
         override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) =
             defaultTrustManager.checkClientTrusted(chain, authType)
 
-        override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
+        override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String, socket: Socket?) =
+            defaultTrustManager.checkClientTrusted(chain, authType)
+
+        override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String, engine: SSLEngine?) =
+            defaultTrustManager.checkClientTrusted(chain, authType)
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) =
+            check(chain, authType, null, -1)
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String, socket: Socket?) {
+            val session = (socket as? SSLSocket)?.handshakeSession
+            check(chain, authType, session?.peerHost, session?.peerPort ?: -1)
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String, engine: SSLEngine?) =
+            check(chain, authType, engine?.peerHost, engine?.peerPort ?: -1)
+
+        private fun check(chain: Array<out X509Certificate>, authType: String, host: String?, port: Int) {
             try {
                 defaultTrustManager.checkServerTrusted(chain, authType)
                 lastUntrustedFingerprint = null
+                lastPinnedFingerprint = null
                 lastTrustError = null
             } catch (e: CertificateException) {
-                // Warn-only: remember why the system rejected the chain, but
-                // do not abort the handshake.
-                val leaf = chain.firstOrNull()
-                lastUntrustedFingerprint = leaf?.let { fingerprint(it) }
-                lastTrustError = e.message
+                checkUntrusted(chain, e, host, port)
             }
-            // accepted (or warned) either way
         }
 
         override fun getAcceptedIssuers(): Array<X509Certificate> =
@@ -119,16 +216,28 @@ class CertMonitor {
         context.socketFactory
     }
 
-    // ---------- hostname verifier (warn-only) ----------
+    // ---------- hostname verifier ----------
 
+    /**
+     * Имя хоста проверяется строго для сертификатов, доверенных системой.
+     * Для самоподписанного сертификата своего сервера (закреплённого TOFU)
+     * несовпадение имени допускается: отпечаток — более сильная проверка,
+     * а такие сертификаты часто выпущены на localhost/другое имя.
+     */
     val hostnameVerifier: HostnameVerifier = HostnameVerifier { hostname, session ->
         val ok = try {
             OkHostnameVerifier.verify(hostname, session)
         } catch (e: SSLPeerUnverifiedException) {
             false
         }
+        val leafFp = runCatching {
+            (session.peerCertificates.firstOrNull() as? X509Certificate)?.let { fingerprint(it) }
+        }.getOrNull()
+        // Цепочка не доверена системой, но совпадает с закреплённым для этого host:port.
+        val peerPort = runCatching { session.peerPort }.getOrDefault(-1).let { if (it > 0) it else 443 }
+        val viaPin = leafFp != null && pinFor(hostname, peerPort).equals(leafFp, ignoreCase = true)
         recordFromSession(hostname, session, hostnameMatches = ok)
-        true // warn-only: proceed regardless, problems are shown in the UI
+        ok || viaPin
     }
 
     private fun recordFromSession(hostname: String, session: SSLSession, hostnameMatches: Boolean) {
@@ -144,19 +253,28 @@ class CertMonitor {
         val fp = fingerprint(leaf)
         if (fp == lastUntrustedFingerprint) problems += Problem.UNTRUSTED
         if (!hostnameMatches) problems += Problem.HOSTNAME_MISMATCH
-        put(
-            CertInfo(
-                host = hostname,
-                port = if (port > 0) port else 443,
-                subject = leaf.subjectX500Principal.name,
-                issuer = leaf.issuerX500Principal.name,
-                notBeforeEpochMs = leaf.notBefore.time,
-                notAfterEpochMs = leaf.notAfter.time,
-                fingerprintSha256 = fp,
-                problems = problems
-            )
-        )
+        val pinned = fp == lastPinnedFingerprint
+        if (pinned) {
+            // Совпал с ранее закреплённым: «самоподписанность» и имя хоста — не проблема.
+            problems -= setOf(Problem.SELF_SIGNED, Problem.UNTRUSTED, Problem.HOSTNAME_MISMATCH)
+        }
+        put(certInfo(hostname, if (port > 0) port else 443, leaf, fp, problems, pinned))
     }
+
+    private fun certInfo(
+        host: String, port: Int, leaf: X509Certificate, fp: String,
+        problems: Set<Problem>, pinned: Boolean
+    ) = CertInfo(
+        host = host,
+        port = port,
+        subject = leaf.subjectX500Principal.name,
+        issuer = leaf.issuerX500Principal.name,
+        notBeforeEpochMs = leaf.notBefore.time,
+        notAfterEpochMs = leaf.notAfter.time,
+        fingerprintSha256 = fp,
+        problems = problems,
+        pinned = pinned
+    )
 
     private fun analyzeProblems(chain: List<X509Certificate>): MutableSet<Problem> {
         val problems = mutableSetOf<Problem>()
@@ -177,7 +295,7 @@ class CertMonitor {
         return problems
     }
 
-    private fun fingerprint(cert: X509Certificate): String {
+    internal fun fingerprint(cert: X509Certificate): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
         return digest.joinToString(":") { "%02X".format(it) }
     }

@@ -230,5 +230,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOpenChat(chatId: String?) {
         SseHub.openChatId = chatId
+        // Открыли чат — убираем его системные уведомления (tag = chatId, см. SseDaemonService).
+        if (chatId != null) {
+            runCatching {
+                androidx.core.app.NotificationManagerCompat.from(getApplication<Application>())
+                    .cancel(chatId, chatId.hashCode())
+            }
+        }
     }
 }
