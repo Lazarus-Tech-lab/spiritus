@@ -1,0 +1,387 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Spiritus</string>
+
+    <!-- Common -->
+    <string name="common_save">Сохранить</string>
+    <string name="common_cancel">Отмена</string>
+    <string name="common_delete">Удалить</string>
+    <string name="common_edit">Изменить</string>
+    <string name="common_close">Закрыть</string>
+    <string name="common_retry">Повторить</string>
+    <string name="common_loading">Загрузка…</string>
+    <string name="common_error_generic">Что-то пошло не так</string>
+    <string name="common_search">Поиск</string>
+    <string name="common_name">Имя</string>
+    <string name="common_username">Никнейм</string>
+    <string name="common_yes">Да</string>
+    <string name="common_no">Нет</string>
+    <string name="common_back">Назад</string>
+    <string name="common_remove">Убрать</string>
+    <string name="common_add">Добавить</string>
+    <string name="common_done">Готово</string>
+    <string name="common_send">Отправить</string>
+
+    <!-- Onboarding / permissions -->
+    <string name="onboarding_title">Добро пожаловать в Spiritus</string>
+    <string name="onboarding_subtitle">У Spiritus нет push-сервиса (Firebase недоступен), поэтому приложение держит фоновое SSE-соединение для доставки сообщений и статуса «онлайн». Дайте разрешения ниже, чтобы сообщения приходили даже при закрытом приложении.</string>
+    <string name="onboarding_continue">Продолжить</string>
+    <string name="onboarding_skip_all">Пропустить всё</string>
+    <string name="onboarding_granted">Выдано</string>
+    <string name="onboarding_not_granted">Не выдано</string>
+    <string name="onboarding_grant">Выдать</string>
+    <string name="perm_notifications_title">Уведомления</string>
+    <string name="perm_notifications_desc">Показывать уведомления о новых сообщениях от фонового SSE-соединения.</string>
+    <string name="perm_microphone_title">Микрофон</string>
+    <string name="perm_microphone_desc">Записывать голосовые сообщения.</string>
+    <string name="perm_media_title">Фото и файлы</string>
+    <string name="perm_media_desc">Выбирать фото, видео и документы для прикрепления к сообщениям.</string>
+    <string name="perm_battery_title">Оптимизация батареи</string>
+    <string name="perm_battery_desc">Исключить Spiritus из оптимизации батареи, чтобы Android не убивал фоновое соединение.</string>
+    <string name="perm_battery_open">Открыть настройки</string>
+    <string name="perm_open_app_settings_needed">Разрешение отклонено навсегда. Откройте настройки приложения, чтобы выдать его вручную.</string>
+
+    <!-- Server picker -->
+    <string name="server_title">Выбор сервера</string>
+    <string name="server_subtitle">Введите адрес своего сервера Spiritus. Позже сервер можно сменить в настройках.</string>
+    <string name="server_api_url">URL API-сервера</string>
+    <string name="server_api_url_hint">https://example.org или http://192.168.1.10:8080</string>
+    <string name="server_sse_same">События (SSE) на том же сервере</string>
+    <string name="server_sse_url">URL сервера событий (SSE)</string>
+    <string name="server_sse_url_hint">http://192.168.1.10:8081</string>
+    <string name="server_emulator_preset">Локальный эмулятор (10.0.2.2)</string>
+    <string name="server_connect">Подключиться</string>
+    <string name="server_saved">Сохранённые серверы</string>
+    <string name="server_invalid_url">Неверный URL. Используйте http:// или https:// с хостом.</string>
+    <string name="server_unreachable">Сервер недоступен. Проверьте адрес и соединение.</string>
+    <string name="server_current">Текущий сервер</string>
+    <string name="server_switch">Переключиться</string>
+    <string name="server_delete_confirm">Удалить этот сервер? Сохранённая на устройстве сессия этого сервера тоже будет удалена.</string>
+    <string name="server_add_title">Добавить сервер</string>
+    <string name="server_edit_title">Изменить сервер</string>
+
+    <!-- Certificate -->
+    <string name="cert_banner_title">Проблема с сертификатом</string>
+    <string name="cert_banner_text">Сертификат сервера не удалось полностью проверить. Соединение продолжается, но оно может быть небезопасным.</string>
+    <string name="cert_details">Подробнее</string>
+    <string name="cert_http_banner_text">Этот сервер использует незашифрованное HTTP-соединение. Трафик могут прочитать третьи лица.</string>
+    <string name="cert_valid">Сертификат действителен</string>
+    <string name="cert_problem_self_signed">Самоподписанный сертификат</string>
+    <string name="cert_problem_untrusted">Цепочка сертификатов не вызывает доверия</string>
+    <string name="cert_problem_expired">Срок действия сертификата истёк</string>
+    <string name="cert_problem_not_yet_valid">Сертификат ещё не вступил в силу</string>
+    <string name="cert_problem_hostname">Сертификат не соответствует имени сервера</string>
+    <string name="cert_problem_other">Не удалось проверить сертификат</string>
+    <string name="cert_subject">Субъект</string>
+    <string name="cert_issuer">Издатель</string>
+    <string name="cert_valid_from">Действует с</string>
+    <string name="cert_valid_until">Действует до</string>
+    <string name="cert_fingerprint">Отпечаток SHA-256</string>
+    <string name="cert_recheck">Проверить снова</string>
+    <string name="cert_not_checked">Сертификат ещё не проверялся</string>
+    <string name="cert_server">Сервер</string>
+
+    <!-- Auth -->
+    <string name="auth_login_title">Вход</string>
+    <string name="auth_register_title">Регистрация</string>
+    <string name="auth_display_name">Отображаемое имя</string>
+    <string name="auth_password">Пароль</string>
+    <string name="auth_login_btn">Войти</string>
+    <string name="auth_register_btn">Создать аккаунт</string>
+    <string name="auth_to_register">Нет аккаунта? Создать</string>
+    <string name="auth_to_login">Уже есть аккаунт? Войти</string>
+    <string name="auth_device_name">Имя устройства (необязательно)</string>
+    <string name="auth_session_expired">Сессия истекла. Войдите снова.</string>
+    <string name="auth_wrong_credentials">Неверный никнейм или пароль</string>
+
+    <!-- Navigation -->
+    <string name="nav_chats">Чаты</string>
+    <string name="nav_contacts">Контакты</string>
+    <string name="nav_new_chat">Новый чат</string>
+    <string name="nav_profile">Профиль</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Chats -->
+    <string name="chats_title">Чаты</string>
+    <string name="chats_empty">Чатов пока нет. Начните общение из раздела «Контакты».</string>
+    <string name="chats_filter_hint">Фильтр чатов…</string>
+    <string name="chats_all">Все</string>
+    <string name="chats_no_folder">Без папки</string>
+    <string name="chat_saved_messages">Избранное</string>
+    <string name="chat_unread_messages">Непрочитанных сообщений: %1$s</string>
+    <string name="chat_you">Вы</string>
+    <string name="chat_edited">изменено</string>
+    <string name="chat_deleted_message">Сообщение удалено</string>
+    <string name="chat_forwarded_from">Переслано от @%1$s</string>
+    <string name="chat_attachment">Вложение</string>
+    <string name="chat_message_hint">Сообщение…</string>
+    <string name="chat_attach">Прикрепить файл</string>
+    <string name="chat_record_voice">Записать голосовое сообщение</string>
+    <string name="chat_stop_voice">Остановить запись</string>
+    <string name="chat_cancel_voice">Отменить запись</string>
+    <string name="chat_send_voice">Отправить голосовое сообщение</string>
+    <string name="chat_comments">Комментарии</string>
+    <string name="chat_add_comment">Добавить комментарий…</string>
+    <string name="chat_no_comments">Комментариев пока нет</string>
+    <string name="chat_group_members">Участников: %1$d</string>
+    <string name="chat_channel_subscribers">канал</string>
+    <string name="chat_readonly_channel">Здесь могут писать только авторы канала</string>
+    <string name="chat_comments_disabled">Комментарии отключены</string>
+    <string name="chat_search_hint">Поиск в чате…</string>
+    <string name="chat_no_results">Ничего не найдено</string>
+    <string name="chat_info">О чате</string>
+    <string name="chat_participants">Участники</string>
+    <string name="chat_add_participant">Добавить участника</string>
+    <string name="chat_remove_participant">Убрать участника</string>
+    <string name="chat_change_role">Сменить роль</string>
+    <string name="chat_allow_comments">Разрешить комментарии</string>
+    <string name="chat_allow_comments_desc">Подписчики могут комментировать посты канала</string>
+    <string name="chat_assign_folder">Поместить в папку</string>
+    <string name="chat_remove_from_folder">Убрать из папки</string>
+    <string name="chat_filter_all">Все</string>
+    <string name="chat_filter_media">Медиа</string>
+    <string name="chat_filter_links">Ссылки</string>
+    <string name="chat_filter_documents">Документы</string>
+    <string name="chat_forward">Переслать</string>
+    <string name="chat_forward_to">Переслать в…</string>
+    <string name="chat_forwarded">Сообщение переслано</string>
+    <string name="chat_copy">Копировать</string>
+    <string name="chat_copied">Скопировано</string>
+    <string name="chat_edit_hint">Изменить сообщение…</string>
+    <string name="chat_delete_confirm">Удалить это сообщение?</string>
+    <string name="chat_open_file">Открыть</string>
+    <string name="chat_download">Скачать</string>
+    <string name="chat_uploading">Загрузка…</string>
+    <string name="chat_new_messages">Новые сообщения</string>
+
+    <!-- Roles -->
+    <string name="role_owner">Владелец</string>
+    <string name="role_admin">Админ</string>
+    <string name="role_poster">Автор</string>
+    <string name="role_subscriber">Подписчик</string>
+    <string name="role_member">Участник</string>
+
+    <!-- Presence -->
+    <string name="presence_online">в сети</string>
+    <string name="presence_offline">не в сети</string>
+    <string name="presence_last_seen">Был в сети %1$s</string>
+    <string name="presence_contact_online">в сети</string>
+
+    <!-- Search / new chat -->
+    <string name="search_users_hint">Поиск по @никнейму…</string>
+    <string name="search_users_empty">Начните вводить никнейм для поиска</string>
+    <string name="search_users_no_results">Пользователи не найдены</string>
+    <string name="new_chat_title">Новый чат</string>
+    <string name="new_chat_direct">Личное сообщение</string>
+    <string name="new_chat_group">Создать беседу</string>
+    <string name="new_chat_channel">Создать канал</string>
+    <string name="new_group_title_hint">Название беседы</string>
+    <string name="new_channel_title_hint">Название канала</string>
+    <string name="create_chat_btn">Создать</string>
+    <string name="chat_pick_participants">Выберите участников</string>
+    <string name="chat_no_participants_selected">Выберите хотя бы одного участника</string>
+    <string name="chat_write_message_to">Написать @%1$s</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Мой профиль</string>
+    <string name="profile_display_name">Отображаемое имя</string>
+    <string name="profile_status_text">Статус</string>
+    <string name="profile_status_hint">Что нового? (до 255 символов)</string>
+    <string name="profile_change_avatar">Сменить аватарку</string>
+    <string name="profile_remove_avatar">Удалить аватарку</string>
+    <string name="profile_saved">Профиль сохранён</string>
+    <string name="profile_user_title">Профиль</string>
+    <string name="profile_start_chat">Написать сообщение</string>
+    <string name="profile_logout">Выйти</string>
+    <string name="profile_logout_all">Выйти со всех устройств</string>
+    <string name="profile_logout_confirm">Выйти из аккаунта на этом устройстве?</string>
+    <string name="profile_logout_all_confirm">Отозвать все сессии, включая это устройство?</string>
+    <string name="user_status_empty">Без статуса</string>
+
+    <!-- Sessions -->
+    <string name="sessions_title">Активные сессии</string>
+    <string name="sessions_empty">Активных сессий нет</string>
+    <string name="sessions_current">Это устройство</string>
+    <string name="sessions_revoke">Завершить сессию</string>
+    <string name="sessions_last_activity">Активность %1$s</string>
+    <string name="sessions_expires">Истекает %1$s</string>
+    <string name="sessions_unknown_device">Неизвестное устройство</string>
+
+    <!-- Folders -->
+    <string name="folders_title">Папки чатов</string>
+    <string name="folders_empty">Папок пока нет. Папки помогают упорядочить чаты (макс. 10).</string>
+    <string name="folders_new">Новая папка</string>
+    <string name="folders_title_hint">Название папки</string>
+    <string name="folders_color">Цвет</string>
+    <string name="folders_chats_count">Чатов: %1$d</string>
+    <string name="folders_delete_confirm">Удалить папку? Чаты останутся, просто без этой папки.</string>
+
+    <!-- Admin -->
+    <string name="admin_title">Настройки платформы</string>
+    <string name="admin_max_upload">Макс. размер загрузки (МБ)</string>
+    <string name="admin_max_upload_hint">1–100 МБ, применяется к новым загрузкам</string>
+    <string name="admin_save">Сохранить настройки</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_server">Сервер</string>
+    <string name="settings_server_current">Текущий: %1$s</string>
+    <string name="settings_language">Язык</string>
+    <string name="settings_theme">Оформление</string>
+    <string name="settings_permissions">Разрешения</string>
+    <string name="settings_notifications_daemon">Фоновое соединение</string>
+    <string name="settings_notifications_daemon_desc">Держать SSE-соединение в фоне для получения сообщений и статусов. Показывается постоянное уведомление.</string>
+    <string name="settings_folders">Папки чатов</string>
+    <string name="settings_sessions">Активные сессии</string>
+    <string name="settings_admin">Настройки платформы</string>
+    <string name="settings_about">О приложении</string>
+    <string name="settings_version">Spiritus %1$s</string>
+    <string name="settings_cert">Сертификат</string>
+    <string name="language_system">Системный</string>
+    <string name="language_ru">Русский</string>
+    <string name="language_en">English</string>
+
+    <!-- Themes -->
+    <string name="theme_title">Оформление</string>
+    <string name="theme_dynamic">Material You (цвета системы)</string>
+    <string name="theme_dynamic_desc">Цвета подстраиваются под обои</string>
+    <string name="theme_material_light">Material светлая</string>
+    <string name="theme_material_dark">Material тёмная</string>
+    <string name="theme_follow_system">Следовать системе</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_preview_text">Aa</string>
+
+    <!-- Daemon notifications -->
+    <string name="daemon_channel_name">Сообщения</string>
+    <string name="daemon_channel_desc">Уведомления о новых сообщениях</string>
+    <string name="daemon_service_channel_name">Фоновое соединение</string>
+    <string name="daemon_title">Фоновое соединение Spiritus</string>
+    <string name="daemon_text_connected">Подключено · получение сообщений</string>
+    <string name="daemon_text_connecting">Подключение…</string>
+    <string name="daemon_text_disconnected">Отключено · переподключение</string>
+    <string name="notif_new_message">Новое сообщение</string>
+    <string name="notif_tap_to_open">Нажмите, чтобы открыть</string>
+    <string name="chat_created_at">Создан</string>
+    <string name="cert_dismiss">Понятно</string>
+    <string name="chat_video_message">Видеосообщение</string>
+    <string name="video_record_stop">Стоп</string>
+    <string name="video_send">Отправить</string>
+    <string name="video_discard">Отменить</string>
+    <string name="video_switch_camera">Сменить камеру</string>
+    <string name="video_max_hint">До 3:00</string>
+    <string name="common_server_error">Ошибка сервера. Попробуйте позже.</string>
+    <string name="emoji_picker">Эмодзи</string>
+    <string name="emoji_smileys">Смайлы</string>
+    <string name="emoji_people">Люди</string>
+    <string name="emoji_hearts">Сердца и символы</string>
+    <string name="emoji_objects">Животные и объекты</string>
+    <string name="stickers_title">Стикеры</string>
+    <string name="stickers_my">Мои стикерпаки</string>
+    <string name="stickers_catalog">Каталог</string>
+    <string name="stickers_create">Новый стикерпак</string>
+    <string name="stickers_search_hint">Поиск стикерпаков…</string>
+    <string name="stickers_pack_name">Название пака</string>
+    <string name="stickers_pack_desc">Описание (необязательно)</string>
+    <string name="stickers_public">Публичный пак</string>
+    <string name="stickers_install">Установить</string>
+    <string name="stickers_uninstall">Убрать из профиля</string>
+    <string name="stickers_installed">Установлен</string>
+    <string name="stickers_add">Добавить стикер (PNG)</string>
+    <string name="stickers_empty_mine">Стикерпаков пока нет. Создайте свой или установите из каталога.</string>
+    <string name="stickers_no_stickers">В этом паке пока нет стикеров</string>
+    <string name="stickers_count">Стикеров: %1$d</string>
+    <string name="stickers_delete_pack_confirm">Удалить этот стикерпак? Отправленные стикеры останутся как снапшоты.</string>
+    <string name="stickers_delete_sticker_confirm">Убрать этот стикер из пака?</string>
+    <string name="stickers_edit">Изменить пак</string>
+    <string name="stickers_owner">Ваш пак</string>
+    <string name="secret_chat_title">Секретный чат</string>
+    <string name="secret_start">Секретный чат</string>
+    <string name="secret_wait_peer">Ждём, пока собеседник откроет секретный чат…</string>
+    <string name="secret_placeholder">Секретное сообщение</string>
+    <string name="secret_undecryptable">🔒 Зашифрованное сообщение</string>
+    <string name="secret_hint_expires">Сквозное шифрование · сервер хранит шифротекст 24 часа</string>
+    <string name="read_receipts_title">Кто прочитал</string>
+    <string name="read_by_section">Прочитали</string>
+    <string name="read_not_section">Ещё не прочитали</string>
+    <string name="sticker_send_desc">Отправить стикер</string>
+    <string name="settings_stickers">Стикеры</string>
+    <string name="welcome_tagline">Быстрый. Безопасный.</string>
+    <string name="welcome_start">Начать общение</string>
+    <string name="drawer_my_profile">Мой профиль</string>
+    <string name="drawer_new_group">Новая группа</string>
+    <string name="drawer_new_channel">Новый канал</string>
+    <string name="drawer_contacts">Контакты</string>
+    <string name="drawer_saved">Избранное</string>
+    <string name="drawer_invite">Пригласить друзей</string>
+    <string name="drawer_night_mode">Ночной режим</string>
+    <string name="drawer_version">Версия %1$s</string>
+    <string name="global_search_title">Поиск</string>
+    <string name="global_search_hint">Поиск…</string>
+    <string name="search_chats_section">Чаты и контакты</string>
+    <string name="search_contacts_section">Контакты</string>
+    <string name="search_no_results_global">Ничего не найдено</string>
+    <string name="filter_all_chats">Все</string>
+    <string name="filter_dm">Личные</string>
+    <string name="filter_groups">Группы</string>
+    <string name="filter_channels">Каналы</string>
+    <string name="action_mark_read">Отметить прочитанным</string>
+    <string name="action_to_folder">В папку…</string>
+    <string name="appearance_title">Оформление</string>
+    <string name="appearance_text_size">Размер текста</string>
+    <string name="appearance_theme_light">Светлая</string>
+    <string name="appearance_theme_dark">Тёмная</string>
+    <string name="appearance_theme_auto">Авто (системная)</string>
+    <string name="notif_settings_title">Уведомления и звуки</string>
+    <string name="notif_dm">Личные чаты</string>
+    <string name="notif_group">Группы</string>
+    <string name="notif_channel">Каналы</string>
+    <string name="notif_show_text">Показ текста в уведомлениях</string>
+    <string name="settings_notifications">Уведомления</string>
+    <string name="settings_data">Данные и память</string>
+    <string name="data_title">Данные и память</string>
+    <string name="data_cache_size">Размер кэша</string>
+    <string name="data_clear_cache">Очистить кэш</string>
+    <string name="data_cache_cleared">Кэш очищен</string>
+    <string name="data_storage_note">Медиа-кэш на устройстве</string>
+    <string name="about_title">О приложении</string>
+    <string name="about_text">Мессенджер Spiritus %1$s\nСервер: %2$s</string>
+    <string name="sessions_revoke_others">Завершить другие сеансы</string>
+    <string name="settings_devices">Устройства</string>
+    <string name="invite_text">Присоединяйся ко мне в Spiritus!</string>
+    <string name="greet_text">Привет!</string>
+    <string name="record_hold_voice_hint">Удерживайте для записи голосового сообщения</string>
+    <string name="record_hold_video_hint">Удерживайте для записи видео</string>
+    <string name="record_swipe_cancel">Свайп влево — отмена</string>
+    <string name="record_swipe_lock">Вверх — зафиксировать</string>
+    <string name="record_delete_confirm">Удалить эту запись?</string>
+    <string name="record_too_short">Запись слишком короткая</string>
+    <string name="chat_offline">Нет подключения…</string>
+    <string name="chat_empty_title">Сообщений пока нет</string>
+    <string name="chat_greet_button">Поздороваться</string>
+    <string name="failed_not_sent">Не отправлено</string>
+    <string name="voice_unplayed">Непрослушанное</string>
+    <string name="perm_camera_needed">Нужен доступ к камере и микрофону</string>
+    <string name="video_reshoot">Пересъёмка</string>
+    <string name="media_voice_tab">Голосовые</string>
+    <string name="profile_media_empty">Здесь пока пусто</string>
+    <string name="profile_edit_title">Изменить профиль</string>
+    <string name="profile_change_photo">Изменить фото</string>
+    <string name="profile_take_photo">Сделать фото</string>
+    <string name="profile_choose_gallery">Выбрать из галереи</string>
+    <string name="profile_delete_photo">Удалить фото</string>
+    <string name="profile_rotate">Повернуть</string>
+    <string name="profile_reset">Сброс</string>
+    <string name="profile_share_qr">QR-код</string>
+    <string name="profile_copy_link">Скопировать ссылку</string>
+    <string name="profile_save_image">Сохранить картинку</string>
+    <string name="profile_switch_account">Сменить аккаунт</string>
+    <string name="profile_username_caption">Имя пользователя</string>
+    <string name="profile_about_caption">О себе</string>
+    <string name="profile_name_field">Имя</string>
+    <string name="profile_sessions_row">Мои сеансы</string>
+    <string name="profile_info_title">Информация</string>
+    <string name="profile_chat_short">Чат</string>
+    <string name="profile_account_section">Аккаунт</string>
+    <string name="profile_qr_saved">Картинка сохранена</string>
+</resources>

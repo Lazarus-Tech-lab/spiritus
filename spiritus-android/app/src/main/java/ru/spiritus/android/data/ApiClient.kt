@@ -1,0 +1,788 @@
+package ru.spiritus.android.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.net.toFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.Authenticator
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.Response
+import okhttp3.Route
+import ru.spiritus.android.core.ServerConfig
+import ru.spiritus.android.core.SessionStore
+import ru.spiritus.android.core.SettingsStore
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class ApiException(
+    val status: Int,
+    val code: String?,
+    message: String,
+    val details: List<String> = emptyList()
+) : Exception(message) {
+    val isUnauthorized: Boolean get() = status == 401
+}
+
+class ApiClient(
+    private val context: Context,
+    val settings: SettingsStore,
+    val sessions: SessionStore,
+    val certMonitor: CertMonitor = CertMonitor()
+) {
+    val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = false
+    }
+
+    @Volatile
+    var server: ServerConfig? = null
+        private set
+
+    /** Called when refresh fails and the local session is dropped. */
+    var onAuthExpired: (() -> Unit)? = null
+
+    private val cookieJar = PersistentCookieJar(sessions) { server }
+
+    private val authInterceptor = okhttp3.Interceptor { chain ->
+        val token = server?.let { sessions.accessToken(it.id) }
+        val request = chain.request()
+        val out = if (!token.isNullOrBlank() && request.header("Authorization") == null) {
+            request.newBuilder().header("Authorization", "Bearer $token").build()
+        } else request
+        chain.proceed(out)
+    }
+
+    private val baseClient: OkHttpClient = OkHttpClient.Builder()
+        .sslSocketFactory(certMonitor.socketFactory, certMonitor.trustManager)
+        .hostnameVerifier(certMonitor.hostnameVerifier)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .cookieJar(cookieJar)
+        .addInterceptor(authInterceptor)
+        .authenticator(RefreshAuthenticator())
+        .build()
+
+    // Client without the authenticator/interceptor, for the refresh call itself.
+    private val refreshClient: OkHttpClient = OkHttpClient.Builder()
+        .sslSocketFactory(certMonitor.socketFactory, certMonitor.trustManager)
+        .hostnameVerifier(certMonitor.hostnameVerifier)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .cookieJar(cookieJar)
+        .build()
+
+    private val probeClient: OkHttpClient = OkHttpClient.Builder()
+        .sslSocketFactory(certMonitor.socketFactory, certMonitor.trustManager)
+        .hostnameVerifier(certMonitor.hostnameVerifier)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
+    private val refreshMutex = Mutex()
+    private val refreshLock = Any()
+
+    suspend fun switchServer(server: ServerConfig?) {
+        this.server = server
+        cookieJar.load()
+    }
+
+    fun apiBase(): String = server?.apiUrl?.trimEnd('/') ?: error("No server selected")
+    fun sseBase(): String = server?.sseUrl?.trimEnd('/') ?: apiBase()
+
+    fun absoluteUrl(path: String): String =
+        if (path.startsWith("http://") || path.startsWith("https://")) path else apiBase() + path
+
+    // ---------------- low level ----------------
+
+    /**
+     * Executes the call and fully buffers the response body on the IO thread.
+     * Reading the body later on the caller (main) thread would trip
+     * NetworkOnMainThreadException as soon as the payload outgrows OkHttp's
+     * socket buffer, so callers only ever see an in-memory Response here.
+     * (Large file downloads use the streaming path in downloadAttachmentTo.)
+     */
+    private suspend fun execute(request: Request): Response = withContext(Dispatchers.IO) {
+        try {
+            baseClient.newCall(request).execute().use { resp ->
+                val contentType = resp.body?.contentType()
+                val bytes = resp.body?.bytes()
+                Response.Builder()
+                    .request(resp.request)
+                    .protocol(resp.protocol)
+                    .code(resp.code)
+                    .message(resp.message)
+                    .headers(resp.headers)
+                    .body(bytes?.toResponseBody(contentType))
+                    .build()
+            }
+        } catch (e: IOException) {
+            throw ApiException(0, "err_network", e.message ?: "Network error")
+        }
+    }
+
+    private fun Response.requireSuccess(pathForError: String): Response {
+        if (isSuccessful) return this
+        val raw = try { body?.string() } catch (e: Exception) { null }
+        val err = raw?.let { runCatching { json.decodeFromString<ErrorResponse>(it) }.getOrNull() }
+        close()
+        throw ApiException(
+            code = err?.code ?: "err_http_$code",
+            status = code,
+            message = err?.message ?: "HTTP $code ($pathForError)",
+            details = err?.details ?: emptyList()
+        )
+    }
+
+    private suspend inline fun <reified T> requestJson(request: Request, path: String): T {
+        val response = execute(request).requireSuccess(path)
+        val raw = response.body?.string() ?: error("Empty response for $path")
+        return json.decodeFromString(raw)
+    }
+
+    private inline fun <reified T> jsonBody(body: T): okhttp3.RequestBody {
+        val raw = if (body == null) "{}" else json.encodeToString(body)
+        return raw.toRequestBody("application/json".toMediaType())
+    }
+
+    private fun builder(path: String) = Request.Builder().url(apiBase() + path)
+
+    // ---------------- auth ----------------
+
+    suspend fun register(username: String, displayName: String, password: String, deviceName: String?): AuthResponse {
+        val req = RegisterRequest(username.trim(), displayName.trim(), password, deviceName?.trim()?.takeIf { it.isNotEmpty() })
+        val resp = builder("/api/auth/register").post(jsonBody(req)).build()
+        val auth = requestJson<AuthResponse>(resp, "/api/auth/register")
+        saveAuth(auth)
+        return auth
+    }
+
+    suspend fun login(username: String, password: String, deviceName: String?): AuthResponse {
+        val req = LoginRequest(username.trim(), password, deviceName?.trim()?.takeIf { it.isNotEmpty() })
+        val resp = builder("/api/auth/login").post(jsonBody(req)).build()
+        val auth = requestJson<AuthResponse>(resp, "/api/auth/login")
+        saveAuth(auth)
+        return auth
+    }
+
+    private fun saveAuth(auth: AuthResponse) {
+        val sid = server?.id ?: return
+        sessions.saveAccessToken(sid, auth.accessToken)
+        val userJson = json.encodeToString(UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null))
+        sessions.saveCachedUser(sid, userJson)
+    }
+
+    fun cachedUser(): UserResponse? {
+        val sid = server?.id ?: return null
+        val raw = sessions.cachedUser(sid) ?: return null
+        return runCatching { json.decodeFromString<UserResponse>(raw) }.getOrNull()
+    }
+
+    fun storeProfile(user: UserResponse) {
+        val sid = server?.id ?: return
+        sessions.saveCachedUser(sid, json.encodeToString(user))
+    }
+
+    /** Single-flight refresh used by the SSE client and the authenticator path. */
+    suspend fun refreshSession(): Boolean = refreshMutex.withLock { refreshBlocking() }
+
+    private fun refreshBlocking(): Boolean {
+        val sid = server?.id ?: return false
+        val req = Request.Builder()
+            .url(apiBase() + "/api/auth/refresh")
+            .post("{}".toRequestBody("application/json".toMediaType()))
+            .build()
+        return try {
+            refreshClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    sessions.clear(sid)
+                    onAuthExpired?.invoke()
+                    false
+                } else {
+                    val auth = json.decodeFromString<AuthResponse>(resp.body!!.string())
+                    saveAuth(auth)
+                    true
+                }
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private inner class RefreshAuthenticator : Authenticator {
+        override fun authenticate(route: Route?, response: Response): Request? {
+            if (response.request.url.encodedPath.startsWith("/api/auth/")) return null
+            if (response.request.header("X-Auth-Retry") != null) return null
+            if (responseCount(response) >= 3) return null
+            val ok = synchronized(refreshLock) {
+                // Another thread may already have refreshed while we waited.
+                val sid = server?.id ?: return null
+                val current = sessions.accessToken(sid)
+                val used = response.request.header("Authorization")?.removePrefix("Bearer ")?.trim()
+                if (current != null && used != null && current != used) true
+                else refreshBlocking()
+            }
+            if (!ok) return null
+            val sid = server?.id ?: return null
+            val token = sessions.accessToken(sid) ?: return null
+            return response.request.newBuilder()
+                .header("Authorization", "Bearer $token")
+                .header("X-Auth-Retry", "1")
+                .build()
+        }
+
+        private fun responseCount(response: Response): Int {
+            var r: Response? = response
+            var count = 0
+            while (r != null) { count++; r = r.priorResponse }
+            return count
+        }
+    }
+
+    suspend fun logout() {
+        val sid = server?.id ?: return
+        try {
+            execute(builder("/api/auth/logout").post("{}".toRequestBody("application/json".toMediaType())).build())
+                .requireSuccess("/api/auth/logout").close()
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+        } finally {
+            sessions.clear(sid)
+        }
+    }
+
+    suspend fun logoutAll() {
+        val sid = server?.id ?: return
+        try {
+            execute(builder("/api/auth/logout-all").post("{}".toRequestBody("application/json".toMediaType())).build())
+                .requireSuccess("/api/auth/logout-all").close()
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+        } finally {
+            sessions.clear(sid)
+        }
+    }
+
+    suspend fun sessions(): List<SessionResponse> {
+        val resp = execute(builder("/api/auth/sessions").get().build())
+            .requireSuccess("/api/auth/sessions")
+        val raw = resp.body?.string() ?: "[]"
+        return json.decodeFromString(raw)
+    }
+
+    suspend fun revokeSession(sessionId: String) {
+        execute(builder("/api/auth/sessions/$sessionId").delete().build())
+            .requireSuccess("/api/auth/sessions/$sessionId").close()
+    }
+
+    // ---------------- users / profile ----------------
+
+    suspend fun me(): UserResponse {
+        val user = requestJson<UserResponse>(builder("/api/users/me").get().build(), "/api/users/me")
+        storeProfile(user)
+        return user
+    }
+
+    suspend fun updateMe(displayName: String?, statusText: String?): UserResponse {
+        val body = UpdateProfileRequest(displayName, statusText)
+        val user = requestJson<UserResponse>(
+            builder("/api/users/me").patch(jsonBody(body)).build(), "/api/users/me"
+        )
+        storeProfile(user)
+        return user
+    }
+
+    suspend fun userById(id: String): UserResponse =
+        requestJson(builder("/api/users/$id").get().build(), "/api/users/$id")
+
+    suspend fun searchUsers(query: String): List<UserResponse> {
+        val q = java.net.URLEncoder.encode(query, "UTF-8")
+        val resp = execute(builder("/api/users/search?q=$q").get().build())
+            .requireSuccess("/api/users/search")
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    suspend fun uploadAvatarFromUri(uri: Uri): UserResponse {
+        val (bytes, fileName, mime) = readUri(uri)
+        val fileBody = bytes.toRequestBody(mime.toMediaType())
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, fileBody)
+            .build()
+        val user = requestJson<UserResponse>(
+            builder("/api/users/me/avatar").post(multipart).build(), "/api/users/me/avatar"
+        )
+        storeProfile(user)
+        return user
+    }
+
+    suspend fun uploadAvatarBytes(bytes: ByteArray, fileName: String, mime: String): UserResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val user = requestJson<UserResponse>(
+            builder("/api/users/me/avatar").post(multipart).build(), "/api/users/me/avatar"
+        )
+        storeProfile(user)
+        return user
+    }
+
+    suspend fun deleteAvatar(): UserResponse {
+        val user = requestJson<UserResponse>(
+            builder("/api/users/me/avatar").delete().build(), "/api/users/me/avatar"
+        )
+        storeProfile(user)
+        return user
+    }
+
+    // ---------------- chat folders ----------------
+
+    suspend fun chatFolders(): List<ChatFolderResponse> {
+        val resp = execute(builder("/api/users/me/chat-folders").get().build())
+            .requireSuccess("/api/users/me/chat-folders")
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    suspend fun createChatFolder(title: String, color: String?, sortOrder: Int?): ChatFolderResponse =
+        requestJson(
+            builder("/api/users/me/chat-folders").post(jsonBody(ChatFolderRequest(title, color, sortOrder))).build(),
+            "/api/users/me/chat-folders"
+        )
+
+    suspend fun updateChatFolder(id: String, title: String, color: String?, sortOrder: Int?): ChatFolderResponse =
+        requestJson(
+            builder("/api/users/me/chat-folders/$id").patch(jsonBody(ChatFolderRequest(title, color, sortOrder))).build(),
+            "/api/users/me/chat-folders/$id"
+        )
+
+    suspend fun deleteChatFolder(id: String) {
+        execute(builder("/api/users/me/chat-folders/$id").delete().build())
+            .requireSuccess("/api/users/me/chat-folders/$id").close()
+    }
+
+    // ---------------- chats ----------------
+
+    suspend fun createChat(request: CreateChatRequest): ChatResponse =
+        requestJson(builder("/api/chats").post(jsonBody(request)).build(), "/api/chats")
+
+    suspend fun chats(cursor: String?, limit: Int = 50): ChatPageResponse {
+        val path = buildString {
+            append("/api/chats?limit=$limit")
+            if (!cursor.isNullOrBlank()) append("&cursor=${java.net.URLEncoder.encode(cursor, "UTF-8")}")
+        }
+        return requestJson(builder(path).get().build(), "/api/chats")
+    }
+
+    suspend fun chat(id: String): ChatResponse =
+        requestJson(builder("/api/chats/$id").get().build(), "/api/chats/$id")
+
+    suspend fun addParticipant(chatId: String, userId: String, role: String?): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/participants").post(jsonBody(AddParticipantRequest(userId, role))).build(),
+            "/api/chats/$chatId/participants"
+        )
+
+    suspend fun setParticipantRole(chatId: String, userId: String, role: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/participants/$userId").patch(jsonBody(SetParticipantRoleRequest(role))).build(),
+            "/api/chats/$chatId/participants/$userId"
+        )
+
+    suspend fun removeParticipant(chatId: String, userId: String) {
+        execute(builder("/api/chats/$chatId/participants/$userId").delete().build())
+            .requireSuccess("/api/chats/$chatId/participants/$userId").close()
+    }
+
+    suspend fun updateChannelSettings(chatId: String, allowComments: Boolean): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/settings").patch(jsonBody(ChannelSettingsRequest(allowComments))).build(),
+            "/api/chats/$chatId/settings"
+        )
+
+    suspend fun assignFolder(chatId: String, folderId: String?) {
+        // folderId=null must be sent explicitly: encode the JSON by hand.
+        val raw = if (folderId == null) """{"folderId":null}""" else """{"folderId":"$folderId"}"""
+        execute(
+            builder("/api/chats/$chatId/folder")
+                .patch(raw.toRequestBody("application/json".toMediaType())).build()
+        ).requireSuccess("/api/chats/$chatId/folder").close()
+    }
+
+    // ---------------- messages ----------------
+
+    suspend fun sendMessage(
+        chatId: String,
+        body: String?,
+        attachmentIds: List<String>?,
+        parentMessageId: String?,
+        stickerId: String? = null,
+        nonce: String? = null
+    ): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages")
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce))).build(),
+            "/api/chats/$chatId/messages"
+        )
+
+    suspend fun readReceipts(chatId: String, messageId: String): ReadReceiptsResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId/read-receipts").get().build(),
+            "/api/chats/$chatId/messages/$messageId/read-receipts"
+        )
+
+    suspend fun forwardMessage(targetChatId: String, sourceMessageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$targetChatId/messages/forward")
+                .post(jsonBody(ForwardMessageRequest(sourceMessageId))).build(),
+            "/api/chats/$targetChatId/messages/forward"
+        )
+
+    suspend fun history(
+        chatId: String,
+        before: String? = null,
+        after: String? = null,
+        type: String? = null,
+        limit: Int = 50
+    ): List<MessageResponse> {
+        val path = buildString {
+            append("/api/chats/$chatId/messages?limit=$limit")
+            fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+            if (before != null) append("&before=${enc(before)}")
+            if (after != null) append("&after=${enc(after)}")
+            if (!type.isNullOrBlank()) append("&type=$type")
+        }
+        val page = requestJson<MessagePageResponse>(builder(path).get().build(), "/api/chats/$chatId/messages")
+        return page.items
+    }
+
+    suspend fun searchMessages(chatId: String, query: String, cursor: String? = null, limit: Int = 50): MessagePageResponse {
+        val path = buildString {
+            append("/api/chats/$chatId/messages/search?query=${java.net.URLEncoder.encode(query, "UTF-8")}&limit=$limit")
+            if (!cursor.isNullOrBlank()) append("&cursor=${java.net.URLEncoder.encode(cursor, "UTF-8")}")
+        }
+        return requestJson(builder(path).get().build(), "/api/chats/$chatId/messages/search")
+    }
+
+    suspend fun comments(chatId: String, postId: String, cursor: String? = null, limit: Int = 50): MessagePageResponse {
+        val path = buildString {
+            append("/api/chats/$chatId/messages/$postId/comments?limit=$limit")
+            if (!cursor.isNullOrBlank()) append("&cursor=${java.net.URLEncoder.encode(cursor, "UTF-8")}")
+        }
+        return requestJson(builder(path).get().build(), "/api/chats/$chatId/messages/$postId/comments")
+    }
+
+    suspend fun editMessage(chatId: String, messageId: String, body: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId").patch(jsonBody(EditMessageRequest(body))).build(),
+            "/api/chats/$chatId/messages/$messageId"
+        )
+
+    suspend fun deleteMessage(chatId: String, messageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId").delete().build(),
+            "/api/chats/$chatId/messages/$messageId"
+        )
+
+    suspend fun markRead(chatId: String, upTo: String? = null) {
+        try {
+            execute(
+                builder("/api/chats/$chatId/read").post(jsonBody(MarkReadRequest(upTo))).build()
+            ).requireSuccess("/api/chats/$chatId/read").close()
+        } catch (e: ApiException) {
+            // best-effort: unread counters refresh on the next list load anyway
+        }
+    }
+
+    // ---------------- attachments ----------------
+
+    suspend fun uploadAttachment(uri: Uri, kind: String? = null, durationSec: Int? = null): AttachmentResponse {
+        val (bytes, fileName, mime) = readUri(uri)
+        return uploadBytes(bytes, fileName, mime, kind, durationSec)
+    }
+
+    suspend fun uploadFile(file: File, kind: String? = null, durationSec: Int? = null): AttachmentResponse {
+        val mime = context.contentResolver.getType(Uri.fromFile(file))
+            ?: guessMimeType(file.name)
+        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec)
+    }
+
+    suspend fun uploadAttachmentBytes(
+        bytes: ByteArray,
+        fileName: String,
+        mime: String,
+        kind: String? = null,
+        durationSec: Int? = null
+    ): AttachmentResponse = uploadBytes(bytes, fileName, mime, kind, durationSec)
+
+    private suspend fun uploadBytes(
+        bytes: ByteArray,
+        fileName: String,
+        mime: String,
+        kind: String?,
+        durationSec: Int?
+    ): AttachmentResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+        if (!kind.isNullOrBlank()) multipart.addFormDataPart("kind", kind)
+        if (durationSec != null) multipart.addFormDataPart("durationSec", durationSec.toString())
+        return requestJson(
+            builder("/api/attachments").post(multipart.build()).build(),
+            "/api/attachments"
+        )
+    }
+
+    suspend fun downloadAttachmentTo(id: String, dest: File) {
+        withContext(Dispatchers.IO) {
+            val request = builder("/api/attachments/$id/content").get().build()
+            val response = try {
+                baseClient.newCall(request).execute()
+            } catch (e: IOException) {
+                throw ApiException(0, "err_network", e.message ?: "Network error")
+            }
+            if (!response.isSuccessful) {
+                val raw = try { response.body?.string() } catch (e: Exception) { null }
+                response.close()
+                val err = raw?.let { runCatching { json.decodeFromString<ErrorResponse>(it) }.getOrNull() }
+                throw ApiException(response.code, err?.code ?: "err_http_${response.code}", err?.message ?: "HTTP ${response.code}")
+            }
+            dest.parentFile?.mkdirs()
+            response.body?.byteStream()?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+            response.close()
+        }
+    }
+
+    suspend fun downloadBytes(pathOrUrl: String, authenticated: Boolean = true): ByteArray =
+        withContext(Dispatchers.IO) {
+            val url = absoluteUrl(pathOrUrl)
+            val req = Request.Builder().url(url).get().build()
+            val response = if (authenticated) {
+                baseClient.newCall(req).execute()
+            } else {
+                probeClient.newCall(req).execute()
+            }
+            response.use {
+                if (!it.isSuccessful) throw ApiException(it.code, "err_http_${it.code}", "HTTP ${it.code}")
+                it.body?.bytes() ?: ByteArray(0)
+            }
+        }
+
+    suspend fun deleteAttachment(id: String) {
+        execute(builder("/api/attachments/$id").delete().build())
+            .requireSuccess("/api/attachments/$id").close()
+    }
+
+    // ---------------- sticker packs ----------------
+
+    suspend fun stickerPacksCatalog(search: String? = null): List<StickerPackResponse> {
+        val path = if (search.isNullOrBlank()) "/api/sticker-packs"
+        else "/api/sticker-packs?search=${java.net.URLEncoder.encode(search, "UTF-8")}"
+        val resp = execute(builder(path).get().build()).requireSuccess(path)
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    suspend fun myStickerPacks(): List<StickerPackResponse> {
+        val resp = execute(builder("/api/users/me/sticker-packs").get().build())
+            .requireSuccess("/api/users/me/sticker-packs")
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    suspend fun stickerPackDetail(packId: String): StickerPackDetailResponse =
+        requestJson(builder("/api/sticker-packs/$packId").get().build(), "/api/sticker-packs/$packId")
+
+    suspend fun createStickerPack(title: String, description: String?, isPublic: Boolean): StickerPackResponse =
+        requestJson(
+            builder("/api/sticker-packs")
+                .post(jsonBody(CreateStickerPackRequest(title, description, isPublic))).build(),
+            "/api/sticker-packs"
+        )
+
+    suspend fun updateStickerPack(
+        packId: String,
+        title: String?,
+        description: String?,
+        previewStickerId: String?,
+        isPublic: Boolean?
+    ): StickerPackResponse =
+        requestJson(
+            builder("/api/sticker-packs/$packId")
+                .patch(jsonBody(UpdateStickerPackRequest(title, description, previewStickerId, isPublic))).build(),
+            "/api/sticker-packs/$packId"
+        )
+
+    suspend fun deleteStickerPack(packId: String) {
+        execute(builder("/api/sticker-packs/$packId").delete().build())
+            .requireSuccess("/api/sticker-packs/$packId").close()
+    }
+
+    suspend fun addSticker(packId: String, uri: Uri): StickerResponse {
+        val (bytes, fileName, mime) = readUri(uri)
+        return addStickerBytes(packId, bytes, fileName, mime)
+    }
+
+    suspend fun addStickerBytes(packId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        return requestJson(
+            builder("/api/sticker-packs/$packId/stickers").post(multipart).build(),
+            "/api/sticker-packs/$packId/stickers"
+        )
+    }
+
+    suspend fun deleteSticker(packId: String, stickerId: String) {
+        execute(builder("/api/sticker-packs/$packId/stickers/$stickerId").delete().build())
+            .requireSuccess("/api/sticker-packs/$packId/stickers/$stickerId").close()
+    }
+
+    suspend fun installStickerPack(packId: String): StickerPackResponse =
+        requestJson(
+            builder("/api/sticker-packs/$packId/install").post("{}".toRequestBody("application/json".toMediaType())).build(),
+            "/api/sticker-packs/$packId/install"
+        )
+
+    suspend fun uninstallStickerPack(packId: String) {
+        execute(builder("/api/users/me/sticker-packs/$packId").delete().build())
+            .requireSuccess("/api/users/me/sticker-packs/$packId").close()
+    }
+
+    suspend fun downloadStickerTo(packId: String, stickerId: String, dest: File) {
+        val response = execute(
+            builder("/api/sticker-packs/$packId/stickers/$stickerId/content").get().build()
+        ).requireSuccess("/api/sticker-packs/$packId/stickers/$stickerId/content")
+        withContext(Dispatchers.IO) {
+            dest.parentFile?.mkdirs()
+            response.body?.byteStream()?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+            response.close()
+        }
+    }
+
+    // ---------------- admin ----------------
+
+    suspend fun adminSettings(): AdminSettingsResponse =
+        requestJson(builder("/api/admin/settings").get().build(), "/api/admin/settings")
+
+    suspend fun updateAdminSettings(maxUploadSizeMb: Int): AdminSettingsResponse =
+        requestJson(
+            builder("/api/admin/settings").put(jsonBody(UpdateAdminSettingsRequest(maxUploadSizeMb))).build(),
+            "/api/admin/settings"
+        )
+
+    // ---------------- probe ----------------
+
+    /** Reachability + certificate check for a candidate server URL (no auth). */
+    suspend fun probe(apiUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val url = (apiUrl.trimEnd('/') + "/api/users/me").toHttpUrlOrNull() ?: return@withContext false
+        val req = Request.Builder().url(url).get().build()
+        try {
+            probeClient.newCall(req).execute().use { it.code < 600 }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // ---------------- helpers ----------------
+
+    private fun readUri(uri: Uri): Triple<ByteArray, String, String> {
+        var fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        var mime: String? = null
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) fileName = c.getString(idx) ?: fileName
+            }
+        }
+        mime = context.contentResolver.getType(uri)
+        val bytes = if (uri.scheme == "file") {
+            runCatching { uri.toFile().readBytes() }.getOrElse { context.contentResolver.openInputStream(uri)?.readBytes() ?: ByteArray(0) }
+        } else {
+            context.contentResolver.openInputStream(uri)?.readBytes() ?: ByteArray(0)
+        }
+        if (mime.isNullOrBlank()) mime = guessMimeType(fileName)
+        return Triple(bytes, fileName, mime)
+    }
+
+    private fun guessMimeType(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "mp4" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "m4a", "aac" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "ogg", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "pdf" -> "application/pdf"
+            "txt" -> "text/plain"
+            "zip" -> "application/zip"
+            else -> "application/octet-stream"
+        }
+    }
+
+    /**
+     * Persists the httpOnly refresh cookie (and any others the server sets)
+     * between restarts, encrypted via [SessionStore].
+     */
+    private class PersistentCookieJar(
+        private val sessions: SessionStore,
+        private val serverProvider: () -> ServerConfig?
+    ) : CookieJar {
+        private val lock = Any()
+        private var cookies: List<Cookie> = emptyList()
+
+        fun load() {
+            val server = serverProvider() ?: synchronized(lock) { cookies = emptyList(); return }
+            val raw = sessions.cookies(server.id)
+            val url = (server.apiUrl.trimEnd('/') + "/").toHttpUrlOrNull()
+            synchronized(lock) {
+                cookies = if (raw.isNullOrBlank() || url == null) {
+                    emptyList()
+                } else {
+                    val headers = okhttp3.Headers.Builder().apply {
+                        raw.lines().filter { it.isNotBlank() }.forEach { line -> add("Set-Cookie", line) }
+                    }.build()
+                    runCatching { Cookie.parseAll(url, headers) }.getOrDefault(emptyList())
+                }
+            }
+        }
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val server = serverProvider() ?: return
+            synchronized(lock) {
+                val merged = (this.cookies.filter { old ->
+                    cookies.none { it.name == old.name }
+                } + cookies).filter { it.expiresAt > System.currentTimeMillis() }
+                this.cookies = merged
+                sessions.saveCookies(server.id, merged.joinToString("\n") { it.toString() })
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
+            cookies.filter { it.matches(url) }
+        }
+    }
+}

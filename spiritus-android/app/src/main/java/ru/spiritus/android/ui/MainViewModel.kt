@@ -1,0 +1,234 @@
+package ru.spiritus.android.ui
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import ru.spiritus.android.SpiritusApp
+import ru.spiritus.android.core.ServerConfig
+import ru.spiritus.android.data.ApiException
+import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.data.UserResponse
+import ru.spiritus.android.service.SseDaemonService
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    val container = (app as SpiritusApp).container
+    val api get() = container.api
+    val settings get() = container.settings
+    val sessions get() = container.sessions
+
+    val servers: StateFlow<List<ServerConfig>> =
+        settings.servers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val currentServer = MutableStateFlow<ServerConfig?>(null)
+    val themeId: StateFlow<String> =
+        settings.themeId.stateIn(viewModelScope, SharingStarted.Eagerly, "dynamic")
+    val language: StateFlow<String> =
+        settings.language.stateIn(viewModelScope, SharingStarted.Eagerly, "system")
+    val onboardingDone: StateFlow<Boolean> =
+        settings.onboardingDone.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val daemonEnabled: StateFlow<Boolean> =
+        settings.daemonEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val textScale: StateFlow<Float> =
+        settings.textScale.stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
+    val recordMode: StateFlow<String> =
+        settings.recordMode.stateIn(viewModelScope, SharingStarted.Eagerly, "voice")
+
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    private val _selfUser = MutableStateFlow<UserResponse?>(null)
+    val selfUser: StateFlow<UserResponse?> = _selfUser.asStateFlow()
+
+    private val _loggedIn = MutableStateFlow(false)
+    val isLoggedIn: StateFlow<Boolean> = _loggedIn.asStateFlow()
+
+    val deviceName: String = listOf(Build.MANUFACTURER, Build.MODEL)
+        .filter { !it.isNullOrBlank() }.joinToString(" ").ifBlank { "Android device" }
+
+    init {
+        api.onAuthExpired = {
+            viewModelScope.launch {
+                _selfUser.value = null
+                _loggedIn.value = false
+            }
+        }
+        viewModelScope.launch {
+            val server = settings.currentServerOnce()
+            api.switchServer(server)
+            currentServer.value = server
+            if (server != null) {
+                restoreSession(server, fetchProfile = true)
+            }
+            _ready.value = true
+            maybeStartDaemon()
+        }
+    }
+
+    private suspend fun restoreSession(server: ServerConfig, fetchProfile: Boolean) {
+        val hasToken = sessions.hasSession(server.id)
+        _loggedIn.value = hasToken
+        _selfUser.value = api.cachedUser()
+        if (hasToken && fetchProfile) {
+            runCatching { api.me() }.onSuccess { _selfUser.value = it }
+                .onFailure { if (it is ApiException && it.isUnauthorized) _loggedIn.value = false }
+        }
+    }
+
+    fun maybeStartDaemon() {
+        val context = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val server = currentServer.value ?: return@launch
+            val shouldRun = _loggedIn.value &&
+                settings.daemonEnabled.first() &&
+                settings.onboardingDone.first()
+            if (shouldRun && api.server?.id == server.id) {
+                SseDaemonService.start(context)
+            }
+        }
+    }
+
+    fun stopDaemon() {
+        SseDaemonService.stop(getApplication<Application>().applicationContext)
+    }
+
+    private fun restartDaemonForCurrentServer() {
+        stopDaemon()
+        if (_loggedIn.value) maybeStartDaemon()
+    }
+
+    suspend fun selectServer(server: ServerConfig) {
+        val previousId = currentServer.value?.id
+        settings.setCurrentServer(server.id)
+        currentServer.value = server
+        api.switchServer(server)
+        if (previousId != server.id) {
+            _selfUser.value = null
+            _loggedIn.value = sessions.hasSession(server.id)
+            _selfUser.value = api.cachedUser()
+            if (_loggedIn.value) {
+                runCatching { api.me() }.onSuccess { _selfUser.value = it }
+            }
+            restartDaemonForCurrentServer()
+        }
+    }
+
+    suspend fun upsertServer(server: ServerConfig) {
+        settings.upsertServer(server)
+    }
+
+    suspend fun deleteServer(server: ServerConfig) {
+        sessions.clear(server.id)
+        settings.deleteServer(server.id)
+        if (currentServer.value?.id == server.id) {
+            val next = settings.currentServerOnce()
+            currentServer.value = next
+            api.switchServer(next)
+            _selfUser.value = null
+            _loggedIn.value = false
+            stopDaemon()
+        }
+    }
+
+    suspend fun login(username: String, password: String, deviceName: String = this.deviceName): Result<UserResponse> {
+        return try {
+            val auth = api.login(username, password, deviceName.ifBlank { this.deviceName })
+            _loggedIn.value = true
+            val me = runCatching { api.me() }.getOrElse {
+                UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null)
+            }
+            _selfUser.value = me
+            maybeStartDaemon()
+            Result.success(me)
+        } catch (e: ApiException) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun register(username: String, displayName: String, password: String, deviceName: String = this.deviceName): Result<UserResponse> {
+        return try {
+            val auth = api.register(username, displayName, password, deviceName.ifBlank { this.deviceName })
+            _loggedIn.value = true
+            val me = runCatching { api.me() }.getOrElse {
+                UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null)
+            }
+            _selfUser.value = me
+            maybeStartDaemon()
+            Result.success(me)
+        } catch (e: ApiException) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun logout() {
+        runCatching { api.logout() }
+        _selfUser.value = null
+        _loggedIn.value = false
+        stopDaemon()
+    }
+
+    suspend fun logoutAll() {
+        runCatching { api.logoutAll() }
+        _selfUser.value = null
+        _loggedIn.value = false
+        stopDaemon()
+    }
+
+    fun onProfileUpdated(user: UserResponse) {
+        _selfUser.value = user
+    }
+
+    suspend fun refreshProfile() {
+        runCatching { api.me() }.onSuccess { _selfUser.value = it }
+    }
+
+    fun setTextScale(scale: Float) {
+        viewModelScope.launch { settings.setTextScale(scale) }
+    }
+
+    fun setRecordMode(mode: String) {
+        viewModelScope.launch { settings.setRecordMode(mode) }
+    }
+
+    fun setTheme(id: String) {
+        viewModelScope.launch { settings.setThemeId(id) }
+    }
+
+    fun setLanguage(lang: String) {
+        val context = getApplication<Application>().applicationContext
+        context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+            .edit().putString("language", lang).apply()
+        viewModelScope.launch { settings.setLanguage(lang) }
+    }
+
+    fun setDaemonEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setDaemonEnabled(enabled)
+            if (enabled) maybeStartDaemon() else stopDaemon()
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            settings.setOnboardingDone(true)
+            maybeStartDaemon()
+        }
+    }
+
+    /** Probe a candidate API URL (also records certificate state). */
+    suspend fun probeServer(apiUrl: String): Boolean = api.probe(apiUrl)
+
+    fun certInfoFor(url: String) = api.certMonitor.infoForUrl(url)
+
+    fun setOpenChat(chatId: String?) {
+        SseHub.openChatId = chatId
+    }
+}

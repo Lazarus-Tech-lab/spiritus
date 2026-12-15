@@ -1,0 +1,1368 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+package ru.spiritus.android.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ru.spiritus.android.R
+import ru.spiritus.android.data.ChatFolderResponse
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.ui.components.AvatarCircle
+import ru.spiritus.android.ui.components.EmptyPlaceholder
+import ru.spiritus.android.ui.components.OnlineDot
+import ru.spiritus.android.ui.components.apiErrorText
+import ru.spiritus.android.ui.components.avatarColorFor
+import ru.spiritus.android.ui.components.formatChatListTime
+import ru.spiritus.android.ui.components.rememberLocale
+import ru.spiritus.android.ui.theme.ThemeIds
+
+@Composable
+fun MainTabsScreen(
+    vm: MainViewModel,
+    onOpenChat: (String) -> Unit,
+    onOpenUser: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onCreateGroup: () -> Unit,
+    onCreateChannel: () -> Unit,
+    onOpenFolders: () -> Unit,
+    onOpenSessions: () -> Unit,
+    onOpenAdmin: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onOpenLanguage: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenServers: () -> Unit,
+    onCertDetails: () -> Unit,
+    onOpenStickers: () -> Unit = {},
+    onGlobalSearch: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onOpenData: () -> Unit = {},
+    onOpenEditProfile: () -> Unit = {}
+) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            AppDrawerContent(
+                vm = vm,
+                onClose = { drawerScope.launch { drawerState.close() } },
+                onSelectTab = { index ->
+                    drawerScope.launch { drawerState.close() }
+                    tab = index
+                },
+                onCreateGroup = {
+                    drawerScope.launch { drawerState.close() }
+                    onCreateGroup()
+                },
+                onCreateChannel = {
+                    drawerScope.launch { drawerState.close() }
+                    onCreateChannel()
+                },
+                onOpenStickers = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenStickers()
+                },
+                onOpenSaved = { chatId ->
+                    drawerScope.launch { drawerState.close() }
+                    onOpenChat(chatId)
+                }
+            )
+        }
+    ) {
+    Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Icon(Icons.Filled.ChatBubble, contentDescription = stringResource(R.string.nav_chats)) },
+                    label = { Text(stringResource(R.string.nav_chats)) }
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Icon(Icons.Filled.PersonSearch, contentDescription = stringResource(R.string.nav_contacts)) },
+                    label = { Text(stringResource(R.string.nav_contacts)) }
+                )
+                NavigationBarItem(
+                    selected = tab == 2, onClick = { tab = 2 },
+                    icon = { Icon(Icons.Filled.AccountCircle, contentDescription = stringResource(R.string.nav_profile)) },
+                    label = { Text(stringResource(R.string.nav_profile)) }
+                )
+                NavigationBarItem(
+                    selected = tab == 3, onClick = { tab = 3 },
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings)) },
+                    label = { Text(stringResource(R.string.nav_settings)) }
+                )
+            }
+        },
+        floatingActionButton = {
+            if (tab == 0) {
+                FloatingActionButton(onClick = onNewChat) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.nav_new_chat))
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when (tab) {
+                0 -> ChatListScreen(
+                    vm = vm, onOpenChat = onOpenChat,
+                    onMenu = { drawerScope.launch { drawerState.open() } },
+                    onGlobalSearch = onGlobalSearch,
+                    onNewChat = onNewChat
+                )
+                1 -> ContactsScreen(
+                    vm = vm, onOpenUser = onOpenUser,
+                    onCreateGroup = onCreateGroup, onCreateChannel = onCreateChannel
+                )
+                2 -> ProfileScreen(
+                    vm = vm,
+                    onOpenEdit = onOpenEditProfile,
+                    onOpenSessions = onOpenSessions,
+                    onOpenSettings = { tab = 3 },
+                    onOpenSaved = {
+                        drawerScope.launch {
+                            var found: String? = null
+                            try {
+                                var cursor: String? = null
+                                var pages = 0
+                                while (pages < 3 && found == null) {
+                                    val page = vm.api.chats(cursor, 50)
+                                    found = page.items.firstOrNull { it.type == "SELF" }?.id
+                                    cursor = page.nextCursor ?: break
+                                    pages++
+                                }
+                            } catch (e: Exception) { found = null }
+                            if (found != null) onOpenChat(found)
+                        }
+                    }
+                )
+                else -> SettingsScreen(
+                    vm = vm,
+                    onOpenServers = onOpenServers,
+                    onOpenLanguage = onOpenLanguage,
+                    onOpenTheme = onOpenTheme,
+                    onOpenPermissions = onOpenPermissions,
+                    onOpenFolders = onOpenFolders,
+                    onOpenSessions = onOpenSessions,
+                    onOpenAdmin = onOpenAdmin,
+                    onCertDetails = onCertDetails,
+                    onOpenStickers = onOpenStickers,
+                    onOpenNotifications = onOpenNotifications,
+                    onOpenData = onOpenData,
+                    onOpenProfile = { tab = 2 }
+                )
+            }
+        }
+    }
+    }
+}
+
+// ---------------- Chats tab ----------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatListScreen(
+    vm: MainViewModel,
+    onOpenChat: (String) -> Unit,
+    onMenu: () -> Unit = {},
+    onGlobalSearch: () -> Unit = {},
+    onNewChat: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val locale = rememberLocale()
+    val selfUser by vm.selfUser.collectAsState()
+    val selfId = selfUser?.id
+
+    var chats by remember { mutableStateOf<List<ChatResponse>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<ChatFolderResponse>>(emptyList()) }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var filterText by remember { mutableStateOf("") }
+    var selectedFolder by remember { mutableStateOf<String?>(null) } // null=all, "none", else id
+    var typeFilter by rememberSaveable { mutableStateOf("ALL") }
+    var menuForChat by remember { mutableStateOf<ChatResponse?>(null) }
+    var folderDialogFor by remember { mutableStateOf<ChatResponse?>(null) }
+
+    suspend fun loadHead() {
+        errorText = null
+        try {
+            // Fetch up to 3 pages so the SELF (Saved messages) chat is found
+            // even when it sorts last by updatedAt, then pin it to the top.
+            val merged = mutableListOf<ChatResponse>()
+            var cursor: String? = null
+            var pages = 0
+            var lastCursor: String? = null
+            while (pages < 3) {
+                val page = vm.api.chats(cursor, 50)
+                merged += page.items
+                lastCursor = page.nextCursor
+                pages++
+                if (page.nextCursor == null || merged.any { it.type == "SELF" }) break
+                cursor = page.nextCursor
+            }
+            chats = merged.distinctBy { it.id }
+                .sortedByDescending { it.type == "SELF" }
+            nextCursor = lastCursor
+            folders = runCatching { vm.api.chatFolders() }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            android.util.Log.e("SpiritusChats", "loadHead failed", e)
+            errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+            refreshing = false
+        }
+    }
+
+    LaunchedEffect(Unit) { loadHead() }
+    LaunchedEffect(Unit) {
+        SseHub.events.collect {
+            delay(400)
+            loadHead()
+        }
+    }
+    LaunchedEffect(selfId) {
+        if (selfId != null && chats.isEmpty()) loadHead()
+    }
+
+    fun loadMore() {
+        val cursor = nextCursor ?: return
+        if (loadingMore) return
+        loadingMore = true
+        scope.launch {
+            try {
+                val page = vm.api.chats(cursor, 50)
+                chats = (chats + page.items).distinctBy { it.id }
+                nextCursor = page.nextCursor
+            } catch (e: Exception) {
+                android.util.Log.e("SpiritusChats", "loadMore failed", e)
+                errorText = apiErrorText(context, e)
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    val visibleChats = chats.filter { chat ->
+        val folderOk = when (selectedFolder) {
+            null -> true
+            "none" -> chat.chatFolderId == null
+            else -> chat.chatFolderId == selectedFolder
+        }
+        val q = filterText.trim()
+        val titleOk = q.isEmpty() || chat.displayTitle(selfId).contains(q, ignoreCase = true)
+        val typeOk = when (typeFilter) {
+            "DM" -> chat.type == "DIRECT" || chat.type == "SECRET"
+            "GROUP" -> chat.type == "GROUP"
+            "CHANNEL" -> chat.type == "CHANNEL"
+            else -> true
+        }
+        folderOk && titleOk && typeOk
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.chats_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onMenu) {
+                        Icon(Icons.Filled.Menu, contentDescription = null)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onGlobalSearch) {
+                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.global_search_title))
+                    }
+                    IconButton(onClick = onNewChat) {
+                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.nav_new_chat))
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { refreshing = true; scope.launch { loadHead() } },
+            modifier = Modifier.padding(padding).fillMaxSize()
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                OutlinedTextField(
+                    value = filterText, onValueChange = { filterText = it },
+                    placeholder = { Text(stringResource(R.string.chats_filter_hint)) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    singleLine = true
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = typeFilter == "ALL",
+                            onClick = { typeFilter = "ALL" },
+                            label = { Text(stringResource(R.string.filter_all_chats)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = typeFilter == "DM",
+                            onClick = { typeFilter = "DM" },
+                            label = { Text(stringResource(R.string.filter_dm)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = typeFilter == "GROUP",
+                            onClick = { typeFilter = "GROUP" },
+                            label = { Text(stringResource(R.string.filter_groups)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = typeFilter == "CHANNEL",
+                            onClick = { typeFilter = "CHANNEL" },
+                            label = { Text(stringResource(R.string.filter_channels)) }
+                        )
+                    }
+                    items(folders, key = { it.id }) { folder ->
+                        FilterChip(
+                            selected = selectedFolder == folder.id,
+                            onClick = { selectedFolder = if (selectedFolder == folder.id) null else folder.id },
+                            label = { Text(folder.title) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = selectedFolder == "none",
+                            onClick = { selectedFolder = if (selectedFolder == "none") null else "none" },
+                            label = { Text(stringResource(R.string.chats_no_folder)) }
+                        )
+                    }
+                }
+
+                when {
+                    loading && chats.isEmpty() -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    errorText != null && chats.isEmpty() -> {
+                        Column(
+                            Modifier.fillMaxSize().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(errorText!!, color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { loading = true; scope.launch { loadHead() } }) {
+                                Text(stringResource(R.string.common_retry))
+                            }
+                        }
+                    }
+                    visibleChats.isEmpty() -> {
+                        EmptyPlaceholder(
+                            stringResource(if (chats.isEmpty()) R.string.chats_empty else R.string.chat_no_results),
+                            Modifier.fillMaxSize()
+                        )
+                    }
+                    else -> {
+                        val listState = rememberLazyListState()
+                        val shouldLoadMore by remember {
+                            derivedStateOf {
+                                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                last >= visibleChats.lastIndex - 2
+                            }
+                        }
+                        LaunchedEffect(shouldLoadMore, nextCursor) {
+                            if (shouldLoadMore) loadMore()
+                        }
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                            itemsIndexed(visibleChats, key = { _, c -> c.id }) { _, chat ->
+                                ChatListItem(
+                                    vm = vm, chat = chat, selfId = selfId,
+                                    onClick = { onOpenChat(chat.id) },
+                                    onLongClick = { menuForChat = chat }
+                                )
+                            }
+                            if (loadingMore) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    menuForChat?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { menuForChat = null },
+            title = { Text(chat.displayTitle(selfId).ifBlank { chat.title ?: "" }) },
+            text = {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            folderDialogFor = chat
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Folder, contentDescription = null)
+                        Text(stringResource(R.string.action_to_folder), Modifier.padding(start = 12.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            scope.launch {
+                                vm.api.markRead(chat.id, java.time.Instant.now().toString())
+                                loadHead()
+                            }
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.DoneAll, contentDescription = null)
+                        Text(stringResource(R.string.action_mark_read), Modifier.padding(start = 12.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { menuForChat = null }) { Text(stringResource(R.string.common_close)) }
+            }
+        )
+    }
+
+    folderDialogFor?.let { chat ->
+        AssignFolderDialog(
+            vm = vm, chat = chat, folders = folders,
+            onDismiss = { folderDialogFor = null },
+            onDone = {
+                folderDialogFor = null
+                scope.launch { loadHead() }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChatListItem(
+    vm: MainViewModel,
+    chat: ChatResponse,
+    selfId: String?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val locale = rememberLocale()
+    val other = chat.otherParticipant(selfId)
+    val title = if (chat.type == "SELF") stringResource(R.string.chat_saved_messages)
+    else chat.displayTitle(selfId)
+    val last = chat.lastMessage
+    val preview = when {
+        chat.type == "SECRET" -> stringResource(R.string.secret_placeholder)
+        last == null -> ""
+        last.deleted -> stringResource(R.string.chat_deleted_message)
+        !last.body.isNullOrBlank() -> {
+            val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) {
+                stringResource(R.string.chat_you) + ": "
+            } else ""
+            prefix + last.body
+        }
+        last.stickerId != null || last.attachments.any { it.isSticker } -> stringResource(R.string.stickers_title)
+        last.attachments.isNotEmpty() -> last.attachments.first().fileName
+        else -> stringResource(R.string.chat_attachment)
+    }
+    val unread = chat.unreadCount
+    val folderColor = remember(chat.chatFolderId) { chat.chatFolderId?.let { avatarColorFor(it) } }
+
+    ListItem(
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title.ifBlank { "…" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (chat.type == "CHANNEL") {
+                    Icon(
+                        Icons.Filled.Campaign, contentDescription = null,
+                        modifier = Modifier.size(16.dp).padding(start = 4.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        supportingContent = {
+            Text(
+                preview,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = if (unread > 0) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                else MaterialTheme.typography.bodyMedium,
+                color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        leadingContent = {
+            Box {
+                when (chat.type) {
+                    "SELF" -> Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .background(avatarColorFor(chat.id)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Bookmark, contentDescription = null, tint = Color.White)
+                    }
+                    "DIRECT", "SECRET" -> AvatarCircle(
+                        displayName = other?.displayName ?: title,
+                        avatarUrl = other?.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                        authenticated = false
+                    )
+                    else -> AvatarCircle(
+                        displayName = title,
+                        avatarUrl = null
+                    )
+                }
+                if ((chat.type == "DIRECT" || chat.type == "SECRET") && other != null) {
+                    OnlineDot(other.online, Modifier.align(Alignment.BottomEnd))
+                }
+            }
+        },
+        trailingContent = {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    formatChatListTime(last?.createdAt, locale),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (folderColor != null) {
+                        Box(
+                            Modifier.size(10.dp).clip(CircleShape)
+                                .background(folderColor)
+                        )
+                        Spacer(Modifier.size(4.dp))
+                    }
+                    if (unread > 0) {
+                        Badge { Text(unread.toString()) }
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun AssignFolderDialog(
+    vm: MainViewModel,
+    chat: ChatResponse,
+    folders: List<ChatFolderResponse>,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_assign_folder)) },
+        text = {
+            Column {
+                val currentId = chat.chatFolderId
+                for (folder in folders) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .combinedClickable(onClick = {
+                                scope.launch {
+                                    runCatching { vm.api.assignFolder(chat.id, folder.id) }
+                                    onDone()
+                                }
+                            })
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Folder, contentDescription = null)
+                        Text(folder.title, modifier = Modifier.padding(start = 12.dp).weight(1f))
+                        if (currentId == folder.id) Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                    }
+                }
+                if (currentId != null) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .combinedClickable(onClick = {
+                                scope.launch {
+                                    runCatching { vm.api.assignFolder(chat.id, null) }
+                                    onDone()
+                                }
+                            })
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Folder, contentDescription = null)
+                        Text(stringResource(R.string.chat_remove_from_folder), modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+        }
+    )
+}
+
+// ---------------- Contacts tab ----------------
+
+@Composable
+fun ContactsScreen(
+    vm: MainViewModel,
+    onOpenUser: (String) -> Unit,
+    onCreateGroup: () -> Unit,
+    onCreateChannel: () -> Unit
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<ru.spiritus.android.data.UserResponse>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(query) {
+        val q = query.trim().removePrefix("@")
+        if (q.isBlank()) {
+            results = emptyList(); searched = false; loading = false
+            return@LaunchedEffect
+        }
+        delay(350)
+        loading = true
+        errorText = null
+        try {
+            results = vm.api.searchUsers(q)
+            searched = true
+        } catch (e: Exception) {
+            errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+        }
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_contacts)) }) }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onCreateGroup, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Group, contentDescription = null)
+                    Text(" " + stringResource(R.string.new_chat_group), maxLines = 1)
+                }
+                OutlinedButton(onClick = onCreateChannel, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Campaign, contentDescription = null)
+                    Text(" " + stringResource(R.string.new_chat_channel), maxLines = 1)
+                }
+            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                placeholder = { Text(stringResource(R.string.search_users_hint)) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                singleLine = true
+            )
+            when {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                errorText != null -> EmptyPlaceholder(errorText!!, Modifier.fillMaxSize())
+                !searched -> EmptyPlaceholder(stringResource(R.string.search_users_empty), Modifier.fillMaxSize())
+                results.isEmpty() -> EmptyPlaceholder(stringResource(R.string.search_users_no_results), Modifier.fillMaxSize())
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(results, key = { it.id }) { user ->
+                        ListItem(
+                            modifier = Modifier.combinedClickable(onClick = { onOpenUser(user.id) }),
+                            headlineContent = { Text(user.displayName, fontWeight = FontWeight.SemiBold) },
+                            supportingContent = {
+                                Text(
+                                    "@${user.username}" + (user.statusText?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingContent = {
+                                Box {
+                                    AvatarCircle(
+                                        displayName = user.displayName,
+                                        avatarUrl = user.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                                        authenticated = false,
+                                        version = user.updatedAt
+                                    )
+                                    OnlineDot(user.online, Modifier.align(Alignment.BottomEnd))
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- My profile tab ----------------
+
+@Composable
+fun MyProfileScreen(
+    vm: MainViewModel,
+    onOpenSessions: () -> Unit,
+    onOpenFolders: () -> Unit,
+    onOpenAdmin: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val self by vm.selfUser.collectAsState()
+    val user = self
+
+    var displayName by remember(user?.id) { mutableStateOf(user?.displayName ?: "") }
+    var statusText by remember(user?.id) { mutableStateOf(user?.statusText ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var isAdmin by remember { mutableStateOf(false) }
+    var showLogout by remember { mutableStateOf(false) }
+    var showLogoutAll by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        isAdmin = runCatching { vm.api.adminSettings() }.isSuccess
+    }
+
+    var cropSource by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    val avatarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            android.graphics.BitmapFactory.decodeStream(input)
+                        }
+                    }.getOrNull()
+                }
+                if (bitmap != null) {
+                    cropSource = bitmap
+                } else {
+                    busy = true
+                    try {
+                        val updated = vm.api.uploadAvatarFromUri(uri)
+                        vm.onProfileUpdated(updated)
+                        message = context.getString(R.string.profile_saved)
+                    } catch (e: Exception) {
+                        errorText = apiErrorText(context, e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        }
+    }
+
+    fun save() {
+        busy = true
+        scope.launch {
+            try {
+                val updated = vm.api.updateMe(
+                    displayName.trim().takeIf { it.isNotEmpty() },
+                    statusText
+                )
+                vm.onProfileUpdated(updated)
+                message = context.getString(R.string.profile_saved)
+                errorText = null
+            } catch (e: Exception) {
+                errorText = apiErrorText(context, e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.profile_title)) }) }) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (user != null) {
+                Box {
+                    AvatarCircle(
+                        displayName = user.displayName,
+                        avatarUrl = user.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                        size = 96.dp,
+                        authenticated = false,
+                        version = user.updatedAt
+                    )
+                    OnlineDot(user.online, Modifier.align(Alignment.BottomEnd))
+                }
+                Text(user.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!user.statusText.isNullOrBlank()) {
+                    Text(user.statusText, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    avatarLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.profile_change_avatar)) }
+
+            if (user?.avatarUrl != null) {
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                vm.onProfileUpdated(vm.api.deleteAvatar())
+                            } catch (e: Exception) {
+                                errorText = apiErrorText(context, e)
+                            } finally { busy = false }
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.profile_remove_avatar)) }
+            }
+
+            OutlinedTextField(
+                value = displayName, onValueChange = { displayName = it },
+                label = { Text(stringResource(R.string.profile_display_name)) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            OutlinedTextField(
+                value = statusText, onValueChange = { if (it.length <= 255) statusText = it },
+                label = { Text(stringResource(R.string.profile_status_text)) },
+                placeholder = { Text(stringResource(R.string.profile_status_hint)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (errorText != null) {
+                Text(errorText!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Start))
+            }
+            if (message != null) {
+                Text(message!!, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Start))
+            }
+            Button(onClick = { save() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                if (busy) CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                Text(stringResource(R.string.common_save))
+            }
+
+            Spacer(Modifier.height(8.dp))
+            ProfileNavRow(stringResource(R.string.settings_sessions)) { onOpenSessions() }
+            ProfileNavRow(stringResource(R.string.settings_folders)) { onOpenFolders() }
+            if (isAdmin) {
+                ProfileNavRow(stringResource(R.string.settings_admin)) { onOpenAdmin() }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick = { showLogout = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.profile_logout))
+            }
+            TextButton(onClick = { showLogoutAll = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.profile_logout_all))
+            }
+        }
+    }
+
+    cropSource?.let { bitmap ->
+        ru.spiritus.android.ui.components.CropSquareDialog(
+            source = bitmap,
+            onDismiss = { cropSource = null },
+            onConfirm = { cropped ->
+                cropSource = null
+                busy = true
+                scope.launch {
+                    try {
+                        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val stream = java.io.ByteArrayOutputStream()
+                            cropped.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, stream)
+                            stream.toByteArray()
+                        }
+                        val updated = vm.api.uploadAvatarBytes(bytes, "avatar.jpg", "image/jpeg")
+                        vm.onProfileUpdated(updated)
+                        message = context.getString(R.string.profile_saved)
+                        errorText = null
+                    } catch (e: Exception) {
+                        errorText = apiErrorText(context, e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showLogout) {
+        ru.spiritus.android.ui.components.ConfirmDialog(
+            title = stringResource(R.string.profile_logout),
+            text = stringResource(R.string.profile_logout_confirm),
+            confirmText = stringResource(R.string.profile_logout),
+            onConfirm = {
+                showLogout = false
+                scope.launch { vm.logout() }
+            },
+            onDismiss = { showLogout = false }
+        )
+    }
+    if (showLogoutAll) {
+        ru.spiritus.android.ui.components.ConfirmDialog(
+            title = stringResource(R.string.profile_logout_all),
+            text = stringResource(R.string.profile_logout_all_confirm),
+            confirmText = stringResource(R.string.profile_logout_all),
+            onConfirm = {
+                showLogoutAll = false
+                scope.launch { vm.logoutAll() }
+            },
+            onDismiss = { showLogoutAll = false }
+        )
+    }
+}
+
+@Composable
+private fun ProfileNavRow(label: String, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick)
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Icon(Icons.Filled.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+// ---------------- Settings tab ----------------
+
+@Composable
+fun SettingsScreen(
+    vm: MainViewModel,
+    onOpenServers: () -> Unit,
+    onOpenStickers: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    onOpenData: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
+    onOpenLanguage: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenFolders: () -> Unit,
+    onOpenSessions: () -> Unit,
+    onOpenAdmin: () -> Unit,
+    onCertDetails: () -> Unit
+) {
+    val context = LocalContext.current
+    val server by vm.currentServer.collectAsState()
+    val language by vm.language.collectAsState()
+    val themeId by vm.themeId.collectAsState()
+    val daemonEnabled by vm.daemonEnabled.collectAsState()
+    val certInfos by vm.api.certMonitor.infos.collectAsState()
+    var isAdmin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        isAdmin = runCatching { vm.api.adminSettings() }.isSuccess
+    }
+
+    val problems = server?.let {
+        vm.api.certMonitor.problemsForUrl(it.apiUrl) + vm.api.certMonitor.problemsForUrl(it.sseUrl)
+    } ?: emptySet()
+    val cleartext = server?.let {
+        vm.api.certMonitor.isCleartext(it.apiUrl) || vm.api.certMonitor.isCleartext(it.sseUrl)
+    } ?: false
+
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: ""
+    }
+
+    fun languageLabel(): String = when (language) {
+        "ru" -> context.getString(R.string.language_ru)
+        "en" -> context.getString(R.string.language_en)
+        else -> context.getString(R.string.language_system)
+    }
+
+    fun themeLabel(): String = when (themeId) {
+        ThemeIds.DYNAMIC -> context.getString(R.string.theme_dynamic)
+        ThemeIds.MATERIAL_LIGHT -> context.getString(R.string.theme_material_light)
+        ThemeIds.MATERIAL_DARK -> context.getString(R.string.theme_material_dark)
+        else -> themeId.removePrefix("vim:").split(":").firstOrNull()?.replaceFirstChar { it.uppercase() } ?: themeId
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val selfForHeader by vm.selfUser.collectAsState()
+            selfForHeader?.let { me ->
+                Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onOpenProfile)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AvatarCircle(
+                            displayName = me.displayName,
+                            avatarUrl = me.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                            size = 52.dp, authenticated = false, version = me.updatedAt
+                        )
+                        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                            Text(me.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("@" + me.username, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Filled.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Dns, contentDescription = null) },
+                title = stringResource(R.string.settings_server),
+                subtitle = server?.let { stringResource(R.string.settings_server_current, it.hostLabel()) } ?: "",
+                trailing = {
+                    if (problems.isNotEmpty() || cleartext) {
+                        IconButton(onClick = onCertDetails) {
+                            Icon(Icons.Filled.Warning, contentDescription = stringResource(R.string.cert_details), tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                onClick = onOpenServers
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Language, contentDescription = null) },
+                title = stringResource(R.string.settings_language),
+                subtitle = languageLabel(),
+                onClick = onOpenLanguage
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Palette, contentDescription = null) },
+                title = stringResource(R.string.settings_theme),
+                subtitle = themeLabel(),
+                onClick = onOpenTheme
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Security, contentDescription = null) },
+                title = stringResource(R.string.settings_permissions),
+                subtitle = "",
+                onClick = onOpenPermissions
+            )
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_notifications_daemon), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.settings_notifications_daemon_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = daemonEnabled, onCheckedChange = { vm.setDaemonEnabled(it) })
+                }
+            }
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                title = stringResource(R.string.settings_notifications),
+                subtitle = "",
+                onClick = onOpenNotifications
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Storage, contentDescription = null) },
+                title = stringResource(R.string.settings_data),
+                subtitle = "",
+                onClick = onOpenData
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                title = stringResource(R.string.settings_folders),
+                subtitle = "",
+                onClick = onOpenFolders
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                title = stringResource(R.string.settings_sessions),
+                subtitle = "",
+                onClick = onOpenSessions
+            )
+            SettingsRow(
+                icon = { Icon(Icons.Filled.EmojiEvents, contentDescription = null) },
+                title = stringResource(R.string.settings_stickers),
+                subtitle = "",
+                onClick = onOpenStickers
+            )
+            if (isAdmin) {
+                SettingsRow(
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    title = stringResource(R.string.settings_admin),
+                    subtitle = "",
+                    onClick = onOpenAdmin
+                )
+            }
+            var aboutOpen by remember { mutableStateOf(false) }
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                title = stringResource(R.string.settings_about),
+                subtitle = "",
+                onClick = { aboutOpen = true }
+            )
+            if (aboutOpen) {
+                AlertDialog(
+                    onDismissRequest = { aboutOpen = false },
+                    title = { Text(stringResource(R.string.about_title)) },
+                    text = {
+                        Text(stringResource(R.string.about_text, versionName, server?.hostLabel() ?: ""))
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { aboutOpen = false }) { Text(stringResource(R.string.common_close)) }
+                    }
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                stringResource(R.string.settings_version, versionName),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            @Suppress("UNUSED_EXPRESSION") certInfos
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            icon()
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (trailing != null) trailing()
+            Icon(Icons.Filled.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+
+@Composable
+private fun AppDrawerContent(
+    vm: MainViewModel,
+    onClose: () -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onCreateGroup: () -> Unit,
+    onCreateChannel: () -> Unit,
+    onOpenStickers: () -> Unit,
+    onOpenSaved: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val self by vm.selfUser.collectAsState()
+    val themeId by vm.themeId.collectAsState()
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val nightNow = themeId == "material_dark" || themeId.endsWith(":dark") ||
+        (themeId == "dynamic" && systemDark)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = { onSelectTab(2) }),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val user = self
+            AvatarCircle(
+                displayName = user?.displayName ?: "?",
+                avatarUrl = user?.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                size = 56.dp,
+                authenticated = false,
+                version = user?.updatedAt
+            )
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(user?.displayName ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("@" + (user?.username ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Filled.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(8.dp))
+
+        DrawerItem(stringResource(R.string.drawer_my_profile)) { onSelectTab(2) }
+        DrawerItem(stringResource(R.string.drawer_new_group)) { onCreateGroup() }
+        DrawerItem(stringResource(R.string.drawer_new_channel)) { onCreateChannel() }
+        DrawerItem(stringResource(R.string.drawer_contacts)) { onSelectTab(1) }
+        DrawerItem(stringResource(R.string.drawer_saved)) {
+            scope.launch {
+                var found: String? = null
+                try {
+                    var cursor: String? = null
+                    var pages = 0
+                    while (pages < 3 && found == null) {
+                        val page = vm.api.chats(cursor, 50)
+                        found = page.items.firstOrNull { it.type == "SELF" }?.id
+                        cursor = page.nextCursor ?: break
+                        pages++
+                    }
+                } catch (e: Exception) {
+                    found = null
+                }
+                if (found != null) {
+                    onOpenSaved(found)
+                } else {
+                    onClose()
+                    Toast.makeText(context, context.getString(R.string.chats_empty), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        DrawerItem(stringResource(R.string.settings_stickers)) { onOpenStickers() }
+        DrawerItem(stringResource(R.string.nav_settings)) { onSelectTab(3) }
+        DrawerItem(stringResource(R.string.drawer_invite)) {
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.invite_text))
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, null))
+            onClose()
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = {
+                vm.setTheme(if (nightNow) "dynamic" else "material_dark")
+            }).padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.drawer_night_mode), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = nightNow, onCheckedChange = { vm.setTheme(if (it) "material_dark" else "dynamic") })
+        }
+        Spacer(Modifier.height(24.dp))
+        val versionName = remember {
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+        }
+        Text(
+            stringResource(R.string.drawer_version, versionName),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun DrawerItem(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick).padding(vertical = 12.dp)
+    )
+}

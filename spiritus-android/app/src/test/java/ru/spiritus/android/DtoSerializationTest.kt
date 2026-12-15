@@ -1,0 +1,55 @@
+package ru.spiritus.android
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.spiritus.android.data.AuthResponse
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.NotificationPayload
+import ru.spiritus.android.data.UpdateProfileRequest
+
+class DtoSerializationTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = false
+    }
+
+    @Test
+    fun parsesAuthResponse() {
+        val raw = """{"id":"u1","username":"alice","displayName":"Alice","accessToken":"tok","tokenType":"Bearer","expiresIn":900}"""
+        val auth = json.decodeFromString<AuthResponse>(raw)
+        assertEquals("alice", auth.username)
+        assertEquals("tok", auth.accessToken)
+    }
+
+    @Test
+    fun parsesChatResponseWithUnknownFields() {
+        val raw = """{"id":"c1","type":"DIRECT","title":null,"allowComments":false,
+          "participants":[{"userId":"u2","username":"bob","displayName":"Bob","avatarUrl":"/api/public/avatars/u2","online":true,"role":"MEMBER"}],
+          "lastMessage":null,"unreadCount":3,"role":"OWNER","chatFolderId":null,"futureField":42}"""
+        val chat = json.decodeFromString<ChatResponse>(raw)
+        assertEquals("Bob", chat.displayTitle("u1"))
+        assertEquals("OWNER", chat.role)
+    }
+
+    @Test
+    fun parsesNotificationPayload() {
+        val raw = """{"id":"n1","recipientId":"u1","chatId":"c1","messageId":"m1","type":"message.created","isRead":false,"createdAt":"2026-01-01T00:00:00Z"}"""
+        val payload = json.decodeFromString<NotificationPayload>(raw)
+        assertEquals("c1", payload.chatId)
+    }
+
+    @Test
+    fun profilePatchOmitsNullDisplayNameButKeepsEmptyStatus() {
+        // statusText="" clears the status server-side; displayName=null means "unchanged".
+        val encoded = json.encodeToString(
+            UpdateProfileRequest.serializer(),
+            UpdateProfileRequest(displayName = null, statusText = "")
+        )
+        assertTrue(encoded.contains("\"statusText\":\"\""))
+        assertTrue(!encoded.contains("displayName"))
+    }
+}

@@ -1,0 +1,336 @@
+package ru.spiritus.android.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// Wire DTOs mirroring spiritus-app/web/dto and spiritus-notification web DTOs.
+// Ids and timestamps stay Strings (UUID / ISO-8601 Instant on the server):
+// ISO strings sort lexicographically, which matches chronological order.
+
+@Serializable
+data class ErrorResponse(
+    val code: String? = null,
+    val message: String? = null,
+    val details: List<String>? = null,
+    val timestamp: String? = null,
+    val path: String? = null
+)
+
+@Serializable
+data class AuthResponse(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val accessToken: String,
+    val tokenType: String? = null,
+    val expiresIn: Long? = null
+)
+
+@Serializable
+data class RegisterRequest(
+    val username: String,
+    val displayName: String,
+    val password: String,
+    val deviceName: String? = null
+)
+
+@Serializable
+data class LoginRequest(
+    val username: String,
+    val password: String,
+    val deviceName: String? = null
+)
+
+@Serializable
+data class SessionResponse(
+    val id: String,
+    val userId: String? = null,
+    val deviceName: String? = null,
+    val userAgent: String? = null,
+    val ipAddress: String? = null,
+    val lastActivityAt: String? = null,
+    val expiresAt: String? = null,
+    val createdAt: String? = null,
+    val current: Boolean = false
+)
+
+@Serializable
+data class UserResponse(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val statusText: String? = null,
+    val online: Boolean = false,
+    val lastSeenAt: String? = null,
+    val updatedAt: String? = null
+)
+
+@Serializable
+data class UpdateProfileRequest(
+    val displayName: String? = null,
+    val statusText: String? = null
+)
+
+@Serializable
+data class ChatFolderResponse(
+    val id: String,
+    val userId: String? = null,
+    val title: String,
+    val color: String? = null,
+    val sortOrder: Int? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val chatCount: Long = 0
+)
+
+@Serializable
+data class ChatFolderRequest(
+    val title: String,
+    val color: String? = null,
+    val sortOrder: Int? = null
+)
+
+@Serializable
+data class ParticipantResponse(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val statusText: String? = null,
+    val online: Boolean = false,
+    val lastSeenAt: String? = null,
+    val role: String? = null,
+    val joinedAt: String? = null
+)
+
+@Serializable
+data class AttachmentResponse(
+    val id: String,
+    val messageId: String? = null,
+    val uploaderId: String? = null,
+    val kind: String? = null,
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long = 0,
+    val durationSec: Int? = null,
+    val stickerId: String? = null,
+    val stickerPackId: String? = null,
+    val processingStatus: String? = null,
+    val processedContentType: String? = null,
+    val processedSizeBytes: Long? = null,
+    val createdAt: String? = null
+) {
+    val isImage: Boolean get() = kind == "IMAGE" || contentType.startsWith("image/")
+    val isVoice: Boolean get() = kind == "VOICE"
+    val isAudio: Boolean get() = kind == "AUDIO" || kind == "VOICE" || contentType.startsWith("audio/")
+    val isVideo: Boolean get() = kind == "VIDEO" || kind == "VIDEO_MESSAGE" || contentType.startsWith("video/")
+    val isSticker: Boolean get() = kind == "STICKER" || stickerId != null
+}
+
+@Serializable
+data class MessageResponse(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val body: String? = null,
+    val parentMessageId: String? = null,
+    val forwardedFromMessageId: String? = null,
+    val forwardedFromUserId: String? = null,
+    val forwardedFromNickname: String? = null,
+    val createdAt: String,
+    val editedAt: String? = null,
+    val deletedAt: String? = null,
+    val deleted: Boolean = false,
+    val commentCount: Long = 0,
+    val nonce: String? = null,
+    val expiresAt: String? = null,
+    val stickerId: String? = null,
+    val stickerPackId: String? = null,
+    val readByMe: Boolean = false,
+    val readCount: Long = 0,
+    val isReadByAll: Boolean = false,
+    val attachments: List<AttachmentResponse> = emptyList()
+) {
+    val isSecret: Boolean get() = nonce != null
+}
+
+@Serializable
+data class MessagePageResponse(
+    val items: List<MessageResponse> = emptyList(),
+    val nextCursor: String? = null
+)
+
+@Serializable
+data class ChatResponse(
+    val id: String,
+    val type: String,
+    val title: String? = null,
+    val allowComments: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val participants: List<ParticipantResponse> = emptyList(),
+    val lastMessage: MessageResponse? = null,
+    val unreadCount: Long = 0,
+    val role: String? = null,
+    val chatFolderId: String? = null
+) {
+    /** Display title: DIRECT/SELF chats derive it from the other participant. */
+    fun displayTitle(selfId: String?): String = when (type) {
+        "SELF" -> title?.takeIf { it.isNotBlank() } ?: ""
+        "DIRECT", "SECRET" -> participants.firstOrNull { it.userId != selfId }?.displayName
+            ?: title ?: ""
+        else -> title ?: participants.firstOrNull()?.displayName ?: ""
+    }
+
+    fun otherParticipant(selfId: String?): ParticipantResponse? =
+        participants.firstOrNull { it.userId != selfId }
+
+    fun selfParticipant(selfId: String?): ParticipantResponse? =
+        participants.firstOrNull { it.userId == selfId }
+
+    val canPost: Boolean
+        get() = when (type) {
+            "CHANNEL" -> role in setOf("OWNER", "ADMIN", "POSTER")
+            else -> true
+        }
+    val canComment: Boolean
+        get() = type == "CHANNEL" && allowComments
+}
+
+@Serializable
+data class ChatPageResponse(
+    val items: List<ChatResponse> = emptyList(),
+    val nextCursor: String? = null
+)
+
+@Serializable
+data class CreateChatRequest(
+    val type: String,
+    val title: String? = null,
+    val allowComments: Boolean? = null,
+    val participantIds: List<String>? = null,
+    val posterIds: List<String>? = null,
+    val subscriberIds: List<String>? = null
+)
+
+@Serializable
+data class AddParticipantRequest(
+    val userId: String,
+    val role: String? = null
+)
+
+@Serializable
+data class SetParticipantRoleRequest(val role: String)
+
+@Serializable
+data class ChannelSettingsRequest(val allowComments: Boolean)
+
+@Serializable
+data class AssignChatFolderRequest(val folderId: String? = null)
+
+@Serializable
+data class SendMessageRequest(
+    val body: String? = null,
+    val attachmentIds: List<String>? = null,
+    val parentMessageId: String? = null,
+    val stickerId: String? = null,
+    val nonce: String? = null
+)
+
+@Serializable
+data class ForwardMessageRequest(val sourceMessageId: String)
+
+@Serializable
+data class EditMessageRequest(val body: String)
+
+@Serializable
+data class MarkReadRequest(val upTo: String? = null)
+
+@Serializable
+data class AdminSettingsResponse(
+    val key: String? = null,
+    val maxUploadSizeMb: Int? = null,
+    val updatedBy: String? = null,
+    val updatedAt: String? = null
+)
+
+@Serializable
+data class UpdateAdminSettingsRequest(val maxUploadSizeMb: Int)
+
+/** Payload of the SSE `notification.created` event (spiritus-notification). */
+@Serializable
+data class NotificationPayload(
+    val id: String? = null,
+    val recipientId: String? = null,
+    val chatId: String? = null,
+    val messageId: String? = null,
+    val type: String? = null,
+    @SerialName("isRead") val read: Boolean = false,
+    val createdAt: String? = null
+)
+
+
+@Serializable
+data class StickerPackResponse(
+    val id: String,
+    val ownerId: String? = null,
+    val title: String,
+    val description: String? = null,
+    val previewStickerId: String? = null,
+    val isPublic: Boolean = false,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val stickerCount: Long = 0,
+    val installedByMe: Boolean = false
+)
+
+@Serializable
+data class StickerResponse(
+    val id: String,
+    val packId: String,
+    val contentType: String? = null,
+    val sizeBytes: Long = 0,
+    val width: Int? = null,
+    val height: Int? = null,
+    val emoji: String? = null,
+    val sortOrder: Int? = null,
+    val createdAt: String? = null
+)
+
+@Serializable
+data class StickerPackDetailResponse(
+    val pack: StickerPackResponse,
+    val stickers: List<StickerResponse> = emptyList()
+)
+
+@Serializable
+data class CreateStickerPackRequest(
+    val title: String,
+    val description: String? = null,
+    val isPublic: Boolean? = null
+)
+
+@Serializable
+data class UpdateStickerPackRequest(
+    val title: String? = null,
+    val description: String? = null,
+    val previewStickerId: String? = null,
+    val isPublic: Boolean? = null
+)
+
+@Serializable
+data class ReaderInfoResponse(
+    val userId: String,
+    val username: String? = null,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
+    val lastReadAt: String? = null
+)
+
+@Serializable
+data class ReadReceiptsResponse(
+    val messageId: String? = null,
+    val readBy: List<ReaderInfoResponse> = emptyList(),
+    val unreadBy: List<ReaderInfoResponse> = emptyList()
+)

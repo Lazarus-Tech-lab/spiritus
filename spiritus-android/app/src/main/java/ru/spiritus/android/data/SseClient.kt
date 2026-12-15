@@ -1,0 +1,138 @@
+package ru.spiritus.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import ru.spiritus.android.core.ServerConfig
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+enum class SseConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
+
+/**
+ * In-app event hub shared by the background daemon service and the UI.
+ * The daemon emits [SseEvent.Notification]s; the UI collects them to refresh
+ * chat lists/history while the app is in the foreground.
+ */
+object SseHub {
+    val connectionState = MutableStateFlow(SseConnectionState.DISCONNECTED)
+
+    sealed interface SseEvent {
+        data class Notification(val payload: NotificationPayload) : SseEvent
+        data object Connected : SseEvent
+    }
+
+    val events = MutableSharedFlow<SseEvent>(extraBufferCapacity = 64, replay = 0)
+
+    /** Chat currently open in the UI (system notifications are suppressed for it). */
+    @Volatile
+    var openChatId: String? = null
+
+    @Volatile
+    var appInForeground: Boolean = false
+}
+
+/**
+ * Minimal Server-Sent Events client over OkHttp (no extra dependency):
+ * the notification service exposes `GET /api/events/stream` and accepts the
+ * access token as `?access_token=` (EventSource-style) or a Bearer header.
+ *
+ * Auto-reconnects with exponential backoff; refreshes the access token on 401
+ * via [onUnauthorized] so a token that aged out (15 min TTL) recovers.
+ */
+class SseClient(
+    private val api: ApiClient,
+    private val accessTokenProvider: suspend () -> String?,
+    private val onUnauthorized: suspend () -> Boolean
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun httpClient(): OkHttpClient = OkHttpClient.Builder()
+        .sslSocketFactory(api.certMonitor.socketFactory, api.certMonitor.trustManager)
+        .hostnameVerifier(api.certMonitor.hostnameVerifier)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS) // SSE stream: no read timeout
+        .build()
+
+    fun stream(server: ServerConfig): Flow<SseHub.SseEvent> = flow {
+        var backoffMs = 1_000L
+        val maxBackoffMs = 30_000L
+        while (true) {
+            SseHub.connectionState.value = SseConnectionState.CONNECTING
+            try {
+                val token = accessTokenProvider()
+                val url = server.sseUrl.trimEnd('/') +
+                    "/api/events/stream?access_token=" +
+                    URLEncoder.encode(token ?: "", "UTF-8")
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "text/event-stream")
+                    .header("Cache-Control", "no-cache")
+                    .apply { if (!token.isNullOrBlank()) header("Authorization", "Bearer $token") }
+                    .get()
+                    .build()
+                httpClient().newCall(request).execute().use { response ->
+                    if (response.code == 401) {
+                        // Token expired: refresh once and reconnect immediately.
+                        if (onUnauthorized()) {
+                            backoffMs = 1_000L
+                            return@use
+                        }
+                        throw IllegalStateException("SSE 401 after refresh")
+                    }
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("SSE HTTP ${response.code}")
+                    }
+                    SseHub.connectionState.value = SseConnectionState.CONNECTED
+                    backoffMs = 1_000L
+                    emit(SseHub.SseEvent.Connected)
+                    val source = response.body?.source()
+                        ?: throw IllegalStateException("SSE empty body")
+                    var eventName: String? = null
+                    val data = StringBuilder()
+                    while (!source.exhausted()) {
+                        val line = source.readUtf8Line() ?: break
+                        when {
+                            line.isEmpty() -> {
+                                // dispatch buffered event
+                                val name = eventName
+                                val payloadText = data.toString()
+                                eventName = null
+                                data.setLength(0)
+                                if (name == "notification.created" && payloadText.isNotBlank()) {
+                                    runCatching {
+                                        json.decodeFromString<NotificationPayload>(payloadText)
+                                    }.onSuccess { emit(SseHub.SseEvent.Notification(it)) }
+                                }
+                            }
+                            line.startsWith(":") -> Unit // heartbeat comment
+                            line.startsWith("event:") -> eventName = line.removePrefix("event:").trim()
+                            line.startsWith("data:") -> {
+                                if (data.isNotEmpty()) data.append('\n')
+                                data.append(line.removePrefix("data:").trimStart())
+                            }
+                            line.startsWith("id:") || line.startsWith("retry:") -> Unit
+                        }
+                    }
+                    throw IllegalStateException("SSE stream closed")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // fall through to backoff
+            }
+            SseHub.connectionState.value = SseConnectionState.DISCONNECTED
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
+        }
+    }.flowOn(Dispatchers.IO)
+}

@@ -1,0 +1,77 @@
+package ru.spiritus.android
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.os.bundleOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.ui.AppRoot
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+
+    /** Chat to open when launched from a system notification. */
+    val pendingChatId = MutableStateFlow<String?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        // Mirror of the language preference (SharedPreferences) so the locale
+        // can be applied synchronously before the first composition.
+        val lang = newBase.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+            .getString("language", "system")
+        val locale = when (lang) {
+            "ru" -> Locale("ru")
+            "en" -> Locale("en")
+            else -> Locale.getDefault()
+        }
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        setContent { AppRoot() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val chatId = intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)
+        if (!chatId.isNullOrBlank()) pendingChatId.value = chatId
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SseHub.appInForeground = true
+    }
+
+    override fun onStop() {
+        SseHub.appInForeground = false
+        SseHub.openChatId = null
+        super.onStop()
+    }
+
+    companion object {
+        const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
+
+        fun openChatIntent(context: Context, chatId: String): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_CHAT_ID, chatId)
+            }
+
+        fun bundleOf(chatId: String) = bundleOf(EXTRA_OPEN_CHAT_ID to chatId)
+    }
+}

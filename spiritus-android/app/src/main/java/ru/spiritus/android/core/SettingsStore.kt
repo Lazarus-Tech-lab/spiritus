@@ -1,0 +1,230 @@
+package ru.spiritus.android.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * A user-configured Spiritus server. The app talks to the API on [apiUrl]
+ * (@code spiritus-app behind NGINX) and receives SSE events from [sseUrl]
+ * (notification service; defaults to the same origin when behind NGINX).
+ */
+@Serializable
+data class ServerConfig(
+    val id: String,
+    val apiUrl: String,
+    val sseUrl: String
+) {
+    fun hostLabel(): String = runCatching {
+        val u = java.net.URI(apiUrl)
+        "${u.host}${if (u.port > 0) ":${u.port}" else ""}"
+    }.getOrDefault(apiUrl)
+}
+
+/** Local preferences (non-secret): servers, theme, language, onboarding flags. */
+class SettingsStore(context: Context) {
+    private val Context.dataStore by preferencesDataStore(name = "spiritus_settings")
+    private val ds = context.applicationContext.dataStore
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val serversKey = stringPreferencesKey("servers_json")
+    private val currentServerKey = stringPreferencesKey("current_server_id")
+    private val themeKey = stringPreferencesKey("theme_id")
+    private val languageKey = stringPreferencesKey("language")
+    private val onboardingDoneKey = androidx.datastore.preferences.core.booleanPreferencesKey("onboarding_done")
+    private val daemonEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("daemon_enabled")
+    private val recordModeKey = stringPreferencesKey("record_mode")
+    private val textScaleKey = androidx.datastore.preferences.core.floatPreferencesKey("text_scale")
+    private val notifDmKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_dm")
+    private val notifGroupKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_group")
+    private val notifChannelKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_channel")
+    private val notifShowTextKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_show_text")
+    private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
+    private val stickerRecentsKey = stringPreferencesKey("sticker_recents")
+    private val stickerFavoritesKey = stringPreferencesKey("sticker_favorites")
+
+    val servers: Flow<List<ServerConfig>> = ds.data.map { prefs ->
+        val raw = prefs[serversKey] ?: return@map emptyList()
+        runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrDefault(emptyList())
+    }
+    val currentServerId: Flow<String?> = ds.data.map { it[currentServerKey] }
+    val themeId: Flow<String> = ds.data.map { it[themeKey] ?: "dynamic" }
+    /** "system", "ru" or "en". */
+    val language: Flow<String> = ds.data.map { it[languageKey] ?: "system" }
+    val onboardingDone: Flow<Boolean> = ds.data.map { it[onboardingDoneKey] ?: false }
+    /** Keep the background SSE daemon running (default on). */
+    val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
+
+    suspend fun serversOnce(): List<ServerConfig> = servers.first()
+    suspend fun currentServerOnce(): ServerConfig? {
+        val list = serversOnce()
+        val id = currentServerId.first() ?: return list.firstOrNull()
+        return list.firstOrNull { it.id == id } ?: list.firstOrNull()
+    }
+
+    suspend fun saveServers(list: List<ServerConfig>) {
+        ds.edit { it[serversKey] = json.encodeToString(list) }
+    }
+
+    suspend fun upsertServer(server: ServerConfig) {
+        val list = serversOnce().toMutableList()
+        val idx = list.indexOfFirst { it.id == server.id }
+        if (idx >= 0) list[idx] = server else list += server
+        saveServers(list)
+        if (currentServerId.first() == null) setCurrentServer(server.id)
+    }
+
+    suspend fun deleteServer(id: String) {
+        val list = serversOnce().filter { it.id != id }
+        saveServers(list)
+        if (currentServerId.first() == id) {
+            ds.edit { it[currentServerKey] = list.firstOrNull()?.id ?: "" }
+            if (list.isEmpty()) ds.edit { it.remove(currentServerKey) }
+        }
+    }
+
+    suspend fun setCurrentServer(id: String) {
+        ds.edit { it[currentServerKey] = id }
+    }
+
+    suspend fun setThemeId(id: String) = ds.edit { it[themeKey] = id }
+    suspend fun setLanguage(lang: String) = ds.edit { it[languageKey] = lang }
+    suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
+    suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
+
+    /** "voice" or "video" — remembered record button mode (spec section 11). */
+    val recordMode: Flow<String> = ds.data.map { it[recordModeKey] ?: "voice" }
+    suspend fun setRecordMode(mode: String) = ds.edit { it[recordModeKey] = mode }
+
+    val textScale: Flow<Float> = ds.data.map { it[textScaleKey] ?: 1.0f }
+    suspend fun setTextScale(scale: Float) = ds.edit { it[textScaleKey] = scale.coerceIn(0.85f, 1.3f) }
+
+    val notifDm: Flow<Boolean> = ds.data.map { it[notifDmKey] ?: true }
+    val notifGroup: Flow<Boolean> = ds.data.map { it[notifGroupKey] ?: true }
+    val notifChannel: Flow<Boolean> = ds.data.map { it[notifChannelKey] ?: true }
+    val notifShowText: Flow<Boolean> = ds.data.map { it[notifShowTextKey] ?: true }
+    suspend fun setNotifDm(v: Boolean) = ds.edit { it[notifDmKey] = v }
+    suspend fun setNotifGroup(v: Boolean) = ds.edit { it[notifGroupKey] = v }
+    suspend fun setNotifChannel(v: Boolean) = ds.edit { it[notifChannelKey] = v }
+    suspend fun setNotifShowText(v: Boolean) = ds.edit { it[notifShowTextKey] = v }
+
+    private fun splitIds(raw: String?): List<String> =
+        raw?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
+
+    val emojiRecents: Flow<List<String>> = ds.data.map { splitIds(it[emojiRecentsKey]) }
+    suspend fun pushEmojiRecent(emoji: String) {
+        val current = emojiRecents.first()
+        val updated = (listOf(emoji) + current.filter { it != emoji }).take(24)
+        ds.edit { it[emojiRecentsKey] = updated.joinToString("|") }
+    }
+
+    /** Sticker recents/favorites as "packId:stickerId" pairs joined by '|'. */
+    val stickerRecents: Flow<List<String>> = ds.data.map { splitIds(it[stickerRecentsKey]) }
+    val stickerFavorites: Flow<List<String>> = ds.data.map { splitIds(it[stickerFavoritesKey]) }
+    suspend fun pushStickerRecent(pair: String) {
+        val current = stickerRecents.first()
+        val updated = (listOf(pair) + current.filter { it != pair }).take(24)
+        ds.edit { it[stickerRecentsKey] = updated.joinToString("|") }
+    }
+    suspend fun toggleStickerFavorite(pair: String) {
+        val current = stickerFavorites.first()
+        val updated = if (pair in current) current - pair else listOf(pair) + current
+        ds.edit { it[stickerFavoritesKey] = updated.joinToString("|") }
+    }
+}
+
+/**
+ * Secrets per server (access token, refresh cookie, cached user JSON),
+ * encrypted with the Android Keystore before touching SharedPreferences.
+ */
+class SessionStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("spiritus_secure", Context.MODE_PRIVATE)
+
+    private fun key(serverId: String, what: String) = "s_${serverId}_$what"
+
+    @Synchronized
+    fun accessToken(serverId: String): String? =
+        prefs.getString(key(serverId, "access"), null)?.let { KeystoreCrypto.decrypt(it) }
+
+    @Synchronized
+    fun saveAccessToken(serverId: String, token: String?) {
+        val k = key(serverId, "access")
+        if (token.isNullOrBlank()) prefs.edit().remove(k).apply()
+        else prefs.edit().putString(k, KeystoreCrypto.encrypt(token)).apply()
+    }
+
+    /** Serialized OkHttp cookies for this server (the httpOnly refresh cookie). */
+    @Synchronized
+    fun cookies(serverId: String): String? =
+        prefs.getString(key(serverId, "cookies"), null)?.let { KeystoreCrypto.decrypt(it) }
+
+    @Synchronized
+    fun saveCookies(serverId: String, serialized: String?) {
+        val k = key(serverId, "cookies")
+        if (serialized.isNullOrBlank()) prefs.edit().remove(k).apply()
+        else prefs.edit().putString(k, KeystoreCrypto.encrypt(serialized)).apply()
+    }
+
+    @Synchronized
+    fun cachedUser(serverId: String): String? =
+        prefs.getString(key(serverId, "user"), null)?.let { KeystoreCrypto.decrypt(it) }
+
+    @Synchronized
+    fun saveCachedUser(serverId: String, json: String?) {
+        val k = key(serverId, "user")
+        if (json.isNullOrBlank()) prefs.edit().remove(k).apply()
+        else prefs.edit().putString(k, KeystoreCrypto.encrypt(json)).apply()
+    }
+
+    @Synchronized
+    fun clear(serverId: String) {
+        prefs.edit()
+            .remove(key(serverId, "access"))
+            .remove(key(serverId, "cookies"))
+            .remove(key(serverId, "user"))
+            .apply()
+    }
+
+    fun hasSession(serverId: String): Boolean = !accessToken(serverId).isNullOrBlank()
+
+    // --- SECRET (E2EE) key material, encrypted like the tokens above ---
+    @Synchronized
+    fun secretIdentityPriv(serverId: String): String? =
+        prefs.getString(key(serverId, "secret_priv"), null)?.let { KeystoreCrypto.decrypt(it) }
+
+    @Synchronized
+    fun saveSecretIdentityPriv(serverId: String, b64: String?) {
+        val k = key(serverId, "secret_priv")
+        if (b64.isNullOrBlank()) prefs.edit().remove(k).apply()
+        else prefs.edit().putString(k, KeystoreCrypto.encrypt(b64)).apply()
+    }
+
+    @Synchronized
+    fun secretPeerPub(serverId: String, chatId: String): String? =
+        prefs.getString(key(serverId, "secret_peer_$chatId"), null)?.let { KeystoreCrypto.decrypt(it) }
+
+    @Synchronized
+    fun saveSecretPeerPub(serverId: String, chatId: String, b64: String) {
+        prefs.edit().putString(key(serverId, "secret_peer_$chatId"), KeystoreCrypto.encrypt(b64)).apply()
+    }
+
+    @Synchronized
+    fun secretHelloSent(serverId: String, chatId: String): Boolean =
+        prefs.getBoolean(key(serverId, "secret_hello_$chatId"), false)
+
+    @Synchronized
+    fun markSecretHelloSent(serverId: String, chatId: String) {
+        prefs.edit().putBoolean(key(serverId, "secret_hello_$chatId"), true).apply()
+    }
+}

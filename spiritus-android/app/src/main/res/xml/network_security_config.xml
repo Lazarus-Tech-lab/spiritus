@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom user servers may be plain HTTP (dev) or use certificates the system
+     does not trust (self-signed). The app validates certificates itself and only
+     warns the user (see CertMonitor), so cleartext is allowed here and TLS
+     problems are surfaced in the UI instead of hard-failing. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

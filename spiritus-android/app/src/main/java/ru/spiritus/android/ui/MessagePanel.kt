@@ -1,0 +1,467 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+package ru.spiritus.android.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.spiritus.android.R
+import ru.spiritus.android.data.StickerPackResponse
+import ru.spiritus.android.data.StickerResponse
+import ru.spiritus.android.ui.components.EmojiCategories
+import ru.spiritus.android.ui.components.EmptyPlaceholder
+import ru.spiritus.android.ui.components.apiErrorText
+import java.io.File
+
+/** Keyword hints for emoji search (common smileys, RU+EN keywords). */
+private val EmojiKeywords: Map<String, String> = mapOf(
+    "😀" to "smile happy grin лицо улыбка",
+    "😂" to "joy laugh tears смех слезы",
+    "🤣" to "rofl laugh смех",
+    "😍" to "love heart eyes любовь",
+    "😘" to "kiss love поцелуй любовь",
+    "🥰" to "love hearts любовь сердечки",
+    "😎" to "cool sunglasses очки круто",
+    "🤔" to "think thinking думает",
+    "😢" to "cry sad слезы грустно",
+    "😭" to "cry loud sobbing плач",
+    "😡" to "angry mad злость",
+    "👍" to "thumb up like лайк хорошо",
+    "👎" to "thumb down dislike",
+    "👏" to "clap applause аплодисменты",
+    "🙏" to "pray thanks please спасибо пожалуйста",
+    "🔥" to "fire hot огонь",
+    "❤️" to "heart love сердце любовь",
+    "💔" to "broken heart сердце разбито",
+    "🎉" to "party celebration праздник",
+    "🎂" to "birthday cake торт день рождения",
+    "⚽" to "football soccer футбол",
+    "🐶" to "dog собака щенок",
+    "🐱" to "cat кот кошка",
+    "🍕" to "pizza пицца",
+    "🍔" to "burger бургер",
+    "☕" to "coffee tea кофе чай",
+    "🍺" to "beer пиво",
+    "🌹" to "rose flower роза цветок",
+    "☀️" to "sunny sun солнце",
+    "🌙" to "moon night луна ночь",
+    "⭐" to "star звезда",
+    "💯" to "hundred 100 сто",
+    "✅" to "check ok галочка ок",
+    "❌" to "cross no крест нет",
+    "❓" to "question знак вопрос",
+    "❗" to "exclamation восклицание",
+    "💡" to "idea bulb идея лампочка",
+    "🎁" to "gift present подарок",
+    "🚀" to "rocket space ракета",
+    "😴" to "sleep tired сон спать",
+    "🤢" to "sick nausea тошнит",
+    "🥳" to "party birthday праздник",
+    "🤝" to "handshake deal рукопожатие",
+    "👀" to "eyes look взгляд глаза",
+    "👋" to "wave hello привет пока"
+)
+
+/**
+ * Integrated emoji/sticker panel (spec section 10) shown instead of the
+ * system keyboard: tabs Emoji/Stickers, search, recents, pack strip,
+ * long-press preview. The panel has a fixed height similar to a keyboard.
+ */
+@Composable
+fun MessagePanel(
+    vm: MainViewModel,
+    onEmojiPick: (String) -> Unit,
+    onStickerPick: (packId: String, stickerId: String) -> Unit,
+    onOpenStickerPack: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf("emoji") }
+    var search by remember { mutableStateOf("") }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(340.dp)
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = tab == "emoji",
+                onClick = { tab = "emoji" },
+                label = { Text(stringResource(R.string.emoji_smileys)) }
+            )
+            FilterChip(
+                selected = tab == "stickers",
+                onClick = { tab = "stickers" },
+                label = { Text(stringResource(R.string.stickers_title)) }
+            )
+        }
+        OutlinedTextField(
+            value = search, onValueChange = { search = it },
+            placeholder = {
+                Text(
+                    stringResource(
+                        if (tab == "emoji") R.string.global_search_hint else R.string.stickers_search_hint
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            singleLine = true
+        )
+
+        if (tab == "emoji") {
+            EmojiPanelTab(vm = vm, search = search, onEmojiPick = onEmojiPick)
+        } else {
+            StickerPanelTab(
+                vm = vm, search = search,
+                onStickerPick = { packId, stickerId ->
+                    scope.launch { vm.settings.pushStickerRecent("$packId:$stickerId") }
+                    onStickerPick(packId, stickerId)
+                },
+                onOpenStickerPack = onOpenStickerPack
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmojiPanelTab(vm: MainViewModel, search: String, onEmojiPick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val recents by vm.settings.emojiRecents.collectAsState(initial = emptyList())
+    var categoryIndex by remember { mutableStateOf(0) }
+
+    val q = search.trim().lowercase()
+    val emojis = remember(categoryIndex, q) {
+        val all = EmojiCategories[categoryIndex].second
+        if (q.isEmpty()) all else all.filter { e ->
+            e.contains(q) || (EmojiKeywords[e]?.contains(q) == true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (recents.isNotEmpty() && q.isEmpty()) {
+            Text(
+                "🕑",
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                style = MaterialTheme.typography.labelLarge
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(recents) { emoji ->
+                    Box(
+                        Modifier.clickable {
+                            scope.launch { vm.settings.pushEmojiRecent(emoji) }
+                            onEmojiPick(emoji)
+                        }.padding(8.dp)
+                    ) { Text(emoji, fontSize = 24.sp) }
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(EmojiCategories.indices.toList()) { index ->
+                FilterChip(
+                    selected = categoryIndex == index && q.isEmpty(),
+                    onClick = { categoryIndex = index },
+                    label = { Text(stringResource(EmojiCategories[index].first)) }
+                )
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(8),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(8.dp)
+        ) {
+            items(emojis) { emoji ->
+                Box(
+                    Modifier.clickable {
+                        scope.launch { vm.settings.pushEmojiRecent(emoji) }
+                        onEmojiPick(emoji)
+                    }.padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(emoji, fontSize = 26.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StickerPanelTab(
+    vm: MainViewModel,
+    search: String,
+    onStickerPick: (String, String) -> Unit,
+    onOpenStickerPack: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var packs by remember { mutableStateOf<List<StickerPackResponse>>(emptyList()) }
+    var details by remember { mutableStateOf<Map<String, List<StickerResponse>>>(emptyMap()) }
+    var selectedPackId by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var previewSticker by remember { mutableStateOf<Pair<String, StickerResponse>?>(null) }
+    val recents by vm.settings.stickerRecents.collectAsState(initial = emptyList())
+    val favorites by vm.settings.stickerFavorites.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        try {
+            val mine = vm.api.myStickerPacks()
+            packs = mine
+            selectedPackId = mine.firstOrNull()?.id
+            val loaded = mutableMapOf<String, List<StickerResponse>>()
+            for (pack in mine) {
+                runCatching { vm.api.stickerPackDetail(pack.id) }
+                    .onSuccess { loaded[pack.id] = it.stickers.sortedBy { s -> s.sortOrder ?: 0 } }
+            }
+            details = loaded
+        } catch (e: Exception) {
+            errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+        }
+    }
+
+    val q = search.trim().lowercase()
+    val filteredPacks = if (q.isEmpty()) packs else packs.filter { p ->
+        p.title.contains(q, ignoreCase = true) ||
+            (details[p.id]?.any { (it.emoji ?: "").contains(q, ignoreCase = true) } == true)
+    }
+    val selectedStickers = selectedPackId?.let { details[it] ?: emptyList() } ?: emptyList()
+    val visibleStickers = if (q.isEmpty()) selectedStickers else selectedStickers.filter { s ->
+        (s.emoji ?: "").contains(q, ignoreCase = true) ||
+            filteredPacks.any { it.id == selectedPackId }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        when {
+            loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            errorText != null -> Text(errorText!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+            packs.isEmpty() -> EmptyPlaceholder(stringResource(R.string.stickers_empty_mine), Modifier.fillMaxSize())
+            else -> {
+                if (recents.isNotEmpty() && q.isEmpty()) {
+                    Text(
+                        "🕑",
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(recents.take(12)) { pair ->
+                            val parts = pair.split(":")
+                            if (parts.size == 2) {
+                                val sid = parts[1]
+                                val packOfSticker = details[parts[0]]?.firstOrNull { it.id == sid }
+                                if (packOfSticker != null) {
+                                    StickerPreviewThumb(
+                                        vm = vm, packId = parts[0], sticker = packOfSticker,
+                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+                                            .clickable { onStickerPick(parts[0], sid) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(visibleStickers, key = { it.id }) { sticker ->
+                        Box(
+                            Modifier.aspectRatio(1f).combinedClickable(
+                                onClick = { selectedPackId?.let { onStickerPick(it, sticker.id) } },
+                                onLongClick = { selectedPackId?.let { previewSticker = it to sticker } }
+                            )
+                        ) {
+                            selectedPackId?.let { pid ->
+                                StickerPreviewThumb(
+                                    vm = vm, packId = pid, sticker = sticker,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                                )
+                            }
+                        }
+                    }
+                }
+                // Bottom pack strip (spec 10.2): tap selects the pack.
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(filteredPacks, key = { it.id }) { pack ->
+                        val preview = pack.previewStickerId?.let { pid ->
+                            StickerResponse(id = pid, packId = pack.id)
+                        }
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selectedPackId == pack.id) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .clickable { selectedPackId = pack.id },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (preview != null) {
+                                StickerPreviewThumb(
+                                    vm = vm, packId = pack.id, sticker = preview,
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                                )
+                            } else {
+                                Text(pack.title.take(1).uppercase(), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    previewSticker?.let { (packId, sticker) ->
+        StickerPreviewDialog(
+            vm = vm, packId = packId, sticker = sticker,
+            isFavorite = "$packId:${sticker.id}" in favorites,
+            onDismiss = { previewSticker = null },
+            onSend = {
+                previewSticker = null
+                onStickerPick(packId, sticker.id)
+            },
+            onToggleFavorite = {
+                scope.launch { vm.settings.toggleStickerFavorite("$packId:${sticker.id}") }
+                previewSticker = null
+            },
+            onOpenPack = {
+                previewSticker = null
+                onOpenStickerPack(packId)
+            }
+        )
+    }
+}
+
+@Composable
+private fun StickerPreviewDialog(
+    vm: MainViewModel,
+    packId: String,
+    sticker: StickerResponse,
+    isFavorite: Boolean,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenPack: () -> Unit
+) {
+    val context = LocalContext.current
+    val fileState by androidx.compose.runtime.produceState<File?>(null, sticker.id) {
+        val dir = File(context.cacheDir, "stickers").apply { mkdirs() }
+        val file = File(dir, "${sticker.id}.webm")
+        if (!file.exists()) {
+            runCatching { withContext(Dispatchers.IO) { vm.api.downloadStickerTo(packId, sticker.id, file) } }
+        }
+        value = if (file.exists()) file else null
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                Modifier.size(220.dp).clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                val file = fileState
+                if (file != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            android.widget.VideoView(ctx).apply {
+                                setVideoPath(file.absolutePath)
+                                setOnPreparedListener { it.start() }
+                                setOnCompletionListener { seekTo(0); start() }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+            }
+            Spacer(Modifier.size(16.dp))
+            Button(onClick = onSend, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.sticker_send_desc))
+            }
+            TextButton(onClick = onToggleFavorite, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (isFavorite) stringResource(R.string.stickers_uninstall)
+                    else "★ " + stringResource(R.string.stickers_title)
+                )
+            }
+            TextButton(onClick = onOpenPack, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.stickers_catalog))
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+    }
+}

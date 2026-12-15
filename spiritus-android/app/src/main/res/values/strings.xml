@@ -1,0 +1,387 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Spiritus</string>
+
+    <!-- Common -->
+    <string name="common_save">Save</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_close">Close</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_loading">Loading…</string>
+    <string name="common_error_generic">Something went wrong</string>
+    <string name="common_search">Search</string>
+    <string name="common_name">Name</string>
+    <string name="common_username">Username</string>
+    <string name="common_yes">Yes</string>
+    <string name="common_no">No</string>
+    <string name="common_back">Back</string>
+    <string name="common_remove">Remove</string>
+    <string name="common_add">Add</string>
+    <string name="common_done">Done</string>
+    <string name="common_send">Send</string>
+
+    <!-- Onboarding / permissions -->
+    <string name="onboarding_title">Welcome to Spiritus</string>
+    <string name="onboarding_subtitle">Spiritus has no push service (no Firebase), so the app keeps a background SSE connection to deliver messages and presence. Grant the permissions below so messages arrive even when the app is closed.</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_skip_all">Skip all</string>
+    <string name="onboarding_granted">Granted</string>
+    <string name="onboarding_not_granted">Not granted</string>
+    <string name="onboarding_grant">Grant</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Show new message notifications from the background SSE connection.</string>
+    <string name="perm_microphone_title">Microphone</string>
+    <string name="perm_microphone_desc">Record voice messages.</string>
+    <string name="perm_media_title">Photos and files</string>
+    <string name="perm_media_desc">Pick photos, videos and documents to attach to messages.</string>
+    <string name="perm_battery_title">Battery optimisation</string>
+    <string name="perm_battery_desc">Exclude Spiritus from battery optimisation so Android does not kill the background connection.</string>
+    <string name="perm_battery_open">Open settings</string>
+    <string name="perm_open_app_settings_needed">Permission was denied permanently. Open app settings to grant it manually.</string>
+
+    <!-- Server picker -->
+    <string name="server_title">Select server</string>
+    <string name="server_subtitle">Enter the address of your Spiritus server. You can switch servers later in Settings.</string>
+    <string name="server_api_url">API server URL</string>
+    <string name="server_api_url_hint">https://example.org or http://192.168.1.10:8080</string>
+    <string name="server_sse_same">Events (SSE) on the same server</string>
+    <string name="server_sse_url">Events (SSE) server URL</string>
+    <string name="server_sse_url_hint">http://192.168.1.10:8081</string>
+    <string name="server_emulator_preset">Local emulator (10.0.2.2)</string>
+    <string name="server_connect">Connect</string>
+    <string name="server_saved">Saved servers</string>
+    <string name="server_invalid_url">Invalid URL. Use http:// or https:// with a host.</string>
+    <string name="server_unreachable">Server unreachable. Check the address and network connection.</string>
+    <string name="server_current">Current server</string>
+    <string name="server_switch">Switch</string>
+    <string name="server_delete_confirm">Delete this server? Its saved session on this device will also be removed.</string>
+    <string name="server_add_title">Add server</string>
+    <string name="server_edit_title">Edit server</string>
+
+    <!-- Certificate -->
+    <string name="cert_banner_title">Certificate problem</string>
+    <string name="cert_banner_text">The server certificate could not be fully verified. The connection continues, but it may not be secure.</string>
+    <string name="cert_details">Details</string>
+    <string name="cert_http_banner_text">This server uses an unencrypted HTTP connection. Traffic can be read by third parties.</string>
+    <string name="cert_valid">Certificate is valid</string>
+    <string name="cert_problem_self_signed">Self-signed certificate</string>
+    <string name="cert_problem_untrusted">Certificate chain is not trusted</string>
+    <string name="cert_problem_expired">Certificate has expired</string>
+    <string name="cert_problem_not_yet_valid">Certificate is not yet valid</string>
+    <string name="cert_problem_hostname">Certificate does not match the server hostname</string>
+    <string name="cert_problem_other">Certificate verification failed</string>
+    <string name="cert_subject">Subject</string>
+    <string name="cert_issuer">Issuer</string>
+    <string name="cert_valid_from">Valid from</string>
+    <string name="cert_valid_until">Valid until</string>
+    <string name="cert_fingerprint">SHA-256 fingerprint</string>
+    <string name="cert_recheck">Check again</string>
+    <string name="cert_not_checked">Certificate was not checked yet</string>
+    <string name="cert_server">Server</string>
+
+    <!-- Auth -->
+    <string name="auth_login_title">Sign in</string>
+    <string name="auth_register_title">Create account</string>
+    <string name="auth_display_name">Display name</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_login_btn">Sign in</string>
+    <string name="auth_register_btn">Create account</string>
+    <string name="auth_to_register">No account yet? Create one</string>
+    <string name="auth_to_login">Already have an account? Sign in</string>
+    <string name="auth_device_name">Device name (optional)</string>
+    <string name="auth_session_expired">Session expired. Please sign in again.</string>
+    <string name="auth_wrong_credentials">Invalid username or password</string>
+
+    <!-- Navigation -->
+    <string name="nav_chats">Chats</string>
+    <string name="nav_contacts">Contacts</string>
+    <string name="nav_new_chat">New chat</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Chats -->
+    <string name="chats_title">Chats</string>
+    <string name="chats_empty">No chats yet. Start a conversation from Contacts.</string>
+    <string name="chats_filter_hint">Filter chats…</string>
+    <string name="chats_all">All</string>
+    <string name="chats_no_folder">No folder</string>
+    <string name="chat_saved_messages">Saved messages</string>
+    <string name="chat_unread_messages">%1$s unread messages</string>
+    <string name="chat_you">You</string>
+    <string name="chat_edited">edited</string>
+    <string name="chat_deleted_message">Message deleted</string>
+    <string name="chat_forwarded_from">Forwarded from @%1$s</string>
+    <string name="chat_attachment">Attachment</string>
+    <string name="chat_message_hint">Message…</string>
+    <string name="chat_attach">Attach file</string>
+    <string name="chat_record_voice">Record voice message</string>
+    <string name="chat_stop_voice">Stop recording</string>
+    <string name="chat_cancel_voice">Discard recording</string>
+    <string name="chat_send_voice">Send voice message</string>
+    <string name="chat_comments">Comments</string>
+    <string name="chat_add_comment">Add a comment…</string>
+    <string name="chat_no_comments">No comments yet</string>
+    <string name="chat_group_members">%1$d members</string>
+    <string name="chat_channel_subscribers">channel</string>
+    <string name="chat_readonly_channel">Only channel authors can post here</string>
+    <string name="chat_comments_disabled">Comments are disabled</string>
+    <string name="chat_search_hint">Search in chat…</string>
+    <string name="chat_no_results">Nothing found</string>
+    <string name="chat_info">Chat info</string>
+    <string name="chat_participants">Participants</string>
+    <string name="chat_add_participant">Add participant</string>
+    <string name="chat_remove_participant">Remove participant</string>
+    <string name="chat_change_role">Change role</string>
+    <string name="chat_allow_comments">Allow comments</string>
+    <string name="chat_allow_comments_desc">Subscribers can comment on channel posts</string>
+    <string name="chat_assign_folder">Move to folder</string>
+    <string name="chat_remove_from_folder">Remove from folder</string>
+    <string name="chat_filter_all">All</string>
+    <string name="chat_filter_media">Media</string>
+    <string name="chat_filter_links">Links</string>
+    <string name="chat_filter_documents">Documents</string>
+    <string name="chat_forward">Forward</string>
+    <string name="chat_forward_to">Forward to…</string>
+    <string name="chat_forwarded">Message forwarded</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_edit_hint">Edit message…</string>
+    <string name="chat_delete_confirm">Delete this message?</string>
+    <string name="chat_open_file">Open</string>
+    <string name="chat_download">Download</string>
+    <string name="chat_uploading">Uploading…</string>
+    <string name="chat_new_messages">New messages</string>
+
+    <!-- Roles -->
+    <string name="role_owner">Owner</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_poster">Author</string>
+    <string name="role_subscriber">Subscriber</string>
+    <string name="role_member">Member</string>
+
+    <!-- Presence -->
+    <string name="presence_online">online</string>
+    <string name="presence_offline">offline</string>
+    <string name="presence_last_seen">Last seen %1$s</string>
+    <string name="presence_contact_online">online now</string>
+
+    <!-- Search / new chat -->
+    <string name="search_users_hint">Search by @nickname…</string>
+    <string name="search_users_empty">Start typing a nickname to search</string>
+    <string name="search_users_no_results">No users found</string>
+    <string name="new_chat_title">New chat</string>
+    <string name="new_chat_direct">Direct message</string>
+    <string name="new_chat_group">Create group</string>
+    <string name="new_chat_channel">Create channel</string>
+    <string name="new_group_title_hint">Group name</string>
+    <string name="new_channel_title_hint">Channel name</string>
+    <string name="create_chat_btn">Create</string>
+    <string name="chat_pick_participants">Pick participants</string>
+    <string name="chat_no_participants_selected">Select at least one participant</string>
+    <string name="chat_write_message_to">Message @%1$s</string>
+
+    <!-- Profile -->
+    <string name="profile_title">My profile</string>
+    <string name="profile_display_name">Display name</string>
+    <string name="profile_status_text">Status text</string>
+    <string name="profile_status_hint">What\'s new? (up to 255 chars)</string>
+    <string name="profile_change_avatar">Change avatar</string>
+    <string name="profile_remove_avatar">Remove avatar</string>
+    <string name="profile_saved">Profile saved</string>
+    <string name="profile_user_title">Profile</string>
+    <string name="profile_start_chat">Write a message</string>
+    <string name="profile_logout">Log out</string>
+    <string name="profile_logout_all">Log out everywhere</string>
+    <string name="profile_logout_confirm">Log out of this device?</string>
+    <string name="profile_logout_all_confirm">Revoke all sessions, including this device?</string>
+    <string name="user_status_empty">No status</string>
+
+    <!-- Sessions -->
+    <string name="sessions_title">Active sessions</string>
+    <string name="sessions_empty">No active sessions</string>
+    <string name="sessions_current">This device</string>
+    <string name="sessions_revoke">End session</string>
+    <string name="sessions_last_activity">Last activity %1$s</string>
+    <string name="sessions_expires">Expires %1$s</string>
+    <string name="sessions_unknown_device">Unknown device</string>
+
+    <!-- Folders -->
+    <string name="folders_title">Chat folders</string>
+    <string name="folders_empty">No folders yet. Folders help organise chats (max 10).</string>
+    <string name="folders_new">New folder</string>
+    <string name="folders_title_hint">Folder name</string>
+    <string name="folders_color">Color</string>
+    <string name="folders_chats_count">%1$d chats</string>
+    <string name="folders_delete_confirm">Delete folder? Chats stay, just lose this folder.</string>
+
+    <!-- Admin -->
+    <string name="admin_title">Platform settings</string>
+    <string name="admin_max_upload">Max upload size (MB)</string>
+    <string name="admin_max_upload_hint">1–100 MB, applies to new uploads</string>
+    <string name="admin_save">Save settings</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_server_current">Current: %1$s</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_theme">Appearance</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_notifications_daemon">Background connection</string>
+    <string name="settings_notifications_daemon_desc">Keep the SSE connection alive in the background to receive messages and presence. Uses a persistent notification.</string>
+    <string name="settings_folders">Chat folders</string>
+    <string name="settings_sessions">Active sessions</string>
+    <string name="settings_admin">Platform settings</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Spiritus %1$s</string>
+    <string name="settings_cert">Certificate</string>
+    <string name="language_system">System</string>
+    <string name="language_ru">Русский</string>
+    <string name="language_en">English</string>
+
+    <!-- Themes -->
+    <string name="theme_title">Appearance</string>
+    <string name="theme_dynamic">Material You (system colors)</string>
+    <string name="theme_dynamic_desc">Colors adapt to your wallpaper</string>
+    <string name="theme_material_light">Material Light</string>
+    <string name="theme_material_dark">Material Dark</string>
+    <string name="theme_follow_system">Follow system light/dark</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_preview_text">Aa</string>
+
+    <!-- Daemon notifications -->
+    <string name="daemon_channel_name">Messages</string>
+    <string name="daemon_channel_desc">New message notifications</string>
+    <string name="daemon_service_channel_name">Background connection</string>
+    <string name="daemon_title">Spiritus background connection</string>
+    <string name="daemon_text_connected">Connected · receiving messages</string>
+    <string name="daemon_text_connecting">Connecting…</string>
+    <string name="daemon_text_disconnected">Disconnected · reconnecting</string>
+    <string name="notif_new_message">New message</string>
+    <string name="notif_tap_to_open">Tap to open</string>
+    <string name="chat_created_at">Created</string>
+    <string name="cert_dismiss">Got it</string>
+    <string name="chat_video_message">Video message</string>
+    <string name="video_record_stop">Stop</string>
+    <string name="video_send">Send</string>
+    <string name="video_discard">Discard</string>
+    <string name="video_switch_camera">Switch camera</string>
+    <string name="video_max_hint">Up to 3:00</string>
+    <string name="common_server_error">Server error. Please try again later.</string>
+    <string name="emoji_picker">Emoji</string>
+    <string name="emoji_smileys">Smileys</string>
+    <string name="emoji_people">People</string>
+    <string name="emoji_hearts">Hearts &amp; symbols</string>
+    <string name="emoji_objects">Animals &amp; objects</string>
+    <string name="stickers_title">Stickers</string>
+    <string name="stickers_my">My sticker packs</string>
+    <string name="stickers_catalog">Catalog</string>
+    <string name="stickers_create">New sticker pack</string>
+    <string name="stickers_search_hint">Search sticker packs…</string>
+    <string name="stickers_pack_name">Pack name</string>
+    <string name="stickers_pack_desc">Description (optional)</string>
+    <string name="stickers_public">Public pack</string>
+    <string name="stickers_install">Install</string>
+    <string name="stickers_uninstall">Remove from profile</string>
+    <string name="stickers_installed">Installed</string>
+    <string name="stickers_add">Add sticker (PNG)</string>
+    <string name="stickers_empty_mine">No sticker packs yet. Create one or install from the catalog.</string>
+    <string name="stickers_no_stickers">No stickers in this pack yet</string>
+    <string name="stickers_count">Stickers: %1$d</string>
+    <string name="stickers_delete_pack_confirm">Delete this sticker pack? Sent stickers stay as snapshots.</string>
+    <string name="stickers_delete_sticker_confirm">Remove this sticker from the pack?</string>
+    <string name="stickers_edit">Edit pack</string>
+    <string name="stickers_owner">Your pack</string>
+    <string name="secret_chat_title">Secret chat</string>
+    <string name="secret_start">Secret chat</string>
+    <string name="secret_wait_peer">Waiting for the other person to open the secret chat…</string>
+    <string name="secret_placeholder">Secret message</string>
+    <string name="secret_undecryptable">🔒 Encrypted message</string>
+    <string name="secret_hint_expires">End-to-end encrypted · server keeps ciphertext for 24 hours</string>
+    <string name="read_receipts_title">Read receipts</string>
+    <string name="read_by_section">Read</string>
+    <string name="read_not_section">Not read yet</string>
+    <string name="sticker_send_desc">Send sticker</string>
+    <string name="settings_stickers">Stickers</string>
+    <string name="welcome_tagline">Fast. Secure.</string>
+    <string name="welcome_start">Start chatting</string>
+    <string name="drawer_my_profile">My profile</string>
+    <string name="drawer_new_group">New group</string>
+    <string name="drawer_new_channel">New channel</string>
+    <string name="drawer_contacts">Contacts</string>
+    <string name="drawer_saved">Saved messages</string>
+    <string name="drawer_invite">Invite friends</string>
+    <string name="drawer_night_mode">Night mode</string>
+    <string name="drawer_version">Version %1$s</string>
+    <string name="global_search_title">Search</string>
+    <string name="global_search_hint">Search…</string>
+    <string name="search_chats_section">Chats and contacts</string>
+    <string name="search_contacts_section">Contacts</string>
+    <string name="search_no_results_global">Nothing found</string>
+    <string name="filter_all_chats">All</string>
+    <string name="filter_dm">Personal</string>
+    <string name="filter_groups">Groups</string>
+    <string name="filter_channels">Channels</string>
+    <string name="action_mark_read">Mark as read</string>
+    <string name="action_to_folder">Move to folder…</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_text_size">Text size</string>
+    <string name="appearance_theme_light">Light</string>
+    <string name="appearance_theme_dark">Dark</string>
+    <string name="appearance_theme_auto">Automatic (system)</string>
+    <string name="notif_settings_title">Notifications and sounds</string>
+    <string name="notif_dm">Personal chats</string>
+    <string name="notif_group">Groups</string>
+    <string name="notif_channel">Channels</string>
+    <string name="notif_show_text">Show message text in notifications</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_data">Data and storage</string>
+    <string name="data_title">Data and storage</string>
+    <string name="data_cache_size">Cache size</string>
+    <string name="data_clear_cache">Clear cache</string>
+    <string name="data_cache_cleared">Cache cleared</string>
+    <string name="data_storage_note">Media cache on this device</string>
+    <string name="about_title">About Spiritus</string>
+    <string name="about_text">Spiritus messenger %1$s\nServer: %2$s</string>
+    <string name="sessions_revoke_others">End other sessions</string>
+    <string name="settings_devices">Devices</string>
+    <string name="invite_text">Join me in Spiritus!</string>
+    <string name="greet_text">Hello!</string>
+    <string name="record_hold_voice_hint">Hold to record a voice message</string>
+    <string name="record_hold_video_hint">Hold to record a video message</string>
+    <string name="record_swipe_cancel">Swipe left to cancel</string>
+    <string name="record_swipe_lock">Swipe up to lock</string>
+    <string name="record_delete_confirm">Delete this recording?</string>
+    <string name="record_too_short">Recording too short</string>
+    <string name="chat_offline">No connection…</string>
+    <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_greet_button">Say hello</string>
+    <string name="failed_not_sent">Not sent</string>
+    <string name="voice_unplayed">Not listened yet</string>
+    <string name="perm_camera_needed">Camera and microphone permission needed</string>
+    <string name="video_reshoot">Reshoot</string>
+    <string name="media_voice_tab">Voice</string>
+    <string name="profile_media_empty">Nothing here yet</string>
+    <string name="profile_edit_title">Edit profile</string>
+    <string name="profile_change_photo">Change photo</string>
+    <string name="profile_take_photo">Take photo</string>
+    <string name="profile_choose_gallery">Choose from gallery</string>
+    <string name="profile_delete_photo">Delete photo</string>
+    <string name="profile_rotate">Rotate</string>
+    <string name="profile_reset">Reset</string>
+    <string name="profile_share_qr">QR code</string>
+    <string name="profile_copy_link">Copy link</string>
+    <string name="profile_save_image">Save image</string>
+    <string name="profile_switch_account">Switch account</string>
+    <string name="profile_username_caption">Username</string>
+    <string name="profile_about_caption">About</string>
+    <string name="profile_name_field">Name</string>
+    <string name="profile_sessions_row">My sessions</string>
+    <string name="profile_info_title">Information</string>
+    <string name="profile_chat_short">Chat</string>
+    <string name="profile_account_section">Account</string>
+    <string name="profile_qr_saved">Image saved</string>
+</resources>
