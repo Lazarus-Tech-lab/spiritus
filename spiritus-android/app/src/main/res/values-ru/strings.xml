@@ -7,6 +7,11 @@
     <string name="common_cancel">Отмена</string>
     <string name="common_delete">Удалить</string>
     <string name="common_edit">Изменить</string>
+    <string name="update_title">Доступно обновление %1$s</string>
+    <string name="update_text">Готова новая версия Spiritus. Она скачается и установится поверх текущей, данные сохранятся.</string>
+    <string name="update_install">Обновить</string>
+    <string name="update_later">Позже</string>
+    <string name="update_failed">Не удалось скачать: %1$s</string>
     <string name="common_close">Закрыть</string>
     <string name="common_retry">Повторить</string>
     <string name="common_loading">Загрузка…</string>

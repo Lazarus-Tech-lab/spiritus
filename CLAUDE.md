@@ -9,7 +9,7 @@
 1. **`spiritus.llmflow` — модель архитектуры, по которой работала локальная LLM.** Любая работа должна с ним сверяться, а **любое изменение кода отражается в нём**: описания методов/notes узлов (`diagrams[0].nodes`), таблицы (`db_schema_diagram`), сущности, композиты (`saved_services`), плюс запись в `changelog`. У изменённых узлов `template_version += 1`, у композитов `version += 1`; те же версии — в `sync.manifest.json` (`intent.elements.<id>.expected_version`), там же `project_info.spec_version += 1` на каждое изменение спеки.
    - Файл — JSON с CRLF и `indent=2`, `ensure_ascii=False`. Править скриптом на Python (load → изменить → `json.dumps(..., ensure_ascii=False, indent=2) + '\n'` → заменить `\n` на `\r\n`), тогда diff минимальный. Пример — скрипт в журнале за 2026-12-15.
 2. **Меняется бэкенд → поднимается версия** в `pom.xml` (родитель + `<parent>` в трёх модулях; semver: новая миграция/поведение — minor, фикс — patch). Android — `versionCode`/`versionName` в `spiritus-android/app/build.gradle.kts`. Dockerfile'ы берут `target/<module>-*.jar`, версию в них менять не нужно. Postman-коллекция тоже несёт версию.
-3. **Работаем в отдельных ветках**, в `main` напрямую не коммитим; мёрж и конфликты решаются отдельно.
+3. **Работаем в отдельных ветках**, в основную ветку (**`master`**, не `main`) напрямую не коммитим; мёрж и конфликты решаются отдельно. Всё, что попадает в `master`, автоматически уезжает на сервер и в приложения — см. [docs/DEPLOY.md](docs/DEPLOY.md).
 4. **Сервер использует самоподписанный сертификат**, ключи только у владельца. На Android это решено TOFU-пиннингом (`CertMonitor`), не «доверять всему».
 
 ## Контекст
@@ -79,7 +79,12 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "E:/spiritus:/src" -v spiritus-m2:/root/.m
   bash -c "apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null && mvn -q -B test"
 ```
 
-CI: `.github/workflows/build.yml` — на каждый push в любую ветку и PR: `mvn verify` (Java 21), Android `testDebugUnitTest assembleDebug` (артефакт APK), web `npm run build`, сборка Docker-образов без публикации.
+CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
+- `.github/workflows/build.yml` — каждый push в любую ветку и PR: `mvn verify` (Java 21, с ffmpeg), Android `testDebugUnitTest assembleDebug` (артефакт APK), web `npm run build`, сборка Docker-образов без публикации.
+- `.github/workflows/release.yml` — после зелёного build на `master`/`main`: образы в `ghcr.io/<owner>/spiritus-*` (`latest`, версия pom, `sha-…`), подписанный APK в Release `android-v<versionName>` (только если такого релиза ещё нет и заданы секреты `ANDROID_*`), опциональный deploy по SSH (`DEPLOY_*`).
+- Сервер: `docker-compose.prod.yml` (образы вместо build) + `scripts/server-update.sh` по systemd-таймеру (`scripts/systemd/`).
+- Android: `data/AppUpdater.kt` + `ui/AppUpdateDialog.kt` — проверка релизов GitHub раз в 6 ч; имя ассета `spiritus-<versionName>-<versionCode>.apk` — контракт между release.yml и приложением (тест `AppUpdaterNameTest`).
+- **Чтобы раздать новую версию приложения, обязательно поднимать `versionCode` и `versionName`** — иначе релиз не создастся.
 
 ## Правила работы
 
@@ -111,3 +116,4 @@ CI: `.github/workflows/build.yml` — на каждый push в любую ве�
 |---|---|
 | 2026-12-15 | Репозиторий склонирован в `E:\spiritus`. Ветка `docs/review-and-roadmap`: добавлены `docs/REVIEW.md`, `docs/ROADMAP.md`, этот файл. Код не менялся, сборка не запускалась. |
 | 2026-12-15 | Ветка `fix/review-stage-0-1` (от `docs/review-and-roadmap`), **backend и Android 1.1.0**: deep-link из уведомления, TOFU-пиннинг TLS + cleartext только в debug, пометка уведомлений прочитанными + ограниченный SSE-снапшот + ретенция + миграция V5, скрытие вложений удалённых сообщений, запрет правки SECRET, ffmpeg без зависаний, порты инфраструктуры на 127.0.0.1, обязательный `JWT_SECRET`, CI GitHub Actions. llmflow/manifest обновлены скриптом (changelog `changelog_v1_1_0`). |
+| 2026-12-15 | Там же, **Android 1.2.0**: доставка обновлений — `release.yml` (GHCR + GitHub Release + SSH-deploy), `docker-compose.prod.yml`, `scripts/server-update.sh` + systemd-таймер, самообновление приложения (`AppUpdater`), подпись release из секретов CI, `.gitattributes` (LF для `*.sh`), `docs/DEPLOY.md`. Бэкенд-код не менялся. llmflow: `changelog_android_1_2_0_delivery`. |

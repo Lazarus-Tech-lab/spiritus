@@ -13,24 +13,36 @@ android {
         applicationId = "ru.spiritus.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // GitHub-репозиторий, из релизов которого приложение проверяет обновления (owner/name).
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("SPIRITUS_UPDATE_REPO") ?: "Lazarus-Tech-lab/spiritus"}\"")
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
     signingConfigs {
-        // Local release signing with the debug keystore: lets release builds
-        // install over debug builds without wiping app data (same signature).
-        // Before publishing, replace with a real release keystore.
+        // Ключ подписи release берётся из переменных окружения (CI, секреты GitHub):
+        //   SPIRITUS_KEYSTORE_FILE, SPIRITUS_KEYSTORE_PASSWORD, SPIRITUS_KEY_ALIAS, SPIRITUS_KEY_PASSWORD.
+        // Без них (локальная сборка) — debug-keystore пользователя, как раньше: release ставится
+        // поверх debug без потери данных. Автообновление работает, только если CI подписывает
+        // тем же ключом, что и уже установленные у людей APK.
         create("release") {
-            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val ciKeystore = System.getenv("SPIRITUS_KEYSTORE_FILE")
+            if (!ciKeystore.isNullOrBlank()) {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("SPIRITUS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SPIRITUS_KEY_ALIAS")
+                keyPassword = System.getenv("SPIRITUS_KEY_PASSWORD")
+            } else {
+                storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
@@ -54,6 +66,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {

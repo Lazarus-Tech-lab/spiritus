@@ -96,6 +96,7 @@ fun AppRoot() {
     SpiritusTheme(themeId, textScale) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             AppContent(vm, activity)
+            AppUpdateDialog()
         }
     }
 }
