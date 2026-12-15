@@ -3,6 +3,7 @@ package ru.spiritus.android.ui
 // Диалоги экрана чата: меню сообщения, правка, подтверждение удаления, «кто прочитал».
 // Вынесено из ChatScreen (задача #3), поведение не менялось.
 
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +50,7 @@ internal fun MessageActionsDialog(
     onForward: () -> Unit,
     onReceipts: () -> Unit,
     onCopy: () -> Unit,
+    onReply: (() -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -56,6 +58,9 @@ internal fun MessageActionsDialog(
         title = { Text(formatFullDateTime(msg.createdAt, locale)) },
         text = {
             Column {
+                if (onReply != null && !msg.deleted) {
+                    DialogRow(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply), onReply)
+                }
                 if (isOwn && !msg.deleted && chatType != "SECRET") {
                     DialogRow(Icons.Filled.Edit, stringResource(R.string.common_edit), onEdit)
                 }

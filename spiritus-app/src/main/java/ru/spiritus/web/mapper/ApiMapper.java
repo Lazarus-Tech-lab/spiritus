@@ -80,7 +80,28 @@ public class ApiMapper {
                 sticker == null ? null : sticker.stickerId(),
                 sticker == null ? null : sticker.stickerPackId(),
                 stats.readByMe(), stats.readCount(), stats.isReadByAll(),
-                safeAttachments);
+                safeAttachments,
+                message.getReplyToMessageId(),
+                deleted ? null : toReplyPreview(message));
+    }
+
+    private MessageWebDtos.ReplyPreview toReplyPreview(Message message) {
+        return messageService.findReplyTarget(message).map(target -> {
+            boolean targetDeleted = target.isDeleted();
+            String kind = targetDeleted ? null : attachmentService.forMessage(target.getId()).stream()
+                    .map(a -> a.getKind() == null ? null : a.getKind().name())
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst().orElse(null);
+            String name;
+            try {
+                name = userService.getProfileView(target.getSenderId()).user().getDisplayName();
+            } catch (RuntimeException e) {
+                name = null;
+            }
+            return new MessageWebDtos.ReplyPreview(target.getId(), target.getSenderId(), name,
+                    targetDeleted ? null : target.getBody(), targetDeleted ? null : target.getNonce(),
+                    kind, targetDeleted);
+        }).orElse(null);
     }
 
     public MessageWebDtos.MessageResponse toLastMessageResponse(Message message) {
@@ -125,7 +146,10 @@ public class ApiMapper {
                 r.forwardedFromMessageId(), r.forwardedFromUserId(), r.forwardedFromNickname(),
                 r.createdAt(), r.editedAt(), r.deletedAt(), r.deleted(), r.commentCount(),
                 r.nonce(), r.expiresAt(), r.stickerId(), r.stickerPackId(),
-                r.readByMe(), r.readCount(), r.isReadByAll(), r.attachments());
+                r.readByMe(), r.readCount(), r.isReadByAll(), r.attachments(),
+                r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
+                        r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
+                        null, null, r.replyTo().kind(), r.replyTo().deleted()));
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {

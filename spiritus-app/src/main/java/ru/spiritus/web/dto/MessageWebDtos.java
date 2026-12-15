@@ -17,7 +17,21 @@ public final class MessageWebDtos {
             List<UUID> attachmentIds,
             UUID parentMessageId,
             UUID stickerId,
-            String nonce) {}
+            String nonce,
+            UUID replyToMessageId) {}
+
+    /**
+     * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),
+     * расшифровывает клиент. kind — вид первого вложения (PHOTO, VOICE, …) для подписи «Фото», «Голосовое».
+     */
+    public record ReplyPreview(
+            UUID id,
+            UUID senderId,
+            String senderDisplayName,
+            String body,
+            String nonce,
+            String kind,
+            boolean deleted) {}
 
     public record ForwardMessageRequest(@NotNull UUID sourceMessageId) {}
 
@@ -52,7 +66,9 @@ public final class MessageWebDtos {
             boolean readByMe,
             long readCount,
             boolean isReadByAll,
-            List<AttachmentWebDtos.AttachmentResponse> attachments) {}
+            List<AttachmentWebDtos.AttachmentResponse> attachments,
+            UUID replyToMessageId,
+            ReplyPreview replyTo) {}
 
     public record MessagePageResponse(List<MessageResponse> items, String nextCursor) {}
 

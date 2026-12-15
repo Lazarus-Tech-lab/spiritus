@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 9,
+      "spec_version": 10,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 9,
+        "expected_version": 10,
         "expected_files": []
       },
       "arch_nginx": {
@@ -43,7 +43,7 @@
       "arch_ctrl_message": {
         "element_id": "arch_ctrl_message",
         "kind": "controller",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_ctrl_attachment": {
@@ -91,7 +91,7 @@
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -127,7 +127,7 @@
       "arch_dom_message": {
         "element_id": "arch_dom_message",
         "kind": "domain",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_dom_attachment": {
@@ -157,7 +157,7 @@
       "arch_repo_message": {
         "element_id": "arch_repo_message",
         "kind": "repository",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_repo_attachment": {
@@ -295,13 +295,13 @@
       "dto_send_message_request": {
         "element_id": "dto_send_message_request",
         "kind": "component:dto",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "dto_message_response": {
         "element_id": "dto_message_response",
         "kind": "component:dto",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "dto_attachment_response": {
@@ -457,7 +457,7 @@
       "comp_message_exchange": {
         "element_id": "comp_message_exchange",
         "kind": "component:composite",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "comp_notifications_sse": {
@@ -493,7 +493,7 @@
       "entity_message": {
         "element_id": "entity_message",
         "kind": "entity",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "entity_attachment": {
@@ -565,7 +565,7 @@
       "table_messages": {
         "element_id": "table_messages",
         "kind": "db_table",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "table_attachments": {

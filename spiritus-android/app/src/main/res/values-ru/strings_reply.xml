@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ответ на сообщение (#8). -->
+<resources>
+    <string name="chat_reply">Ответить</string>
+    <string name="reply_to_name">Ответ: %1$s</string>
+    <string name="reply_you">Вы</string>
+    <string name="reply_cancel">Отменить ответ</string>
+    <string name="reply_deleted">Сообщение удалено</string>
+    <string name="reply_kind_photo">Фото</string>
+    <string name="reply_kind_video">Видео</string>
+    <string name="reply_kind_voice">Голосовое сообщение</string>
+    <string name="reply_kind_video_note">Видеосообщение</string>
+    <string name="reply_kind_audio">Аудио</string>
+    <string name="reply_kind_sticker">Стикер</string>
+    <string name="reply_kind_file">Файл</string>
+    <string name="reply_kind_message">Сообщение</string>
+</resources>

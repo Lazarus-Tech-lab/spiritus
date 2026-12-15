@@ -73,10 +73,18 @@ public class MessageService {
     @Transactional
     public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, String nonce) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce, null);
+    }
+
+    /** То же, с ответом на сообщение (#8): replyToMessageId — живое сообщение этого же чата и той же ветки комментариев. */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId) {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
         validateParent(chat, parentMessageId);
+        validateReplyTo(chat, parentMessageId, replyToMessageId);
 
         boolean secret = chat.isSecret();
         if (secret && stickerId != null) {
@@ -99,8 +107,8 @@ public class MessageService {
                 : stickerPackService.resolveStickerForSending(senderId, stickerId);
 
         Message message = secret
-                ? Message.createSecret(chatId, senderId, body, nonce.trim())
-                : Message.create(chatId, senderId, body, parentMessageId);
+                ? Message.createSecret(chatId, senderId, body, nonce.trim(), replyToMessageId)
+                : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId);
         message = messageRepository.save(message);
         if (stickerSnapshot != null) {
             attachmentRepository.save(Attachment.createStickerSnapshot(senderId, message.getId(),
@@ -371,6 +379,29 @@ public class MessageService {
         if (parent.isDeleted()) {
             throw ApiException.validation("cannot comment on a deleted post");
         }
+    }
+
+    private void validateReplyTo(Chat chat, UUID parentMessageId, UUID replyToMessageId) {
+        if (replyToMessageId == null) return;
+        Message target = requireMessageInChat(chat.getId(), replyToMessageId);
+        if (target.isDeleted() || target.isExpired(Instant.now())) {
+            throw ApiException.validation("cannot reply to a deleted message");
+        }
+        // Ответ живёт в той же ленте: в комментариях — только на комментарий этого же поста.
+        if (!Objects.equals(target.getParentMessageId(), parentMessageId)) {
+            throw ApiException.validation("reply target is in another thread");
+        }
+    }
+
+    /**
+     * Цитата для ответа (#8): сообщение, на которое отвечают, если оно ещё есть. Удалённое возвращается
+     * как есть (клиент покажет «Сообщение удалено»), физически удалённое/истёкшее — пусто.
+     */
+    public java.util.Optional<Message> findReplyTarget(Message message) {
+        if (message.getReplyToMessageId() == null) return java.util.Optional.empty();
+        return messageRepository.findById(message.getReplyToMessageId())
+                .filter(m -> m.getChatId().equals(message.getChatId()))
+                .filter(m -> !m.isExpired(Instant.now()));
     }
 
     private void invalidateParticipants(UUID chatId) {

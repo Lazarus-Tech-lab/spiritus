@@ -65,4 +65,20 @@ class DtoSerializationTest {
         assertEquals(null, e.messageId)
         assertTrue(e.type in ChatEventPayload.ALL)
     }
+
+    @Test
+    fun messageWithReplyQuote() {
+        // #8: старый сервер не шлёт replyTo — поля по умолчанию; новый — цитата разбирается.
+        val old = json.decodeFromString<ru.spiritus.android.data.MessageResponse>(
+            """{"id":"m1","chatId":"c1","senderId":"u1","createdAt":"2026-12-15T10:00:00Z"}"""
+        )
+        assertEquals(null, old.replyTo)
+        val reply = json.decodeFromString<ru.spiritus.android.data.MessageResponse>(
+            """{"id":"m2","chatId":"c1","senderId":"u1","createdAt":"2026-12-15T10:01:00Z",
+               "replyToMessageId":"m1","replyTo":{"id":"m1","senderId":"u2","senderDisplayName":"Анна","body":null,"kind":"VOICE","deleted":false}}"""
+        )
+        assertEquals("m1", reply.replyToMessageId)
+        assertEquals("VOICE", reply.replyTo?.kind)
+        assertEquals("Анна", reply.replyTo?.senderDisplayName)
+    }
 }
