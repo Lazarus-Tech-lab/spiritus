@@ -228,7 +228,7 @@ fun ProfileScreen(
                 title = {},
                 actions = {
                     IconButton(onClick = onOpenEdit) {
-                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.stickers_edit))
+                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.common_edit))
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
@@ -236,7 +236,7 @@ fun ProfileScreen(
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.stickers_edit)) },
+                                text = { Text(stringResource(R.string.common_edit)) },
                                 onClick = { menuOpen = false; onOpenEdit() }
                             )
                             DropdownMenuItem(
@@ -292,7 +292,7 @@ fun ProfileScreen(
                     }
                     OutlinedButton(onClick = onOpenEdit) {
                         Icon(Icons.Filled.Edit, contentDescription = null)
-                        Text(" " + stringResource(R.string.stickers_edit))
+                        Text(" " + stringResource(R.string.common_edit))
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings))
@@ -415,7 +415,8 @@ fun ProfileScreen(
                 RemoteImage(
                     path = vm.api.absoluteUrl(user!!.avatarUrl!!) + "?v=" + (user!!.updatedAt ?: ""),
                     modifier = Modifier.fillMaxSize(),
-                    authenticated = false
+                    authenticated = false,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
                 )
             }
         }

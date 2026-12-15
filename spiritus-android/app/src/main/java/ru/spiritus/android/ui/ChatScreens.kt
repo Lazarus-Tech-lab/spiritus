@@ -7,16 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.FileOutputOptions
-import androidx.camera.video.Recorder
-import androidx.camera.video.Recording
-import androidx.camera.video.VideoCapture
-import androidx.camera.video.VideoRecordEvent
-import androidx.camera.view.PreviewView
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -28,22 +18,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -54,31 +46,41 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Comment
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
+import android.content.ContentValues
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Photo
-import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -88,14 +90,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.material3.RangeSlider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.RangeSlider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -117,18 +117,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -141,16 +154,17 @@ import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseConnectionState
 import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.ui.components.AttachmentAspectStore
+import ru.spiritus.android.ui.components.AttachmentCache
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.EmptyPlaceholder
 import ru.spiritus.android.ui.components.RemoteImage
 import ru.spiritus.android.ui.components.EmojiPickerSheet
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import ru.spiritus.android.ui.components.insertEmoji
-import ru.spiritus.android.core.SecretCrypto
-import ru.spiritus.android.core.SecretSession
-import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.apiErrorText
+import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatChatListTime
 import ru.spiritus.android.ui.components.formatDateOnly
 import ru.spiritus.android.ui.components.formatDuration
@@ -164,9 +178,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-private fun dayKeyOf(iso: String?): LocalDate? =
-    ru.spiritus.android.ui.components.parseInstant(iso)?.atZone(ZoneId.systemDefault())?.toLocalDate()
-
 private data class FailedSend(
     val id: String,
     val body: String?,
@@ -175,6 +186,9 @@ private data class FailedSend(
 )
 
 // ---------------- Chat screen ----------------
+
+private fun dayKeyOf(iso: String?): LocalDate? =
+    ru.spiritus.android.ui.components.parseInstant(iso)?.atZone(ZoneId.systemDefault())?.toLocalDate()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,8 +223,8 @@ fun ChatScreen(
     var showStickerPicker by remember { mutableStateOf(false) }
     var messages by remember(chatId) { mutableStateOf<List<MessageResponse>>(emptyList()) }
     var loading by remember(chatId) { mutableStateOf(true) }
-    var loadingOlder by remember { mutableStateOf(false) }
-    var reachedStart by remember { mutableStateOf(false) }
+    var loadingOlder by remember(chatId) { mutableStateOf(false) }
+    var reachedStart by remember(chatId) { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     var text by remember(chatId) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
@@ -239,8 +253,7 @@ fun ChatScreen(
         if (lastIso != null) scope.launch { vm.api.markRead(chatId, lastIso) }
     }
 
-    // Voice/video recording (spec section 11): hold to record, swipe left cancels,
-    // swipe up locks into hands-free controls; locked voice can pause and preview-trim.
+    // Voice recording states (spec section 11 hold flow; video states below).
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recordingSec by remember { mutableIntStateOf(0) }
@@ -255,6 +268,7 @@ fun ChatScreen(
     var previewPlaying by remember { mutableStateOf(false) }
     var previewPosMs by remember { mutableIntStateOf(0) }
     val recordMode by vm.recordMode.collectAsState()
+
     // Video-note (кружок) hold recording, in-chat overlay (spec 11.4-11.6).
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var videoState by remember { mutableStateOf("idle") } // idle|holding|locked|preview
@@ -263,6 +277,9 @@ fun ChatScreen(
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var videoRecording by remember { mutableStateOf<Recording?>(null) }
     var videoFile by remember { mutableStateOf<File?>(null) }
+    var videoPendingAction by remember { mutableStateOf<String?>(null) } // preview|send|discard, run on Finalize
+    var videoPendingStart by remember { mutableStateOf(false) }
+    var videoSendDuration by remember { mutableIntStateOf(0) }
     var videoSec by remember { mutableIntStateOf(0) }
     var vTrimStartFrac by remember { mutableFloatStateOf(0f) }
     var vTrimEndFrac by remember { mutableFloatStateOf(1f) }
@@ -299,11 +316,11 @@ fun ChatScreen(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    // Keep the camera bound while video mode is selected so a hold can start
-    // recording immediately; the preview surface attaches only in the overlay.
-    LaunchedEffect(videoProvider, videoLensFacing, cameraGranted, recordMode) {
+    // Bind the camera only while the hold overlay is on screen, so the
+    // preview surface actually exists when frames start flowing to the recorder.
+    LaunchedEffect(videoProvider, videoLensFacing, cameraGranted, videoState) {
         val provider = videoProvider ?: return@LaunchedEffect
-        if (!cameraGranted || recordMode != "video") return@LaunchedEffect
+        if (!cameraGranted || videoState == "idle") return@LaunchedEffect
         runCatching {
             provider.unbindAll()
             val recorder = Recorder.Builder().build()
@@ -315,52 +332,6 @@ fun ChatScreen(
             provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
             videoCapture = capture
         }
-    }
-
-    fun startVideoHold(): Boolean {
-        if (!cameraGranted) {
-            cameraPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-            return false
-        }
-        val capture = videoCapture ?: run {
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.video_switch_camera)) }
-            return false
-        }
-        return try {
-            val dir = File(context.cacheDir, "video").apply { mkdirs() }
-            val file = File(dir, "vmsg_${System.currentTimeMillis()}.mp4")
-            val options = androidx.camera.video.FileOutputOptions.Builder(file).build()
-            val prepared = capture.output.prepareRecording(context, options)
-            val pending = if (hasMicPermission()) prepared.withAudioEnabled() else prepared
-            videoRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
-                if (event is VideoRecordEvent.Finalize && event.hasError()) {
-                    scope.launch { snackbar.showSnackbar(event.error.toString()) }
-                }
-            }
-            videoFile = file
-            videoSec = 0
-            vTrimStartFrac = 0f
-            vTrimEndFrac = 1f
-            videoState = "holding"
-            true
-        } catch (e: Exception) {
-            scope.launch { snackbar.showSnackbar(apiErrorText(context, e)) }
-            false
-        }
-    }
-
-    fun stopVideoRecording() {
-        runCatching { videoRecording?.stop() }
-        runCatching { videoRecording?.close() }
-        videoRecording = null
-    }
-
-    fun discardVideoNote() {
-        stopVideoRecording()
-        videoFile?.delete()
-        videoFile = null
-        videoSec = 0
-        videoState = "idle"
     }
 
     suspend fun uploadAndSendVideo(file: File, durationSec: Int): Boolean {
@@ -387,24 +358,141 @@ fun ChatScreen(
         }
     }
 
-    fun finishVideoSend() {
-        val file = videoFile ?: return
-        val durationSec = videoSec.coerceIn(1, 180)
-        stopVideoRecording()
-        sending = true
-        scope.launch {
-            uploadAndSendVideo(file, durationSec)
-            file.delete()
-            videoFile = null
+    fun startVideoRecordingInternal(): Boolean {
+        val capture = videoCapture ?: return false
+        return try {
+            val dir = File(context.cacheDir, "video").apply { mkdirs() }
+            val file = File(dir, "vmsg_${System.currentTimeMillis()}.mp4")
+            val options = androidx.camera.video.FileOutputOptions.Builder(file).build()
+            val prepared = capture.output.prepareRecording(context, options)
+            val pending = if (hasMicPermission()) prepared.withAudioEnabled() else prepared
+            videoRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    runCatching { videoRecording?.close() }
+                    videoRecording = null
+                    if (event.hasError()) {
+                        scope.launch { snackbar.showSnackbar(event.error.toString()) }
+                        videoFile?.delete()
+                        videoFile = null
+                        videoSec = 0
+                        videoState = "idle"
+                        videoPendingAction = null
+                    } else {
+                        when (videoPendingAction) {
+                            "preview" -> videoState = "preview"
+                            "discard" -> {
+                                videoFile?.delete()
+                                videoFile = null
+                                videoSec = 0
+                                videoState = "idle"
+                            }
+                            "send" -> {
+                                val f = videoFile
+                                val d = videoSendDuration
+                                if (f != null) {
+                                    scope.launch {
+                                        uploadAndSendVideo(f, d)
+                                        f.delete()
+                                        videoFile = null
+                                        videoSec = 0
+                                        videoState = "idle"
+                                        sending = false
+                                    }
+                                } else {
+                                    videoState = "idle"
+                                    sending = false
+                                }
+                            }
+                            else -> { }
+                        }
+                        videoPendingAction = null
+                    }
+                }
+            }
+            videoFile = file
             videoSec = 0
-            videoState = "idle"
-            sending = false
+            vTrimStartFrac = 0f
+            vTrimEndFrac = 1f
+            true
+        } catch (e: Exception) {
+            scope.launch { snackbar.showSnackbar(apiErrorText(context, e)) }
+            false
         }
     }
 
-    fun enterVideoPreview() {
+    fun startVideoHold(): Boolean {
+        if (!cameraGranted) {
+            cameraPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+            return false
+        }
+        // Show the overlay first (its PreviewView provides the surface), bind
+        // the camera, and start recording once the capture use-case is ready.
+        videoState = "holding"
+        videoSec = 0
+        vTrimStartFrac = 0f
+        vTrimEndFrac = 1f
+        if (videoCapture != null) {
+            return startVideoRecordingInternal()
+        }
+        videoPendingStart = true
+        return true
+    }
+
+    LaunchedEffect(videoCapture) {
+        if (videoPendingStart && videoCapture != null && videoState == "holding") {
+            videoPendingStart = false
+            startVideoRecordingInternal()
+        }
+    }
+
+    fun stopVideoRecording() {
+        // Intentionally no close() here: the Finalize callback closes the
+        // recording and only then is the MP4 safe to preview/send.
+        runCatching { videoRecording?.stop() }
+    }
+
+    fun discardVideoNote() {
+        if (videoState == "preview" || videoRecording == null) {
+            stopVideoRecording()
+            videoFile?.delete()
+            videoFile = null
+            videoSec = 0
+            videoState = "idle"
+            videoPendingAction = null
+        } else {
+            videoPendingAction = "discard"
+            stopVideoRecording()
+        }
+    }
+
+
+    fun finishVideoSend() {
+        val file = videoFile ?: return
+        videoSendDuration = videoSec.coerceIn(1, 180)
+        if (videoRecording == null) {
+            sending = true
+            scope.launch {
+                uploadAndSendVideo(file, videoSendDuration)
+                file.delete()
+                videoFile = null
+                videoSec = 0
+                videoState = "idle"
+                sending = false
+            }
+            return
+        }
+        sending = true
+        videoPendingAction = "send"
         stopVideoRecording()
-        videoState = "preview"
+    }
+
+    fun enterVideoPreview() {
+        if (videoRecording == null) {
+            videoState = "preview"
+            return
+        }
+        videoPendingAction = "preview"
+        stopVideoRecording()
     }
 
     fun sendVideoPreview() {
@@ -710,7 +798,18 @@ fun ChatScreen(
         onDispose {
             try { recorder?.release() } catch (e: Exception) { }
             try { previewPlayer?.release() } catch (e: Exception) { }
+            try { videoRecording?.close() } catch (e: Exception) { }
         }
+    }
+
+    androidx.activity.compose.BackHandler(enabled = panelOpen) {
+        panelOpen = false
+    }
+    androidx.activity.compose.BackHandler(enabled = recState == "locked" || recState == "preview") {
+        discardVoiceRecording()
+    }
+    androidx.activity.compose.BackHandler(enabled = videoState == "locked") {
+        discardVideoNote()
     }
 
     val listState = rememberLazyListState()
@@ -1032,8 +1131,12 @@ fun ChatScreen(
                     IconButton(onClick = onSearchInChat) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_hint))
                     }
-                    IconButton(onClick = onOpenInfo) {
-                        Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_info))
+                    // Chat info exists only for groups/channels; in 1-on-1 chats
+                    // the header already opens the person's profile.
+                    if (chatInfo?.type == "GROUP" || chatInfo?.type == "CHANNEL") {
+                        IconButton(onClick = onOpenInfo) {
+                            Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_info))
+                        }
                     }
                 }
             )
@@ -1187,6 +1290,132 @@ fun ChatScreen(
                         }
                     }
                 }
+    if (videoState == "holding" || videoState == "locked" || videoState == "preview") {
+            Column(
+                Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        when (videoState) {
+                            "preview" -> formatDurationRecording(videoSec)
+                            else -> "● ${formatDurationRecording(videoSec)} / 3:00"
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (videoState == "locked") {
+                        IconButton(onClick = {
+                            videoLensFacing = if (videoLensFacing == CameraSelector.LENS_FACING_FRONT) {
+                                CameraSelector.LENS_FACING_BACK
+                            } else {
+                                CameraSelector.LENS_FACING_FRONT
+                            }
+                        }) {
+                            Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    if (videoState == "preview") {
+                        val file = videoFile
+                        if (file != null) {
+                            var previewFailed by remember(file.absolutePath) { mutableStateOf(false) }
+                            if (previewFailed) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        Icons.Filled.Error, contentDescription = null,
+                                        tint = Color.White, modifier = Modifier.size(48.dp)
+                                    )
+                                    Text(
+                                        stringResource(R.string.video_play_error),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            } else {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        android.widget.VideoView(ctx).apply {
+                                            setVideoPath(file.absolutePath)
+                                            setOnPreparedListener { it.start() }
+                                            setOnCompletionListener { seekTo(0); start() }
+                                            setOnErrorListener { _, _, _ -> previewFailed = true; true }
+                                        }
+                                    },
+                                    modifier = Modifier.size(300.dp).clip(CircleShape)
+                                )
+                            }
+                        }
+                    } else {
+                        AndroidView(
+                            factory = { previewView },
+                            modifier = Modifier.size(300.dp).clip(CircleShape).background(Color.DarkGray)
+                        )
+                    }
+                }
+                if (videoState == "holding") {
+                    Text(
+                        stringResource(if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock),
+                        color = if (holdCancelled) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (videoState == "preview") {
+                    RangeSlider(
+                        value = vTrimStartFrac..vTrimEndFrac,
+                        onValueChange = { range ->
+                            vTrimStartFrac = range.start
+                            vTrimEndFrac = range.endInclusive
+                        },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { discardVideoNote() }) {
+                            Text(stringResource(R.string.video_reshoot))
+                        }
+                        Button(onClick = { sendVideoPreview() }, enabled = !sending) {
+                            if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
+                            else {
+                                Icon(Icons.Filled.Send, contentDescription = null)
+                                Text(" " + stringResource(R.string.common_send))
+                            }
+                        }
+                    }
+                }
+                if (videoState == "locked") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { discardVideoNote() }) {
+                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice), tint = Color.White)
+                        }
+                        Button(onClick = { enterVideoPreview() }) {
+                            Icon(Icons.Filled.Stop, contentDescription = null)
+                            Text(" " + stringResource(R.string.video_record_stop))
+                        }
+                        IconButton(onClick = {
+                            videoLensFacing = if (videoLensFacing == CameraSelector.LENS_FACING_FRONT) {
+                                CameraSelector.LENS_FACING_BACK
+                            } else {
+                                CameraSelector.LENS_FACING_FRONT
+                            }
+                        }) {
+                            Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                        }
+                    }
+                }
+            }
+    }
+
             }
 
             if (pendingUris.isNotEmpty()) {
@@ -1421,7 +1650,7 @@ fun ChatScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                if (recordMode == "video") Icons.Filled.Circle else Icons.Filled.Mic,
+                                if (recordMode == "video") Icons.Filled.PhotoCamera else Icons.Filled.Mic,
                                 contentDescription = stringResource(
                                     if (recordMode == "video") R.string.record_hold_video_hint
                                     else R.string.chat_record_voice
@@ -1529,121 +1758,6 @@ fun ChatScreen(
                 )
             }
 
-        }
-    }
-
-    if (videoState == "holding" || videoState == "locked" || videoState == "preview") {
-        Dialog(
-            onDismissRequest = { discardVideoNote() },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(Modifier.fillMaxWidth()) {
-                    Text(
-                        when (videoState) {
-                            "preview" -> formatDurationRecording(videoSec)
-                            else -> "● ${formatDurationRecording(videoSec)} / 3:00"
-                        },
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (videoState == "locked") {
-                        IconButton(onClick = {
-                            videoLensFacing = if (videoLensFacing == CameraSelector.LENS_FACING_FRONT) {
-                                CameraSelector.LENS_FACING_BACK
-                            } else {
-                                CameraSelector.LENS_FACING_FRONT
-                            }
-                        }) {
-                            Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    if (videoState == "preview") {
-                        val file = videoFile
-                        if (file != null) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    android.widget.VideoView(ctx).apply {
-                                        setVideoPath(file.absolutePath)
-                                        setOnPreparedListener { it.start() }
-                                        setOnCompletionListener { seekTo(0); start() }
-                                    }
-                                },
-                                modifier = Modifier.size(300.dp).clip(CircleShape)
-                            )
-                        }
-                    } else {
-                        AndroidView(
-                            factory = { previewView },
-                            modifier = Modifier.size(300.dp).clip(CircleShape).background(Color.DarkGray)
-                        )
-                    }
-                }
-                if (videoState == "holding") {
-                    Text(
-                        stringResource(if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock),
-                        color = if (holdCancelled) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                if (videoState == "preview") {
-                    RangeSlider(
-                        value = vTrimStartFrac..vTrimEndFrac,
-                        onValueChange = { range ->
-                            vTrimStartFrac = range.start
-                            vTrimEndFrac = range.endInclusive
-                        },
-                        valueRange = 0f..1f,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-                    )
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(onClick = { discardVideoNote() }) {
-                            Text(stringResource(R.string.video_reshoot))
-                        }
-                        Button(onClick = { sendVideoPreview() }, enabled = !sending) {
-                            if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
-                            else {
-                                Icon(Icons.Filled.Send, contentDescription = null)
-                                Text(" " + stringResource(R.string.common_send))
-                            }
-                        }
-                    }
-                }
-                if (videoState == "locked") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { discardVideoNote() }) {
-                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice), tint = Color.White)
-                        }
-                        Button(onClick = { enterVideoPreview() }) {
-                            Icon(Icons.Filled.Stop, contentDescription = null)
-                            Text(" " + stringResource(R.string.video_record_stop))
-                        }
-                        IconButton(onClick = {
-                            videoLensFacing = if (videoLensFacing == CameraSelector.LENS_FACING_FRONT) {
-                                CameraSelector.LENS_FACING_BACK
-                            } else {
-                                CameraSelector.LENS_FACING_FRONT
-                            }
-                        }) {
-                            Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1908,11 +2022,16 @@ fun ChatScreen(
                 Modifier.fillMaxSize().background(Color.Black).clickable { previewImage = null },
                 contentAlignment = Alignment.Center
             ) {
+                AttachmentActionsMenu(
+                    vm = vm, att = att, secretKey = secretKey,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                )
                 RemoteImage(
                     path = "/api/attachments/${att.id}/content",
                     modifier = Modifier.fillMaxSize(),
                     authenticated = true,
-                    transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
+                    transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } },
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
                 )
             }
         }
@@ -1982,113 +2101,168 @@ private fun MessageBubble(
     val senderParticipant = chat?.participants?.firstOrNull { it.userId == message.senderId }
     val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && !isOwn && !message.deleted
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val alignment = if (isOwn) Alignment.End else Alignment.Start
+    val stickerOnly = !message.deleted && message.body.isNullOrBlank() &&
+        (message.stickerId != null || message.attachments.any { it.isSticker })
+    val videoNoteOnly = !message.deleted && message.body.isNullOrBlank() &&
+        message.attachments.any { it.kind == "VIDEO_MESSAGE" }
+    val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = alignment
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 16.dp, topEnd = 16.dp,
-                bottomStart = if (isOwn) 16.dp else 4.dp,
-                bottomEnd = if (isOwn) 4.dp else 16.dp
-            ),
-            color = if (message.stickerId != null && message.body.isNullOrBlank() && !message.deleted) {
-                Color.Transparent
-            } else bubbleColor,
-            border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-            modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth(),
+            contentAlignment = if (isOwn) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (!message.forwardedFromNickname.isNullOrBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Filled.Forward, contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            " " + stringResource(R.string.chat_forwarded_from, message.forwardedFromNickname),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                if (showName && senderParticipant != null) {
-                    Text(
-                        senderParticipant.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = avatarColorFor(senderParticipant.userId),
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                }
-                if (message.deleted) {
-                    Text(
-                        stringResource(R.string.chat_deleted_message),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else if (message.stickerId != null || message.attachments.any { it.isSticker }) {
-                    val stickerAtt = message.attachments.firstOrNull { it.isSticker }
-                    if (stickerAtt != null) {
-                        StickerBubble(
-                            vm = vm, att = stickerAtt,
-                            onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) }
-                        )
-                    }
-                    if (!message.body.isNullOrBlank()) {
-                        Text(message.body, style = MaterialTheme.typography.bodyLarge)
+            Column(
+                Modifier.widthIn(max = maxBubbleWidth),
+                horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
+            ) {
+                if (stickerOnly || videoNoteOnly) {
+                    // Stickers render bare: no bubble surface/padding at all (spec 10.8) —
+                    // only the sticker, then time/read state below.
+                    Column {
+                        if (!message.forwardedFromNickname.isNullOrBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Forward, contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    " " + stringResource(R.string.chat_forwarded_from, message.forwardedFromNickname),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        val stickerAtt = message.attachments.firstOrNull { it.isSticker }
+                        val videoAtt = message.attachments.firstOrNull { it.kind == "VIDEO_MESSAGE" }
+                        if (videoAtt != null && stickerAtt == null) {
+                            Box {
+                                VideoBubble(vm = vm, att = videoAtt, secretKey = secretKey, onLongClick = onLongClick)
+                                AttachmentActionsMenu(
+                                    vm = vm, att = videoAtt, secretKey = secretKey,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                )
+                            }
+                        } else if (stickerAtt != null) {
+                            Box {
+                                StickerBubble(
+                                    vm = vm, att = stickerAtt,
+                                    onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) },
+                                    onLongClick = onLongClick
+                                )
+                                AttachmentActionsMenu(
+                                    vm = vm, att = stickerAtt, secretKey = secretKey,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                )
+                            }
+                        }
                     }
                 } else {
-                    for (att in message.attachments) {
-                        AttachmentView(
-                            vm = vm, att = att, secretKey = secretKey,
-                            autoPlay = autoPlayVoiceId == att.id,
-                            onVoiceFinished = onVoiceFinished,
-                            onVoiceUserPlay = onVoiceUserPlay,
-                            onImageClick = onImageClick
-                        )
-                    }
-                    if (!message.body.isNullOrBlank()) {
-                        Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                    Surface(
+                        shape = RoundedCornerShape(
+                            topStart = 16.dp, topEnd = 16.dp,
+                            bottomStart = if (isOwn) 16.dp else 4.dp,
+                            bottomEnd = if (isOwn) 4.dp else 16.dp
+                        ),
+                        color = bubbleColor,
+                        border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            if (!message.forwardedFromNickname.isNullOrBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Forward, contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        " " + stringResource(R.string.chat_forwarded_from, message.forwardedFromNickname),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (showName && senderParticipant != null) {
+                                Text(
+                                    senderParticipant.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = avatarColorFor(senderParticipant.userId),
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
+                            if (message.deleted) {
+                                Text(
+                                    stringResource(R.string.chat_deleted_message),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (message.stickerId != null || message.attachments.any { it.isSticker }) {
+                                val stickerAtt = message.attachments.firstOrNull { it.isSticker }
+                                if (stickerAtt != null) {
+                                    StickerBubble(
+                                        vm = vm, att = stickerAtt,
+                                        onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) }
+                                    )
+                                }
+                                if (!message.body.isNullOrBlank()) {
+                                    Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            } else {
+                                for (att in message.attachments) {
+                                    AttachmentView(
+                                        vm = vm, att = att, secretKey = secretKey,
+                                        onLongClick = onLongClick,
+                                        autoPlay = autoPlayVoiceId == att.id,
+                                        onVoiceFinished = onVoiceFinished,
+                                        onVoiceUserPlay = onVoiceUserPlay,
+                                        onImageClick = onImageClick
+                                    )
+                                }
+                                if (!message.body.isNullOrBlank()) {
+                                    Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-        // time + edited marker live UNDER the bubble, not inside it
-        Row(
-            Modifier.padding(top = 2.dp, start = if (isOwn) 0.dp else 4.dp, end = if (isOwn) 4.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (message.editedAt != null && !message.deleted) {
-                Text(
-                    stringResource(R.string.chat_edited) + " ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                formatTimeOfDay(message.createdAt, locale),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (isOwn && !message.deleted && chat?.type != "SELF") {
-                val readAll = message.isReadByAll
-                val anyRead = message.readCount > 0
-                Icon(
-                    if (anyRead) Icons.Filled.DoneAll else Icons.Filled.Done,
-                    contentDescription = null,
-                    modifier = Modifier.padding(start = 3.dp).size(16.dp),
-                    tint = if (readAll) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (message.nonce != null && chat?.type == "SECRET") {
-                Icon(
-                    Icons.Filled.Lock, contentDescription = null,
-                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // time + edited marker + read ticks live UNDER the bubble
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (message.editedAt != null && !message.deleted) {
+                        Text(
+                            stringResource(R.string.chat_edited) + " ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        formatTimeOfDay(message.createdAt, locale),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isOwn && !message.deleted && chat?.type != "SELF") {
+                        val readAll = message.isReadByAll
+                        val anyRead = message.readCount > 0
+                        Icon(
+                            if (anyRead) Icons.Filled.DoneAll else Icons.Filled.Done,
+                            contentDescription = null,
+                            modifier = Modifier.padding(start = 3.dp).size(16.dp),
+                            tint = if (readAll) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (message.nonce != null && chat?.type == "SECRET") {
+                        Icon(
+                            Icons.Filled.Lock, contentDescription = null,
+                            modifier = Modifier.padding(start = 3.dp).size(12.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
         if (chat?.type == "CHANNEL" && message.parentMessageId == null && !message.deleted) {
@@ -2104,11 +2278,37 @@ private fun MessageBubble(
     }
 }
 
+
 @Composable
 fun AttachmentView(
     vm: MainViewModel,
     att: AttachmentResponse,
     secretKey: ByteArray? = null,
+    onLongClick: () -> Unit = {},
+    autoPlay: Boolean = false,
+    onVoiceFinished: (String) -> Unit = {},
+    onVoiceUserPlay: (String) -> Unit = {},
+    onImageClick: (AttachmentResponse) -> Unit
+) {
+    Box {
+        AttachmentViewInner(
+            vm = vm, att = att, secretKey = secretKey, onLongClick = onLongClick,
+            autoPlay = autoPlay, onVoiceFinished = onVoiceFinished,
+            onVoiceUserPlay = onVoiceUserPlay, onImageClick = onImageClick
+        )
+        AttachmentActionsMenu(
+            vm = vm, att = att, secretKey = secretKey,
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+        )
+    }
+}
+
+@Composable
+private fun AttachmentViewInner(
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray? = null,
+    onLongClick: () -> Unit = {},
     autoPlay: Boolean = false,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
@@ -2120,14 +2320,16 @@ fun AttachmentView(
     when {
         att.isImage -> {
             Box(
-                Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
                     .clickable { onImageClick(att) }
             ) {
                 RemoteImage(
                     path = "/api/attachments/${att.id}/content",
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier,
                     authenticated = true,
-                    transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
+                    transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } },
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    fitWidth = true
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -2137,7 +2339,7 @@ fun AttachmentView(
             Spacer(Modifier.height(6.dp))
         }
         att.isVideo -> {
-            VideoBubble(vm = vm, att = att, secretKey = secretKey)
+            VideoBubble(vm = vm, att = att, secretKey = secretKey, onLongClick = onLongClick)
             Spacer(Modifier.height(6.dp))
         }
         else -> {
@@ -2145,7 +2347,7 @@ fun AttachmentView(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().clickable {
+                modifier = Modifier.clickable {
                     scope.launch {
                         runCatching {
                             val downloaded = downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey)
@@ -2352,12 +2554,21 @@ private object VoicePlayedStore {
 }
 
 @Composable
-private fun VideoBubble(vm: MainViewModel, att: AttachmentResponse, secretKey: ByteArray? = null) {
+private fun VideoBubble(
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray? = null,
+    onLongClick: () -> Unit = {}
+) {
     val context = LocalContext.current
     val isRound = att.kind == "VIDEO_MESSAGE"
     var filePath by remember(att.id) { mutableStateOf<String?>(null) }
-    var playing by remember(att.id) { mutableStateOf(false) }
-    var prepared by remember(att.id) { mutableStateOf(false) }
+    var playFailed by remember(att.id) { mutableStateOf(false) }
+    var isPlayingUi by remember(att.id) { mutableStateOf(false) }
+    var playerRef by remember(att.id) { mutableStateOf<MediaPlayer?>(null) }
+    var videoRatio by remember(att.id) {
+        mutableStateOf(AttachmentAspectStore.get(context, att.id))
+    }
 
     LaunchedEffect(att.id) {
         val file = runCatching {
@@ -2368,38 +2579,178 @@ private fun VideoBubble(vm: MainViewModel, att: AttachmentResponse, secretKey: B
         if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
     }
 
+    // Poster: first frame extracted once and cached on disk (instant, no black flash).
+    val posterBitmap by produceState<android.graphics.Bitmap?>(null, att.id, filePath) {
+        val path = filePath ?: return@produceState
+        val frameFile = AttachmentCache.file(context, "videoframe_$att.id.jpg")
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                if (frameFile.exists() && frameFile.length() > 0) {
+                    android.graphics.BitmapFactory.decodeFile(frameFile.absolutePath)
+                } else {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    retriever.setDataSource(path)
+                    val frame = retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    retriever.release()
+                    if (frame != null) {
+                        runCatching {
+                            frameFile.outputStream().use { out ->
+                                frame.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                            }
+                        }
+                    }
+                    frame
+                }
+            }.getOrNull()
+        }
+    }
+
+    DisposableEffect(att.id) {
+        onDispose {
+            runCatching { playerRef?.release() }
+            playerRef = null
+        }
+    }
+
+    var lastToggleAtMs by remember(att.id) { mutableStateOf(0L) }
+    fun togglePlay() {
+        val now = System.currentTimeMillis()
+        if (now - lastToggleAtMs < 350) return
+        lastToggleAtMs = now
+        val mp = playerRef
+        if (mp == null) {
+            isPlayingUi = !isPlayingUi
+            return
+        }
+        if (mp.isPlaying) {
+            mp.pause()
+            isPlayingUi = false
+        } else {
+            mp.start()
+            isPlayingUi = true
+        }
+    }
+
     Column {
         Box(
             modifier = if (isRound) {
-                Modifier.size(190.dp).clip(CircleShape)
+                Modifier.size(190.dp).clip(RoundedCornerShape(24.dp))
+            } else if (videoRatio != null) {
+                Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.8f).dp)
+                    .heightIn(max = 420.dp)
+                    .aspectRatio(videoRatio!!)
+                    .clip(RoundedCornerShape(12.dp))
             } else {
-                Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp))
-            }.background(Color.Black)
-                .clickable(enabled = filePath != null) {
-                    playing = !playing
-                },
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+            }.background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             val path = filePath
-            if (path != null) {
+            if (playFailed && path != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.clickable {
+                        openFile(context, File(path), att.contentType)
+                    }
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Movie, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                att.fileName.ifBlank { stringResource(R.string.chat_attachment) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1
+                            )
+                            Text(
+                                stringResource(R.string.video_play_error),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            } else if (path != null) {
+                posterBitmap?.let { poster ->
+                    Image(
+                        bitmap = poster.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                }
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { ctx ->
-                        android.widget.VideoView(ctx).apply {
-                            setVideoPath(path)
-                            setOnPreparedListener { prepared = true }
-                            setOnCompletionListener { playing = false; seekTo(0) }
-                        }
-                    },
-                    update = { vv ->
-                        if (prepared) {
-                            if (playing && !vv.isPlaying) vv.start()
-                            if (!playing && vv.isPlaying) vv.pause()
+                        android.view.TextureView(ctx).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            isOpaque = false
+                            setOnClickListener { togglePlay() }
+                            setOnLongClickListener { onLongClick(); true }
+                            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                    val mp = MediaPlayer()
+                                    runCatching {
+                                        mp.setDataSource(path)
+                                        mp.setSurface(android.view.Surface(st))
+                                        mp.prepareAsync()
+                                    }.onFailure { playFailed = true }
+                                    mp.setOnPreparedListener { media ->
+                                        if (media.videoWidth > 0 && media.videoHeight > 0) {
+                                            videoRatio = media.videoWidth.toFloat() / media.videoHeight.toFloat()
+                                            AttachmentAspectStore.put(context, att.id, media.videoWidth, media.videoHeight)
+                                            applyVideoTransform(this@apply, media.videoWidth, media.videoHeight, w, h, isRound)
+                                        }
+                                        playerRef = media
+                                        media.setOnCompletionListener {
+                                            isPlayingUi = false
+                                            runCatching { it.seekTo(0) }
+                                        }
+                                        media.setOnErrorListener { _, _, _ -> playFailed = true; true }
+                                        if (isPlayingUi) {
+                                            media.start()
+                                        } else {
+                                            // Render the first frame as a poster while paused.
+                                            media.start()
+                                            media.pause()
+                                        }
+                                    }
+                                }
+
+                                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                    playerRef?.let { media ->
+                                        if (media.videoWidth > 0) {
+                                            applyVideoTransform(this@apply, media.videoWidth, media.videoHeight, w, h, isRound)
+                                        }
+                                    }
+                                }
+
+                                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                    runCatching { playerRef?.release() }
+                                    playerRef = null
+                                    return true
+                                }
+
+                                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                if (!playing) {
-                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
+                if (!isPlayingUi) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier.combinedClickable(onClick = { togglePlay() }, onLongClick = onLongClick)
+                    ) {
                         Icon(
                             Icons.Filled.PlayArrow, contentDescription = null,
                             tint = Color.White,
@@ -2422,7 +2773,129 @@ private fun VideoBubble(vm: MainViewModel, att: AttachmentResponse, secretKey: B
     }
 }
 
-/** Downloads an attachment, decrypting it first when a SECRET session key is given. */
+private fun applyVideoTransform(view: android.view.TextureView, videoW: Int, videoH: Int, viewW: Int, viewH: Int, centerCrop: Boolean) {
+    if (videoW <= 0 || videoH <= 0 || viewW <= 0 || viewH <= 0) return
+    // TextureView already stretches the buffer to the view bounds; the
+    // transform must supply only the RELATIVE factor vs that default stretch.
+    val stretchX = viewW.toFloat() / videoW
+    val stretchY = viewH.toFloat() / videoH
+    val uniform = if (centerCrop) maxOf(stretchX, stretchY) else minOf(stretchX, stretchY)
+    val fx = uniform / stretchX
+    val fy = uniform / stretchY
+    val matrix = android.graphics.Matrix().apply {
+        setScale(fx, fy, viewW / 2f, viewH / 2f)
+    }
+    view.setTransform(matrix)
+}
+
+
+/** Saves an attachment (decrypted when needed) into the device gallery/downloads. */
+private suspend fun saveAttachmentToDevice(
+    context: android.content.Context,
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray?
+): Boolean = withContext(Dispatchers.IO) {
+    val file = runCatching {
+        downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
+    }.getOrNull() ?: return@withContext false
+    if (!file.exists() || file.length() == 0L) return@withContext false
+    val mime = att.contentType.ifBlank { "application/octet-stream" }
+    val displayName = att.fileName.ifBlank { att.id }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val (relativePath, collection) = when {
+            mime.startsWith("image/") -> "Pictures/Spiritus" to MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("video/") -> "Movies/Spiritus" to MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> "Music/Spiritus" to MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> "Download/Spiritus" to MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(collection, values) ?: return@withContext false
+        val copied = context.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+            true
+        } ?: false
+        if (!copied) return@withContext false
+        values.clear()
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+        context.contentResolver.update(uri, values, null, null)
+        true
+    } else {
+        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Spiritus")
+            .apply { mkdirs() }
+        val dest = File(dir, displayName)
+        file.copyTo(dest, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mime), null)
+        true
+    }
+}
+
+/** ⋮ context menu on an attachment: download to device / open externally. */
+@Composable
+private fun AttachmentActionsMenu(
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    Box(modifier) {
+        Box(
+            Modifier.size(30.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                .clickable(enabled = !busy) { open = true },
+            contentAlignment = Alignment.Center
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Color.White)
+            } else {
+                Icon(Icons.Filled.MoreVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_download)) },
+                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                onClick = {
+                    open = false
+                    busy = true
+                    scope.launch {
+                        val ok = saveAttachmentToDevice(context, vm, att, secretKey)
+                        busy = false
+                        Toast.makeText(
+                            context,
+                            context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_open_file)) },
+                leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                onClick = {
+                    open = false
+                    scope.launch {
+                        runCatching {
+                            val f = downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
+                            openFile(context, f, att.contentType)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** Downloads an attachment (cached in filesDir), decrypting it first when a SECRET session key is given. */
 private suspend fun downloadPossiblyDecrypted(
     context: android.content.Context,
     vm: MainViewModel,
@@ -2431,17 +2904,15 @@ private suspend fun downloadPossiblyDecrypted(
     secretKey: ByteArray?
 ): File {
     val safeName = suggestedName.ifBlank { attachmentId }
-    val dir = File(context.cacheDir, "att").apply { mkdirs() }
     return withContext(Dispatchers.IO) {
-        val encFile = File(dir, "enc_$attachmentId")
-        if (!encFile.exists()) vm.api.downloadAttachmentTo(attachmentId, encFile)
+        val encFile = AttachmentCache.obtain(context, "att_$attachmentId.enc") { dest ->
+            vm.api.downloadAttachmentTo(attachmentId, dest)
+        }
         if (secretKey == null) {
-            val plain = File(dir, "plain_$attachmentId")
-            if (!plain.exists()) encFile.copyTo(plain, overwrite = true)
-            plain
+            encFile
         } else {
-            val plain = File(dir, safeName)
-            if (!plain.exists()) {
+            val plain = AttachmentCache.file(context, "att_$attachmentId.plain")
+            if (!plain.exists() || plain.length() == 0L) {
                 val decrypted = SecretCrypto.decryptFile(secretKey, encFile.readBytes())
                 if (decrypted != null) plain.writeBytes(decrypted) else encFile.copyTo(plain, overwrite = true)
             }
@@ -2451,18 +2922,25 @@ private suspend fun downloadPossiblyDecrypted(
 }
 
 @Composable
-private fun StickerBubble(vm: MainViewModel, att: AttachmentResponse, onClick: () -> Unit = {}) {
+private fun StickerBubble(
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {}
+) {
     val context = LocalContext.current
     var filePath by remember(att.id) { mutableStateOf<String?>(null) }
     var failed by remember(att.id) { mutableStateOf(false) }
 
     LaunchedEffect(att.id) {
-        val dir = File(context.cacheDir, "stickers_sent").apply { mkdirs() }
-        val file = File(dir, "${att.id}.webm")
-        if (!file.exists()) {
-            runCatching { withContext(Dispatchers.IO) { vm.api.downloadAttachmentTo(att.id, file) } }
-        }
-        if (file.exists() && file.length() > 0) filePath = file.absolutePath
+        val file = runCatching {
+            withContext(Dispatchers.IO) {
+                AttachmentCache.obtain(context, "sticker_${att.id}.webm") { dest ->
+                    vm.api.downloadAttachmentTo(att.id, dest)
+                }
+            }
+        }.getOrNull()
+        if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
     }
 
     if (failed) {
@@ -2475,7 +2953,7 @@ private fun StickerBubble(vm: MainViewModel, att: AttachmentResponse, onClick: (
     }
     Box(
         Modifier.size(170.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
         val path = filePath
@@ -2558,7 +3036,8 @@ private fun AttachPreviewDialog(
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = null,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
                         )
                     } else {
                         CircularProgressIndicator(color = Color.White)

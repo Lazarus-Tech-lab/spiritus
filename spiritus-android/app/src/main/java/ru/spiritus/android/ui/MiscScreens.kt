@@ -1160,7 +1160,8 @@ fun UserProfileScreen(
                     RemoteImage(
                         path = vm.api.absoluteUrl(u.avatarUrl!!) + "?v=" + (u.updatedAt ?: ""),
                         modifier = Modifier.fillMaxSize(),
-                        authenticated = false
+                        authenticated = false,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
                     )
                 }
             }

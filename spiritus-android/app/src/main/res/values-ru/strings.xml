@@ -384,4 +384,8 @@
     <string name="profile_chat_short">Чат</string>
     <string name="profile_account_section">Аккаунт</string>
     <string name="profile_qr_saved">Картинка сохранена</string>
+    <string name="video_play_error">Не удалось воспроизвести видео</string>
+    <string name="action_download">Скачать</string>
+    <string name="downloads_saved">Сохранено</string>
+    <string name="downloads_failed">Не удалось скачать</string>
 </resources>

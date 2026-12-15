@@ -164,7 +164,16 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
         if (dest != Dest.Main) backstack.add(dest)
     }
 
-    BackHandler(enabled = backstack.size > 1) { pop() }
+    // System back unwinds one step at a time (inner handlers for drawer,
+    // emoji panel, recording run first, LIFO); only at the clean root
+    // (chat list tab) it backgrounds the app instead of finishing it.
+    BackHandler(enabled = true) {
+        if (backstack.size > 1) {
+            pop()
+        } else {
+            activity?.moveTaskToBack(true) ?: activity?.finish()
+        }
+    }
 
     val currentDest = backstack.last()
     LaunchedEffect(currentDest) {

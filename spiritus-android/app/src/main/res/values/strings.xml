@@ -384,4 +384,8 @@
     <string name="profile_chat_short">Chat</string>
     <string name="profile_account_section">Account</string>
     <string name="profile_qr_saved">Image saved</string>
+    <string name="video_play_error">Couldn\'t play this video</string>
+    <string name="action_download">Download</string>
+    <string name="downloads_saved">Saved to gallery</string>
+    <string name="downloads_failed">Download failed</string>
 </resources>
