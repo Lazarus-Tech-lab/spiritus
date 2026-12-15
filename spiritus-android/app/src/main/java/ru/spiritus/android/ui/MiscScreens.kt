@@ -101,7 +101,8 @@ import ru.spiritus.android.ui.components.formatDateOnly
 import ru.spiritus.android.ui.components.formatFullDateTime
 import ru.spiritus.android.ui.components.presenceLabel
 import ru.spiritus.android.ui.components.rememberLocale
-import ru.spiritus.android.ui.theme.ThemeIds
+import ru.spiritus.android.ui.theme.ThemeModeSelector
+import ru.spiritus.android.ui.theme.rememberDarkTheme
 import ru.spiritus.android.ui.theme.themeOptions
 
 @Composable
@@ -1616,9 +1617,11 @@ fun AdminScreen(vm: MainViewModel, onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemePickerScreen(vm: MainViewModel, onBack: () -> Unit) {
-    val current by vm.themeId.collectAsState()
+    val current by vm.themePalette.collectAsState()
+    val mode by vm.themeMode.collectAsState()
+    val nightSchedule by vm.nightSchedule.collectAsState()
     val textScale by vm.textScale.collectAsState()
-    val options = themeOptions()
+    val options = themeOptions(rememberDarkTheme(mode, nightSchedule.first, nightSchedule.second))
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1634,20 +1637,14 @@ fun ThemePickerScreen(vm: MainViewModel, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
             item(key = "mode_radios") {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    for ((id, labelRes) in listOf(
-                        ThemeIds.MATERIAL_LIGHT to R.string.appearance_theme_light,
-                        ThemeIds.MATERIAL_DARK to R.string.appearance_theme_dark,
-                        ThemeIds.DYNAMIC to R.string.appearance_theme_auto
-                    )) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { vm.setTheme(id) }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = current == id, onClick = { vm.setTheme(id) })
-                            Text(stringResource(labelRes), Modifier.padding(start = 8.dp))
-                        }
-                    }
+                    Text(stringResource(R.string.theme_mode_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    ThemeModeSelector(
+                        mode = mode,
+                        nightFrom = nightSchedule.first,
+                        nightTo = nightSchedule.second,
+                        onMode = vm::setThemeMode,
+                        onSchedule = vm::setNightSchedule
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.appearance_text_size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1667,13 +1664,14 @@ fun ThemePickerScreen(vm: MainViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.theme_palette_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
             items(options, key = { it.id }) { option ->
                 val label = option.labelRes?.let { stringResource(it) } ?: option.labelText
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                        .clickable { vm.setTheme(option.id) },
+                        .clickable { vm.setThemePalette(option.id) },
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

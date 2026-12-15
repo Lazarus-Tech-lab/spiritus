@@ -1,5 +1,8 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.ui.theme.ThemeIds
+import ru.spiritus.android.ui.theme.ThemeMode
+import ru.spiritus.android.ui.theme.ThemePrefs
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -29,8 +32,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val servers: StateFlow<List<ServerConfig>> =
         settings.servers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val currentServer = MutableStateFlow<ServerConfig?>(null)
-    val themeId: StateFlow<String> =
-        settings.themeId.stateIn(viewModelScope, SharingStarted.Eagerly, "dynamic")
+    val themePalette: StateFlow<String> =
+        settings.themePalette.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeIds.DYNAMIC)
+    val themeMode: StateFlow<ThemeMode> =
+        settings.themeMode.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
+    val nightSchedule: StateFlow<Pair<Int, Int>> =
+        settings.nightSchedule.stateIn(viewModelScope, SharingStarted.Eagerly, ThemePrefs.DEFAULT_NIGHT_FROM to ThemePrefs.DEFAULT_NIGHT_TO)
     val language: StateFlow<String> =
         settings.language.stateIn(viewModelScope, SharingStarted.Eagerly, "system")
     val onboardingDone: StateFlow<Boolean> =
@@ -198,8 +205,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setRecordMode(mode) }
     }
 
-    fun setTheme(id: String) {
-        viewModelScope.launch { settings.setThemeId(id) }
+    fun setThemePalette(palette: String) {
+        viewModelScope.launch { settings.setThemePalette(palette) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settings.setThemeMode(mode) }
+    }
+
+    fun setNightSchedule(from: Int, to: Int) {
+        viewModelScope.launch { settings.setNightSchedule(from, to) }
     }
 
     fun setLanguage(lang: String) {

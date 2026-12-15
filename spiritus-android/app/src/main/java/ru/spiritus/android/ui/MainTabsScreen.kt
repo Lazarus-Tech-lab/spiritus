@@ -116,6 +116,9 @@ import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatChatListTime
 import ru.spiritus.android.ui.components.rememberLocale
 import ru.spiritus.android.ui.theme.ThemeIds
+import ru.spiritus.android.ui.theme.ThemeMode
+import ru.spiritus.android.ui.theme.VimThemes
+import ru.spiritus.android.ui.theme.themeModeLabel
 
 @Composable
 fun MainTabsScreen(
@@ -1076,7 +1079,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val server by vm.currentServer.collectAsState()
     val language by vm.language.collectAsState()
-    val themeId by vm.themeId.collectAsState()
+    val themePalette by vm.themePalette.collectAsState()
+    val themeMode by vm.themeMode.collectAsState()
     val daemonEnabled by vm.daemonEnabled.collectAsState()
     val certInfos by vm.api.certMonitor.infos.collectAsState()
     var isAdmin by remember { mutableStateOf(false) }
@@ -1104,11 +1108,13 @@ fun SettingsScreen(
         else -> context.getString(R.string.language_system)
     }
 
-    fun themeLabel(): String = when (themeId) {
-        ThemeIds.DYNAMIC -> context.getString(R.string.theme_dynamic)
-        ThemeIds.MATERIAL_LIGHT -> context.getString(R.string.theme_material_light)
-        ThemeIds.MATERIAL_DARK -> context.getString(R.string.theme_material_dark)
-        else -> themeId.removePrefix("vim:").split(":").firstOrNull()?.replaceFirstChar { it.uppercase() } ?: themeId
+    fun themeLabel(): String {
+        val palette = when (themePalette) {
+            ThemeIds.DYNAMIC -> context.getString(R.string.theme_dynamic)
+            ThemeIds.MATERIAL -> context.getString(R.string.theme_material)
+            else -> VimThemes.firstOrNull { ThemeIds.vim(it.name) == themePalette }?.label ?: themePalette
+        }
+        return palette + " · " + context.getString(themeModeLabel(themeMode))
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }) { padding ->
@@ -1283,10 +1289,11 @@ private fun AppDrawerContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val self by vm.selfUser.collectAsState()
-    val themeId by vm.themeId.collectAsState()
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val nightNow = themeId == "material_dark" || themeId.endsWith(":dark") ||
-        (themeId == "dynamic" && systemDark)
+    val themeMode by vm.themeMode.collectAsState()
+    val nightSchedule by vm.nightSchedule.collectAsState()
+    // Переключатель меняет только режим (#5), палитра остаётся.
+    val nightNow = ru.spiritus.android.ui.theme.rememberDarkTheme(themeMode, nightSchedule.first, nightSchedule.second)
+    val setNight: (Boolean) -> Unit = { vm.setThemeMode(if (it) ThemeMode.DARK else ThemeMode.LIGHT) }
 
     Column(
         Modifier
@@ -1358,7 +1365,7 @@ private fun AppDrawerContent(
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Row(
             Modifier.fillMaxWidth().combinedClickable(onClick = {
-                vm.setTheme(if (nightNow) "dynamic" else "material_dark")
+                setNight(!nightNow)
             }).padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1368,7 +1375,7 @@ private fun AppDrawerContent(
                 modifier = Modifier.size(22.dp)
             )
             Text(stringResource(R.string.drawer_night_mode), modifier = Modifier.padding(start = 16.dp).weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Switch(checked = nightNow, onCheckedChange = { vm.setTheme(if (it) "material_dark" else "dynamic") })
+            Switch(checked = nightNow, onCheckedChange = setNight)
         }
         Spacer(Modifier.height(24.dp))
         val versionName = remember {
