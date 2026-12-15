@@ -152,10 +152,25 @@ data class MessageResponse(
     val readByMe: Boolean = false,
     val readCount: Long = 0,
     val isReadByAll: Boolean = false,
-    val attachments: List<AttachmentResponse> = emptyList()
+    val attachments: List<AttachmentResponse> = emptyList(),
+    /** Ответ на сообщение (#8): id и цитата (null — сообщение, на которое ответили, исчезло). */
+    val replyToMessageId: String? = null,
+    val replyTo: ReplyPreview? = null
 ) {
     val isSecret: Boolean get() = nonce != null
 }
+
+/** Цитата сообщения, на которое ответили (#8). В SECRET body — шифротекст с nonce. */
+@Serializable
+data class ReplyPreview(
+    val id: String,
+    val senderId: String,
+    val senderDisplayName: String? = null,
+    val body: String? = null,
+    val nonce: String? = null,
+    val kind: String? = null,
+    val deleted: Boolean = false
+)
 
 @Serializable
 data class MessagePageResponse(
@@ -237,7 +252,8 @@ data class SendMessageRequest(
     val attachmentIds: List<String>? = null,
     val parentMessageId: String? = null,
     val stickerId: String? = null,
-    val nonce: String? = null
+    val nonce: String? = null,
+    val replyToMessageId: String? = null
 )
 
 @Serializable

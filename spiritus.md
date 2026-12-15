@@ -196,7 +196,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
 | ChatController | PATCH | /api/chats/{chatId}/folder | Поместить чат в папку текущего пользователя (folderId или null) |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; для SECRET — шифротекст и nonce) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; для SECRET — шифротекст и nonce) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
@@ -616,6 +616,7 @@ _Сценариев нет._
 | createdAt | Instant |
 | editedAt | Instant |
 | deletedAt | Instant |
+| replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
 
 ### Сущность: Attachment
 

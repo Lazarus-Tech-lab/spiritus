@@ -47,7 +47,7 @@ public class MessageController {
                                                                @PathVariable UUID chatId,
                                                                @Valid @RequestBody MessageWebDtos.SendMessageRequest request) {
         var message = messageService.sendMessage(principal.userId(), chatId, request.body(), request.attachmentIds(),
-                request.parentMessageId(), request.stickerId(), request.nonce());
+                request.parentMessageId(), request.stickerId(), request.nonce(), request.replyToMessageId());
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toMessageResponse(message));
     }
 

@@ -101,7 +101,8 @@ internal fun MessageBubble(
     onOpenStickerPack: (String) -> Unit = {},
     onLongClick: () -> Unit,
     onImageClick: (AttachmentResponse) -> Unit,
-    onComments: () -> Unit
+    onComments: () -> Unit,
+    onReplyClick: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val locale = rememberLocale()
@@ -128,6 +129,9 @@ internal fun MessageBubble(
                     // Stickers render bare: no bubble surface/padding at all (spec 10.8) —
                     // only the sticker, then time/read state below.
                     Column {
+                        message.replyTo?.takeIf { !message.deleted }?.let { reply ->
+                            ReplyQuote(reply, chat, selfId, onClick = { onReplyClick(reply.id) }, modifier = Modifier.padding(bottom = 4.dp))
+                        }
                         if (!message.forwardedFromNickname.isNullOrBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -199,6 +203,9 @@ internal fun MessageBubble(
                                     color = avatarColorFor(senderParticipant.userId),
                                     modifier = Modifier.padding(bottom = 2.dp)
                                 )
+                            }
+                            message.replyTo?.takeIf { !message.deleted }?.let { reply ->
+                                ReplyQuote(reply, chat, selfId, onClick = { onReplyClick(reply.id) }, modifier = Modifier.padding(bottom = 4.dp))
                             }
                             if (message.deleted) {
                                 Text(

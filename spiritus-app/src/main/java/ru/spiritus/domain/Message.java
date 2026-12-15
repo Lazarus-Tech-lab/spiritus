@@ -19,11 +19,21 @@ public class Message {
     private Instant createdAt;
     private Instant editedAt;
     private Instant deletedAt;
+    /** Ответ на сообщение того же чата (#8); не путать с parentMessageId — комментарием к посту. */
+    private UUID replyToMessageId;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
                    String nonce, Instant expiresAt,
                    Instant createdAt, Instant editedAt, Instant deletedAt) {
+        this(id, chatId, senderId, body, parentMessageId, forwardedFromMessageId, forwardedFromUserId,
+                forwardedFromNickname, nonce, expiresAt, createdAt, editedAt, deletedAt, null);
+    }
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId) {
         this.id = Objects.requireNonNull(id, "id");
         this.chatId = Objects.requireNonNull(chatId, "chatId");
         this.senderId = Objects.requireNonNull(senderId, "senderId");
@@ -37,6 +47,7 @@ public class Message {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.editedAt = editedAt;
         this.deletedAt = deletedAt;
+        this.replyToMessageId = replyToMessageId;
     }
 
     public static Message create(UUID chatId, UUID senderId, String body) {
@@ -55,11 +66,21 @@ public class Message {
                 null, null, Instant.now(), null, null);
     }
 
+    /** Обычное сообщение или комментарий, отвечающее на replyToMessageId (может быть null). */
+    public static Message create(UUID chatId, UUID senderId, String body, UUID parentMessageId, UUID replyToMessageId) {
+        return new Message(UUID.randomUUID(), chatId, senderId, body, parentMessageId,
+                null, null, null, null, null, Instant.now(), null, null, replyToMessageId);
+    }
+
     /** Секретное сообщение: шифротекст + nonce, серверный срок жизни 24 часа. */
     public static Message createSecret(UUID chatId, UUID senderId, String ciphertext, String nonce) {
+        return createSecret(chatId, senderId, ciphertext, nonce, null);
+    }
+
+    public static Message createSecret(UUID chatId, UUID senderId, String ciphertext, String nonce, UUID replyToMessageId) {
         Instant now = Instant.now();
         return new Message(UUID.randomUUID(), chatId, senderId, ciphertext, null,
-                null, null, null, nonce, now.plusSeconds(24 * 3600), now, null, null);
+                null, null, null, nonce, now.plusSeconds(24 * 3600), now, null, null, replyToMessageId);
     }
 
     public boolean isExpired(Instant now) {
@@ -102,4 +123,5 @@ public class Message {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getEditedAt() { return editedAt; }
     public Instant getDeletedAt() { return deletedAt; }
+    public UUID getReplyToMessageId() { return replyToMessageId; }
 }

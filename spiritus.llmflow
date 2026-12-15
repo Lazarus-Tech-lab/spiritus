@@ -21,7 +21,7 @@
           "y": 360.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы. Android 1.4.0 (#4): SseEvent.Chat; лента подтягивает изменённое/удалённое сообщение, на chat.read перечитывает последнюю страницу (галочки), «печатает…» в шапке 6 с после события; своё typing — не чаще раза в 4 с; список чатов не перезагружается на typing. Android 1.5.0 (#5): тема = палитра (dynamic / material / vim:<name>) + режим (system / light / dark / schedule, ночь по умолчанию 22:00–07:00); старые id material_dark, vim:x:dark читаются как палитра + режим без миграции. Иконки статус-бара следуют режиму приложения. Чисто клиентская настройка, API не меняется. Android 1.5.1 (#6): сборка Gradle 8.11.1 / AGP 8.7.3 / compileSdk 35, release с R8 (минификация + сжатие ресурсов, правила в proguard-rules.pro). targetSdk остаётся 34 до #11: на Android 15 сервис dataSync (SSE-демон) ограничен 6 ч в сутки.",
+          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы. Android 1.4.0 (#4): SseEvent.Chat; лента подтягивает изменённое/удалённое сообщение, на chat.read перечитывает последнюю страницу (галочки), «печатает…» в шапке 6 с после события; своё typing — не чаще раза в 4 с; список чатов не перезагружается на typing. Android 1.5.0 (#5): тема = палитра (dynamic / material / vim:<name>) + режим (system / light / dark / schedule, ночь по умолчанию 22:00–07:00); старые id material_dark, vim:x:dark читаются как палитра + режим без миграции. Иконки статус-бара следуют режиму приложения. Чисто клиентская настройка, API не меняется. Android 1.5.1 (#6): сборка Gradle 8.11.1 / AGP 8.7.3 / compileSdk 35, release с R8 (минификация + сжатие ресурсов, правила в proguard-rules.pro). targetSdk остаётся 34 до #11: на Android 15 сервис dataSync (SSE-демон) ограничен 6 ч в сутки. Android 1.6.0 (#8): свайп влево по сообщению или «Ответить» в меню — панель над полем ввода; цитата в пузыре, тап — прокрутка к оригиналу; в SECRET цитата расшифровывается своим nonce.",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 9,
+          "template_version": 10,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -390,7 +390,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Отправка (текст, вложения, стикеры, секретные сообщения), пересылка, поиск и фильтры сообщений, комментарии к постам канала, отметка о прочтении. GET /api/chats/{chatId}/messages/{messageId} — одно сообщение; POST /api/chats/{chatId}/typing (TypingController) — «печатает…», 204.",
+          "notes": "Отправка (текст, вложения, стикеры, секретные сообщения), пересылка, поиск и фильтры сообщений, комментарии к постам канала, отметка о прочтении. GET /api/chats/{chatId}/messages/{messageId} — одно сообщение; POST /api/chats/{chatId}/typing (TypingController) — «печатает…», 204. POST messages принимает replyToMessageId; MessageResponse несёт replyToMessageId и replyTo {id, senderId, senderDisplayName, body, nonce, kind, deleted}.",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -457,7 +457,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -1097,7 +1097,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Реалтайм (#4): лёгкие ChatEvent{type, chatId, actorId, messageId, at} через MessageEventPublisher.publishChatEvent, ключ chat.<type>.",
+          "notes": "Реалтайм (#4): лёгкие ChatEvent{type, chatId, actorId, messageId, at} через MessageEventPublisher.publishChatEvent, ключ chat.<type>. Ответы на сообщения (#8).",
           "desc": "Отправка (текст, вложения любого вида, стикеры, комментарии к постам, секретные E2EE-сообщения с TTL 24 часа на сервере), пересылка, поиск и фильтры, read-receipts по lastReadAt: проверка участника и права писать, привязка вложений и стикер-снапшотов, публикация события после коммита.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1110,7 +1110,7 @@
               "id": "meth_msg_send_flow",
               "name": "sendMessage",
               "kind": "flow",
-              "description": "Отправка сообщения с вложениями и публикацией события.",
+              "description": "Отправка сообщения с вложениями и публикацией события. replyToMessageId (#8): цель — живое (не удалённое, не истёкшее) сообщение этого же чата и той же ветки (в комментариях — комментарий того же поста), иначе 404/400. В SECRET разрешён.",
               "steps": [
                 {
                   "id": "flow_msg_1",
@@ -1303,12 +1303,20 @@
               "description": "«Печатает…»: проверить участника; в канале — только роли с правом писать посты, иначе молча игнорировать. Ничего не хранит, публикует ChatEvent chat.typing сразу (без транзакции).",
               "steps": [],
               "links": []
+            },
+            {
+              "id": "meth_msg_reply_target",
+              "name": "findReplyTarget",
+              "kind": "text",
+              "description": "Цитата для ответа: сообщение по replyToMessageId того же чата, если оно ещё есть (удалённое — как есть, клиент покажет «Сообщение удалено»; истёкшее SECRET — пусто).",
+              "steps": [],
+              "links": []
             }
           ],
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 4,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1685,7 +1693,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "chatId, senderId, body (может быть пустым только с вложениями; в SECRET — шифротекст), nonce (SECRET), expiresAt (SECRET: createdAt+24ч, дальше на сервере удаляется), parentMessageId (комментарий к посту), forwardedFrom* (оригинал и снапшот @nickname при пересылке), createdAt/editedAt/deletedAt. Без Spring/JPA.",
+          "notes": "chatId, senderId, body (может быть пустым только с вложениями; в SECRET — шифротекст), nonce (SECRET), expiresAt (SECRET: createdAt+24ч, дальше на сервере удаляется), parentMessageId (комментарий к посту), forwardedFrom* (оригинал и снапшот @nickname при пересылке), createdAt/editedAt/deletedAt. Без Spring/JPA. replyToMessageId (#8) — ответ на сообщение; отличается от parentMessageId (комментарий к посту).",
           "desc": "",
           "group_id": "grp_domain",
           "db_type": "",
@@ -1697,7 +1705,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1895,7 +1903,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: сохранение (включая parent/forwardedFrom, nonce/expiresAt для SECRET), курсорная история с read-полями по lastReadAt, поиск подстроки по body, фильтры MEDIA/LINKS/DOCUMENTS по видам вложений, комментарии по parentMessageId, выборка истекших SECRET-сообщений для cleanup, мягкое удаление.",
+          "notes": "Порт + JPA: сохранение (включая parent/forwardedFrom, nonce/expiresAt для SECRET), курсорная история с read-полями по lastReadAt, поиск подстроки по body, фильтры MEDIA/LINKS/DOCUMENTS по видам вложений, комментарии по parentMessageId, выборка истекших SECRET-сообщений для cleanup, мягкое удаление. Хранит reply_to_message_id (V7).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -1907,7 +1915,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -7423,7 +7431,7 @@
         "y": 360.0,
         "width": 260.0,
         "height": 298.0,
-        "notes": "Индекс (chat_id, created_at, id) для курсорной истории и поиска; body nullable только при вложениях (в SECRET — шифротекст); parent_message_id — комментарий к посту; forwarded_from_* — оригинал пересылки и снапшот @nickname; nonce/expires_at только у SECRET (частичный индекс по expires_at для cleanup через 24ч, дальше копия только на устройствах); мягкое удаление через deleted_at.",
+        "notes": "Индекс (chat_id, created_at, id) для курсорной истории и поиска; body nullable только при вложениях (в SECRET — шифротекст); parent_message_id — комментарий к посту; forwarded_from_* — оригинал пересылки и снапшот @nickname; nonce/expires_at только у SECRET (частичный индекс по expires_at для cleanup через 24ч, дальше копия только на устройствах); мягкое удаление через deleted_at. reply_to_message_id — ответ на сообщение того же чата (V7, #8), частичный индекс; при физическом удалении цели — NULL.",
         "desc": "",
         "group_id": null,
         "db_type": "",
@@ -7435,7 +7443,7 @@
         "sequence": "",
         "component_id": "",
         "template_id": "",
-        "template_version": 1,
+        "template_version": 2,
         "instance_id": "",
         "requires_auth": false,
         "fs_path": "",
@@ -7534,6 +7542,13 @@
             "primary_key": false,
             "nullable": true,
             "references": ""
+          },
+          {
+            "name": "reply_to_message_id",
+            "type": "uuid",
+            "primary_key": false,
+            "nullable": true,
+            "references": "messages.id (ON DELETE SET NULL)"
           }
         ],
         "block_ref": "",
@@ -8769,6 +8784,10 @@
         {
           "name": "deletedAt",
           "type": "Instant"
+        },
+        {
+          "name": "replyToMessageId",
+          "type": "UUID"
         }
       ]
     },
@@ -9299,6 +9318,12 @@
       "at": "2026-12-15 23:30:00",
       "kind": "maintenance",
       "text": "Android 1.5.1 (#6): Gradle 8.11.1, AGP 8.7.3, compileSdk 35, R8 в release (APK ~3 МБ вместо ~20). targetSdk 35 и свой keystore — отложены (#11 / владелец)."
+    },
+    {
+      "id": "changelog_8_reply",
+      "at": "2026-12-16 00:30:00",
+      "kind": "feature",
+      "text": "Бэкенд 1.4.0 / Android 1.6.0 (#8): ответ на сообщение — колонка messages.reply_to_message_id (V7), replyToMessageId в SendMessageRequest, replyTo-цитата в MessageResponse; на Android свайп влево, панель ответа, цитата в пузыре с переходом к оригиналу."
     }
   ],
   "saved_services": [
@@ -9693,7 +9718,7 @@
       "props": {
         "type": "dto",
         "label": "SendMessageRequest",
-        "notes": "attachmentIds[] — UUID ранее загруженных вложений ИЛИ stickerId — один стикер (снапшот в Attachment kind=STICKER); body может быть пустым при вложениях/стикере; parentMessageId задан — комментарий к посту канала. Для SECRET: body — шифротекст, nonce обязателен, stickerId запрещён.",
+        "notes": "attachmentIds[] — UUID ранее загруженных вложений ИЛИ stickerId — один стикер (снапшот в Attachment kind=STICKER); body может быть пустым при вложениях/стикере; parentMessageId задан — комментарий к посту канала. Для SECRET: body — шифротекст, nonce обязателен, stickerId запрещён. replyToMessageId — ответ на сообщение (#8).",
         "desc": "",
         "db_type": "",
         "db_auth": "",
@@ -9709,7 +9734,8 @@
           "Message.body",
           "Message.parentMessageId",
           "Message.nonce",
-          "Sticker.id"
+          "Sticker.id",
+          "Message.replyToMessageId"
         ],
         "http_code": "",
         "dto_id": "",
@@ -9745,7 +9771,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 3
+      "version": 4
     },
     {
       "id": "dto_message_response",
@@ -9757,7 +9783,7 @@
       "props": {
         "type": "dto",
         "label": "MessageResponse",
-        "notes": "Удалённое сообщение: body=null, deleted=true на уровне сервиса. Для постов канала сервис добавляет commentCount; для пересылки клиент показывает «Переслано от @forwardedFromNickname»; для стикера — stickerpack:{stickerPackId}. Сервис добавляет readByMe/readCount/isReadByAll по lastReadAt участников; для SECRET body — шифротекст с nonce, expiresAt = серверный срок жизни 24 ч.",
+        "notes": "Удалённое сообщение: body=null, deleted=true на уровне сервиса. Для постов канала сервис добавляет commentCount; для пересылки клиент показывает «Переслано от @forwardedFromNickname»; для стикера — stickerpack:{stickerPackId}. Сервис добавляет readByMe/readCount/isReadByAll по lastReadAt участников; для SECRET body — шифротекст с nonce, expiresAt = серверный срок жизни 24 ч. replyToMessageId + replyTo (ReplyPreview: id, senderId, senderDisplayName, body, nonce, kind первого вложения, deleted) — цитата ответа (#8); у удалённого сообщения replyTo=null.",
         "desc": "",
         "db_type": "",
         "db_auth": "",
@@ -9782,7 +9808,9 @@
           "Attachment.stickerId",
           "Attachment.stickerPackId",
           "Message.createdAt",
-          "Message.editedAt"
+          "Message.editedAt",
+          "Message.replyToMessageId",
+          "ReplyPreview"
         ],
         "http_code": "",
         "dto_id": "",
@@ -9818,7 +9846,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 3
+      "version": 4
     },
     {
       "id": "dto_attachment_response",
@@ -11401,7 +11429,8 @@
         "Комментарии к постам канала",
         "Read-receipts по lastReadAt (readByMe/readCount/isReadByAll)",
         "SECRET: шифротекст на сервере 24 часа, дальше только устройства",
-        "Стикер-снапшоты stickerpack:{id} переживают удаление пака"
+        "Стикер-снапшоты stickerpack:{id} переживают удаление пака",
+        "Ответ на сообщение: replyToMessageId + цитата replyTo в ответе (#8)"
       ],
       "internal_blocks": [
         "arch_ctrl_message",
@@ -11424,7 +11453,7 @@
         "arch_e_repatt_dom"
       ],
       "composite_refs": [],
-      "version": 4
+      "version": 5
     },
     {
       "id": "comp_notifications_sse",

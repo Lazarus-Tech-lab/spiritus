@@ -63,7 +63,11 @@ internal class ChatTimelineState(
             messages.filter { it.nonce?.startsWith("v1.hello.") != true }
                 .map { m ->
                     val plain = SecretCrypto.decryptText(key, m.nonce, m.body)
-                    if (plain != null) m.copy(body = plain) else m
+                    // Цитата ответа (#8) тоже зашифрована — своим nonce.
+                    val reply = m.replyTo?.let { r ->
+                        if (r.nonce != null && r.body != null) r.copy(body = SecretCrypto.decryptText(key, r.nonce, r.body) ?: "") else r
+                    }
+                    (if (plain != null) m.copy(body = plain) else m).copy(replyTo = reply)
                 }
         } else if (isSecretChat) {
             messages.filter { it.nonce?.startsWith("v1.hello.") != true }

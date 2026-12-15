@@ -204,4 +204,61 @@ class MessageServiceTest {
         ApiException ex = assertThrows(ApiException.class, () -> service.getMessage(bob, chatId, UUID.randomUUID()));
         assertEquals("err_forbidden", ex.getCode());
     }
+
+    // ---- #8: ответ на сообщение ----
+
+    private void directChatWithAlice() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+    }
+
+    @Test
+    void replyKeepsTargetId() {
+        directChatWithAlice();
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+        Message target = Message.create(chatId, bob, "вопрос");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        Message sent = service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, target.getId());
+        assertEquals(target.getId(), sent.getReplyToMessageId());
+        assertEquals(Optional.of(target), service.findReplyTarget(sent));
+    }
+
+    @Test
+    void replyToMessageOfAnotherChatIsNotFound() {
+        directChatWithAlice();
+        Message foreign = Message.create(UUID.randomUUID(), bob, "чужое");
+        when(messageRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, foreign.getId()));
+        assertEquals(404, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void replyToDeletedMessageIsRejected() {
+        directChatWithAlice();
+        Message target = Message.create(chatId, bob, "было");
+        target.softDelete(Instant.now());
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, target.getId()));
+        assertEquals(400, ex.getHttpStatus());
+    }
+
+    @Test
+    void replyFromChatToCommentIsRejected() {
+        directChatWithAlice();
+        Message comment = Message.create(chatId, bob, "коммент", UUID.randomUUID());
+        when(messageRepository.findById(comment.getId())).thenReturn(Optional.of(comment));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, comment.getId()));
+        assertEquals(400, ex.getHttpStatus());
+    }
 }

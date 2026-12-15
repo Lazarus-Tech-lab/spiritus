@@ -129,6 +129,10 @@ fun ChatScreen(
     val timeline = rememberChatTimeline(vm, chatId)
 
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
+    /** Ответ на сообщение (#8): что цитируем в следующей отправке. */
+    var replyTo by remember(chatId) { mutableStateOf<MessageResponse?>(null) }
+    /** Прокрутка к сообщению по тапу на цитату. */
+    var jumpTo by remember(chatId) { mutableStateOf<String?>(null) }
     var receiptsFor by remember { mutableStateOf<MessageResponse?>(null) }
 
     val textState = remember(chatId) { androidx.compose.foundation.text.input.TextFieldState() }
@@ -189,8 +193,9 @@ fun ChatScreen(
             val nonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
                 SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
             } else null
-            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = nonce)
+            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = nonce, replyToMessageId = replyTo?.id)
             timeline.messages = timeline.messages + msg
+            replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
         } catch (e: Exception) {
@@ -269,8 +274,9 @@ fun ChatScreen(
             val voiceNonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
                 SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
             } else null
-            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = voiceNonce)
+            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = voiceNonce, replyToMessageId = replyTo?.id)
             timeline.messages = timeline.messages + msg
+            replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
         } catch (e: Exception) {
@@ -340,8 +346,8 @@ fun ChatScreen(
     fun loadOlder() = timeline.loadOlder(listState)
 
     // Jump-to-message (from in-timeline.chat search): load older pages until found.
-    LaunchedEffect(highlightMessageId, timeline.loading) {
-        val target = highlightMessageId ?: return@LaunchedEffect
+    LaunchedEffect(highlightMessageId, jumpTo, timeline.loading) {
+        val target = jumpTo ?: highlightMessageId ?: return@LaunchedEffect
         if (timeline.loading) return@LaunchedEffect
         var attempts = 0
         while (attempts < 10) {
@@ -358,6 +364,7 @@ fun ChatScreen(
             loadOlder()
             delay(700)
         }
+        jumpTo = null
     }
 
     LaunchedEffect(listState) {
@@ -479,8 +486,9 @@ fun ChatScreen(
                 secret && key != null -> null to SecretCrypto.encryptText(key, "").nonce
                 else -> bodyText.ifEmpty { null } to null
             }
-            val msg = vm.api.sendMessage(chatId, sendBody, ids.ifEmpty { null }, null, nonce = nonce)
+            val msg = vm.api.sendMessage(chatId, sendBody, ids.ifEmpty { null }, null, nonce = nonce, replyToMessageId = replyTo?.id)
             timeline.messages = timeline.messages + msg
+            replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
         } catch (e: Exception) {
@@ -715,6 +723,10 @@ fun ChatScreen(
                                         }
                                     }
                                 }
+                                SwipeToReply(
+                                    enabled = canPost && !message.deleted && voice.state == "idle",
+                                    onReply = { replyTo = message }
+                                ) {
                                 MessageBubble(
                                     vm = vm,
                                     message = message,
@@ -733,8 +745,10 @@ fun ChatScreen(
                                     onOpenStickerPack = onOpenStickerPack,
                                     onLongClick = { menuFor = message },
                                     onImageClick = { previewImage = it },
-                                    onComments = { onOpenComments(message.id, message.body) }
+                                    onComments = { onOpenComments(message.id, message.body) },
+                                    onReplyClick = { jumpTo = it }
                                 )
+                                }
                             }
                             items(failedSends, key = { it.id }) { failed ->
                                 Column(
@@ -842,6 +856,13 @@ fun ChatScreen(
                 if (voice.state == "holding") {
                     VoiceHoldingBanner(voice, holdCancelled)
                 }
+                replyTo?.let { target ->
+                    ReplyComposerBar(
+                        target = target, chat = chatInfo, selfId = selfId,
+                        onClick = { jumpTo = target.id },
+                        onCancel = { replyTo = null }
+                    )
+                }
                 ChatComposer(
                     state = textState,
                     panelOpen = panelOpen,
@@ -902,8 +923,9 @@ fun ChatScreen(
                     scope.launch {
                         try {
                             vm.settings.pushStickerRecent("$packId:${sticker.id}")
-                            val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = sticker.id)
+                            val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = sticker.id, replyToMessageId = replyTo?.id)
                             timeline.messages = timeline.messages + msg
+                            replyTo = null
                             timeline.markReadUpTo(msg.createdAt)
                             textState.clearText()
                         } catch (e: Exception) {
@@ -928,8 +950,9 @@ fun ChatScreen(
                         sending = true
                         scope.launch {
                             try {
-                                val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = stickerId)
+                                val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = stickerId, replyToMessageId = replyTo?.id)
                                 timeline.messages = timeline.messages + msg
+                                replyTo = null
                                 timeline.markReadUpTo(msg.createdAt)
                             } catch (e: Exception) {
                                 snackbar.showSnackbar(apiErrorText(context, e))
@@ -1006,6 +1029,7 @@ fun ChatScreen(
             onDelete = { menuFor = null; deleteFor = msg },
             onForward = { menuFor = null; onForward(msg.id) },
             onReceipts = { menuFor = null; receiptsFor = msg },
+            onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

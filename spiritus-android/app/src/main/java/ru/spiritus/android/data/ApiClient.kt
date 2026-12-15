@@ -435,11 +435,12 @@ class ApiClient(
         attachmentIds: List<String>?,
         parentMessageId: String?,
         stickerId: String? = null,
-        nonce: String? = null
+        nonce: String? = null,
+        replyToMessageId: String? = null
     ): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages")
-                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce))).build(),
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId))).build(),
             "/api/chats/$chatId/messages"
         )
 

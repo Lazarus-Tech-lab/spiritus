@@ -118,12 +118,12 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return new MessageJpaEntity(m.getId(), m.getChatId(), m.getSenderId(), m.getBody(), m.getParentMessageId(),
                 m.getForwardedFromMessageId(), m.getForwardedFromUserId(), m.getForwardedFromNickname(),
                 m.getNonce(), m.getExpiresAt(),
-                m.getCreatedAt(), m.getEditedAt(), m.getDeletedAt());
+                m.getCreatedAt(), m.getEditedAt(), m.getDeletedAt(), m.getReplyToMessageId());
     }
     static Message toDomain(MessageJpaEntity e) {
         return new Message(e.getId(), e.getChatId(), e.getSenderId(), e.getBody(), e.getParentMessageId(),
                 e.getForwardedFromMessageId(), e.getForwardedFromUserId(), e.getForwardedFromNickname(),
                 e.getNonce(), e.getExpiresAt(),
-                e.getCreatedAt(), e.getEditedAt(), e.getDeletedAt());
+                e.getCreatedAt(), e.getEditedAt(), e.getDeletedAt(), e.getReplyToMessageId());
     }
 }
