@@ -1,0 +1,162 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: spiritus
+      POSTGRES_USER: spiritus
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-spiritus}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spiritus -d spiritus"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "5433:5432"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-spiritus}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-spiritus}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  spiritus-app:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: spiritus-app/Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: spiritus
+      DB_USERNAME: spiritus
+      DB_PASSWORD: ${DB_PASSWORD:-spiritus}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
+      JWT_SECRET: ${JWT_SECRET:-spiritus-dev-secret-key-for-local-development-0123456789}
+      SPIRITUS_ADMIN_USERNAMES: ${SPIRITUS_ADMIN_USERNAMES:-}
+      STORAGE_DIR: /data/spiritus-files
+    volumes:
+      - files:/data/spiritus-files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # Порты бэкенда наружу не публикуются: весь трафик только через nginx (443).
+
+  spiritus-notification:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: spiritus-notification/Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: spiritus
+      DB_USERNAME: spiritus
+      DB_PASSWORD: ${DB_PASSWORD:-spiritus}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      JWT_SECRET: ${JWT_SECRET:-spiritus-dev-secret-key-for-local-development-0123456789}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Миграции Flyway применяет spiritus-app: старт после него убирает гонку с JPA validate.
+      spiritus-app:
+        condition: service_started
+      redis:
+        condition: service_started
+    # Порт наружу не публикуется, доступ только через nginx SSE-upstream.
+
+  spiritus-media:
+    build:
+      context: .
+      dockerfile: spiritus-media/Dockerfile
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: spiritus
+      DB_USERNAME: spiritus
+      DB_PASSWORD: ${DB_PASSWORD:-spiritus}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
+      STORAGE_DIR: /data/spiritus-files
+      MEDIA_WORKER_ENABLED: ${MEDIA_WORKER_ENABLED:-false}
+    volumes:
+      - files:/data/spiritus-files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Миграции Flyway применяет spiritus-app.
+      spiritus-app:
+        condition: service_started
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - spiritus-app
+      - spiritus-notification
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    # Основной (HTTPS) порт задаётся здесь / через .env: HTTPS_PORT (по умолчанию 7788), HTTP_PORT (80).
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-7788}:443"
+
+  spiritus-web:
+    build:
+      context: ./spiritus-web
+      dockerfile: Dockerfile
+    environment:
+      VITE_API_PROXY_TARGET: http://spiritus-app:8080
+      VITE_SSE_PROXY_TARGET: http://spiritus-notification:8081
+    depends_on:
+      - spiritus-app
+      - spiritus-notification
+    ports:
+      - "9845:9845"
+
+volumes:
+  pgdata:
+  redisdata:
+  rabbitdata:
+  files:

@@ -1,0 +1,31 @@
+target/
+**/target/
+data/
+*.class
+.idea/
+**/.idea/
+*.iml
+.DS_Store
+
+# Зависимости и артефакты сборок (восстанавливаются из lock-файлов / сборкой)
+**/node_modules/
+**/dist/
+**/build/
+.gradle/
+**/.gradle/
+.kotlin/
+**/.kotlin/
+*.apk
+*.aab
+
+# Секреты и локальное окружение (в репозитории остаётся только .env.example)
+.env
+.env.*
+!.env.example
+local.properties
+**/local.properties
+nginx/certs/*.key
+nginx/certs/*.pem
+
+# Дублирующий архив: в репозиторий идёт распакованная папка anime_iconsss_by_fStikBot_png/
+anime_iconsss_by_fStikBot_png.zip
