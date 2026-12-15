@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: spiritus-media
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spiritus}
+    username: ${DB_USERNAME:spiritus}
+    password: ${DB_PASSWORD:spiritus}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: false
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:spiritus}
+    password: ${RABBITMQ_PASSWORD:spiritus}
+server:
+  port: 8082
+spiritus:
+  media-worker:
+    enabled: ${MEDIA_WORKER_ENABLED:false}
+    max-load-ratio: ${MEDIA_WORKER_MAX_LOAD_RATIO:0.7}
+  ffmpeg:
+    timeout-seconds: 300
+  storage:
+    local-dir: ${STORAGE_DIR:./data/spiritus-files}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
