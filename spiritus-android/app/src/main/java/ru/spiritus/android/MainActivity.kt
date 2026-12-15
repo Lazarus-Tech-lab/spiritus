@@ -58,8 +58,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // openChatId не сбрасываем: после возврата в приложение открыт тот же чат,
+        // а подавление уведомлений и так завязано на appInForeground.
         SseHub.appInForeground = false
-        SseHub.openChatId = null
         super.onStop()
     }
 

@@ -49,7 +49,9 @@ public class FfmpegCliMediaAdapter implements FfmpegMediaPort {
             List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-i", in.toString()));
             command.addAll(ffmpegArgs);
             command.add(out.toString());
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    // Вывод сливаем: непрочитанный пайп блокирует ffmpeg до таймаута.
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();

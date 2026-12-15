@@ -1,0 +1,26 @@
+# Продакшен-оверлей: вместо сборки из исходников — готовые образы из GHCR,
+# которые публикует .github/workflows/release.yml из основной ветки.
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.prod.yml up -d
+#
+# Обновление — scripts/server-update.sh (systemd-таймер или deploy-шаг CI).
+# Переменные (.env): SPIRITUS_IMAGE_OWNER (владелец в ghcr.io, lowercase),
+# SPIRITUS_TAG (latest | 1.1.0 | sha-<коммит>) — чтобы закрепить версию, укажите её вместо latest.
+# Требуется Docker Compose >= 2.24 (тег !reset).
+
+services:
+  spiritus-app:
+    image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-app:${SPIRITUS_TAG:-latest}
+    build: !reset null
+
+  spiritus-notification:
+    image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-notification:${SPIRITUS_TAG:-latest}
+    build: !reset null
+
+  spiritus-media:
+    image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-media:${SPIRITUS_TAG:-latest}
+    build: !reset null
+
+  spiritus-web:
+    image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-web:${SPIRITUS_TAG:-latest}
+    build: !reset null

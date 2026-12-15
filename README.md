@@ -44,6 +44,10 @@ mvn -pl spiritus-app spring-boot:run
 mvn -pl spiritus-notification spring-boot:run
 ```
 
+## Продакшен и автообновление
+
+Сервер на готовых образах из GHCR с автообновлением из `master`, публикация APK и самообновление приложения — см. [docs/DEPLOY.md](docs/DEPLOY.md). Перед `docker compose up` задайте `JWT_SECRET` в `.env` (см. `.env.example`).
+
 ## Тесты
 
 ```bash

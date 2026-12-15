@@ -91,4 +91,28 @@ class MessageServiceTest {
                 () -> service.editOwn(bob, chatId, message.getId(), "changed"));
         assertEquals("err_forbidden", ex.getCode());
     }
+
+    @Test
+    void secretMessageCannotBeEdited() {
+        Message message = new Message(UUID.randomUUID(), chatId, alice, "cipher", null, null, null, null, "nonce", null, Instant.now(), null, null);
+        when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(
+                new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now())));
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.editOwn(alice, chatId, message.getId(), "changed"));
+        assertEquals("err_validation", ex.getCode());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void markReadAlsoMarksChatNotificationsRead() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(
+                new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now())));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(participant(bob)));
+        Instant upTo = Instant.now().minusSeconds(5);
+
+        service.markRead(bob, chatId, upTo);
+
+        verify(messageRepository).markNotificationsRead(bob, chatId, upTo);
+    }
 }

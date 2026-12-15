@@ -96,6 +96,7 @@ fun AppRoot() {
     SpiritusTheme(themeId, textScale) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             AppContent(vm, activity)
+            AppUpdateDialog()
         }
     }
 }
@@ -179,11 +180,14 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
     LaunchedEffect(currentDest) {
         vm.setOpenChat((currentDest as? Dest.Chat)?.chatId)
     }
-    LaunchedEffect(activity?.pendingChatId, loggedIn) {
-        val chatId = activity?.pendingChatId?.value
-        if (!chatId.isNullOrBlank() && loggedIn) {
-            replaceRoot(Dest.Chat(chatId))
-            activity.pendingChatId.value = null
+    // Тап по уведомлению: подписываемся на ЗНАЧЕНИЕ pendingChatId, чтобы эффект
+    // перезапускался и при onNewIntent (приложение уже запущено), а не только
+    // при холодном старте.
+    val pendingChatId = activity?.pendingChatId?.collectAsState()?.value
+    LaunchedEffect(pendingChatId, loggedIn) {
+        if (!pendingChatId.isNullOrBlank() && loggedIn) {
+            replaceRoot(Dest.Chat(pendingChatId))
+            activity?.pendingChatId?.value = null
         }
     }
 
@@ -397,10 +401,16 @@ fun CertDetailsDialog(vm: MainViewModel, server: ru.spiritus.android.core.Server
                         Text(stringResource(R.string.cert_not_checked), style = MaterialTheme.typography.bodyMedium)
                     } else if (info.isValid) {
                         Text(
-                            stringResource(R.string.cert_valid),
+                            stringResource(if (info.pinned) R.string.cert_pinned_valid else R.string.cert_valid),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (info.pinned) {
+                            Text(
+                                "${stringResource(R.string.cert_fingerprint)}: ${info.fingerprintSha256}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     } else {
                         for (p in info.problems) {
                             Text(
@@ -423,6 +433,21 @@ fun CertDetailsDialog(vm: MainViewModel, server: ru.spiritus.android.core.Server
                             "${stringResource(R.string.cert_fingerprint)}: ${info.fingerprintSha256}",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        if (CertMonitor.Problem.PIN_MISMATCH in info.problems) {
+                            Text(
+                                stringResource(R.string.cert_pin_mismatch_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            TextButton(onClick = {
+                                vm.api.certMonitor.forgetPin(url)
+                                rechecking = true
+                                scope.launch {
+                                    vm.probeServer(url)
+                                    rechecking = false
+                                }
+                            }) { Text(stringResource(R.string.cert_forget_pin)) }
+                        }
                     }
                 }
                 @Suppress("UNUSED_EXPRESSION") infos
@@ -453,6 +478,7 @@ private fun problemLabelRes(p: CertMonitor.Problem): Int = when (p) {
     CertMonitor.Problem.EXPIRED -> R.string.cert_problem_expired
     CertMonitor.Problem.NOT_YET_VALID -> R.string.cert_problem_not_yet_valid
     CertMonitor.Problem.HOSTNAME_MISMATCH -> R.string.cert_problem_hostname
+    CertMonitor.Problem.PIN_MISMATCH -> R.string.cert_problem_pin_mismatch
     CertMonitor.Problem.OTHER -> R.string.cert_problem_other
 }
 
@@ -465,6 +491,7 @@ fun problemText(locale: Locale, p: CertMonitor.Problem): String = when (p) {
     CertMonitor.Problem.EXPIRED -> if (locale.language == "ru") "Сертификат истёк" else "Certificate expired"
     CertMonitor.Problem.NOT_YET_VALID -> if (locale.language == "ru") "Сертификат ещё не действует" else "Certificate not yet valid"
     CertMonitor.Problem.HOSTNAME_MISMATCH -> if (locale.language == "ru") "Не совпадает с именем сервера" else "Hostname mismatch"
+    CertMonitor.Problem.PIN_MISMATCH -> if (locale.language == "ru") "Сертификат сервера изменился" else "Server certificate has changed"
     CertMonitor.Problem.OTHER -> if (locale.language == "ru") "Ошибка проверки сертификата" else "Certificate verification failed"
 }
 

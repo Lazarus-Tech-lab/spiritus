@@ -7,6 +7,11 @@
     <string name="common_cancel">Отмена</string>
     <string name="common_delete">Удалить</string>
     <string name="common_edit">Изменить</string>
+    <string name="update_title">Доступно обновление %1$s</string>
+    <string name="update_text">Готова новая версия Spiritus. Она скачается и установится поверх текущей, данные сохранятся.</string>
+    <string name="update_install">Обновить</string>
+    <string name="update_later">Позже</string>
+    <string name="update_failed">Не удалось скачать: %1$s</string>
     <string name="common_close">Закрыть</string>
     <string name="common_retry">Повторить</string>
     <string name="common_loading">Загрузка…</string>
@@ -72,6 +77,10 @@
     <string name="cert_problem_not_yet_valid">Сертификат ещё не вступил в силу</string>
     <string name="cert_problem_hostname">Сертификат не соответствует имени сервера</string>
     <string name="cert_problem_other">Не удалось проверить сертификат</string>
+    <string name="cert_problem_pin_mismatch">Сертификат сервера изменился с момента первого подключения</string>
+    <string name="cert_pin_mismatch_hint">Соединение заблокировано: возможно, трафик перехватывают. Забывайте старый сертификат, только если владелец сервера подтвердил замену и новый отпечаток совпадает.</string>
+    <string name="cert_forget_pin">Забыть сертификат и доверять новому</string>
+    <string name="cert_pinned_valid">Сертификат сервера закреплён и совпадает (самоподписанный)</string>
     <string name="cert_subject">Субъект</string>
     <string name="cert_issuer">Издатель</string>
     <string name="cert_valid_from">Действует с</string>
