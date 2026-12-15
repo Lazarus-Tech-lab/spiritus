@@ -50,6 +50,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.spiritus.android.R
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 
 /**
  * Поле ввода как в Telegram (ROADMAP 2.1):
@@ -161,6 +169,71 @@ fun ChatComposer(
                 }
             } else {
                 recordButton()
+            }
+        }
+    }
+}
+
+/** Подсказка стикеров, когда в поле одно эмодзи (spec 10.4). Вынесено из ChatScreen (#3). */
+@Composable
+internal fun StickerSuggestionsRow(
+    vm: MainViewModel,
+    text: String,
+    enabled: Boolean,
+    visible: Boolean,
+    onPick: (packId: String, sticker: ru.spiritus.android.data.StickerResponse) -> Unit,
+) {
+    val currentText = text
+    val singleEmoji = remember(currentText) {
+        val t = currentText.trim()
+        if (t.isEmpty()) null else {
+            val it = java.text.BreakIterator.getCharacterInstance()
+            it.setText(t)
+            var count = 0
+            var first = -1
+            var pos = it.first()
+            while (pos != java.text.BreakIterator.DONE) {
+                if (first < 0) first = pos
+                count++
+                pos = it.next()
+                if (count > 1) break
+            }
+            if (count == 1 && first >= 0) {
+                val cp = t.codePointAt(first)
+                if (cp >= 0x2190) t else null
+            } else null
+        }
+    }
+    var suggestStickers by remember { mutableStateOf<List<Pair<String, ru.spiritus.android.data.StickerResponse>>>(emptyList()) }
+    LaunchedEffect(singleEmoji) {
+        val emoji = singleEmoji
+        if (emoji == null || !enabled) {
+            suggestStickers = emptyList()
+        } else {
+            delay(350)
+            val found = mutableListOf<Pair<String, ru.spiritus.android.data.StickerResponse>>()
+            runCatching { vm.api.myStickerPacks() }.onSuccess { packs ->
+                for (pack in packs) {
+                    runCatching { vm.api.stickerPackDetail(pack.id) }.onSuccess { detail ->
+                        detail.stickers.filter { it.emoji == emoji }
+                            .forEach { found += pack.id to it }
+                    }
+                }
+            }
+            suggestStickers = found.take(12)
+        }
+    }
+    if (suggestStickers.isNotEmpty() && visible) {
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(suggestStickers, key = { it.second.id }) { (packId, sticker) ->
+                StickerPreviewThumb(
+                    vm = vm, packId = packId, sticker = sticker,
+                    modifier = Modifier.size(60.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable { onPick(packId, sticker) }
+                )
             }
         }
     }

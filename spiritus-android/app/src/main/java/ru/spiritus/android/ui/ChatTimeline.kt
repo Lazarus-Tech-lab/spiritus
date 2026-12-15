@@ -1,0 +1,197 @@
+package ru.spiritus.android.ui
+
+// Состояние ленты чата: загрузка истории, пагинация вверх, обновление по SSE / опросом,
+// секретная сессия (E2EE) и расшифровка. Вынесено из ChatScreen (задача #3), поведение не менялось.
+// Это держатель состояния уровня экрана (живёт, пока открыт чат), а не AndroidX ViewModel:
+// кэш между заходами в чат появится вместе с офлайн-кэшем (B8, #31).
+
+import android.content.Context
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.SseConnectionState
+import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.ui.components.apiErrorText
+
+private const val PAGE = 50
+
+@Stable
+internal class ChatTimelineState(
+    private val vm: MainViewModel,
+    val chatId: String,
+    private val context: Context,
+    private val scope: CoroutineScope,
+) {
+    var chat by mutableStateOf<ChatResponse?>(null)
+    var secretSession by mutableStateOf<SecretSession?>(null); internal set
+    var secretKey by mutableStateOf<ByteArray?>(null); private set
+    var messages by mutableStateOf<List<MessageResponse>>(emptyList())
+    var loading by mutableStateOf(true); private set
+    var loadingOlder by mutableStateOf(false); private set
+    var reachedStart by mutableStateOf(false); private set
+    var errorText by mutableStateOf<String?>(null)
+
+    val isSecretChat: Boolean get() = chat?.type == "SECRET"
+
+    /** Лента для показа: в SECRET тела расшифрованы, служебные hello скрыты. */
+    val displayMessages: List<MessageResponse> by derivedStateOf {
+        val key = secretKey
+        if (isSecretChat && key != null) {
+            messages.filter { it.nonce?.startsWith("v1.hello.") != true }
+                .map { m ->
+                    val plain = SecretCrypto.decryptText(key, m.nonce, m.body)
+                    if (plain != null) m.copy(body = plain) else m
+                }
+        } else if (isSecretChat) {
+            messages.filter { it.nonce?.startsWith("v1.hello.") != true }
+        } else {
+            messages
+        }
+    }
+
+    fun markReadUpTo(lastIso: String?) {
+        if (lastIso != null) scope.launch { vm.api.markRead(chatId, lastIso) }
+    }
+
+    suspend fun loadInitial() {
+        try {
+            val chatInfo = runCatching { vm.api.chat(chatId) }.getOrNull()
+            if (chatInfo != null) chat = chatInfo
+            val raw = vm.api.history(chatId, limit = PAGE)
+            // Channel comments share the history stream server-side: keep the
+            // main timeline to top-level posts only.
+            messages = raw.filter { it.parentMessageId == null }
+            reachedStart = raw.size < PAGE
+            markReadUpTo(messages.lastOrNull()?.createdAt)
+            errorText = null
+        } catch (e: Exception) {
+            errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+        }
+    }
+
+    /** Повтор после ошибки первой загрузки. */
+    fun retry() {
+        loading = true
+        scope.launch { loadInitial() }
+    }
+
+    /** Догрузка страницы истории вверх с сохранением позиции прокрутки. */
+    fun loadOlder(listState: LazyListState) {
+        if (loadingOlder || reachedStart || messages.isEmpty()) return
+        val firstIso = messages.first().createdAt
+        val anchorIndex = listState.firstVisibleItemIndex
+        val anchorOffset = listState.firstVisibleItemScrollOffset
+        loadingOlder = true
+        scope.launch {
+            try {
+                val raw = vm.api.history(chatId, before = firstIso, limit = PAGE)
+                val older = raw.filter { it.parentMessageId == null }
+                if (raw.isEmpty() || older.isEmpty()) {
+                    reachedStart = true
+                } else {
+                    messages = older.filter { it.id !in messages.map { m -> m.id }.toSet() } + messages
+                    if (raw.size < PAGE) reachedStart = true
+                    listState.scrollToItem(anchorIndex + older.size, anchorOffset)
+                }
+            } catch (e: Exception) {
+                errorText = apiErrorText(context, e)
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
+
+    /** Новые сообщения после последнего известного; false — если догрузить не удалось. */
+    internal suspend fun fetchNewer(): Boolean {
+        val after = messages.lastOrNull()?.createdAt ?: return false
+        val fresh = vm.api.history(chatId, after = after, limit = PAGE).filter { it.parentMessageId == null }
+        if (fresh.isEmpty()) return false
+        val known = messages.map { it.id }.toSet()
+        messages = messages + fresh.filter { it.id !in known }
+        markReadUpTo(messages.lastOrNull()?.createdAt)
+        return true
+    }
+
+    // SECRET (E2EE): learn peer identity keys from hellos, derive the session key.
+    internal fun learnSecret() {
+        val session = secretSession ?: return
+        if (chat?.type != "SECRET") return
+        session.learnFromMessages(chatId, messages)
+        secretKey = session.sessionKey(chatId)
+    }
+
+    // ...and send our own hello once (its nonce carries our public key).
+    internal suspend fun sendHelloIfNeeded(selfId: String?) {
+        val session = secretSession ?: return
+        if (chat?.type != "SECRET" || loading) return
+        val myId = selfId ?: return
+        val helloSentHere = messages.any {
+            it.senderId == myId && it.nonce?.startsWith("v1.hello.") == true
+        }
+        if (!helloSentHere && !session.isHelloSent(chatId)) {
+            runCatching {
+                val enc = SecretCrypto.encryptText(session.selfKey(chatId), "hello")
+                val msg = vm.api.sendMessage(chatId, enc.bodyBase64, null, null, nonce = session.helloNonce())
+                session.markHelloSent(chatId)
+                messages = messages + msg
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberChatTimeline(vm: MainViewModel, chatId: String): ChatTimelineState {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val timeline = remember(chatId) { ChatTimelineState(vm, chatId, context, scope) }
+    val selfUser by vm.selfUser.collectAsState()
+    val sseState by SseHub.connectionState.collectAsState()
+    val currentServer by vm.currentServer.collectAsState()
+    timeline.secretSession = remember(chatId, currentServer?.id) {
+        currentServer?.id?.let { SecretSession(vm.sessions, it) }
+    }
+
+    LaunchedEffect(chatId) { timeline.loadInitial() }
+    LaunchedEffect(timeline.messages, timeline.chat?.type, timeline.secretSession) { timeline.learnSecret() }
+    LaunchedEffect(timeline.chat?.type, timeline.loading, timeline.secretSession, selfUser?.id) {
+        timeline.sendHelloIfNeeded(selfUser?.id)
+    }
+
+    // SSE-driven refresh + polling fallback when SSE is down.
+    LaunchedEffect(chatId) {
+        SseHub.events.collect { event ->
+            if (event is SseHub.SseEvent.Notification && event.payload.chatId == chatId) {
+                val ok = runCatching { timeline.fetchNewer() }.getOrDefault(false)
+                if (!ok) timeline.loadInitial()
+            }
+        }
+    }
+    LaunchedEffect(chatId, sseState) {
+        if (sseState == SseConnectionState.CONNECTED) return@LaunchedEffect
+        while (true) {
+            delay(20_000)
+            if (sseState != SseConnectionState.CONNECTED) {
+                runCatching { timeline.fetchNewer() }
+            }
+        }
+    }
+    return timeline
+}
