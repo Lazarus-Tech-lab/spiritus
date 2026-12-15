@@ -28,5 +28,11 @@ local.properties
 nginx/certs/*.key
 nginx/certs/*.pem
 
+# Релизный ключ подписи Android (spiritus-release.jks) и его base64 — НИКОГДА в git.
+# Содержимое вносится вручную в GitHub Secrets (см. docs/android-release.md).
+*.jks
+*.keystore
+*.b64
+
 # Дублирующий архив: в репозиторий идёт распакованная папка anime_iconsss_by_fStikBot_png/
 anime_iconsss_by_fStikBot_png.zip
