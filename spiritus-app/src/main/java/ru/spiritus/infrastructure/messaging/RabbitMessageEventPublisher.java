@@ -51,7 +51,11 @@ public class RabbitMessageEventPublisher implements MessageEventPublisher {
 
     private void doPublishChat(ChatEvent event) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.CHAT_ROUTING_PREFIX + event.type(), event);
+            // chat.* / message.* — под существующую привязку chat.#; user.updated (#48) — своим префиксом user.#.
+            String routingKey = event.type() != null && event.type().startsWith("user.")
+                    ? event.type()
+                    : RabbitConfig.CHAT_ROUTING_PREFIX + event.type();
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, routingKey, event);
         } catch (RuntimeException e) {
             log.warn("failed to publish {} for chat {}: {}", event.type(), event.chatId(), e.getMessage());
         }

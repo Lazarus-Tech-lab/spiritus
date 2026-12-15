@@ -137,7 +137,7 @@ public class ApiMapper {
                 participant.getUserId(), user.getUsername(), user.getDisplayName(),
                 avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
                 participant.getLastReadAt(),
-                participant.getRole().name(), participant.getJoinedAt());
+                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt());
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {

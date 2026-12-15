@@ -333,9 +333,22 @@ fun ChatListScreen(
     LaunchedEffect(Unit) {
         SseHub.events.collect { event ->
             // «Печатает…» список не меняет — не дёргаем сервер на каждое нажатие клавиши (#4).
+            // Остальные события, включая #48 (message.created автору, chat.updated, user.updated),
+            // список перечитывают: превью, непрочитанное, участники и папки актуальны без перезапуска.
             if (event is SseHub.SseEvent.Chat && event.payload.type == ru.spiritus.android.data.ChatEventPayload.CHAT_TYPING) return@collect
             delay(400)
             loadHead()
+        }
+    }
+    // #48 (страховка): возврат на передний план при открытом списке — перечитать голову списка.
+    LaunchedEffect(Unit) {
+        var seen = 0L
+        SseHub.foregroundTick.collect { tick ->
+            if (tick > seen) {
+                val first = seen == 0L
+                seen = tick
+                if (!first) loadHead()
+            }
         }
     }
     LaunchedEffect(selfId) {
@@ -640,7 +653,9 @@ private fun ChatListItem(
                     "DIRECT", "SECRET" -> AvatarCircle(
                         displayName = other?.displayName ?: title,
                         avatarUrl = other?.avatarUrl?.let { vm.api.absoluteUrl(it) },
-                        authenticated = false
+                        authenticated = false,
+                        // #48: без версии RemoteImage берёт картинку из дискового кэша по стабильному URL.
+                        version = other?.updatedAt
                     )
                     else -> AvatarCircle(
                         displayName = title,

@@ -147,6 +147,10 @@ fun CommentsScreen(
         SseHub.events.collect { event ->
             if (event is SseHub.SseEvent.Notification && event.payload.chatId == chatId) {
                 loadHead()
+            } else if (event is SseHub.SseEvent.Chat && event.payload.chatId == chatId &&
+                event.payload.type == ru.spiritus.android.data.ChatEventPayload.MESSAGE_CREATED) {
+                // #48: свой комментарий с другого устройства (получателям приходит notification.created выше).
+                loadHead()
             }
         }
     }

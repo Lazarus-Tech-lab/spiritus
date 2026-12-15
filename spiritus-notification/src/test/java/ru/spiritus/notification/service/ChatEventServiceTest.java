@@ -31,7 +31,7 @@ class ChatEventServiceTest {
     @BeforeEach
     void setUp() {
         service = new ChatEventService(participantReader, eventStreamService);
-        when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(actor, other, offline));
+        lenient().when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(actor, other, offline));
         lenient().when(eventStreamService.isOnline(actor)).thenReturn(true);
         lenient().when(eventStreamService.isOnline(other)).thenReturn(true);
         lenient().when(eventStreamService.isOnline(offline)).thenReturn(false);
@@ -73,7 +73,45 @@ class ChatEventServiceTest {
     void unknownTypeIsRejected() {
         reset(participantReader);
         assertThrows(IllegalArgumentException.class,
-                () -> service.dispatch(new ChatEventMessage("message.created", chatId, actor, null, Instant.now())));
+                () -> service.dispatch(new ChatEventMessage("bogus.type", chatId, actor, null, Instant.now())));
         verifyNoInteractions(eventStreamService);
+    }
+
+    @Test
+    void messageCreatedGoesOnlyToActorOtherDevices() {
+        // #48: получатели уже получили notification.created; сюда — только автору (его другие устройства).
+        ChatEventMessage e = new ChatEventMessage("message.created", chatId, actor, UUID.randomUUID(), Instant.now());
+
+        assertEquals(1, service.dispatch(e));
+
+        verify(eventStreamService).publish(actor, "message.created", e);
+        verify(eventStreamService, never()).publish(eq(other), anyString(), any());
+        verify(eventStreamService, never()).publish(eq(offline), anyString(), any());
+    }
+
+    @Test
+    void chatUpdatedGoesToParticipantsIncludingActor() {
+        ChatEventMessage e = new ChatEventMessage("chat.updated", chatId, actor, null, Instant.now());
+
+        assertEquals(2, service.dispatch(e));
+
+        verify(eventStreamService).publish(actor, "chat.updated", e);
+        verify(eventStreamService).publish(other, "chat.updated", e);
+    }
+
+    @Test
+    void userUpdatedGoesToSelfAndCoParticipants() {
+        // #48: user.updated без chatId — адресаты: сам пользователь + собеседники по общим чатам, только онлайн.
+        UUID coParticipant = UUID.randomUUID();
+        when(participantReader.findCoParticipantUserIds(actor)).thenReturn(List.of(actor, coParticipant, offline));
+        lenient().when(eventStreamService.isOnline(coParticipant)).thenReturn(true);
+        ChatEventMessage e = new ChatEventMessage("user.updated", null, actor, null, Instant.now());
+
+        assertEquals(2, service.dispatch(e));
+
+        verify(eventStreamService).publish(actor, "user.updated", e);
+        verify(eventStreamService).publish(coParticipant, "user.updated", e);
+        verify(eventStreamService, never()).publish(eq(other), anyString(), any());
+        verify(eventStreamService, never()).publish(eq(offline), anyString(), any());
     }
 }

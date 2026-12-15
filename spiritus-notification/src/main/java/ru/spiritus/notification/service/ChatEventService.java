@@ -8,14 +8,22 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Рассылка лёгких событий чата по SSE (#4). В БД ничего не пишет: офлайн-клиент получит актуальное
- * состояние при следующей загрузке чата. «Печатает…» не уходит самому автору, остальные события —
- * всем участникам, включая автора (его другие устройства обновят ленту и счётчик непрочитанных).
+ * Рассылка лёгких событий по SSE (#4, #48). В БД ничего не пишет: офлайн-клиент получит актуальное
+ * состояние при следующей загрузке чата. Адресаты по типам:
+ * <ul>
+ *   <li>«печатает…» — всем участникам, кроме автора;</li>
+ *   <li>{@code message.created} — только автору: получатели уже узнали через notification.created
+ *       (с записью в БД и системным уведомлением), а другие устройства автора иначе не обновят ленту/список;</li>
+ *   <li>{@code user.updated} — самому пользователю и всем его собеседникам по общим чатам;</li>
+ *   <li>остальные события чата — всем участникам, включая автора (его другие устройства обновят ленту и счётчик непрочитанных).</li>
+ * </ul>
  */
 @Service
 public class ChatEventService {
     static final Set<String> KNOWN_TYPES = Set.of(
-            "message.updated", "message.deleted", "message.reactions", "chat.read", ChatEventMessage.CHAT_TYPING);
+            "message.created", "message.updated", "message.deleted", "message.reactions",
+            "chat.read", ChatEventMessage.CHAT_TYPING, ChatEventMessage.CHAT_UPDATED,
+            ChatEventMessage.USER_UPDATED);
 
     private final ChatParticipantReader participantReader;
     private final EventStreamService eventStreamService;
@@ -27,11 +35,29 @@ public class ChatEventService {
 
     /** @return сколько получателей было онлайн-кандидатами (для тестов и логов). */
     public int dispatch(ChatEventMessage event) {
-        if (event == null || event.chatId() == null || event.actorId() == null || !KNOWN_TYPES.contains(event.type())) {
+        if (event == null || event.actorId() == null || !KNOWN_TYPES.contains(event.type())) {
             throw new IllegalArgumentException("chat event is incomplete or unknown");
         }
-        boolean typing = ChatEventMessage.CHAT_TYPING.equals(event.type());
         int sent = 0;
+        if (ChatEventMessage.USER_UPDATED.equals(event.type())) {
+            for (UUID userId : participantReader.findCoParticipantUserIds(event.actorId())) {
+                if (!eventStreamService.isOnline(userId)) continue;
+                eventStreamService.publish(userId, event.type(), event);
+                sent++;
+            }
+            return sent;
+        }
+        if (event.chatId() == null) {
+            throw new IllegalArgumentException("chat event is incomplete or unknown");
+        }
+        if (ChatEventMessage.MESSAGE_CREATED.equals(event.type())) {
+            if (eventStreamService.isOnline(event.actorId())) {
+                eventStreamService.publish(event.actorId(), event.type(), event);
+                sent++;
+            }
+            return sent;
+        }
+        boolean typing = ChatEventMessage.CHAT_TYPING.equals(event.type());
         for (UUID userId : participantReader.findUserIdsByChatId(event.chatId())) {
             if (typing && userId.equals(event.actorId())) continue;
             if (!eventStreamService.isOnline(userId)) continue;

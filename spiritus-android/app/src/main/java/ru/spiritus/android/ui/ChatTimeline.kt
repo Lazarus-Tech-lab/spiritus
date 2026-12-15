@@ -144,9 +144,28 @@ internal class ChatTimelineState(
         return true
     }
 
-    /** Реалтайм-событие чата (#4): правка/удаление — подтянуть сообщение, прочтение — обновить галочки, печать — индикатор. */
+    /** Перечитать сведения о чате/участниках (шапка, роли, аватарки) — по chat.updated/user.updated (#48). */
+    internal suspend fun refreshChatInfo() {
+        runCatching { vm.api.chat(chatId) }.getOrNull()?.let { chat = it }
+    }
+
+    /** Реалтайм-событие чата (#4, #48): правка/удаление — подтянуть сообщение, прочтение — обновить галочки, печать — индикатор. */
     internal suspend fun onChatEvent(event: ChatEventPayload, selfId: String?) {
         when (event.type) {
+            ChatEventPayload.MESSAGE_CREATED -> {
+                // #48: событие приходит только автору (его другим устройствам); на отправившем
+                // устройстве сообщение уже в ленте — дубликат отсекаем по id.
+                val id = event.messageId
+                if (id != null && messages.any { it.id == id }) return
+                val ok = runCatching { fetchNewer() }.getOrDefault(false)
+                if (!ok) loadInitial()
+            }
+            ChatEventPayload.CHAT_UPDATED -> refreshChatInfo()
+            ChatEventPayload.USER_UPDATED -> {
+                // #48: профиль свой или собеседника — участники/шапка в chat перечитываются;
+                // свой профиль в VM обновляется отдельно (MainViewModel).
+                refreshChatInfo()
+            }
             ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED, ChatEventPayload.MESSAGE_REACTIONS -> {
                 val id = event.messageId ?: return
                 if (messages.none { it.id == id }) return
@@ -224,6 +243,27 @@ internal fun rememberChatTimeline(vm: MainViewModel, chatId: String): ChatTimeli
                 if (!ok) timeline.loadInitial()
             } else if (event is SseHub.SseEvent.Chat && event.payload.chatId == chatId) {
                 timeline.onChatEvent(event.payload, selfUser?.id)
+            } else if (event is SseHub.SseEvent.Chat &&
+                event.payload.type == ChatEventPayload.USER_UPDATED) {
+                // #48: chatId у события нет — перечитываем участников открытого чата на всякий случай.
+                timeline.onChatEvent(event.payload, selfUser?.id)
+            } else if (event is SseHub.SseEvent.Connected) {
+                // #48 (страховка): переподключение SSE — могли пропустить события, пока стрима не было.
+                runCatching { timeline.fetchNewer() }
+            }
+        }
+    }
+    // #48 (страховка): возврат на передний план — перечитать сведения о чате и новые сообщения.
+    LaunchedEffect(chatId) {
+        var seen = 0L
+        SseHub.foregroundTick.collect { tick ->
+            if (tick > seen) {
+                val first = seen == 0L
+                seen = tick
+                if (!first) {
+                    timeline.refreshChatInfo()
+                    runCatching { timeline.fetchNewer() }
+                }
             }
         }
     }

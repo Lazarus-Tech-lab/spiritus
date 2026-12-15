@@ -35,6 +35,13 @@ object SseHub {
 
     val events = MutableSharedFlow<SseEvent>(extraBufferCapacity = 64, replay = 0)
 
+    /**
+     * Тикает при каждом возврате приложения на передний план (#48, страховка на случай
+     * пропущенных SSE-событий): подписавшиеся экраны перечитывают профиль/список чатов/ленту.
+     * Поднимается из MainActivity.onStart; начальное значение 0 — не событие.
+     */
+    val foregroundTick = MutableStateFlow(0L)
+
     /** Chat currently open in the UI (system notifications are suppressed for it). */
     @Volatile
     var openChatId: String? = null

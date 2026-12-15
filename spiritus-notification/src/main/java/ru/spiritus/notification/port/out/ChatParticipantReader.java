@@ -6,4 +6,7 @@ import java.util.UUID;
 /** Участники чата = получатели уведомлений (чтение chat_participants). */
 public interface ChatParticipantReader {
     List<UUID> findUserIdsByChatId(UUID chatId);
+
+    /** Все пользователи, состоящие с данным в общих чатах, включая самого пользователя (#48, user.updated). */
+    List<UUID> findCoParticipantUserIds(UUID userId);
 }

@@ -119,6 +119,9 @@ public class MessageService {
         chat.touch(message.getCreatedAt());
         chatRepository.saveChat(chat);
         messageEventPublisher.publishMessageCreated(message);
+        // #48: другим устройствам автора — message.created по chat-events (получатели узнают через уведомления).
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
         invalidateParticipants(chatId);
         return message;
     }
@@ -157,6 +160,8 @@ public class MessageService {
         targetChat.touch(copy.getCreatedAt());
         chatRepository.saveChat(targetChat);
         messageEventPublisher.publishMessageCreated(copy);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, targetChatId, senderId, copy.getId(), copy.getCreatedAt()));
         invalidateParticipants(targetChatId);
         return copy;
     }

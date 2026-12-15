@@ -24,6 +24,8 @@ public class RabbitConfig {
     /** События чата (#4): та же декларация, что в основном приложении (аргументы обязаны совпадать). */
     public static final String CHAT_EVENTS_QUEUE = "chat-events";
     public static final int CHAT_EVENTS_TTL_MS = 30_000;
+    /** Пользовательские события (#48): та же декларация, что в основном приложении (очередь та же, вторая привязка). */
+    public static final String USER_ROUTING_PREFIX = "user.";
 
     @Bean
     public TopicExchange spiritusEventsExchange() { return new TopicExchange(EXCHANGE, true, false); }
@@ -47,6 +49,11 @@ public class RabbitConfig {
     @Bean
     public Binding chatEventsBinding() {
         return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with("chat.#");
+    }
+
+    @Bean
+    public Binding userEventsBinding() {
+        return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with(USER_ROUTING_PREFIX + "#");
     }
 
     @Bean

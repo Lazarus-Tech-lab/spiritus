@@ -7,7 +7,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Chat;
@@ -30,6 +32,7 @@ class ChatServiceTest {
     @Mock UserRepository userRepository;
     @Mock MessageRepository messageRepository;
     @Mock ChatCachePort chatCachePort;
+    @Mock MessageEventPublisher eventPublisher;
 
     ChatService service;
     UUID alice = UUID.randomUUID();
@@ -37,7 +40,7 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort);
+        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }
@@ -61,6 +64,33 @@ class ChatServiceTest {
         var view = service.createDirectChat(alice, bob);
         assertEquals(chatId, view.chat().getId());
         verify(chatRepository, never()).saveChat(any());
+        // #48: идемпотентное повторное открытие существующего чата события не шлёт.
+        verify(eventPublisher, never()).publishChatEvent(any());
+    }
+
+    @Test
+    void newGroupChatPublishesChatUpdated() {
+        UUID chatId = UUID.randomUUID();
+        when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> {
+            Chat c = inv.getArgument(0);
+            return new Chat(chatId, c.getType(), c.getTitle(), c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
+        });
+        when(chatRepository.findChatById(chatId))
+                .thenReturn(Optional.of(new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "team", false, alice, Instant.now(), Instant.now())));
+        when(chatRepository.findParticipant(chatId, alice))
+                .thenReturn(Optional.of(new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(
+                new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null),
+                new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null)));
+
+        service.createGroupChat(alice, "team", List.of(bob));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ChatEvent.class);
+        verify(eventPublisher).publishChatEvent(captor.capture());
+        assertEquals(ChatEvent.CHAT_UPDATED, captor.getValue().type());
+        assertEquals(chatId, captor.getValue().chatId());
+        assertEquals(alice, captor.getValue().actorId());
     }
 
     @Test

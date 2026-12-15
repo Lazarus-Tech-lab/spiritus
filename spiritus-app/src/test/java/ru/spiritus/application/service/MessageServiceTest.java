@@ -82,6 +82,13 @@ class MessageServiceTest {
         assertEquals("hello", sent.getBody());
         verify(attachmentService).claimForMessage(eq(alice), eq(sent.getId()), eq(List.of(attachmentId)));
         verify(publisher).publishMessageCreated(sent);
+        // #48: дополнительно — message.created по chat-events для других устройств автора.
+        ChatEvent e = publishedEvent();
+        assertEquals(ChatEvent.MESSAGE_CREATED, e.type());
+        assertEquals(chatId, e.chatId());
+        assertEquals(alice, e.actorId());
+        assertEquals(sent.getId(), e.messageId());
+        assertEquals(sent.getCreatedAt(), e.at());
         verify(chatCachePort).invalidateChatLists(List.of(alice, bob));
     }
 

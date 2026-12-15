@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         SseHub.appInForeground = true
+        // #48: возврат на передний план — страховка: экраны перечитают профиль/чаты/ленту.
+        SseHub.foregroundTick.value += 1
     }
 
     override fun onStop() {
