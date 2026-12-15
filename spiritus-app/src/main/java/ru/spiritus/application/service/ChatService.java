@@ -336,7 +336,9 @@ public class ChatService {
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
         Message last = messageRepository.findLastByChatId(chatId).orElse(null);
         long unread = messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
-        long mentions = mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt());
+        // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
+        long mentions = (chat.isGroup() || chat.isChannel())
+                ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
         return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions);
     }
 
@@ -348,7 +350,8 @@ public class ChatService {
                 .findFirst().orElse(null);
         Instant lastReadAt = mine == null ? null : mine.getLastReadAt();
         long unread = messageRepository.countUnread(chat.getId(), userId, lastReadAt);
-        long mentions = mentionRepository.countUnreadMentions(chat.getId(), userId, lastReadAt);
+        long mentions = (chat.isGroup() || chat.isChannel())
+                ? mentionRepository.countUnreadMentions(chat.getId(), userId, lastReadAt) : 0;
         return new ChatView(chat, participants, last, unread,
                 mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions);
     }

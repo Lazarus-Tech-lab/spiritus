@@ -683,8 +683,8 @@ private fun ChatListItem(
                         )
                         Spacer(Modifier.size(4.dp))
                     }
-                    // #25/#27: отдельный бейдж упоминаний «@N» важнее общего счётчика непрочитанных.
-                    if (chat.mentionUnreadCount > 0) {
+                    // #25/#27: отдельный бейдж упоминаний «@N» важнее общего счётчика; только группы/каналы.
+                    if (chat.mentionUnreadCount > 0 && (chat.type == "GROUP" || chat.type == "CHANNEL")) {
                         Badge(containerColor = MaterialTheme.colorScheme.primary) {
                             Text("@" + chat.mentionUnreadCount.toString())
                         }

@@ -932,9 +932,9 @@ fun ChatScreen(
                         )
                     }
                 )
-                // #27: подсказки участников при вводе «@» под курсором; в SECRET работают так же
-                // (текст шифруется целиком, серверный счётчик для SECRET не считается — только клиент).
-                if (!panelOpen) {
+                // #27: подсказки участников при вводе «@» — только в групповых чатах и каналах;
+                // в 1-на-1 (DIRECT/SECRET) и «Избранном» «@ник» — обычный текст, подсказок нет.
+                if (!panelOpen && (chatInfo?.type == "GROUP" || chatInfo?.type == "CHANNEL")) {
                     val mentionQuery = remember(textState.text.toString(), textState.selection) {
                         findActiveMention(textState.text.toString(), textState.selection.start)
                     }
