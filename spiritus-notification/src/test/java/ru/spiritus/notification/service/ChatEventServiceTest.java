@@ -1,0 +1,68 @@
+package ru.spiritus.notification.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import ru.spiritus.notification.messaging.ChatEventMessage;
+import ru.spiritus.notification.port.out.ChatParticipantReader;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** #4: рассылка лёгких событий чата по SSE. */
+@ExtendWith(MockitoExtension.class)
+class ChatEventServiceTest {
+    @Mock ChatParticipantReader participantReader;
+    @Mock EventStreamService eventStreamService;
+
+    ChatEventService service;
+    UUID actor = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    UUID offline = UUID.randomUUID();
+    UUID chatId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        service = new ChatEventService(participantReader, eventStreamService);
+        when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(actor, other, offline));
+        lenient().when(eventStreamService.isOnline(actor)).thenReturn(true);
+        lenient().when(eventStreamService.isOnline(other)).thenReturn(true);
+        lenient().when(eventStreamService.isOnline(offline)).thenReturn(false);
+    }
+
+    @Test
+    void typingGoesToOnlineParticipantsExceptActor() {
+        ChatEventMessage e = new ChatEventMessage("chat.typing", chatId, actor, null, Instant.now());
+
+        assertEquals(1, service.dispatch(e));
+
+        verify(eventStreamService).publish(other, "chat.typing", e);
+        verify(eventStreamService, never()).publish(eq(actor), anyString(), any());
+        verify(eventStreamService, never()).publish(eq(offline), anyString(), any());
+    }
+
+    @Test
+    void messageUpdatedAlsoReachesActorsOtherDevices() {
+        ChatEventMessage e = new ChatEventMessage("message.updated", chatId, actor, UUID.randomUUID(), Instant.now());
+
+        assertEquals(2, service.dispatch(e));
+
+        verify(eventStreamService).publish(actor, "message.updated", e);
+        verify(eventStreamService).publish(other, "message.updated", e);
+    }
+
+    @Test
+    void unknownTypeIsRejected() {
+        reset(participantReader);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.dispatch(new ChatEventMessage("message.created", chatId, actor, null, Instant.now())));
+        verifyNoInteractions(eventStreamService);
+    }
+}

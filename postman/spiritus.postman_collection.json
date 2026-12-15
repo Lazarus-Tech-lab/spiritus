@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -389,6 +389,22 @@
       }
     },
     {
+      "name": "Get message (#4)",
+      "request": {
+        "name": "Get message (#4)",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages/{messageId}"
+        }
+      }
+    },
+    {
       "name": "Edit own message",
       "request": {
         "name": "Edit own message",
@@ -459,6 +475,22 @@
               "language": "json"
             }
           }
+        }
+      }
+    },
+    {
+      "name": "Typing (#4)",
+      "request": {
+        "name": "Typing (#4)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/typing"
         }
       }
     },

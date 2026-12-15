@@ -21,7 +21,7 @@
           "y": 360.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы.",
+          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы. Android 1.4.0 (#4): SseEvent.Chat; лента подтягивает изменённое/удалённое сообщение, на chat.read перечитывает последнюю страницу (галочки), «печатает…» в шапке 6 с после события; своё typing — не чаще раза в 4 с; список чатов не перезагружается на typing.",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 6,
+          "template_version": 7,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -390,7 +390,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Отправка (текст, вложения, стикеры, секретные сообщения), пересылка, поиск и фильтры сообщений, комментарии к постам канала, отметка о прочтении.",
+          "notes": "Отправка (текст, вложения, стикеры, секретные сообщения), пересылка, поиск и фильтры сообщений, комментарии к постам канала, отметка о прочтении. GET /api/chats/{chatId}/messages/{messageId} — одно сообщение; POST /api/chats/{chatId}/typing (TypingController) — «печатает…», 204.",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -457,7 +457,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -548,7 +548,7 @@
           "y": 640.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Server-Sent Events: text/event-stream, heartbeat, события только текущего пользователя.",
+          "notes": "Server-Sent Events: text/event-stream, heartbeat, события только текущего пользователя. SSE-события кроме notification.created: message.updated, message.deleted, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at}.",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -567,7 +567,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -1097,7 +1097,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "",
+          "notes": "Реалтайм (#4): лёгкие ChatEvent{type, chatId, actorId, messageId, at} через MessageEventPublisher.publishChatEvent, ключ chat.<type>.",
           "desc": "Отправка (текст, вложения любого вида, стикеры, комментарии к постам, секретные E2EE-сообщения с TTL 24 часа на сервере), пересылка, поиск и фильтры, read-receipts по lastReadAt: проверка участника и права писать, привязка вложений и стикер-снапшотов, публикация события после коммита.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1276,7 +1276,7 @@
               "id": "meth_msg_edit_delete",
               "name": "editOrDeleteOwn",
               "kind": "text",
-              "description": "Редактировать/мягко удалять только свои сообщения; deletedAt, при отдаче у удалённого сообщения очищаются body, вложения и стикер. Редактирование сообщений SECRET-чата запрещено (400): правка шифротекста без нового nonce означает повтор nonce в AES-GCM.",
+              "description": "Редактировать/мягко удалять только свои сообщения; deletedAt, при отдаче у удалённого сообщения очищаются body, вложения и стикер. Редактирование сообщений SECRET-чата запрещено (400): правка шифротекста без нового nonce означает повтор nonce в AES-GCM. После коммита публикует ChatEvent message.updated / message.deleted (chatId, actorId, messageId) — без тела.",
               "steps": [],
               "links": []
             },
@@ -1284,7 +1284,23 @@
               "id": "meth_msg_read",
               "name": "markRead",
               "kind": "text",
-              "description": "Обновить ChatParticipant.lastReadAt = upTo (или now), идемпотентно — только вперёд. В той же транзакции пометить прочитанными (is_read=true) уведомления получателя по этому чату с created_at <= upTo — иначе SSE-снапшот непрочитанных растёт бесконечно.",
+              "description": "Обновить ChatParticipant.lastReadAt = upTo (или now), идемпотентно — только вперёд. В той же транзакции пометить прочитанными (is_read=true) уведомления получателя по этому чату с created_at <= upTo — иначе SSE-снапшот непрочитанных растёт бесконечно. После коммита публикует ChatEvent chat.read (at = новая граница lastReadAt).",
+              "steps": [],
+              "links": []
+            },
+            {
+              "id": "meth_msg_get",
+              "name": "getMessage",
+              "kind": "text",
+              "description": "Одно сообщение чата для участника (не участник — 403, истёкшее SECRET — 404). Клиент подтягивает его по SSE-событию message.updated/deleted.",
+              "steps": [],
+              "links": []
+            },
+            {
+              "id": "meth_msg_typing",
+              "name": "typing",
+              "kind": "text",
+              "description": "«Печатает…»: проверить участника; в канале — только роли с правом писать посты, иначе молча игнорировать. Ничего не хранит, публикует ChatEvent chat.typing сразу (без транзакции).",
               "steps": [],
               "links": []
             }
@@ -1292,7 +1308,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2257,7 +2273,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления. Порты RabbitMQ (AMQP и management) публикуются только на 127.0.0.1 хоста.",
+          "notes": "Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления. Порты RabbitMQ (AMQP и management) публикуются только на 127.0.0.1 хоста. Плюс очередь chat-events (durable, x-message-ttl 30 с, без DLQ), привязка chat.# к spiritus.events: message.updated, message.deleted, chat.read, chat.typing. Декларация одинакова в app и notification.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2269,7 +2285,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2504,7 +2520,7 @@
           "y": 1020.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Слушает RabbitMQ: десериализует message.created, идемпотентно (messageId+recipientId) вызывает NotificationService; ack после успешной обработки, retry -> DLQ. Отдельный процесс.",
+          "notes": "Слушает RabbitMQ: десериализует message.created, идемпотентно (messageId+recipientId) вызывает NotificationService; ack после успешной обработки, retry -> DLQ. Отдельный процесс. ChatEventWorker слушает chat-events: ChatEventService рассылает событие онлайн-участникам по SSE под именем type (chat.typing — кроме автора; остальное — и автору, для его других устройств). В БД не пишет; ошибка — событие отбрасывается.",
           "desc": "",
           "group_id": "grp_notifications_svc",
           "db_type": "",
@@ -2516,7 +2532,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -9265,6 +9281,12 @@
       "at": "2026-12-15 21:00:00",
       "kind": "refactor",
       "text": "Android #3: ChatScreen разрезан на файлы и держатели состояния (ChatTimelineState, VoiceRecorderState, VideoNoteRecorderState) без изменения поведения."
+    },
+    {
+      "id": "changelog_4_realtime_events",
+      "at": "2026-12-15 22:00:00",
+      "kind": "feature",
+      "text": "Бэкенд 1.3.0 / Android 1.4.0 (#4): реалтайм правок, удалений, прочтений и «печатает…» — ChatEvent → RabbitMQ chat.# → chat-events → SSE; GET одного сообщения, POST typing."
     }
   ],
   "saved_services": [
@@ -11418,7 +11440,8 @@
       "effects": [
         "Сохранение Notification",
         "SSE-событие notification.created",
-        "Пометка прочитанными при markRead чата; ретенция 30 дней"
+        "Пометка прочитанными при markRead чата; ретенция 30 дней",
+        "SSE-события чата (message.updated/deleted, chat.read, chat.typing) из очереди chat-events, без записи в БД"
       ],
       "internal_blocks": [
         "arch_queue",
@@ -11434,7 +11457,7 @@
         "arch_e_svcnotif_sse"
       ],
       "composite_refs": [],
-      "version": 2
+      "version": 3
     }
   ]
 }

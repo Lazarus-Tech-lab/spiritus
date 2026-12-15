@@ -107,6 +107,14 @@ public class MessageController {
                 receipts.unreadBy().stream().map(mapper::toReaderInfoResponse).toList());
     }
 
+    @GetMapping("/{messageId}")
+    @Operation(summary = "Одно сообщение (клиент подтягивает его по SSE-событию message.updated/deleted)")
+    public MessageWebDtos.MessageResponse get(@AuthenticationPrincipal AuthenticatedUser principal,
+                                              @PathVariable UUID chatId,
+                                              @PathVariable UUID messageId) {
+        return mapper.toMessageResponse(messageService.getMessage(principal.userId(), chatId, messageId));
+    }
+
     @PatchMapping("/{messageId}")
     @Operation(summary = "Редактировать своё сообщение")
     public MessageWebDtos.MessageResponse edit(@AuthenticationPrincipal AuthenticatedUser principal,

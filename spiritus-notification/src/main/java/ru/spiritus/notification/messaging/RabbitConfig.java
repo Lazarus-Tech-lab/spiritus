@@ -21,6 +21,9 @@ public class RabbitConfig {
     public static final String QUEUE = "notifications";
     public static final String DLX = "spiritus.dlx";
     public static final String DLQ = "notifications.dlq";
+    /** События чата (#4): та же декларация, что в основном приложении (аргументы обязаны совпадать). */
+    public static final String CHAT_EVENTS_QUEUE = "chat-events";
+    public static final int CHAT_EVENTS_TTL_MS = 30_000;
 
     @Bean
     public TopicExchange spiritusEventsExchange() { return new TopicExchange(EXCHANGE, true, false); }
@@ -34,6 +37,16 @@ public class RabbitConfig {
                 .withArgument("x-dead-letter-exchange", DLX)
                 .withArgument("x-dead-letter-routing-key", DLQ)
                 .build();
+    }
+
+    @Bean
+    public Queue chatEventsQueue() {
+        return QueueBuilder.durable(CHAT_EVENTS_QUEUE).withArgument("x-message-ttl", CHAT_EVENTS_TTL_MS).build();
+    }
+
+    @Bean
+    public Binding chatEventsBinding() {
+        return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with("chat.#");
     }
 
     @Bean

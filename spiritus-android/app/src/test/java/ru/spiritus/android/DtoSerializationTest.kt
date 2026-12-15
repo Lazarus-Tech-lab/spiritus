@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.spiritus.android.data.AuthResponse
+import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.NotificationPayload
 import ru.spiritus.android.data.UpdateProfileRequest
@@ -51,5 +52,17 @@ class DtoSerializationTest {
         )
         assertTrue(encoded.contains("\"statusText\":\"\""))
         assertTrue(!encoded.contains("displayName"))
+    }
+
+    @Test
+    fun chatEventFromServer() {
+        // Формат ChatEvent бэкенда (#4): Instant в ISO, messageId может отсутствовать.
+        val e = json.decodeFromString<ChatEventPayload>(
+            """{"type":"chat.read","chatId":"c1","actorId":"u1","messageId":null,"at":"2026-12-15T10:00:00Z","extra":1}"""
+        )
+        assertEquals(ChatEventPayload.CHAT_READ, e.type)
+        assertEquals("u1", e.actorId)
+        assertEquals(null, e.messageId)
+        assertTrue(e.type in ChatEventPayload.ALL)
     }
 }

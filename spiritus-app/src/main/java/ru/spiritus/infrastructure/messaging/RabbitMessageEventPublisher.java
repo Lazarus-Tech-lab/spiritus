@@ -6,6 +6,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.domain.Message;
 
@@ -31,6 +32,28 @@ public class RabbitMessageEventPublisher implements MessageEventPublisher {
             });
         } else {
             doPublish(event);
+        }
+    }
+
+    @Override
+    public void publishChatEvent(ChatEvent event) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    doPublishChat(event);
+                }
+            });
+        } else {
+            doPublishChat(event);
+        }
+    }
+
+    private void doPublishChat(ChatEvent event) {
+        try {
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.CHAT_ROUTING_PREFIX + event.type(), event);
+        } catch (RuntimeException e) {
+            log.warn("failed to publish {} for chat {}: {}", event.type(), event.chatId(), e.getMessage());
         }
     }
 

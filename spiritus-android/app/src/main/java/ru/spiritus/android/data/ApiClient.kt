@@ -502,6 +502,22 @@ class ApiClient(
             "/api/chats/$chatId/messages/$messageId"
         )
 
+    /** Одно сообщение — подтянуть после SSE-события message.updated/deleted (#4). */
+    suspend fun message(chatId: String, messageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId").get().build(),
+            "/api/chats/$chatId/messages/$messageId"
+        )
+
+    /** «Печатает…» (#4): best-effort, ошибки не показываем. */
+    suspend fun sendTyping(chatId: String) {
+        runCatching {
+            execute(
+                builder("/api/chats/$chatId/typing").post(ByteArray(0).toRequestBody(null)).build()
+            ).close()
+        }
+    }
+
     suspend fun markRead(chatId: String, upTo: String? = null) {
         try {
             execute(
