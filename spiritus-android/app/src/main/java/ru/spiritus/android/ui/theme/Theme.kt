@@ -9,24 +9,31 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import ru.spiritus.android.R
 
 /**
- * Material 3 theming:
- *  - "dynamic"      — system Material You colors (Android 12+), follows OS light/dark
- *  - "material_*"   — stock Material 3 light/dark schemes
- *  - "vim:<name>:<mode>" — Vim colorschemes, each in a light and a dark variant,
- *    converted to a full Material 3 ColorScheme from the scheme's core palette
- *    (background/foreground + syntax accent colors).
+ * Палитры Material 3 (#5: палитра отдельно от режима, режим — [ThemeMode]):
+ *  - "dynamic"    — цвета системы Material You (Android 12+)
+ *  - "material"   — стандартные схемы Material 3
+ *  - "vim:<name>" — Vim-схемы, у каждой светлый и тёмный вариант, развёрнутые
+ *    в полную ColorScheme из базовой палитры (фон/текст + акценты).
  */
 object ThemeIds {
     const val DYNAMIC = "dynamic"
-    const val MATERIAL_LIGHT = "material_light"
-    const val MATERIAL_DARK = "material_dark"
-    fun vim(name: String, dark: Boolean) = "vim:$name:${if (dark) "dark" else "light"}"
+    const val MATERIAL = "material"
+    fun vim(name: String) = "vim:$name"
 }
 
 data class VimPalette(
@@ -152,27 +159,15 @@ private fun vimColorScheme(p: VimPalette, dark: Boolean): ColorScheme {
     }
 }
 
-fun colorSchemeFor(themeId: String, dark: Boolean, context: android.content.Context): ColorScheme {
+fun colorSchemeFor(palette: String, dark: Boolean, context: android.content.Context): ColorScheme {
+    val id = ThemePrefs.split(palette).first
     return when {
-        themeId == ThemeIds.DYNAMIC -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (dark) darkColorScheme() else lightColorScheme()
-            }
-        }
-        themeId == ThemeIds.MATERIAL_LIGHT -> lightColorScheme()
-        themeId == ThemeIds.MATERIAL_DARK -> darkColorScheme()
-        themeId.startsWith("vim:") -> {
-            val parts = themeId.split(":")
-            val name = parts.getOrNull(1) ?: ""
-            val isDark = parts.getOrNull(2) == "dark"
-            val theme = VimThemes.firstOrNull { it.name == name }
-            if (theme == null) {
-                if (isDark) darkColorScheme() else lightColorScheme()
-            } else {
-                vimColorScheme(if (isDark) theme.dark else theme.light, isDark)
-            }
+        id == ThemeIds.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        id.startsWith("vim:") -> {
+            val theme = VimThemes.firstOrNull { it.name == id.removePrefix("vim:") }
+            if (theme == null) { if (dark) darkColorScheme() else lightColorScheme() }
+            else vimColorScheme(if (dark) theme.dark else theme.light, dark)
         }
         else -> if (dark) darkColorScheme() else lightColorScheme()
     }
@@ -184,28 +179,48 @@ data class ThemeOption(
     val labelText: String,
     val previewBg: Color,
     val previewPrimary: Color,
-    val previewFg: Color,
-    val isDarkVariant: Boolean
+    val previewFg: Color
 )
 
+/** Палитры для выбора; превью — в текущем режиме (светлом или тёмном). */
 @Composable
-fun themeOptions(): List<ThemeOption> {
+fun themeOptions(dark: Boolean): List<ThemeOption> {
+    val context = LocalContext.current
+    val dyn = colorSchemeFor(ThemeIds.DYNAMIC, dark, context)
+    val mat = if (dark) darkColorScheme() else lightColorScheme()
     val opts = mutableListOf(
-        ThemeOption(ThemeIds.DYNAMIC, R.string.theme_dynamic, "Material You", MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onBackground, false),
-        ThemeOption(ThemeIds.MATERIAL_LIGHT, R.string.theme_material_light, "Material Light", lightColorScheme().background, lightColorScheme().primary, lightColorScheme().onBackground, false),
-        ThemeOption(ThemeIds.MATERIAL_DARK, R.string.theme_material_dark, "Material Dark", darkColorScheme().background, darkColorScheme().primary, darkColorScheme().onBackground, true)
+        ThemeOption(ThemeIds.DYNAMIC, R.string.theme_dynamic, "Material You", dyn.background, dyn.primary, dyn.onBackground),
+        ThemeOption(ThemeIds.MATERIAL, R.string.theme_material, "Material", mat.background, mat.primary, mat.onBackground)
     )
     for (vim in VimThemes) {
-        opts += ThemeOption(
-            ThemeIds.vim(vim.name, false), null, "${vim.label} · Light",
-            vim.light.bg, vim.light.primary, vim.light.fg, false
-        )
-        opts += ThemeOption(
-            ThemeIds.vim(vim.name, true), null, "${vim.label} · Dark",
-            vim.dark.bg, vim.dark.primary, vim.dark.fg, true
-        )
+        val p = if (dark) vim.dark else vim.light
+        opts += ThemeOption(ThemeIds.vim(vim.name), null, vim.label, p.bg, p.primary, p.fg)
     }
     return opts
+}
+
+/**
+ * Тёмная ли сейчас тема для режима. «По расписанию» пересчитывается раз в минуту,
+ * поэтому переключение в 22:00/07:00 происходит без перезапуска.
+ */
+@Composable
+fun rememberDarkTheme(mode: ThemeMode, nightFrom: Int, nightTo: Int): Boolean {
+    val systemDark = isSystemInDarkTheme()
+    var minute by remember { mutableIntStateOf(currentMinuteOfDay()) }
+    if (mode == ThemeMode.SCHEDULE) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                minute = currentMinuteOfDay()
+                delay(60_000L - System.currentTimeMillis() % 60_000L + 100)
+            }
+        }
+    }
+    return ThemePrefs.isDark(mode, systemDark, minute, nightFrom, nightTo)
+}
+
+private fun currentMinuteOfDay(): Int {
+    val c = java.util.Calendar.getInstance()
+    return c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
 }
 
 private fun scaledTypography(scale: Float): androidx.compose.material3.Typography {
@@ -235,10 +250,28 @@ private fun scaledTypography(scale: Float): androidx.compose.material3.Typograph
 }
 
 @Composable
-fun SpiritusTheme(themeId: String, textScale: Float = 1.0f, content: @Composable () -> Unit) {
+fun SpiritusTheme(
+    palette: String,
+    mode: ThemeMode,
+    nightFrom: Int,
+    nightTo: Int,
+    textScale: Float = 1.0f,
+    content: @Composable () -> Unit
+) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val scheme = colorSchemeFor(themeId, dark, context)
+    val dark = rememberDarkTheme(mode, nightFrom, nightTo)
+    val scheme = colorSchemeFor(palette, dark, context)
+    // Иконки статус-бара и навигации — под тему приложения, а не системы (режим может отличаться).
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     val typography = androidx.compose.runtime.remember(textScale) { scaledTypography(textScale) }
     MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }

@@ -77,7 +77,9 @@ sealed interface Dest {
 @Composable
 fun AppRoot() {
     val vm: MainViewModel = viewModel()
-    val themeId by vm.themeId.collectAsState()
+    val themePalette by vm.themePalette.collectAsState()
+    val themeMode by vm.themeMode.collectAsState()
+    val nightSchedule by vm.nightSchedule.collectAsState()
     val language by vm.language.collectAsState()
 
     // Recreate the activity when the language changes so resources reload.
@@ -94,7 +96,7 @@ fun AppRoot() {
     }
 
     val textScale by vm.textScale.collectAsState()
-    SpiritusTheme(themeId, textScale) {
+    SpiritusTheme(themePalette, themeMode, nightSchedule.first, nightSchedule.second, textScale) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             AppContent(vm, activity)
             AppUpdateDialog()

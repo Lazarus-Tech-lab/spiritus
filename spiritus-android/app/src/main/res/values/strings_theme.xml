@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Режим темы отдельно от палитры (#5). -->
+<resources>
+    <string name="theme_mode_title">Mode</string>
+    <string name="theme_mode_system">Same as system</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_schedule">Scheduled</string>
+    <string name="theme_schedule_dark_from">Dark from</string>
+    <string name="theme_schedule_to">to</string>
+    <string name="theme_palette_title">Palette</string>
+    <string name="theme_material">Material</string>
+</resources>

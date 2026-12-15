@@ -1,5 +1,8 @@
 package ru.spiritus.android.core
 
+import ru.spiritus.android.ui.theme.ThemeIds
+import ru.spiritus.android.ui.theme.ThemeMode
+import ru.spiritus.android.ui.theme.ThemePrefs
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -39,7 +42,11 @@ class SettingsStore(context: Context) {
 
     private val serversKey = stringPreferencesKey("servers_json")
     private val currentServerKey = stringPreferencesKey("current_server_id")
+    /** Палитра темы; до #5 в id был и режим (material_dark, vim:x:dark) — см. ThemePrefs.split. */
     private val themeKey = stringPreferencesKey("theme_id")
+    private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val nightFromKey = androidx.datastore.preferences.core.intPreferencesKey("theme_night_from")
+    private val nightToKey = androidx.datastore.preferences.core.intPreferencesKey("theme_night_to")
     private val languageKey = stringPreferencesKey("language")
     private val onboardingDoneKey = androidx.datastore.preferences.core.booleanPreferencesKey("onboarding_done")
     private val daemonEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("daemon_enabled")
@@ -58,7 +65,14 @@ class SettingsStore(context: Context) {
         runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrDefault(emptyList())
     }
     val currentServerId: Flow<String?> = ds.data.map { it[currentServerKey] }
-    val themeId: Flow<String> = ds.data.map { it[themeKey] ?: "dynamic" }
+    val themePalette: Flow<String> = ds.data.map { ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).first }
+    val themeMode: Flow<ThemeMode> = ds.data.map {
+        ThemeMode.of(it[themeModeKey]) ?: ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).second ?: ThemeMode.SYSTEM
+    }
+    /** Ночной интервал режима «по расписанию», минуты от полуночи. */
+    val nightSchedule: Flow<Pair<Int, Int>> = ds.data.map {
+        (it[nightFromKey] ?: ThemePrefs.DEFAULT_NIGHT_FROM) to (it[nightToKey] ?: ThemePrefs.DEFAULT_NIGHT_TO)
+    }
     /** "system", "ru" or "en". */
     val language: Flow<String> = ds.data.map { it[languageKey] ?: "system" }
     val onboardingDone: Flow<Boolean> = ds.data.map { it[onboardingDoneKey] ?: false }
@@ -97,7 +111,17 @@ class SettingsStore(context: Context) {
         ds.edit { it[currentServerKey] = id }
     }
 
-    suspend fun setThemeId(id: String) = ds.edit { it[themeKey] = id }
+    suspend fun setThemePalette(palette: String) = ds.edit {
+        // Режим из старого id не теряем: фиксируем его отдельным ключом при первой смене палитры.
+        if (it[themeModeKey] == null) {
+            ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).second?.let { m -> it[themeModeKey] = m.id }
+        }
+        it[themeKey] = ThemePrefs.split(palette).first
+    }
+    suspend fun setThemeMode(mode: ThemeMode) = ds.edit { it[themeModeKey] = mode.id }
+    suspend fun setNightSchedule(from: Int, to: Int) = ds.edit {
+        it[nightFromKey] = from.coerceIn(0, 24 * 60 - 1); it[nightToKey] = to.coerceIn(0, 24 * 60 - 1)
+    }
     suspend fun setLanguage(lang: String) = ds.edit { it[languageKey] = lang }
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
