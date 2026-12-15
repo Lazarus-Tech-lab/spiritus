@@ -148,7 +148,8 @@ fun RemoteImage(
     contentDescription: String? = null,
     authenticated: Boolean = true,
     showPlaceholder: Boolean = true,
-    transformBytes: ((ByteArray) -> ByteArray?)? = null
+    transformBytes: ((ByteArray) -> ByteArray?)? = null,
+    contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
     val api = remember(context) { (context.applicationContext as SpiritusApp).container.api }
@@ -172,7 +173,7 @@ fun RemoteImage(
             bitmap = bmp.asImageBitmap(),
             contentDescription = contentDescription,
             modifier = modifier,
-            contentScale = ContentScale.Crop
+            contentScale = contentScale
         )
     } else if (showPlaceholder) {
         Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant))

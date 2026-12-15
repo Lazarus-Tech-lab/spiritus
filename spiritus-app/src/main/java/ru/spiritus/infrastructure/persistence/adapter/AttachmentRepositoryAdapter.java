@@ -31,15 +31,24 @@ public class AttachmentRepositoryAdapter implements AttachmentRepository {
     }
 
     static AttachmentJpaEntity toEntity(Attachment a) {
-        return new AttachmentJpaEntity(a.getId(), a.getMessageId(), a.getUploaderId(), a.getKind(), a.getFileName(),
+        AttachmentJpaEntity e = new AttachmentJpaEntity(a.getId(), a.getMessageId(), a.getUploaderId(), a.getKind(), a.getFileName(),
                 a.getContentType(), a.getSizeBytes(), a.getDurationSec(), a.getStickerId(), a.getStickerPackId(),
                 a.getProcessingStatus(), a.getProcessedStorageKey(), a.getProcessedContentType(), a.getProcessedSizeBytes(),
                 a.getStorageKey(), a.getCreatedAt());
+        e.setWaveform(a.getWaveform());
+        return e;
     }
     static Attachment toDomain(AttachmentJpaEntity e) {
-        return new Attachment(e.getId(), e.getMessageId(), e.getUploaderId(), e.getKind(), e.getFileName(),
+        Attachment a = new Attachment(e.getId(), e.getMessageId(), e.getUploaderId(), e.getKind(), e.getFileName(),
                 e.getContentType(), e.getSizeBytes(), e.getDurationSec(), e.getStickerId(), e.getStickerPackId(),
                 e.getProcessingStatus(), e.getProcessedStorageKey(), e.getProcessedContentType(), e.getProcessedSizeBytes(),
                 e.getStorageKey(), e.getCreatedAt());
+        // Значение уже валидировано при записи; битое в БД не должно ронять чтение.
+        try {
+            a.setWaveform(e.getWaveform());
+        } catch (IllegalArgumentException ignored) {
+            // без волны
+        }
+        return a;
     }
 }

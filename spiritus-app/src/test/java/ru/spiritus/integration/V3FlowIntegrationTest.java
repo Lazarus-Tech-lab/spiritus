@@ -414,10 +414,22 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(multipart("/api/attachments").file(voice)
                         .param("kind", "VOICE").param("durationSec", "60")
+                        .param("waveform", "AAo/f//A")
                         .header("Authorization", bearer(admin.token())))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.kind").value("VOICE"))
-                .andExpect(jsonPath("$.durationSec").value(60));
+                .andExpect(jsonPath("$.durationSec").value(60))
+                .andExpect(jsonPath("$.waveform").value("AAo/f//A"));
+        // волна: не base64, слишком длинная, не у голосового — 400
+        mockMvc.perform(multipart("/api/attachments").file(voice)
+                        .param("kind", "VOICE").param("durationSec", "5").param("waveform", "%%%")
+                        .header("Authorization", bearer(admin.token())))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(multipart("/api/attachments").file(voice)
+                        .param("kind", "VOICE").param("durationSec", "5")
+                        .param("waveform", java.util.Base64.getEncoder().encodeToString(new byte[101]))
+                        .header("Authorization", bearer(admin.token())))
+                .andExpect(status().isBadRequest());
 
         MockMultipartFile videoMsg = new MockMultipartFile("file", "vm.mp4", "video/mp4",
                 "vm-bytes".getBytes(StandardCharsets.UTF_8));
@@ -425,6 +437,7 @@ class V3FlowIntegrationTest {
                         .param("kind", "VIDEO_MESSAGE").param("durationSec", "180")
                         .header("Authorization", bearer(admin.token())))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.waveform").doesNotExist())
                 .andExpect(jsonPath("$.kind").value("VIDEO_MESSAGE"))
                 .andExpect(jsonPath("$.durationSec").value(180));
     }

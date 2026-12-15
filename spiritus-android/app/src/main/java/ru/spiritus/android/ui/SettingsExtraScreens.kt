@@ -92,6 +92,34 @@ fun NotificationSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             NotifToggleRow(stringResource(R.string.settings_notifications_daemon), daemonEnabled) { v ->
                 vm.setDaemonEnabled(v)
             }
+            // Мягкая подсказка вместо запроса при первом запуске (ROADMAP 3.2).
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var batteryTick by remember { mutableStateOf(0) }
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                    if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) batteryTick++
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            val batteryRestricted = remember(batteryTick, daemonEnabled) {
+                daemonEnabled && !isIgnoringBatteryOptimizations(context)
+            }
+            if (batteryRestricted) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.notif_battery_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = { openBatteryOptimizationSettings(context) }) {
+                            Text(stringResource(R.string.perm_battery_open))
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             NotifToggleRow(stringResource(R.string.notif_dm), dm) { v ->
                 scope.launch { vm.settings.setNotifDm(v) }

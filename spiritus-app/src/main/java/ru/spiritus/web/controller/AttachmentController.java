@@ -46,7 +46,8 @@ public class AttachmentController {
     public ResponseEntity<AttachmentWebDtos.AttachmentResponse> upload(@AuthenticationPrincipal AuthenticatedUser principal,
                                                                        @RequestParam("file") MultipartFile file,
                                                                        @RequestParam(value = "kind", required = false) String kind,
-                                                                       @RequestParam(value = "durationSec", required = false) Integer durationSec) {
+                                                                       @RequestParam(value = "durationSec", required = false) Integer durationSec,
+                                                                       @RequestParam(value = "waveform", required = false) String waveform) {
         try {
             Attachment attachment = attachmentService.upload(
                     principal.userId(),
@@ -55,6 +56,7 @@ public class AttachmentController {
                     file.getSize(),
                     kind,
                     durationSec,
+                    waveform,
                     file.getInputStream());
             return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toAttachmentResponse(attachment));
         } catch (java.io.IOException e) {

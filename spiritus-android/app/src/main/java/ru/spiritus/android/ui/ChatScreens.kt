@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +80,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -188,11 +192,14 @@ fun ChatScreen(
     onOpenUser: (String) -> Unit,
     onSearchInChat: () -> Unit,
     onForward: (messageId: String) -> Unit,
-    onOpenStickerPack: (String) -> Unit = {}
+    onOpenStickerPack: (String) -> Unit = {},
+    initialShare: SharePayload? = null,
+    onShareConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val locale = rememberLocale()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val selfUser by vm.selfUser.collectAsState()
     val selfId = selfUser?.id
     val sseState by SseHub.connectionState.collectAsState()
@@ -206,17 +213,16 @@ fun ChatScreen(
     var secretKey by remember(chatId) { mutableStateOf<ByteArray?>(null) }
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     var receiptsFor by remember { mutableStateOf<MessageResponse?>(null) }
-    var showStickerPicker by remember { mutableStateOf(false) }
     var messages by remember(chatId) { mutableStateOf<List<MessageResponse>>(emptyList()) }
     var loading by remember(chatId) { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
     var reachedStart by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    var text by remember(chatId) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
-    var showEmojiPicker by remember { mutableStateOf(false) }
+    val textState = remember(chatId) { androidx.compose.foundation.text.input.TextFieldState() }
     var panelOpen by remember { mutableStateOf(false) }
-    var panelInitialTab by remember { mutableStateOf("emoji") }
+    var headerMenuOpen by remember { mutableStateOf(false) }
+    var compressImages by remember { mutableStateOf(true) }
     val keyboardController = LocalSoftwareKeyboardController.current
     var pendingUris by remember(chatId) { mutableStateOf<List<Uri>>(emptyList()) }
     var sending by remember { mutableStateOf(false) }
@@ -234,6 +240,8 @@ fun ChatScreen(
     var showVideoRecorder by remember { mutableStateOf(false) }
     var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
     var autoPlayVoiceId by remember { mutableStateOf<String?>(null) }
+    // Последний запуск записи упёрся в запрос разрешения: короткий тап не должен менять режим.
+    var lastStartAskedPermission by remember { mutableStateOf(false) }
 
     fun markReadUpTo(lastIso: String?) {
         if (lastIso != null) scope.launch { vm.api.markRead(chatId, lastIso) }
@@ -254,6 +262,8 @@ fun ChatScreen(
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var previewPlaying by remember { mutableStateOf(false) }
     var previewPosMs by remember { mutableIntStateOf(0) }
+    // Уровни громкости записи (0..1, раз в ~80 мс) — живая волна и `waveform` вложения.
+    var recLevels by remember { mutableStateOf<List<Float>>(emptyList()) }
     val recordMode by vm.recordMode.collectAsState()
     // Video-note (кружок) hold recording, in-chat overlay (spec 11.4-11.6).
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -272,15 +282,13 @@ fun ChatScreen(
                 PackageManager.PERMISSION_GRANTED
         )
     }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        cameraGranted = result[Manifest.permission.CAMERA] == true ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!cameraGranted) {
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.perm_camera_needed)) }
-        }
+    val requestCameraForVideo = rememberPermissionRequest(
+        permissions = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
+        deniedText = R.string.perm_camera_denied,
+        isGranted = { AppPermissions.has(it, Manifest.permission.CAMERA) }
+    ) { granted ->
+        cameraGranted = granted
+        if (granted) scope.launch { snackbar.showSnackbar(context.getString(R.string.record_hold_video_hint)) }
     }
     val previewView = remember {
         PreviewView(context).apply {
@@ -319,9 +327,11 @@ fun ChatScreen(
 
     fun startVideoHold(): Boolean {
         if (!cameraGranted) {
-            cameraPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+            lastStartAskedPermission = true
+            requestCameraForVideo()
             return false
         }
+        lastStartAskedPermission = false
         val capture = videoCapture ?: run {
             scope.launch { snackbar.showSnackbar(context.getString(R.string.video_switch_camera)) }
             return false
@@ -342,6 +352,7 @@ fun ChatScreen(
             vTrimStartFrac = 0f
             vTrimEndFrac = 1f
             videoState = "holding"
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             true
         } catch (e: Exception) {
             scope.launch { snackbar.showSnackbar(apiErrorText(context, e)) }
@@ -467,21 +478,20 @@ fun ChatScreen(
     }
 
 
-    val micLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+    val requestMic = rememberPermissionRequest(
+        permissions = arrayOf(Manifest.permission.RECORD_AUDIO),
+        deniedText = R.string.perm_mic_denied
     ) { granted ->
-        if (!granted) scope.launch {
-            snackbar.showSnackbar(context.getString(R.string.perm_microphone_desc))
-        }
+        if (granted) scope.launch { snackbar.showSnackbar(context.getString(R.string.record_hold_voice_hint)) }
     }
 
     fun startVoiceRecording(): Boolean {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (!hasMicPermission()) {
+            lastStartAskedPermission = true
+            requestMic()
             return false
         }
+        lastStartAskedPermission = false
         return try {
             val dir = File(context.cacheDir, "voice").apply { mkdirs() }
             val file = File(dir, "voice_${System.currentTimeMillis()}.m4a")
@@ -506,7 +516,9 @@ fun ChatScreen(
             trimEndFrac = 1f
             previewPlaying = false
             previewPosMs = 0
+            recLevels = emptyList()
             recState = "holding"
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             true
         } catch (e: Exception) {
             scope.launch { snackbar.showSnackbar(apiErrorText(context, e)) }
@@ -525,6 +537,7 @@ fun ChatScreen(
         recordingFile = null
         recordingSec = 0
         recorderPaused = false
+        recLevels = emptyList()
         recState = "idle"
     }
 
@@ -543,7 +556,7 @@ fun ChatScreen(
         }
     }
 
-    suspend fun uploadAndSendVoice(file: File, durationSec: Int): Boolean {
+    suspend fun uploadAndSendVoice(file: File, durationSec: Int, levels: List<Float>): Boolean {
         return try {
             val att = if (chat?.type == "SECRET" && secretKey != null) {
                 val (bytes, name, mime) = withContext(Dispatchers.IO) {
@@ -554,7 +567,10 @@ fun ChatScreen(
                     kind = "VOICE", durationSec = durationSec.coerceIn(1, 180)
                 )
             } else {
-                vm.api.uploadFile(file, kind = "VOICE", durationSec = durationSec.coerceIn(1, 180))
+                vm.api.uploadFile(
+                    file, kind = "VOICE", durationSec = durationSec.coerceIn(1, 180),
+                    waveform = WaveformCodec.encode(levels)
+                )
             }
             val voiceNonce = if (chat?.type == "SECRET" && secretKey != null) {
                 SecretCrypto.encryptText(secretKey!!, "").nonce
@@ -572,12 +588,13 @@ fun ChatScreen(
     fun finishVoiceSend() {
         val file = recordingFile ?: return
         val durationSec = recordingSec.coerceIn(1, 180)
+        val levels = recLevels
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
         sending = true
         scope.launch {
-            uploadAndSendVoice(file, durationSec)
+            uploadAndSendVoice(file, durationSec, levels)
             file.delete()
             recordingFile = null
             recordingSec = 0
@@ -614,11 +631,12 @@ fun ChatScreen(
                 }
             }
             val durationSec = ((endMs - startMs) / 1000).toInt().coerceIn(1, 180)
-            uploadAndSendVoice(sendFile, durationSec)
+            uploadAndSendVoice(sendFile, durationSec, WaveformCodec.slice(recLevels, trimStartFrac, trimEndFrac))
             if (sendFile != file) sendFile.delete()
             file.delete()
             recordingFile = null
             recordingSec = 0
+            recLevels = emptyList()
             recState = "idle"
             sending = false
         }
@@ -656,6 +674,7 @@ fun ChatScreen(
             discardVoiceRecording()
             val newMode = if (recordMode == "voice") "video" else "voice"
             vm.setRecordMode(newMode)
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
             scope.launch {
                 snackbar.showSnackbar(
                     context.getString(
@@ -689,6 +708,28 @@ fun ChatScreen(
                 break
             }
         }
+    }
+
+    // Живая волна: опрос громкости микрофона; тишина первые ~1,5 с — подсказка про доступ.
+    val isRecordingVoice = recState == "holding" || recState == "locked"
+    LaunchedEffect(isRecordingVoice) {
+        var silentSamples = 0
+        var warned = false
+        while (recState == "holding" || recState == "locked") {
+            delay(80)
+            if (recorderPaused) continue
+            val amp = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+            val level = WaveformCodec.normalizeAmplitude(amp)
+            recLevels = recLevels + level
+            if (level <= 0f) silentSamples++ else silentSamples = -1_000_000
+            if (!warned && silentSamples >= 20) {
+                warned = true
+                scope.launch { snackbar.showSnackbar(context.getString(R.string.record_mic_silent)) }
+            }
+        }
+    }
+    LaunchedEffect(holdLockedZone) {
+        if (holdLockedZone) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
     }
 
     LaunchedEffect(previewPlaying) {
@@ -910,9 +951,58 @@ fun ChatScreen(
             previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
         }
     }
+    // Камера — первая ячейка галереи вложений: снимок в cache/camera через FileProvider.
+    var cameraShotUri by remember { mutableStateOf<Uri?>(null) }
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val shot = cameraShotUri
+        if (ok && shot != null) {
+            previewUris = listOf(shot)
+            previewIndex = 0
+            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
+        }
+    }
+    fun launchCamera() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", File(dir, "photo_${System.currentTimeMillis()}.jpg")
+        )
+        cameraShotUri = uri
+        runCatching { takePictureLauncher.launch(uri) }
+    }
+    val requestCameraForPhoto = rememberPermissionRequest(
+        permissions = arrayOf(Manifest.permission.CAMERA),
+        deniedText = R.string.perm_camera_denied
+    ) { granted ->
+        cameraGranted = granted
+        if (granted) launchCamera()
+    }
+
+    /** Картинки из буфера/клавиатуры/«Поделиться»: копия в кэш → превью с подписью. */
+    fun openPreviewFor(received: List<Uri>, caption: String = "") {
+        val copied = received.mapNotNull { MediaCompress.copyToCache(context, it) }
+        if (copied.isEmpty()) {
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.attach_paste_failed)) }
+            return
+        }
+        previewUris = copied
+        previewIndex = 0
+        previewCaption = androidx.compose.ui.text.input.TextFieldValue(caption)
+    }
+
+    LaunchedEffect(initialShare) {
+        val share = initialShare ?: return@LaunchedEffect
+        if (share.uris.isNotEmpty()) {
+            previewUris = share.uris
+            previewIndex = 0
+            previewCaption = androidx.compose.ui.text.input.TextFieldValue(share.text ?: "")
+        } else if (!share.text.isNullOrBlank()) {
+            textState.setTextAndPlaceCursorAtEnd(share.text)
+        }
+        onShareConsumed()
+    }
 
     /** Sends [bodyText] with [uris] (encrypting in SECRET chats). Returns success. */
-    suspend fun sendNow(bodyText: String, uris: List<Uri>): Boolean {
+    suspend fun sendNow(bodyText: String, rawUris: List<Uri>, compress: Boolean = true): Boolean {
         val secret = chat?.type == "SECRET"
         val key = secretKey
         if (secret && key == null) {
@@ -920,6 +1010,7 @@ fun ChatScreen(
             return false
         }
         return try {
+            val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
             val ids = mutableListOf<String>()
             for (uri in uris) {
                 val att = if (secret && key != null) {
@@ -949,14 +1040,14 @@ fun ChatScreen(
     }
 
     fun sendText() {
-        val body = text.text.trim()
+        val body = textState.text.toString().trim()
         if ((body.isEmpty() && pendingUris.isEmpty()) || sending) return
         sending = true
         val toSend = pendingUris
         scope.launch {
             val ok = sendNow(body, toSend)
             if (ok) {
-                text = androidx.compose.ui.text.input.TextFieldValue("")
+                textState.clearText()
                 pendingUris = emptyList()
             } else {
                 failedSends = failedSends + FailedSend(
@@ -985,12 +1076,34 @@ fun ChatScreen(
         else -> ""
     }
     val canPost = chatInfo?.canPost ?: true
+    // Шапка как в Telegram (ROADMAP 2.6): тап → профиль собеседника / инфо группы или канала.
+    val openHeader: (() -> Unit)? = when (chatInfo?.type) {
+        "DIRECT", "SECRET" -> other?.let { o -> { onOpenUser(o.userId) } }
+        "GROUP", "CHANNEL" -> onOpenInfo
+        else -> null
+    }
+    // Первая встреча с кнопкой записи: объясняем тап/удержание (ROADMAP 2.2).
+    LaunchedEffect(canPost, chatInfo != null) {
+        if (!canPost || chatInfo == null) return@LaunchedEffect
+        val prefs = context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("record_hint_shown", false)) {
+            prefs.edit().putBoolean("record_hint_shown", true).apply()
+            delay(800)
+            snackbar.showSnackbar(context.getString(R.string.record_first_hint))
+        }
+    }
+    // Закрыть панель эмодзи/стикеров системной «Назад» раньше, чем уйти из чата.
+    androidx.activity.compose.BackHandler(enabled = panelOpen) { panelOpen = false }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = openHeader != null) { openHeader?.invoke() },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         if (chatInfo != null) {
                             Box(Modifier.padding(end = 10.dp)) {
                                 when (chatInfo.type) {
@@ -1002,13 +1115,7 @@ fun ChatScreen(
                                     else -> AvatarCircle(displayName = title, avatarUrl = null, size = 40.dp)
                                 }
                             }
-                            Column(
-                                Modifier.clickable(
-                                    enabled = (chatInfo.type == "DIRECT" || chatInfo.type == "SECRET") && other != null
-                                ) {
-                                    other?.let { onOpenUser(it.userId) }
-                                }
-                            ) {
+                            Column {
                                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (subtitle.isNotBlank()) {
                                     Text(
@@ -1029,11 +1136,31 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onSearchInChat) {
-                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.chat_search_hint))
-                    }
-                    IconButton(onClick = onOpenInfo) {
-                        Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.chat_info))
+                    Box {
+                        IconButton(onClick = { headerMenuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_menu))
+                        }
+                        DropdownMenu(expanded = headerMenuOpen, onDismissRequest = { headerMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_search_hint)) },
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                onClick = { headerMenuOpen = false; onSearchInChat() }
+                            )
+                            if (openHeader != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (chatInfo?.type == "DIRECT" || chatInfo?.type == "SECRET") R.string.chat_menu_profile
+                                                else R.string.chat_info
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                                    onClick = { headerMenuOpen = false; openHeader() }
+                                )
+                            }
+                        }
                     }
                 }
             )
@@ -1074,7 +1201,7 @@ fun ChatScreen(
                             )
                             Spacer(Modifier.height(16.dp))
                             Button(onClick = {
-                                text = androidx.compose.ui.text.input.TextFieldValue(context.getString(R.string.greet_text))
+                                textState.setTextAndPlaceCursorAtEnd(context.getString(R.string.greet_text))
                             }) {
                                 Text(stringResource(R.string.chat_greet_button))
                             }
@@ -1245,12 +1372,23 @@ fun ChatScreen(
                             )
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                "● ${formatDurationRecording(recordingSec)}" + if (recorderPaused) " ❚❚" else "",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.error
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!recorderPaused) RecordingDot(MaterialTheme.colorScheme.error)
+                                Text(
+                                    " " + formatDurationRecording(recordingSec) + if (recorderPaused) " ❚❚" else "",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            WaveformBars(
+                                levels = recLevels,
+                                alignEnd = true,
+                                activeColor = MaterialTheme.colorScheme.error,
+                                inactiveColor = if (recorderPaused) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.error,
+                                progress = if (recorderPaused) 0f else 1f,
+                                modifier = Modifier.fillMaxWidth().height(28.dp)
                             )
-                            RecordingWaveform(paused = recorderPaused)
                         }
                         IconButton(onClick = {
                             if (recorderPaused) enterVoicePreview() else finishVoiceSend()
@@ -1274,6 +1412,7 @@ fun ChatScreen(
                                 )
                             }
                             TrimWaveform(
+                                levels = recLevels,
                                 startFrac = trimStartFrac,
                                 endFrac = trimEndFrac,
                                 onStartChange = { trimStartFrac = it },
@@ -1303,14 +1442,18 @@ fun ChatScreen(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Filled.Mic, contentDescription = null,
-                                tint = if (holdCancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            RecordingDot(MaterialTheme.colorScheme.error)
                             Text(
-                                " ${formatDurationRecording(recordingSec)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f)
+                                " ${formatDurationRecording(recordingSec)} ",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            WaveformBars(
+                                levels = recLevels,
+                                alignEnd = true,
+                                progress = 1f,
+                                activeColor = MaterialTheme.colorScheme.error,
+                                inactiveColor = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f).height(24.dp).padding(horizontal = 8.dp)
                             )
                             Text(
                                 stringResource(
@@ -1323,41 +1466,29 @@ fun ChatScreen(
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { showAttachSheet = true }) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = stringResource(R.string.chat_attach))
-                    }
-                    IconButton(onClick = {
+                ChatComposer(
+                    state = textState,
+                    panelOpen = panelOpen,
+                    onTogglePanel = {
                         if (panelOpen) {
                             panelOpen = false
                             keyboardController?.show()
                         } else {
-                            panelInitialTab = "emoji"
                             panelOpen = true
                             keyboardController?.hide()
                         }
-                    }) {
-                        Icon(
-                            if (panelOpen) Icons.Filled.Keyboard else Icons.Filled.EmojiEmotions,
-                            contentDescription = stringResource(R.string.emoji_picker)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = text, onValueChange = { text = it },
-                        placeholder = { Text(stringResource(R.string.chat_message_hint)) },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 5
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    if (text.text.isNotBlank() || pendingUris.isNotEmpty()) {
-                        IconButton(onClick = { sendText() }, enabled = !sending) {
-                            if (sending) CircularProgressIndicator(Modifier.size(24.dp))
-                            else Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.common_send))
-                        }
-                    } else {
+                    },
+                    onFieldFocused = { },
+                    onAttach = {
+                        panelOpen = false
+                        keyboardController?.hide()
+                        showAttachSheet = true
+                    },
+                    onMediaReceived = { received -> openPreviewFor(received) },
+                    canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),
+                    sending = sending,
+                    onSend = { sendText() },
+                    recordButton = {
                         Box(
                             Modifier.size(48.dp)
                                 .graphicsLayer(
@@ -1408,7 +1539,7 @@ fun ChatScreen(
                                             } else {
                                                 if (started) {
                                                     onVideoHoldEnd(cancelled, locked, heldMs)
-                                                } else if (heldMs < 250) {
+                                                } else if (heldMs < 250 && !lastStartAskedPermission) {
                                                     vm.setRecordMode("voice")
                                                     scope.launch {
                                                         snackbar.showSnackbar(context.getString(R.string.record_hold_voice_hint))
@@ -1420,26 +1551,34 @@ fun ChatScreen(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                if (recordMode == "video") Icons.Filled.Circle else Icons.Filled.Mic,
-                                contentDescription = stringResource(
-                                    if (recordMode == "video") R.string.record_hold_video_hint
-                                    else R.string.chat_record_voice
-                                ),
-                                tint = when {
-                                    holdCancelled -> MaterialTheme.colorScheme.error
-                                    holdLockedZone -> MaterialTheme.colorScheme.primary
-                                    recState == "holding" -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
+                            // Смена иконки 🎤 ⇄ ⭕ анимирована, чтобы переключение режима было заметно (2.2).
+                            androidx.compose.animation.Crossfade(targetState = recordMode, label = "record-mode") { mode ->
+                                Icon(
+                                    if (mode == "video") Icons.Filled.Videocam else Icons.Filled.Mic,
+                                    contentDescription = stringResource(
+                                        if (mode == "video") R.string.record_hold_video_hint
+                                        else R.string.chat_record_voice
+                                    ),
+                                    tint = when {
+                                        holdCancelled -> MaterialTheme.colorScheme.error
+                                        holdLockedZone -> MaterialTheme.colorScheme.primary
+                                        recState == "holding" -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                         }
                     }
-                }
+                )
             }
+            // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
+            val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime
+                .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            LaunchedEffect(imeVisible) { if (imeVisible && panelOpen) panelOpen = false }
             // Integrated emoji/sticker panel (spec section 10) + sticker suggestions (10.4)
-            val singleEmoji = remember(text.text) {
-                val t = text.text.trim()
+            val currentText = textState.text.toString()
+            val singleEmoji = remember(currentText) {
+                val t = currentText.trim()
                 if (t.isEmpty()) null else {
                     val it = java.text.BreakIterator.getCharacterInstance()
                     it.setText(t)
@@ -1487,7 +1626,6 @@ fun ChatScreen(
                             vm = vm, packId = packId, sticker = sticker,
                             modifier = Modifier.size(60.dp).clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    showStickerPicker = false
                                     sending = true
                                     scope.launch {
                                         try {
@@ -1495,7 +1633,7 @@ fun ChatScreen(
                                             val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = sticker.id)
                                             messages = messages + msg
                                             markReadUpTo(msg.createdAt)
-                                            text = androidx.compose.ui.text.input.TextFieldValue("")
+                                            textState.clearText()
                                         } catch (e: Exception) {
                                             snackbar.showSnackbar(apiErrorText(context, e))
                                         } finally {
@@ -1510,7 +1648,13 @@ fun ChatScreen(
             if (panelOpen) {
                 MessagePanel(
                     vm = vm,
-                    onEmojiPick = { emoji -> text = text.insertEmoji(emoji) },
+                    onEmojiPick = { emoji ->
+                        textState.edit {
+                            val at = selection.min
+                            replace(selection.min, selection.max, emoji)
+                            placeCursorBeforeCharAt(at + emoji.length)
+                        }
+                    },
                     onStickerPick = { packId, stickerId ->
                         sending = true
                         scope.launch {
@@ -1650,18 +1794,17 @@ fun ChatScreen(
     if (showAttachSheet) {
         AttachGallerySheet(
             onDismiss = { showAttachSheet = false },
-            onPhotoClick = {
+            onCameraClick = {
+                showAttachSheet = false
+                if (AppPermissions.has(context, Manifest.permission.CAMERA)) launchCamera() else requestCameraForPhoto()
+            },
+            onSystemPickerClick = {
                 showAttachSheet = false
                 photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             },
             onFileClick = {
                 showAttachSheet = false
                 fileLauncher.launch(arrayOf("*/*"))
-            },
-            onVideoClick = {
-                showAttachSheet = false
-                vm.setRecordMode("video")
-                scope.launch { snackbar.showSnackbar(context.getString(R.string.record_hold_video_hint)) }
             },
             onConfirm = { uris ->
                 showAttachSheet = false
@@ -1679,6 +1822,8 @@ fun ChatScreen(
             onIndexChange = { previewIndex = it },
             caption = previewCaption,
             onCaptionChange = { previewCaption = it },
+            compress = compressImages,
+            onCompressChange = { compressImages = it },
             sending = sending,
             onDismiss = { previewUris = null },
             onSend = {
@@ -1686,7 +1831,7 @@ fun ChatScreen(
                 val captionText = previewCaption.text.trim()
                 sending = true
                 scope.launch {
-                    val ok = sendNow(captionText, toSend)
+                    val ok = sendNow(captionText, toSend, compressImages)
                     sending = false
                     if (ok) previewUris = null
                 }
@@ -1694,36 +1839,6 @@ fun ChatScreen(
         )
     }
 
-    if (showEmojiPicker) {
-        EmojiPickerSheet(
-            onDismiss = { showEmojiPicker = false },
-            onPick = { emoji ->
-                text = text.insertEmoji(emoji)
-            }
-        )
-    }
-
-    if (showStickerPicker) {
-        StickerPickerSheet(
-            vm = vm,
-            onDismiss = { showStickerPicker = false },
-            onPick = { stickerId ->
-                showStickerPicker = false
-                sending = true
-                scope.launch {
-                    try {
-                        val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = stickerId)
-                        messages = messages + msg
-                        markReadUpTo(msg.createdAt)
-                    } catch (e: Exception) {
-                        snackbar.showSnackbar(apiErrorText(context, e))
-                    } finally {
-                        sending = false
-                    }
-                }
-            }
-        )
-    }
 
 
     // message actions menu
@@ -1900,22 +2015,17 @@ fun ChatScreen(
     }
 
     previewImage?.let { att ->
-        Dialog(
-            onDismissRequest = { previewImage = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black).clickable { previewImage = null },
-                contentAlignment = Alignment.Center
-            ) {
-                RemoteImage(
-                    path = "/api/attachments/${att.id}/content",
-                    modifier = Modifier.fillMaxSize(),
-                    authenticated = true,
-                    transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
-                )
-            }
+        val chatImages = remember(displayMessages) {
+            displayMessages.flatMap { m -> m.attachments.filter { it.isImage && !it.isSticker } }
         }
+        MediaViewer(
+            vm = vm,
+            images = chatImages,
+            initial = att,
+            secretKey = if (isSecretChat) secretKey else null,
+            onDismiss = { previewImage = null },
+            onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+        )
     }
 }
 
@@ -2297,20 +2407,16 @@ fun VoiceBubble(
             }
         }
         Column {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val total = 24
-                val filled = if (durationMs > 0) (positionMs * total / durationMs) else 0
-                for (i in 0 until total) {
-                    val h = (8 + ((i * 7919) % 18)).dp
-                    Box(
-                        Modifier.width(3.dp).height(h).clip(RoundedCornerShape(2.dp))
-                            .background(
-                                if (i < filled) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                    )
-                }
+            val levels = remember(att.id, att.waveform) {
+                WaveformCodec.decode(att.waveform) ?: WaveformCodec.placeholder(att.id)
             }
+            WaveformBars(
+                levels = levels,
+                progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                activeColor = MaterialTheme.colorScheme.primary,
+                inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.width(150.dp).height(26.dp)
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     formatDuration((if (durationMs > 0) durationMs / 1000 else att.durationSec ?: 0).takeIf { it > 0 }),
@@ -2423,7 +2529,7 @@ private fun VideoBubble(vm: MainViewModel, att: AttachmentResponse, secretKey: B
 }
 
 /** Downloads an attachment, decrypting it first when a SECRET session key is given. */
-private suspend fun downloadPossiblyDecrypted(
+internal suspend fun downloadPossiblyDecrypted(
     context: android.content.Context,
     vm: MainViewModel,
     attachmentId: String,
@@ -2504,6 +2610,8 @@ private fun AttachPreviewDialog(
     onIndexChange: (Int) -> Unit,
     caption: androidx.compose.ui.text.input.TextFieldValue,
     onCaptionChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    compress: Boolean,
+    onCompressChange: (Boolean) -> Unit,
     sending: Boolean,
     onDismiss: () -> Unit,
     onSend: () -> Unit
@@ -2550,7 +2658,7 @@ private fun AttachPreviewDialog(
                 } else if (mime.startsWith("image")) {
                     val bitmapState by produceState<android.graphics.Bitmap?>(null, uri) {
                         value = withContext(Dispatchers.IO) {
-                            decodeSampled(context.contentResolver.openInputStream(uri), 1600)
+                            decodeSampled({ context.contentResolver.openInputStream(uri) }, 1600)
                         }
                     }
                     val bmp = bitmapState
@@ -2558,6 +2666,7 @@ private fun AttachPreviewDialog(
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -2601,6 +2710,22 @@ private fun AttachPreviewDialog(
                             }
                         }
                     }
+                }
+            }
+            val hasCompressible = remember(uris) {
+                uris.any { MediaCompress.isCompressible(context.contentResolver.getType(it)) }
+            }
+            if (hasCompressible) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onCompressChange(!compress) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(checked = compress, onCheckedChange = onCompressChange)
+                    Text(
+                        stringResource(R.string.attach_compress),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
             Row(
@@ -3380,6 +3505,7 @@ private fun cutMediaFile(source: File, startUs: Long, endUs: Long, dest: File): 
 
 @Composable
 private fun TrimWaveform(
+    levels: List<Float>,
     startFrac: Float,
     endFrac: Float,
     onStartChange: (Float) -> Unit,
@@ -3390,24 +3516,13 @@ private fun TrimWaveform(
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier.height(44.dp).onSizeChangedCompat { widthPx = it.toFloat() }
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            for (i in 0 until 24) {
-                val h = (8 + ((i * 7919) % 20)).dp
-                val frac = (i + 0.5f) / 24f
-                val active = frac in startFrac..endFrac
-                Box(
-                    Modifier.width(3.dp).height(h).clip(RoundedCornerShape(2.dp))
-                        .background(
-                            if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        )
-                )
-            }
-        }
+        WaveformBars(
+            levels = levels.ifEmpty { WaveformCodec.placeholder("trim") },
+            progress = 1f,
+            activeColor = MaterialTheme.colorScheme.primary,
+            inactiveColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)
+        )
         // dimmed regions outside the trim range
         Box(
             Modifier.align(Alignment.CenterStart)
@@ -3468,24 +3583,4 @@ private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.TrimHandl
                 }
             }
     )
-}
-
-
-@Composable
-private fun RecordingWaveform(paused: Boolean) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for (i in 0 until 24) {
-            val h = (8 + ((i * 7919) % 18)).dp
-            Box(
-                Modifier.width(3.dp).height(h).clip(RoundedCornerShape(2.dp))
-                    .background(
-                        if (paused) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        else MaterialTheme.colorScheme.error
-                    )
-            )
-        }
-    }
 }

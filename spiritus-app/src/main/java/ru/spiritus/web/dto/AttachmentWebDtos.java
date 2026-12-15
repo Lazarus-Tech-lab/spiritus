@@ -21,5 +21,6 @@ public final class AttachmentWebDtos {
             String processingStatus,
             String processedContentType,
             Long processedSizeBytes,
-            Instant createdAt) {}
+            Instant createdAt,
+            String waveform) {}
 }

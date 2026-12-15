@@ -35,7 +35,7 @@
 | arch_dom_user | Домен | Домен: User | id, username (уникален, @nickname для поиска), displayName, passwordHash, role (USER\|ADMIN), avatarStorageKey (nullable), statusText (nullable, чистый текст до 255), lastSeenAt (nullable). Без Spring/JPA. |
 | arch_dom_chat | Домен | Домен: Chat | type: DIRECT \| GROUP \| SELF («Избранное», ровно один на пользователя) \| CHANNEL \| SECRET (пара, E2EE); title для GROUP/CHANNEL; allowComments только для CHANNEL; createdBy; инварианты ролей участников. Без Spring/JPA. |
 | arch_dom_message | Домен | Домен: Message | chatId, senderId, body (может быть пустым только с вложениями; в SECRET — шифротекст), nonce (SECRET), expiresAt (SECRET: createdAt+24ч, дальше на сервере удаляется), parentMessageId (комментарий к посту), forwardedFrom* (оригинал и снапшот @nickname при пересылке), createdAt/editedAt/deletedAt. Без Spring/JPA. |
-| arch_dom_attachment | Домен | Домен: Attachment | messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (<=180); stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA. |
+| arch_dom_attachment | Домен | Домен: Attachment | messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (<=180); waveform — base64 формы волны (≤100 байт), только VOICE; stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA. |
 | arch_dom_notification | Домен | Домен: Notification | recipientId, chatId, messageId (nullable), type=message.created, isRead=false. Без Spring/JPA. |
 | arch_repo_user | Репозиторий | UserRepository | Порт приложения + Spring Data JPA адаптер: по username/id; префиксный поиск по @nickname (lower(username) LIKE nick%, limit 20, без себя); поля профиля, аватарки, статуса, role и lastSeenAt; папки чатов пользователя (подсчёт для лимита 10). |
 | arch_repo_chat | Репозиторий | ChatRepository | Порт + JPA: чаты пользователя (включая SELF, CHANNEL и SECRET), поиск DIRECT/SECRET по паре участников и SELF по владельцу, участники с ролями, lastReadAt и chatFolderId. |
@@ -205,7 +205,7 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение |
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение |
 | MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts) |
-| AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; размер — до админ-лимита, по умолчанию 10 МБ) |
+| AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
 | EventController (SSE) | GET | /api/events/stream | Подписка SSE: message.created / notification.created |
@@ -628,6 +628,7 @@ _Сценариев нет._
 | contentType | String |
 | sizeBytes | Long |
 | durationSec | Integer |
+| waveform | String (base64, ≤100 байт, только VOICE) |
 | stickerId | UUID |
 | stickerPackId | UUID |
 | processingStatus | String |

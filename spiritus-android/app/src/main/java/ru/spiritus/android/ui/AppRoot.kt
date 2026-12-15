@@ -50,6 +50,7 @@ import java.util.Locale
 sealed interface Dest {
     data object Main : Dest
     data class Chat(val chatId: String, val highlightId: String? = null) : Dest
+    data object SharePicker : Dest
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
     data class UserProfile(val userId: String) : Dest
@@ -121,10 +122,9 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
         return
     }
 
-    if (!onboardingDone) {
-        OnboardingScreen(vm)
-        return
-    }
+    // Онбординг с запросом всех разрешений убран (ROADMAP 3.1): разрешения спрашиваются
+    // в момент действия, уведомления — после входа. Флаг ставим сразу (от него зависит демон).
+    LaunchedEffect(onboardingDone) { if (!onboardingDone) vm.completeOnboarding() }
 
     var showServerPicker by remember { mutableStateOf(false) }
     var showCertDetails by remember { mutableStateOf(false) }
@@ -181,6 +181,13 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
             activity?.pendingChatId?.value = null
         }
     }
+    // «Поделиться» из другого приложения → выбор чата → чат с превью.
+    val pendingShare = activity?.pendingShare?.collectAsState()?.value
+    var shareTarget by remember { mutableStateOf<Pair<String, SharePayload>?>(null) }
+    LaunchedEffect(pendingShare, loggedIn) {
+        if (pendingShare != null && loggedIn && backstack.lastOrNull() != Dest.SharePicker) push(Dest.SharePicker)
+    }
+    NotificationPermissionPrompt()
 
     Column(modifier = Modifier.fillMaxSize()) {
         CertWarningBanner(vm)
@@ -217,8 +224,26 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onSearchInChat = { push(Dest.SearchInChat(dest.chatId)) },
                     onForward = { msgId -> push(Dest.ForwardPicker(dest.chatId, msgId)) },
-                    onOpenStickerPack = { push(Dest.StickerPack(it)) }
+                    onOpenStickerPack = { push(Dest.StickerPack(it)) },
+                    initialShare = shareTarget?.takeIf { it.first == dest.chatId }?.second,
+                    onShareConsumed = { shareTarget = null }
                 )
+                is Dest.SharePicker -> {
+                    val share = pendingShare
+                    if (share == null) {
+                        LaunchedEffect(Unit) { pop() }
+                    } else {
+                        SharePickerScreen(
+                            vm = vm, share = share,
+                            onBack = { activity?.pendingShare?.value = null; pop() },
+                            onPick = { chatId ->
+                                shareTarget = chatId to share
+                                activity?.pendingShare?.value = null
+                                replaceRoot(Dest.Chat(chatId))
+                            }
+                        )
+                    }
+                }
                 is Dest.ChatInfo -> ChatInfoScreen(
                     vm = vm, chatId = dest.chatId, onBack = { pop() },
                     onOpenUser = { push(Dest.UserProfile(it)) },
@@ -502,7 +527,7 @@ fun PermissionsHostScreen(vm: MainViewModel, onBack: () -> Unit) {
         }
     ) { padding ->
         androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
-            OnboardingScreen(vm)
+            PermissionsContent(vm)
         }
     }
 }

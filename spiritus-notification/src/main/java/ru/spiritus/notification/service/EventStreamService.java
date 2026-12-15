@@ -17,8 +17,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** EventStreamService (SSE-хаб): реестр подписок по userId, heartbeat ~30 c, публикация.
- *  Заодно держит дешёвый presence: подписка/heartbeat ставят presence:{userId} в Redis (TTL ~90 с);
+/** EventStreamService (SSE-хаб): реестр подписок по userId, heartbeat ~60 c (реже будит радио телефона), публикация.
+ *  Заодно держит дешёвый presence: подписка/heartbeat ставят presence:{userId} в Redis (TTL ~150 с);
  *  отключение последней подписки удаляет ключ и пишет User.lastSeenAt в БД. */
 @Service
 public class EventStreamService {
@@ -67,7 +67,7 @@ public class EventStreamService {
         }
     }
 
-    @Scheduled(fixedDelayString = "${spiritus.sse.heartbeat-ms:30000}")
+    @Scheduled(fixedDelayString = "${spiritus.sse.heartbeat-ms:60000}")
     public void heartbeat() {
         emittersByUser.forEach((userId, set) -> {
             if (set.isEmpty()) return;
@@ -87,7 +87,7 @@ public class EventStreamService {
         presencePort.touch(userId);
     }
 
-    /** Каждые ~30 с продлеваем presence:{userId} (TTL 90 с), пока подписка жива. */
+    /** Каждые ~60 с продлеваем presence:{userId} (TTL 150 с), пока подписка жива. */
     public void touchPresenceOnHeartbeat(UUID userId) {
         presencePort.touch(userId);
     }

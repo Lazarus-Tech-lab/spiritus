@@ -18,7 +18,7 @@ public class RedisPresenceAdapter implements PresencePort {
     private final Duration ttl;
 
     public RedisPresenceAdapter(StringRedisTemplate redis,
-                                @Value("${spiritus.presence.ttl-seconds:90}") long ttlSeconds) {
+                                @Value("${spiritus.presence.ttl-seconds:150}") long ttlSeconds) {
         this.redis = redis;
         this.ttl = Duration.ofSeconds(ttlSeconds);
     }

@@ -29,7 +29,7 @@ server:
 spiritus:
   security:
     jwt-secret: ${JWT_SECRET:spiritus-dev-secret-key-for-local-development-0123456789}
-    access-token-ttl-seconds: 900
+    access-token-ttl-seconds: 1500
     refresh-token-ttl-days: 7
     cookie-secure: ${COOKIE_SECURE:false}
   admin:
@@ -37,7 +37,7 @@ spiritus:
   storage:
     local-dir: ${STORAGE_DIR:./data/spiritus-files}
   presence:
-    ttl-seconds: 90
+    ttl-seconds: 150
 management:
   endpoints:
     web:

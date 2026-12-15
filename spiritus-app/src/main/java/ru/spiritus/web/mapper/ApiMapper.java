@@ -51,7 +51,8 @@ public class ApiMapper {
                 attachment.getId(), attachment.getMessageId(), attachment.getUploaderId(), attachment.getKind().name(),
                 attachment.getFileName(), attachment.getContentType(), attachment.getSizeBytes(), attachment.getDurationSec(),
                 attachment.getStickerId(), attachment.getStickerPackId(), attachment.getProcessingStatus(),
-                attachment.getProcessedContentType(), attachment.getProcessedSizeBytes(), attachment.getCreatedAt());
+                attachment.getProcessedContentType(), attachment.getProcessedSizeBytes(), attachment.getCreatedAt(),
+                attachment.getWaveform());
     }
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message) {

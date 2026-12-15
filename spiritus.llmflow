@@ -21,7 +21,7 @@
           "y": 360.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать).",
+          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером.",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 4,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -487,7 +487,7 @@
           "y": 520.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Предварительная загрузка вложений (multipart), затем привязка к сообщению.",
+          "notes": "Предварительная загрузка вложений (multipart), затем привязка к сообщению. POST /api/attachments принимает необязательный waveform.",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -498,7 +498,7 @@
             {
               "method": "POST",
               "path": "/api/attachments",
-              "description": "Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; размер — до админ-лимита, по умолчанию 10 МБ)",
+              "description": "Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; размер — до админ-лимита, по умолчанию 10 МБ); waveform (base64, только VOICE)",
               "auth_required": true
             },
             {
@@ -518,7 +518,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -1341,7 +1341,7 @@
               "id": "meth_att_upload",
               "name": "upload",
               "kind": "text",
-              "description": "Определить Attachment.kind по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE (kind=STICKER через этот endpoint запрещён — стикеры идут через StickerPackService); для голосовых и видеосообщений обязательна durationSec и не более 180 с (400); размер сверить с админ-лимитом maxUploadSizeMb (413). Записать файл по storageKey; создать Attachment(messageId=null, kind, durationSec, processingStatus=QUEUED) и поставить задачу в очередь media-processing с приоритетом по виду (IMAGE — сразу, AUDIO — обычно, VIDEO — отложенно); для SECRET-вложений processingStatus=SKIPPED (шифротекст не пережмаем).",
+              "description": "Определить Attachment.kind по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE (kind=STICKER через этот endpoint запрещён — стикеры идут через StickerPackService); для голосовых и видеосообщений обязательна durationSec и не более 180 с (400); размер сверить с админ-лимитом maxUploadSizeMb (413). Записать файл по storageKey; создать Attachment(messageId=null, kind, durationSec, processingStatus=QUEUED) и поставить задачу в очередь media-processing с приоритетом по виду (IMAGE — сразу, AUDIO — обычно, VIDEO — отложенно); для SECRET-вложений processingStatus=SKIPPED (шифротекст не пережмаем). Необязательный waveform (только VOICE, base64 ≤100 байт) проверяется до записи файла и сохраняется в Attachment.",
               "steps": [],
               "links": []
             },
@@ -1365,7 +1365,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1711,7 +1711,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (<=180); stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA.",
+          "notes": "messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (<=180); stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA. waveform — форма волны голосового: base64 от 1..100 байт громкости 0..255, только для VOICE (иначе 400); у SECRET-голосовых клиент её не отправляет.",
           "desc": "",
           "group_id": "grp_domain",
           "db_type": "",
@@ -1723,7 +1723,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1921,7 +1921,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: метаданные вложений с kind/durationSec, стикер-снапшоты (stickerId/stickerPackId), processingStatus и processed-вариант для медиа-воркера, выборка неприсоединённых вложений владельца.",
+          "notes": "Порт + JPA: метаданные вложений с kind/durationSec, стикер-снапшоты (stickerId/stickerPackId), processingStatus и processed-вариант для медиа-воркера, выборка неприсоединённых вложений владельца. Колонка waveform (V6) маппится в обе стороны.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -1933,7 +1933,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2215,7 +2215,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. Порт Redis публикуется только на 127.0.0.1 хоста.",
+          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. Порт Redis публикуется только на 127.0.0.1 хоста. presence:{userId} TTL 150 с (heartbeat SSE 60 с).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2227,7 +2227,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2546,7 +2546,7 @@
           "y": 1140.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "",
+          "notes": "Heartbeat раз в 60 с (было 30): реже будит радио телефона; presence TTL 150 с.",
           "desc": "Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам; заодно держит дешёвый presence: при подписке ставит presence:{userId} в Redis (TTL ~90 с) и продлевает heartbeat'ом, при disconnect удаляет ключ и пишет User.lastSeenAt. In-memory для минимальной реализации, без SSE-пушей о смене онлайна.",
           "group_id": "grp_notifications_svc",
           "db_type": "",
@@ -2583,7 +2583,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -7541,7 +7541,7 @@
         "y": 360.0,
         "width": 260.0,
         "height": 352.0,
-        "notes": "message_id nullable до отправки сообщения; kind определяет вкладки MEDIA/DOCUMENTS (STICKER — снапшот отправленного стикера: sticker_id/sticker_pack_id на момент отправки, удаление пака их не трогает); duration_sec обязателен для VOICE/VIDEO_MESSAGE (<=180); processing_status/processed_* — результат медиа-воркера (QUEUED/PROCESSING/DONE/FAILED/SKIPPED; у SECRET-файлов SKIPPED); storage_key ведёт в FileStorage (не в БД).",
+        "notes": "message_id nullable до отправки сообщения; kind определяет вкладки MEDIA/DOCUMENTS (STICKER — снапшот отправленного стикера: sticker_id/sticker_pack_id на момент отправки, удаление пака их не трогает); duration_sec обязателен для VOICE/VIDEO_MESSAGE (<=180); processing_status/processed_* — результат медиа-воркера (QUEUED/PROCESSING/DONE/FAILED/SKIPPED; у SECRET-файлов SKIPPED); storage_key ведёт в FileStorage (не в БД). waveform (V6, 1.2.0) — base64 формы волны голосового, только VOICE.",
         "desc": "",
         "group_id": null,
         "db_type": "",
@@ -7553,7 +7553,7 @@
         "sequence": "",
         "component_id": "",
         "template_id": "",
-        "template_version": 1,
+        "template_version": 2,
         "instance_id": "",
         "requires_auth": false,
         "fs_path": "",
@@ -7672,6 +7672,13 @@
             "type": "timestamptz",
             "primary_key": false,
             "nullable": false,
+            "references": ""
+          },
+          {
+            "name": "waveform",
+            "type": "varchar(255)",
+            "primary_key": false,
+            "nullable": true,
             "references": ""
           }
         ],
@@ -8816,6 +8823,10 @@
         {
           "name": "createdAt",
           "type": "Instant"
+        },
+        {
+          "name": "waveform",
+          "type": "String"
         }
       ]
     },
@@ -9236,6 +9247,12 @@
       "at": "2026-12-15 14:00:00",
       "kind": "delivery_pipeline",
       "text": "Доставка обновлений: CI собирает и тестирует каждую ветку; из основной ветки публикует Docker-образы в GHCR и подписанный APK в GitHub Release; сервер обновляется скриптом по таймеру (или по SSH из CI), Android 1.2.0 сам предлагает обновление. Бэкенд-код не менялся (версия 1.1.0); arch_client v3, arch_nginx v2."
+    },
+    {
+      "id": "changelog_v1_2_0_android_1_3_0",
+      "at": "2026-12-15 18:00:00",
+      "kind": "feature",
+      "text": "Бэкенд 1.2.0: Attachment.waveform (миграция V6, POST /api/attachments?waveform, AttachmentResponse.waveform), heartbeat SSE 60 с, presence TTL 150 с. Android 1.3.0: этапы 2–3 ROADMAP без контактов (поле ввода, медиа, голосовые, шапка, разрешения по запросу, батарея)."
     }
   ],
   "saved_services": [
@@ -9767,7 +9784,7 @@
       "props": {
         "type": "dto",
         "label": "AttachmentResponse",
-        "notes": "storageKey/processedStorageKey не отдаются клиенту; файл — только через GET content (после DONE медиа-воркера отдаётся оптимизированный вариант). kind: IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER; durationSec задан для голосовых и видеосообщений (до 180 с).",
+        "notes": "storageKey/processedStorageKey не отдаются клиенту; файл — только через GET content (после DONE медиа-воркера отдаётся оптимизированный вариант). kind: IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER; durationSec задан для голосовых и видеосообщений (до 180 с). waveform — форма волны голосового (base64, ≤100 точек), null для остальных видов.",
         "desc": "",
         "db_type": "",
         "db_auth": "",
@@ -9792,7 +9809,8 @@
           "Attachment.processingStatus",
           "Attachment.processedContentType",
           "Attachment.processedSizeBytes",
-          "Attachment.createdAt"
+          "Attachment.createdAt",
+          "Attachment.waveform"
         ],
         "http_code": "",
         "dto_id": "",
@@ -9828,7 +9846,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 3
+      "version": 4
     },
     {
       "id": "dto_notification_response",

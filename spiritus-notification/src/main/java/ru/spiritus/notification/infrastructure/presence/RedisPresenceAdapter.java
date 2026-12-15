@@ -10,7 +10,7 @@ import ru.spiritus.notification.port.out.PresencePort;
 import java.time.Duration;
 import java.util.UUID;
 
-/** presence:{userId} в Redis, TTL 90 с. Ошибки Redis не ломают SSE-подписку. */
+/** presence:{userId} в Redis, TTL 150 с (heartbeat раз в 60 с + запас). Ошибки Redis не ломают SSE-подписку. */
 @Repository
 public class RedisPresenceAdapter implements PresencePort {
     private static final Logger log = LoggerFactory.getLogger(RedisPresenceAdapter.class);
@@ -18,7 +18,7 @@ public class RedisPresenceAdapter implements PresencePort {
     private final Duration ttl;
 
     public RedisPresenceAdapter(StringRedisTemplate redis,
-                                @Value("${spiritus.presence.ttl-seconds:90}") long ttlSeconds) {
+                                @Value("${spiritus.presence.ttl-seconds:150}") long ttlSeconds) {
         this.redis = redis;
         this.ttl = Duration.ofSeconds(ttlSeconds);
     }

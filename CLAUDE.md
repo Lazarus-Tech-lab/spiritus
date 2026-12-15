@@ -41,8 +41,11 @@
 - `MainActivity` — single activity, `singleTask`; deep-link в чат через extra `open_chat_id` → `pendingChatId`.
 - `ui/AppRoot.kt` — самописная навигация (`backstack` из `Dest`), обработка `pendingChatId`.
 - `ui/ChatScreens.kt` — **огромный**: `ChatScreen` (~строки 181–1920) содержит поле ввода, запись голоса/кружков, отправку, пагинацию. Ориентиры: поле ввода ~1325–1440, запись голоса `startVoiceRecording` ~480, `RecordingWaveform` в конце файла, `MessageBubble`, `VoiceBubble`, `AttachPreviewDialog`, `CommentsScreen`, `SearchInChatScreen`, `ForwardPickerScreen`.
-- `ui/MessagePanel.kt` — интегрированная панель эмодзи/стикеров. `ui/AttachSheet.kt` — своя галерея последних медиа.
-- `ui/OnboardingScreen.kt` — запрос разрешений (сейчас всё сразу + батарея).
+- `ui/Composer.kt` — поле ввода (`TextFieldState`, вставка картинок через `contentReceiver`); кнопка записи передаётся слотом из `ChatScreen`.
+- `ui/VoiceWaveform.kt` — `WaveformCodec` (уровни ↔ base64 для `Attachment.waveform`), `WaveformBars`, `RecordingDot`.
+- `ui/MessagePanel.kt` — интегрированная панель эмодзи/стикеров (помнит вкладку). `ui/AttachSheet.kt` — своя галерея (камера, частичный доступ). `ui/MediaViewer.kt` — просмотр фото. `ui/MediaCompress.kt` — сжатие фото и копирование чужих Uri в кэш.
+- `ui/Permissions.kt` — `rememberPermissionRequest` (запрос в момент действия + диалог «Открыть настройки»). `ui/OnboardingScreen.kt` — теперь только экран «Разрешения» в настройках (`PermissionsContent`); при старте ничего не спрашиваем, кроме уведомлений после входа (`ShareScreens.kt`).
+- `ui/ShareScreens.kt` — «Поделиться» в Spiritus (`SharePayload`, `SharePickerScreen`), `NotificationPermissionPrompt`.
 - `data/ApiClient.kt` — весь REST, refresh по 401. `data/SseClient.kt` — SSE с бэкоффом. `data/CertMonitor.kt` — TLS (сейчас warn-only, см. ревью §1.1).
 - `service/SseDaemonService.kt` — foreground-сервис SSE + системные уведомления (`maybeNotify`), `BootReceiver`.
 - `core/SecretCrypto.kt` — E2EE (X25519 + HKDF + AES-256-GCM). `core/SettingsStore.kt` — DataStore-настройки.
@@ -106,7 +109,10 @@ CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
 - `docker compose up` требует `JWT_SECRET` в `.env` (с 1.1.0).
 - Интеграционный тест стикеров (`V4FlowIntegrationTest.stickerPackFlow`) вызывает **настоящий ffmpeg**: без него в PATH падает с «invalid PNG image». В Docker-команде выше доставлять `apt-get install -y ffmpeg`, в CI он ставится шагом.
 - В `spiritus-android/gradle.properties` нельзя прописывать `org.gradle.java.home` — путь машинно-специфичный и ломает сборку на Windows и в CI (был Linux-путь, убран в 1.1.0).
-- `RecordingWaveform` — статичная декорация, не уровень микрофона.
+- Волна голосовых настоящая (с 1.3.0); у старых сообщений без `waveform` рисуется псевдо-волна по id. В SECRET-чатах волна не отправляется.
+- `MediaStore`: `LIMIT` в `sortOrder` на Android 11+ запрещён — лимит через `Bundle` (`loadRecentMedia`).
+- `decodeSampled` принимает фабрику потока: один `InputStream` нельзя читать дважды (раньше превью больших фото было пустым).
+- Uri из буфера обмена/клавиатуры/«Поделиться» сразу копировать в кэш (`MediaCompress.copyToCache`) — права на чтение временные.
 - N+1 в `ChatService.listMyChats` и `ApiMapper.toMessageResponse` (на каждое сообщение — вложения, комментарии, все участники для readStats).
 - Сертификат nginx в `nginx/certs/` — самоподписанный dev; ключ генерируется локально и не в git.
 
@@ -117,3 +123,4 @@ CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
 | 2026-12-15 | Репозиторий склонирован в `E:\spiritus`. Ветка `docs/review-and-roadmap`: добавлены `docs/REVIEW.md`, `docs/ROADMAP.md`, этот файл. Код не менялся, сборка не запускалась. |
 | 2026-12-15 | Ветка `feature/review-stage-0-1` (от `docs/review-and-roadmap`; в master не сливается до решения владельца), **backend и Android 1.1.0**: deep-link из уведомления, TOFU-пиннинг TLS + cleartext только в debug, пометка уведомлений прочитанными + ограниченный SSE-снапшот + ретенция + миграция V5, скрытие вложений удалённых сообщений, запрет правки SECRET, ffmpeg без зависаний, порты инфраструктуры на 127.0.0.1, обязательный `JWT_SECRET`, CI GitHub Actions. llmflow/manifest обновлены скриптом (changelog `changelog_v1_1_0`). |
 | 2026-12-15 | Там же, **Android 1.2.0**: доставка обновлений — `release.yml` (GHCR + GitHub Release + SSH-deploy), `docker-compose.prod.yml`, `scripts/server-update.sh` + systemd-таймер, самообновление приложения (`AppUpdater`), подпись release из секретов CI, `.gitattributes` (LF для `*.sh`), `docs/DEPLOY.md`. Бэкенд-код не менялся. llmflow: `changelog_android_1_2_0_delivery`. |
+| 2026-12-15 | Там же, **backend 1.2.0 + Android 1.3.0** — ROADMAP этапы 2–3 без контактов: поле ввода как в TG, вставка из буфера и «Поделиться», живая волна + `Attachment.waveform` (V6), своя галерея с камерой, сжатие, просмотрщик, шапка → профиль, разрешения по запросу, без батареи при старте, heartbeat 60 с. Контакты/папки/каналы из плана убраны. llmflow: `changelog_v1_2_0_android_1_3_0`. |
