@@ -112,6 +112,10 @@ public class AttachmentService {
         if (attachment.getMessageId() != null) {
             var message = messageRepository.findById(attachment.getMessageId())
                     .orElseThrow(() -> ApiException.notFound("message"));
+            if (message.isDeleted()) {
+                // Файл удалённого сообщения больше не отдаём (раньше скрывался только текст).
+                throw ApiException.notFound("attachment");
+            }
             chatRepository.findParticipant(message.getChatId(), currentUserId)
                     .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         } else if (!attachment.getUploaderId().equals(currentUserId)) {

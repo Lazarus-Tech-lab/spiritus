@@ -21,7 +21,7 @@
           "y": 360.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX.",
+          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent).",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1276,7 +1276,7 @@
               "id": "meth_msg_edit_delete",
               "name": "editOrDeleteOwn",
               "kind": "text",
-              "description": "Редактировать/мягко удалять только свои сообщения; deletedAt, body очищается при отдаче.",
+              "description": "Редактировать/мягко удалять только свои сообщения; deletedAt, при отдаче у удалённого сообщения очищаются body, вложения и стикер. Редактирование сообщений SECRET-чата запрещено (400): правка шифротекста без нового nonce означает повтор nonce в AES-GCM.",
               "steps": [],
               "links": []
             },
@@ -1284,7 +1284,7 @@
               "id": "meth_msg_read",
               "name": "markRead",
               "kind": "text",
-              "description": "Обновить ChatParticipant.lastReadAt = now (или lastReadMessageId), идемпотентно.",
+              "description": "Обновить ChatParticipant.lastReadAt = upTo (или now), идемпотентно — только вперёд. В той же транзакции пометить прочитанными (is_read=true) уведомления получателя по этому чату с created_at <= upTo — иначе SSE-снапшот непрочитанных растёт бесконечно.",
               "steps": [],
               "links": []
             }
@@ -1292,7 +1292,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1357,7 +1357,7 @@
               "id": "meth_att_content",
               "name": "getContent",
               "kind": "text",
-              "description": "Отдать файл, только если текущий пользователь — участник чата сообщения (для канала — подписчик).",
+              "description": "Отдать файл, только если текущий пользователь — участник чата сообщения (для канала — подписчик) и сообщение не удалено (у удалённого — 404); неприкреплённое вложение — только загрузившему.",
               "steps": [],
               "links": []
             }
@@ -1365,7 +1365,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1753,7 +1753,7 @@
           "y": 520.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "recipientId, chatId, messageId (nullable), type=message.created, isRead=false. Без Spring/JPA.",
+          "notes": "recipientId, chatId, messageId (nullable), type=message.created, isRead=false при создании; isRead=true выставляет markRead чата. Без Spring/JPA.",
           "desc": "",
           "group_id": "grp_domain",
           "db_type": "",
@@ -1765,7 +1765,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1963,7 +1963,7 @@
           "y": 520.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: сохранение уведомлений, непрочитанные по recipientId.",
+          "notes": "Порт + JPA: сохранение уведомлений, непрочитанные по recipientId (с окном и лимитом для SSE-снапшота), удаление старше даты (ретенция). spiritus-app помечает прочитанными при markRead чата.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -1975,7 +1975,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2131,7 +2131,7 @@
           "y": 40.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Stateless: фильтр проверяет access JWT (claims: sub, sid=sessionId, role) на защищённых эндпоинтах, без токена — 401; административные endpoint-ы требуют role=ADMIN (403). BCrypt для паролей.",
+          "notes": "Stateless: фильтр проверяет access JWT (claims: sub, sid=sessionId, role) на защищённых эндпоинтах, без токена — 401; административные endpoint-ы требуют role=ADMIN (403). BCrypt для паролей. JWT_SECRET обязателен (без публичного дефолта в docker-compose): иначе можно подделать access-токен.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2143,7 +2143,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2173,7 +2173,7 @@
           "y": 160.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений.",
+          "notes": "Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений. Порт PostgreSQL публикуется только на 127.0.0.1 хоста.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "PostgreSQL",
@@ -2185,7 +2185,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2215,7 +2215,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД.",
+          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. Порт Redis публикуется только на 127.0.0.1 хоста.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2227,7 +2227,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2257,7 +2257,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления.",
+          "notes": "Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления. Порты RabbitMQ (AMQP и management) публикуются только на 127.0.0.1 хоста.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2269,7 +2269,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2383,7 +2383,7 @@
           "y": 760.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Внешний ffmpeg: стикеры PNG -> WebM VP9 512x512 синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов.",
+          "notes": "Внешний ffmpeg: стикеры PNG -> WebM VP9 512x512 синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов. Вывод процесса сливается (Redirect.DISCARD): непрочитанный пайп блокировал ffmpeg до таймаута.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2395,7 +2395,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2449,12 +2449,28 @@
               "description": "Опубликовать notification в EventStreamService для онлайн-получателей; офлайн получат при следующем заходе.",
               "steps": [],
               "links": []
+            },
+            {
+              "id": "meth_notif_list_unread",
+              "name": "listUnread",
+              "kind": "text",
+              "description": "Снапшот для новой SSE-подписки: только непрочитанные за последние 7 дней, не больше 100, свежие первыми.",
+              "steps": [],
+              "links": []
+            },
+            {
+              "id": "meth_notif_retention",
+              "name": "purgeOld (NotificationRetentionJob)",
+              "kind": "text",
+              "description": "По расписанию (раз в час) удалять уведомления старше spiritus.notifications.retention-days (по умолчанию 30).",
+              "steps": [],
+              "links": []
             }
           ],
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2543,7 +2559,7 @@
               "id": "meth_sse_subscribe",
               "name": "subscribe",
               "kind": "text",
-              "description": "Открыть SseEmitter по GET /api/events/stream для текущего пользователя; поставить presence-ключ в Redis; сразу отправить heartbeat/снимок непрочитанных.",
+              "description": "Открыть SseEmitter по GET /api/events/stream для текущего пользователя; поставить presence-ключ в Redis; сразу отправить connected и ограниченный снимок непрочитанных (NotificationService.listUnread).",
               "steps": [],
               "links": []
             },
@@ -2567,7 +2583,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -7850,7 +7866,7 @@
         "y": 360.0,
         "width": 260.0,
         "height": 190.0,
-        "notes": "Идемпотентность воркера: unique (message_id, recipient_id) для type=message.created.",
+        "notes": "Идемпотентность воркера: unique (message_id, recipient_id) для type=message.created. V5: индекс (recipient_id, chat_id, is_read, created_at) под пометку прочитанными по чату; бэклог до v5 помечен прочитанным по lastReadAt участников. Ретенция 30 дней.",
         "desc": "",
         "group_id": null,
         "db_type": "",
@@ -7862,7 +7878,7 @@
         "sequence": "",
         "component_id": "",
         "template_id": "",
-        "template_version": 1,
+        "template_version": 2,
         "instance_id": "",
         "requires_auth": false,
         "fs_path": "",
@@ -9208,6 +9224,12 @@
       "at": "2026-12-14 18:52:52",
       "kind": "features_added_v3",
       "text": "Добавлены read-receipts по lastReadAt, сервис стикерпаков (PNG -> WebM синхронно, установка в профиль, снапшоты stickerpack:{id} переживают удаление пака), секретные E2EE-чаты с хранением на сервере 24 часа и опциональный ffmpeg медиа-воркер (приоритеты по нагрузке); версии DTO чата/сообщения/вложений и композита обмена сообщениями подняты до v3, новые компоненты — v1."
+    },
+    {
+      "id": "changelog_v1_1_0",
+      "at": "2026-12-15 12:00:00",
+      "kind": "fixes_v1_1_0",
+      "text": "Backend 1.1.0 (по ревью docs/REVIEW.md): прочтение чата помечает его уведомления прочитанными, SSE-снапшот ограничен (7 дней / 100), ретенция уведомлений 30 дней, миграция V5 (индекс + разбор бэклога); у удалённых сообщений скрываются вложения и не отдаётся их контент; SECRET-сообщения нельзя редактировать; ffmpeg не зависает на выводе; порты Postgres/Redis/RabbitMQ только на 127.0.0.1, JWT_SECRET обязателен. Android 1.1.0: TOFU-пиннинг сертификата, HTTP только в debug, тап по уведомлению открывает чат. Версии: comp_message_exchange v4, comp_notifications_sse v2, comp_ffmpeg_adapter v2, изменённые узлы архитектуры и table_notifications — +1."
     }
   ],
   "saved_services": [
@@ -11275,7 +11297,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 1
+      "version": 2
     },
     {
       "id": "comp_message_exchange",
@@ -11332,7 +11354,7 @@
         "arch_e_repatt_dom"
       ],
       "composite_refs": [],
-      "version": 3
+      "version": 4
     },
     {
       "id": "comp_notifications_sse",
@@ -11359,7 +11381,8 @@
       ],
       "effects": [
         "Сохранение Notification",
-        "SSE-событие notification.created"
+        "SSE-событие notification.created",
+        "Пометка прочитанными при markRead чата; ретенция 30 дней"
       ],
       "internal_blocks": [
         "arch_queue",
@@ -11375,7 +11398,7 @@
         "arch_e_svcnotif_sse"
       ],
       "composite_refs": [],
-      "version": 1
+      "version": 2
     }
   ]
 }

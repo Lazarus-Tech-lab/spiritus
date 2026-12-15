@@ -33,6 +33,8 @@ public class FfmpegCliAdapter implements FfmpegPort {
                     "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30", "-an",
                     output.toString())
                     .redirectErrorStream(true)
+                    // Вывод обязательно сливать: непрочитанный пайп (~64 КБ) блокирует ffmpeg до таймаута.
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {

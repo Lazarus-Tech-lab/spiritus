@@ -11,6 +11,8 @@ import ru.spiritus.notification.port.out.ChatParticipantReader;
 import ru.spiritus.notification.port.out.NotificationRepository;
 import ru.spiritus.notification.web.dto.NotificationResponse;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -63,8 +65,13 @@ public class NotificationService {
                 NotificationResponse.from(notification));
     }
 
+    /** Окно и размер SSE-снапшота непрочитанных: раньше отдавалась вся история при каждом переподключении. */
+    static final Duration SNAPSHOT_WINDOW = Duration.ofDays(7);
+    static final int SNAPSHOT_LIMIT = 100;
+
     @Transactional(readOnly = true)
     public List<Notification> listUnread(UUID userId) {
-        return notificationRepository.findUnreadByRecipientId(userId);
+        return notificationRepository.findRecentUnreadByRecipientId(
+                userId, Instant.now().minus(SNAPSHOT_WINDOW), SNAPSHOT_LIMIT);
     }
 }

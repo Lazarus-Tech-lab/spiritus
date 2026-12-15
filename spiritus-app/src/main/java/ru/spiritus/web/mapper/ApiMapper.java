@@ -62,7 +62,8 @@ public class ApiMapper {
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments) {
         boolean deleted = message.isDeleted();
-        List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null ? List.of() : attachments;
+        // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
+        List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
         var sticker = safeAttachments.stream()
                 .filter(a -> "STICKER".equals(a.kind()))
                 .findFirst().orElse(null);

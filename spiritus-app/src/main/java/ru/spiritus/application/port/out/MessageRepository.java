@@ -28,4 +28,6 @@ public interface MessageRepository {
     /** Полное удаление строки сообщения (cleanup SECRET); уведомления и вложения удаляются сервисом отдельно. */
     void delete(Message message);
     void deleteNotificationsByMessageId(UUID messageId);
+    /** Пометить прочитанными уведомления получателя по чату, созданные не позже upTo. */
+    int markNotificationsRead(UUID recipientId, UUID chatId, Instant upTo);
 }
