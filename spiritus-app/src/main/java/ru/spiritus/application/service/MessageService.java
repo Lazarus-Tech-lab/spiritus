@@ -120,9 +120,9 @@ public class MessageService {
                     stickerSnapshot.sizeBytes(), stickerSnapshot.storageKey()));
         }
         attachmentService.claimForMessage(senderId, message.getId(), attachmentIds);
-        // #25: упоминания из открытого текста; в SECRET сервер видит шифротекст — пропускаем.
+        // #25/#27: упоминания только в групповых чатах и каналах; в SECRET сервер видит шифротекст — пропускаем.
         if (!secret) {
-            syncMentions(message.getId(), chatId, senderId, message.getBody());
+            syncMentions(message.getId(), chat, senderId, message.getBody());
         }
         chat.touch(message.getCreatedAt());
         chatRepository.saveChat(chat);
@@ -165,7 +165,7 @@ public class MessageService {
         for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
         }
-        syncMentions(copy.getId(), targetChatId, senderId, copy.getBody());
+        syncMentions(copy.getId(), targetChat, senderId, copy.getBody());
         targetChat.touch(copy.getCreatedAt());
         chatRepository.saveChat(targetChat);
         messageEventPublisher.publishMessageCreated(copy);
@@ -296,7 +296,8 @@ public class MessageService {
     public Message editOwn(UUID currentUserId, UUID chatId, UUID messageId, String newBody) {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
-        if (requireChat(chatId).isSecret()) {
+        Chat chat = requireChat(chatId);
+        if (chat.isSecret()) {
             // Правка шифротекста без нового nonce = повтор nonce в AES-GCM; клиенту проще удалить и отправить заново.
             throw ApiException.validation("secret messages cannot be edited");
         }
@@ -312,7 +313,7 @@ public class MessageService {
         }
         Message saved = messageRepository.save(message);
         // #25: набор упоминаний следует за новым текстом (правки SECRET запрещены выше).
-        syncMentions(messageId, chatId, currentUserId, saved.getBody());
+        syncMentions(messageId, chat, currentUserId, saved.getBody());
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
         return saved;
@@ -421,10 +422,16 @@ public class MessageService {
     }
 
     /**
-     * #25: разобрать @ник из текста и записать упоминания именно участников чата (не автора).
-     * Токенов нет — старых строк быть не может (новое сообщение), но replace идемпотентен и для правок.
+     * #25/#27: разобрать @ник из текста и записать упоминания именно участников чата (не автора).
+     * Упоминания есть только в групповых чатах и каналах: в DIRECT/SECRET/SELF «@ник» — обычный текст,
+     * старые строки при правке при этом очищаются (replace пустым набором).
      */
-    private void syncMentions(UUID messageId, UUID chatId, UUID senderId, String body) {
+    private void syncMentions(UUID messageId, Chat chat, UUID senderId, String body) {
+        UUID chatId = chat.getId();
+        if (!chat.isGroup() && !chat.isChannel()) {
+            mentionRepository.replaceForMessage(messageId, java.util.Set.of(), Instant.now());
+            return;
+        }
         java.util.List<String> tokens = MentionParser.extractTokens(body);
         java.util.Set<UUID> mentioned = new java.util.LinkedHashSet<>();
         if (!tokens.isEmpty()) {

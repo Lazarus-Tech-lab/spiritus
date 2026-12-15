@@ -102,7 +102,7 @@ class MessageServiceTest {
 
     @Test
     void sendResolvesMentionsToParticipantsExceptSender() {
-        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "team", false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
         when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -118,6 +118,24 @@ class MessageServiceTest {
         var captor = ArgumentCaptor.forClass(java.util.Collection.class);
         verify(mentionRepository).replaceForMessage(eq(sent.getId()), captor.capture(), any());
         assertEquals(java.util.Set.of(bob), new java.util.HashSet<>(captor.getValue()));
+    }
+
+    @Test
+    void directSendDoesNotRecordMentions() {
+        // #27: в 1-на-1 «@ник» — обычный текст: упоминания не записываются, пользователи не резолвятся.
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
+
+        Message sent = service.sendMessage(alice, chatId, "привет @bob", List.of(), null, null, null);
+
+        var captor = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(mentionRepository).replaceForMessage(eq(sent.getId()), captor.capture(), any());
+        assertTrue(captor.getValue().isEmpty());
+        verify(userRepository, never()).findByUsernameIgnoreCase(any());
     }
 
     @Test
@@ -138,7 +156,7 @@ class MessageServiceTest {
     void editResyncsMentions() {
         Message message = new Message(UUID.randomUUID(), chatId, alice, "было без упоминаний", null, null, null, null, null, null, Instant.now(), null, null);
         when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
-        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.DIRECT)));
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.GROUP)));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
         when(userRepository.findByUsernameIgnoreCase("bob")).thenReturn(Optional.of(userById(bob, "bob")));

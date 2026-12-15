@@ -62,11 +62,11 @@ class ChatServiceTest {
                 new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null),
                 new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null)));
 
-        when(mentionRepository.countUnreadMentions(eq(chatId), eq(alice), any())).thenReturn(3L);
-
         var view = service.createDirectChat(alice, bob);
         assertEquals(chatId, view.chat().getId());
-        assertEquals(3, view.mentionUnreadCount());
+        // #27: в 1-на-1 счётчик упоминаний всегда 0, репозиторий не дёргаем.
+        assertEquals(0, view.mentionUnreadCount());
+        verify(mentionRepository, never()).countUnreadMentions(any(), any(), any());
         verify(chatRepository, never()).saveChat(any());
         // #48: идемпотентное повторное открытие существующего чата события не шлёт.
         verify(eventPublisher, never()).publishChatEvent(any());
@@ -88,7 +88,11 @@ class ChatServiceTest {
                 new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null),
                 new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null)));
 
-        service.createGroupChat(alice, "team", List.of(bob));
+        // В группе счётчик упоминаний берётся из репозитория (#25).
+        when(mentionRepository.countUnreadMentions(eq(chatId), eq(alice), any())).thenReturn(2L);
+
+        var view = service.createGroupChat(alice, "team", List.of(bob));
+        assertEquals(2, view.mentionUnreadCount());
 
         var captor = org.mockito.ArgumentCaptor.forClass(ChatEvent.class);
         verify(eventPublisher).publishChatEvent(captor.capture());

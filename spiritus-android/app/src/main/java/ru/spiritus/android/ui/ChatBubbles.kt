@@ -112,6 +112,8 @@ internal fun MessageBubble(
     val locale = rememberLocale()
     val isOwn = message.senderId == selfId
     val senderParticipant = chat?.participants?.firstOrNull { it.userId == message.senderId }
+    // #27: упоминания отображаются только в групповых чатах и каналах; в 1-на-1 «@ник» — обычный текст.
+    val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
     val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && !isOwn && !message.deleted
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val stickerOnly = !message.deleted && message.body.isNullOrBlank() &&
@@ -230,7 +232,7 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, chat?.participants ?: emptyList(), onOpenUser)
+                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
                                 }
                             } else {
                                 for (att in message.attachments) {
@@ -244,7 +246,7 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, chat?.participants ?: emptyList(), onOpenUser)
+                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
                                 }
                             }
                         }
