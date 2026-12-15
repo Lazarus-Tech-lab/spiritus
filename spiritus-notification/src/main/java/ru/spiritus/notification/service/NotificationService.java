@@ -1,0 +1,70 @@
+package ru.spiritus.notification.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.notification.domain.Notification;
+import ru.spiritus.notification.messaging.MessageCreatedEvent;
+import ru.spiritus.notification.port.out.ChatParticipantReader;
+import ru.spiritus.notification.port.out.NotificationRepository;
+import ru.spiritus.notification.web.dto.NotificationResponse;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** NotificationService (отдельный процесс): onMessageCreated / dispatch. */
+@Service
+public class NotificationService {
+    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
+
+    private final NotificationRepository notificationRepository;
+    private final ChatParticipantReader participantReader;
+    private final EventStreamService eventStreamService;
+
+    public NotificationService(NotificationRepository notificationRepository,
+                               ChatParticipantReader participantReader,
+                               EventStreamService eventStreamService) {
+        this.notificationRepository = notificationRepository;
+        this.participantReader = participantReader;
+        this.eventStreamService = eventStreamService;
+    }
+
+    /** Получатели: участники чата минус senderId; Notification(isRead=false) на каждого. Идемпотентно по (messageId+recipientId). */
+    @Transactional
+    public List<Notification> onMessageCreated(MessageCreatedEvent event) {
+        if (event == null || event.id() == null || event.chatId() == null || event.senderId() == null) {
+            throw new IllegalArgumentException("message.created event is incomplete");
+        }
+        List<UUID> recipients = participantReader.findUserIdsByChatId(event.chatId()).stream()
+                .filter(id -> !id.equals(event.senderId()))
+                .toList();
+        List<Notification> created = new ArrayList<>();
+        for (UUID recipientId : recipients) {
+            if (notificationRepository.existsByMessageIdAndRecipientId(event.id(), recipientId)) {
+                continue;
+            }
+            Notification notification = Notification.create(recipientId, event.chatId(), event.id());
+            try {
+                created.add(notificationRepository.save(notification));
+            } catch (DataIntegrityViolationException e) {
+                log.debug("duplicate notification skipped for message {} recipient {}", event.id(), recipientId);
+            }
+        }
+        created.forEach(this::dispatch);
+        return created;
+    }
+
+    /** Опубликовать notification в SSE для онлайн-получателей; офлайн получат снимок непрочитанных при подписке. */
+    public void dispatch(Notification notification) {
+        eventStreamService.publish(notification.getRecipientId(), "notification.created",
+                NotificationResponse.from(notification));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Notification> listUnread(UUID userId) {
+        return notificationRepository.findUnreadByRecipientId(userId);
+    }
+}

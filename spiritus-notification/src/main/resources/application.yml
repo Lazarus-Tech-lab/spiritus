@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: spiritus-notification
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spiritus}
+    username: ${DB_USERNAME:spiritus}
+    password: ${DB_PASSWORD:spiritus}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:spiritus}
+    password: ${RABBITMQ_PASSWORD:spiritus}
+  listener:
+    simple:
+      acknowledge-mode: manual
+server:
+  port: 8081
+spiritus:
+  security:
+    jwt-secret: ${JWT_SECRET:spiritus-dev-secret-key-for-local-development-0123456789}
+  sse:
+    heartbeat-ms: 30000
+  presence:
+    ttl-seconds: 90
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
