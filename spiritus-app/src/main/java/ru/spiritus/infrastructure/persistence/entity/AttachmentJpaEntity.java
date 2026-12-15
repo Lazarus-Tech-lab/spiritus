@@ -64,6 +64,9 @@ public class AttachmentJpaEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "waveform", length = 255)
+    private String waveform;
+
     protected AttachmentJpaEntity() {}
 
     public AttachmentJpaEntity(UUID id, UUID messageId, UUID uploaderId, AttachmentKind kind, String fileName,
@@ -93,4 +96,6 @@ public class AttachmentJpaEntity {
     public Long getProcessedSizeBytes() { return processedSizeBytes; }
     public String getStorageKey() { return storageKey; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getWaveform() { return waveform; }
+    public void setWaveform(String waveform) { this.waveform = waveform; }
 }

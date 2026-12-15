@@ -43,7 +43,7 @@ class AttachmentServiceTest {
     @Test
     void oversizeFileIsPayloadTooLarge() {
         ApiException ex = assertThrows(ApiException.class, () -> service.upload(
-                alice, "big.png", "image/png", 11L * 1024 * 1024, null, null,
+                alice, "big.png", "image/png", 11L * 1024 * 1024, null, null, null,
                 new ByteArrayInputStream(new byte[0])));
         assertEquals("err_payload_too_large", ex.getCode());
         assertEquals(413, ex.getHttpStatus());
@@ -52,7 +52,7 @@ class AttachmentServiceTest {
     @Test
     void unsupportedKindIsValidation() {
         ApiException ex = assertThrows(ApiException.class, () -> service.upload(
-                alice, "app.exe", "application/x-msdownload", 10, "WRONG", null,
+                alice, "app.exe", "application/x-msdownload", 10, "WRONG", null, null,
                 new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8))));
         assertEquals("err_validation", ex.getCode());
     }

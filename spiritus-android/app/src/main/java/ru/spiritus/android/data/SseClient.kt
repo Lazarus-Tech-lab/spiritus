@@ -131,7 +131,8 @@ class SseClient(
                 // fall through to backoff
             }
             SseHub.connectionState.value = SseConnectionState.DISCONNECTED
-            delay(backoffMs)
+            // Джиттер ±20 %: после рестарта сервера клиенты не переподключаются толпой (ROADMAP 3.2).
+            delay((backoffMs * (0.8 + Math.random() * 0.4)).toLong())
             backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
         }
     }.flowOn(Dispatchers.IO)

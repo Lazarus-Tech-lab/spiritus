@@ -519,10 +519,15 @@ class ApiClient(
         return uploadBytes(bytes, fileName, mime, kind, durationSec)
     }
 
-    suspend fun uploadFile(file: File, kind: String? = null, durationSec: Int? = null): AttachmentResponse {
+    suspend fun uploadFile(
+        file: File,
+        kind: String? = null,
+        durationSec: Int? = null,
+        waveform: String? = null
+    ): AttachmentResponse {
         val mime = context.contentResolver.getType(Uri.fromFile(file))
             ?: guessMimeType(file.name)
-        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec)
+        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec, waveform)
     }
 
     suspend fun uploadAttachmentBytes(
@@ -530,21 +535,24 @@ class ApiClient(
         fileName: String,
         mime: String,
         kind: String? = null,
-        durationSec: Int? = null
-    ): AttachmentResponse = uploadBytes(bytes, fileName, mime, kind, durationSec)
+        durationSec: Int? = null,
+        waveform: String? = null
+    ): AttachmentResponse = uploadBytes(bytes, fileName, mime, kind, durationSec, waveform)
 
     private suspend fun uploadBytes(
         bytes: ByteArray,
         fileName: String,
         mime: String,
         kind: String?,
-        durationSec: Int?
+        durationSec: Int?,
+        waveform: String? = null
     ): AttachmentResponse {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
         if (!kind.isNullOrBlank()) multipart.addFormDataPart("kind", kind)
         if (durationSec != null) multipart.addFormDataPart("durationSec", durationSec.toString())
+        if (!waveform.isNullOrBlank()) multipart.addFormDataPart("waveform", waveform)
         return requestJson(
             builder("/api/attachments").post(multipart.build()).build(),
             "/api/attachments"

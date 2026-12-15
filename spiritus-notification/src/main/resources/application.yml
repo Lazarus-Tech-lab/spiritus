@@ -29,9 +29,9 @@ spiritus:
   security:
     jwt-secret: ${JWT_SECRET:spiritus-dev-secret-key-for-local-development-0123456789}
   sse:
-    heartbeat-ms: 30000
+    heartbeat-ms: 60000
   presence:
-    ttl-seconds: 90
+    ttl-seconds: 150
 management:
   endpoints:
     web:

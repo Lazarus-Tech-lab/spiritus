@@ -119,7 +119,9 @@ data class AttachmentResponse(
     val processingStatus: String? = null,
     val processedContentType: String? = null,
     val processedSizeBytes: Long? = null,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    /** Форма волны голосового: base64 от ≤100 байт громкости 0..255 (с бэкенда 1.2.0). */
+    val waveform: String? = null
 ) {
     val isImage: Boolean get() = kind == "IMAGE" || contentType.startsWith("image/")
     val isVoice: Boolean get() = kind == "VOICE"

@@ -8,15 +8,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.os.bundleOf
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.AppRoot
+import ru.spiritus.android.ui.ShareIntents
+import ru.spiritus.android.ui.SharePayload
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
     /** Chat to open when launched from a system notification. */
     val pendingChatId = MutableStateFlow<String?>(null)
+
+    /** Контент из «Поделиться» другого приложения: ждёт выбора чата (SharePickerScreen). */
+    val pendingShare = MutableStateFlow<SharePayload?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         // Mirror of the language preference (SharedPreferences) so the locale
@@ -50,6 +59,15 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val chatId = intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)
         if (!chatId.isNullOrBlank()) pendingChatId.value = chatId
+        if (intent != null && ShareIntents.isShare(intent)) {
+            // Право на чтение чужих Uri временное — копируем в кэш сразу, вне главного потока.
+            lifecycleScope.launch {
+                val payload = withContext(Dispatchers.IO) { runCatching { ShareIntents.parse(this@MainActivity, intent) }.getOrNull() }
+                if (payload != null) pendingShare.value = payload
+            }
+            // Повторный onCreate (поворот) не должен снова делиться тем же.
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        }
     }
 
     override fun onStart() {

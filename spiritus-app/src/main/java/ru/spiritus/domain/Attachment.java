@@ -1,6 +1,7 @@
 package ru.spiritus.domain;
 
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -11,6 +12,8 @@ public class Attachment {
     public static final String STATUS_DONE = "DONE";
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_SKIPPED = "SKIPPED";
+    /** Максимум точек формы волны голосового (байт до base64). */
+    public static final int WAVEFORM_MAX_POINTS = 100;
 
     private UUID id;
     private UUID messageId;
@@ -28,6 +31,8 @@ public class Attachment {
     private Long processedSizeBytes;
     private String storageKey;
     private Instant createdAt;
+    /** Форма волны голосового: base64 от ≤100 байт (0..255 — громкость), рисуется в пузыре. */
+    private String waveform;
 
     public Attachment(UUID id, UUID messageId, UUID uploaderId, AttachmentKind kind, String fileName,
                       String contentType, long sizeBytes, Integer durationSec,
@@ -78,10 +83,35 @@ public class Attachment {
 
     /** Копия метаданных для пересылки: новый id/messageId, тот же storageKey и стикер-снапшот. */
     public Attachment copyForMessage(UUID newMessageId) {
-        return new Attachment(UUID.randomUUID(), newMessageId, uploaderId, kind, fileName,
+        Attachment copy = new Attachment(UUID.randomUUID(), newMessageId, uploaderId, kind, fileName,
                 contentType, sizeBytes, durationSec, stickerId, stickerPackId, STATUS_SKIPPED,
                 null, null, null, storageKey, Instant.now());
+        copy.waveform = waveform;
+        return copy;
     }
+
+    /** Форма волны допустима только у VOICE: base64, 1..100 байт. null/пусто — без волны. */
+    public void setWaveform(String waveform) {
+        if (waveform == null || waveform.isBlank()) {
+            this.waveform = null;
+            return;
+        }
+        if (kind != AttachmentKind.VOICE) {
+            throw new IllegalArgumentException("waveform is allowed only for VOICE");
+        }
+        byte[] points;
+        try {
+            points = Base64.getDecoder().decode(waveform.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("waveform must be base64");
+        }
+        if (points.length == 0 || points.length > WAVEFORM_MAX_POINTS) {
+            throw new IllegalArgumentException("waveform must have 1.." + WAVEFORM_MAX_POINTS + " points");
+        }
+        this.waveform = Base64.getEncoder().encodeToString(points);
+    }
+
+    public String getWaveform() { return waveform; }
 
     public void attachTo(UUID messageId) {
         this.messageId = Objects.requireNonNull(messageId, "messageId");

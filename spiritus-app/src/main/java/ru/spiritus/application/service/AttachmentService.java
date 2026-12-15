@@ -45,10 +45,11 @@ public class AttachmentService {
     /**
      * kind определяется по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE.
      * Для голосовых/видеосообщений durationSec обязателен и не более 180 с (400). Размер — по админ-лимиту (413).
+     * waveform — только для VOICE: base64 от ≤100 байт громкости (400 при нарушении).
      */
     @Transactional
     public Attachment upload(UUID uploaderId, String fileName, String contentType, long sizeBytes,
-                             String kindParam, Integer durationSec, InputStream input) {
+                             String kindParam, Integer durationSec, String waveform, InputStream input) {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
@@ -68,12 +69,21 @@ public class AttachmentService {
             }
             duration = durationSec;
         }
+        // Проверяем волну до записи файла, чтобы не оставлять мусор в хранилище.
+        Attachment probe = Attachment.createUnattached(uploaderId, kind, "probe", normalizedType, 0, duration, "probe");
+        try {
+            probe.setWaveform(waveform);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
         String safeName = sanitizeFileName(fileName);
         String storageKey = "attachments/" + UUID.randomUUID() + extensionOf(safeName);
         fileStorage.put(storageKey, input, sizeBytes);
         try {
-            Attachment saved = attachmentRepository.save(Attachment.createUnattached(
-                    uploaderId, kind, safeName, normalizedType, sizeBytes, duration, storageKey));
+            Attachment created = Attachment.createUnattached(
+                    uploaderId, kind, safeName, normalizedType, sizeBytes, duration, storageKey);
+            created.setWaveform(probe.getWaveform());
+            Attachment saved = attachmentRepository.save(created);
             mediaEventPublisher.enqueueProcessing(saved);
             return saved;
         } catch (IllegalArgumentException e) {

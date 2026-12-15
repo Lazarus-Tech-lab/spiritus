@@ -122,7 +122,10 @@ fun MessagePanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf("emoji") }
+    // Открываемся на последней вкладке (обычно стикеры), как в Telegram (ROADMAP 2.1).
+    val panelPrefs = remember { context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var tab by remember { mutableStateOf(panelPrefs.getString("panel_tab", "emoji") ?: "emoji") }
+    LaunchedEffect(tab) { panelPrefs.edit().putString("panel_tab", tab).apply() }
     var search by remember { mutableStateOf("") }
 
     Column(
