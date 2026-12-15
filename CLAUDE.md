@@ -1,0 +1,119 @@
+# CLAUDE.md — рабочие заметки по Spiritus
+
+Файл для ИИ-ассистента (и людей), работающего с репозиторием. **Пополнять по мере развития проекта**: новые решения, грабли, изменения структуры — в соответствующий раздел и в «Журнал».
+
+Связанные документы: [docs/REVIEW.md](docs/REVIEW.md) (ревью), [docs/ROADMAP.md](docs/ROADMAP.md) (план, чек-листы задач), [spiritus.md](spiritus.md) (исходная спецификация API/схемы — «источник истины» для бэка), [README.md](README.md).
+
+## ⚠️ Обязательные правила (от владельца)
+
+1. **`spiritus.llmflow` — модель архитектуры, по которой работала локальная LLM.** Любая работа должна с ним сверяться, а **любое изменение кода отражается в нём**: описания методов/notes узлов (`diagrams[0].nodes`), таблицы (`db_schema_diagram`), сущности, композиты (`saved_services`), плюс запись в `changelog`. У изменённых узлов `template_version += 1`, у композитов `version += 1`; те же версии — в `sync.manifest.json` (`intent.elements.<id>.expected_version`), там же `project_info.spec_version += 1` на каждое изменение спеки.
+   - Файл — JSON с CRLF и `indent=2`, `ensure_ascii=False`. Править скриптом на Python (load → изменить → `json.dumps(..., ensure_ascii=False, indent=2) + '\n'` → заменить `\n` на `\r\n`), тогда diff минимальный. Пример — скрипт в журнале за 2026-12-15.
+2. **Меняется бэкенд → поднимается версия** в `pom.xml` (родитель + `<parent>` в трёх модулях; semver: новая миграция/поведение — minor, фикс — patch). Android — `versionCode`/`versionName` в `spiritus-android/app/build.gradle.kts`. Dockerfile'ы берут `target/<module>-*.jar`, версию в них менять не нужно. Postman-коллекция тоже несёт версию.
+3. **Работаем в отдельных ветках** с префиксом `feature/` (текущая — `feature/review-stage-0-1`), в основную ветку (**`master`**, не `main`) напрямую не коммитим; мёрж и конфликты решаются отдельно. Всё, что попадает в `master`, автоматически уезжает на сервер и в приложения — см. [docs/DEPLOY.md](docs/DEPLOY.md).
+4. **Сервер использует самоподписанный сертификат**, ключи только у владельца. На Android это решено TOFU-пиннингом (`CertMonitor`), не «доверять всему».
+
+## Контекст
+
+- Мессенджер, ориентир по UX — **Telegram (Android)**. Основная платформа — Android-клиент; веб — вторичный.
+- Код изначально сгенерирован локальной LLM по `spiritus.md` / `spiritus.llmflow`. Владелец — друг пользователя; пользователь помогает с ревью и развитием.
+- Язык общения, комментариев, коммитов и документации — **русский**. Коммиты в стиле Conventional Commits с русским описанием: `feat(spiritus-android): ...`, `fix(spiritus-app): ...`, `docs: ...`.
+
+## Структура
+
+| Модуль | Стек | Порт | Назначение |
+|---|---|---|---|
+| `spiritus-app` | Java 21, Spring Boot 3.4, JPA, Flyway | 8080 | REST API, вся бизнес-логика, миграции БД |
+| `spiritus-notification` | Spring Boot | 8081 | Консьюмер RabbitMQ `message.created` → таблица `notifications` → SSE `/api/events/stream`, presence в Redis |
+| `spiritus-media` | Spring Boot + ffmpeg | 8082 | Опциональный воркер оптимизации медиа (`MEDIA_WORKER_ENABLED`) |
+| `spiritus-android` | Kotlin 2.0, Compose (BOM 2024.09), OkHttp, DataStore, CameraX | — | Основной клиент |
+| `spiritus-web` | React 18 + Vite | 9845 | Веб-клиент (`src/App.jsx` — почти всё в одном файле) |
+| `nginx` | — | 80→443 (наружу `HTTPS_PORT`, по умолч. 7788) | TLS, маршрутизация `/api/**` и SSE |
+
+### Бэкенд (`ru.spiritus`) — гексагональная архитектура
+- `domain/` — чистые классы без Spring/JPA. Инварианты — здесь.
+- `application/port/out/` — интерфейсы репозиториев и внешних систем; `application/service/` — use-case'ы (`ChatService`, `MessageService`, `AuthService`, `AttachmentService`, `StickerPackService`, `UserService`).
+- `infrastructure/` — JPA-адаптеры (`persistence/adapter`, `persistence/entity`), security (JWT-фильтр), Redis presence, RabbitMQ, `LocalFileStorage`, ffmpeg.
+- `web/` — контроллеры, DTO (`web/dto/*WebDtos.java`), `ApiMapper`, обработчик ошибок.
+- Ошибки — через `ApiException.validation/notFound/forbidden/conflict/...` → единый `ErrorResponse`.
+- Миграции: `spiritus-app/src/main/resources/db/migration/V{N}__*.sql`. Только **новые** файлы, существующие не править. `notification`/`media` используют ту же БД без Flyway (`ddl-auto: validate`) — при изменении таблиц, которые они читают, обновить их JPA-entity.
+
+### Android (`ru.spiritus.android`)
+- `MainActivity` — single activity, `singleTask`; deep-link в чат через extra `open_chat_id` → `pendingChatId`.
+- `ui/AppRoot.kt` — самописная навигация (`backstack` из `Dest`), обработка `pendingChatId`.
+- `ui/ChatScreens.kt` — **огромный**: `ChatScreen` (~строки 181–1920) содержит поле ввода, запись голоса/кружков, отправку, пагинацию. Ориентиры: поле ввода ~1325–1440, запись голоса `startVoiceRecording` ~480, `RecordingWaveform` в конце файла, `MessageBubble`, `VoiceBubble`, `AttachPreviewDialog`, `CommentsScreen`, `SearchInChatScreen`, `ForwardPickerScreen`.
+- `ui/MessagePanel.kt` — интегрированная панель эмодзи/стикеров. `ui/AttachSheet.kt` — своя галерея последних медиа.
+- `ui/OnboardingScreen.kt` — запрос разрешений (сейчас всё сразу + батарея).
+- `data/ApiClient.kt` — весь REST, refresh по 401. `data/SseClient.kt` — SSE с бэкоффом. `data/CertMonitor.kt` — TLS (сейчас warn-only, см. ревью §1.1).
+- `service/SseDaemonService.kt` — foreground-сервис SSE + системные уведомления (`maybeNotify`), `BootReceiver`.
+- `core/SecretCrypto.kt` — E2EE (X25519 + HKDF + AES-256-GCM). `core/SettingsStore.kt` — DataStore-настройки.
+- Строки: `res/values/strings.xml` (en) и `res/values-ru/strings.xml` — **добавлять в оба**.
+- Состояния местами строковые (`recState`, `recordMode`, `tab`) — при касании переводить в enum.
+
+## Команды
+
+```bash
+# Весь стек
+docker compose up --build
+# Только инфраструктура для локального запуска бэка
+docker compose up -d postgres redis rabbitmq
+mvn -pl spiritus-app spring-boot:run
+mvn -pl spiritus-notification spring-boot:run
+
+# Тесты бэка (H2, профиль test)
+mvn test
+mvn -pl spiritus-app test -Dtest=MessageServiceTest
+
+# Android (нужны JDK 17+ и SDK 34; sdk.dir в local.properties)
+cd spiritus-android
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
+
+# Web
+cd spiritus-web && npm ci && npm run dev
+```
+
+Окружение пользователя: Windows 11, репозиторий в `E:\spiritus`. Есть JDK 17 (Temurin), Android SDK (`%LOCALAPPDATA%\Android\Sdk`, платформы 35/37; 34 Gradle докачивает), Docker, `gh`. **Нет Maven и JDK 21** — тесты бэка гонять в Docker:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -v "E:/spiritus:/src" -v spiritus-m2:/root/.m2 -w /src maven:3.9-eclipse-temurin-21 \
+  bash -c "apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null && mvn -q -B test"
+```
+
+CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
+- `.github/workflows/build.yml` — каждый push в любую ветку и PR: `mvn verify` (Java 21, с ffmpeg), Android `testDebugUnitTest assembleDebug` (артефакт APK), web `npm run build`, сборка Docker-образов без публикации.
+- `.github/workflows/release.yml` — после зелёного build на `master`/`main`: образы в `ghcr.io/<owner>/spiritus-*` (`latest`, версия pom, `sha-…`), подписанный APK в Release `android-v<versionName>` (только если такого релиза ещё нет и заданы секреты `ANDROID_*`), опциональный deploy по SSH (`DEPLOY_*`).
+- Сервер: `docker-compose.prod.yml` (образы вместо build) + `scripts/server-update.sh` по systemd-таймеру (`scripts/systemd/`).
+- Android: `data/AppUpdater.kt` + `ui/AppUpdateDialog.kt` — проверка релизов GitHub раз в 6 ч; имя ассета `spiritus-<versionName>-<versionCode>.apk` — контракт между release.yml и приложением (тест `AppUpdaterNameTest`).
+- **Чтобы раздать новую версию приложения, обязательно поднимать `versionCode` и `versionName`** — иначе релиз не создастся.
+
+## Правила работы
+
+- Перед изменением API — сверяться с `spiritus.md`; если меняем контракт — обновить DTO на бэке, `data/Dto.kt` на Android, `spiritus-web/src/lib/api.js`, Postman-коллекцию и при необходимости `spiritus.md`.
+- Новое событие реалтайма = публикация в RabbitMQ из `spiritus-app` (после коммита, как `RabbitMessageEventPublisher`) + обработка в `spiritus-notification` + разбор в `SseClient`/`SseHub` на Android.
+- В Android-UI не раздувать `ChatScreen` дальше: новый функционал поля ввода/записи выносить в отдельные файлы/composable + состояние в ViewModel.
+- Разрешения запрашивать в момент использования (см. ROADMAP 3.1), не в онбординге.
+- После выполнения задачи из ROADMAP — отметить чек-бокс `[x]` и добавить строку в «Журнал».
+- Секреты не коммитить (`.env`, `*.key`, `local.properties` уже в `.gitignore`).
+
+## Известные грабли
+
+- `pendingChatId` в `AppRoot` нужно читать через `collectAsState()` — ключ `LaunchedEffect` должен быть значением, а не объектом StateFlow (исправлено в 1.1.0).
+- Навигационный `backstack` в `remember`, а не `rememberSaveable` — сбрасывается при пересоздании Activity.
+- `notifications.is_read` выставляет `MessageService.markRead` (с 1.1.0, native UPDATE в app). App-сторона маппит все колонки `notifications`, т.к. тесты на H2 строят схему через `create-drop`, а не Flyway — **новые колонки таблиц нужно маппить в обоих модулях**, иначе native-запросы упадут в тестах.
+- Android-эвристика «уведомления старше старта стрима − 30 с не показывать» в `SseDaemonService` оставлена как страховка.
+- В реалтайм уходит только `message.created`; правки/удаления/прочтения — нет.
+- Тесты бэка на H2 без Flyway: SQL миграций (Postgres-специфичный) тестами **не проверяется** — проверять на `docker compose up`.
+- `docker compose up` требует `JWT_SECRET` в `.env` (с 1.1.0).
+- Интеграционный тест стикеров (`V4FlowIntegrationTest.stickerPackFlow`) вызывает **настоящий ffmpeg**: без него в PATH падает с «invalid PNG image». В Docker-команде выше доставлять `apt-get install -y ffmpeg`, в CI он ставится шагом.
+- В `spiritus-android/gradle.properties` нельзя прописывать `org.gradle.java.home` — путь машинно-специфичный и ломает сборку на Windows и в CI (был Linux-путь, убран в 1.1.0).
+- `RecordingWaveform` — статичная декорация, не уровень микрофона.
+- N+1 в `ChatService.listMyChats` и `ApiMapper.toMessageResponse` (на каждое сообщение — вложения, комментарии, все участники для readStats).
+- Сертификат nginx в `nginx/certs/` — самоподписанный dev; ключ генерируется локально и не в git.
+
+## Журнал
+
+| Дата | Что сделано |
+|---|---|
+| 2026-12-15 | Репозиторий склонирован в `E:\spiritus`. Ветка `docs/review-and-roadmap`: добавлены `docs/REVIEW.md`, `docs/ROADMAP.md`, этот файл. Код не менялся, сборка не запускалась. |
+| 2026-12-15 | Ветка `feature/review-stage-0-1` (от `docs/review-and-roadmap`; в master не сливается до решения владельца), **backend и Android 1.1.0**: deep-link из уведомления, TOFU-пиннинг TLS + cleartext только в debug, пометка уведомлений прочитанными + ограниченный SSE-снапшот + ретенция + миграция V5, скрытие вложений удалённых сообщений, запрет правки SECRET, ffmpeg без зависаний, порты инфраструктуры на 127.0.0.1, обязательный `JWT_SECRET`, CI GitHub Actions. llmflow/manifest обновлены скриптом (changelog `changelog_v1_1_0`). |
+| 2026-12-15 | Там же, **Android 1.2.0**: доставка обновлений — `release.yml` (GHCR + GitHub Release + SSH-deploy), `docker-compose.prod.yml`, `scripts/server-update.sh` + systemd-таймер, самообновление приложения (`AppUpdater`), подпись release из секретов CI, `.gitattributes` (LF для `*.sh`), `docs/DEPLOY.md`. Бэкенд-код не менялся. llmflow: `changelog_android_1_2_0_delivery`. |

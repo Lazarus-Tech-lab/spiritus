@@ -2,6 +2,7 @@ package ru.spiritus.notification.port.out;
 
 import ru.spiritus.notification.domain.Notification;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -10,4 +11,8 @@ public interface NotificationRepository {
     Notification save(Notification notification);
     boolean existsByMessageIdAndRecipientId(UUID messageId, UUID recipientId);
     List<Notification> findUnreadByRecipientId(UUID recipientId);
+    /** Снапшот для SSE: только непрочитанные новее since, не больше limit (свежие первыми). */
+    List<Notification> findRecentUnreadByRecipientId(UUID recipientId, Instant since, int limit);
+    /** Ретенция: удалить уведомления старше before. */
+    int deleteCreatedBefore(Instant before);
 }

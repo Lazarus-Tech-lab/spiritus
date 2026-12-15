@@ -11,7 +11,7 @@ import ru.spiritus.android.data.CertMonitor
 class AppContainer(context: Context) {
     val settings = SettingsStore(context)
     val sessions = SessionStore(context)
-    val certMonitor = CertMonitor()
+    val certMonitor = CertMonitor(context.applicationContext)
     val api = ApiClient(context.applicationContext, settings, sessions, certMonitor)
 }
 

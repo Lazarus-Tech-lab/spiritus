@@ -273,6 +273,10 @@ public class MessageService {
     public Message editOwn(UUID currentUserId, UUID chatId, UUID messageId, String newBody) {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
+        if (requireChat(chatId).isSecret()) {
+            // Правка шифротекста без нового nonce = повтор nonce в AES-GCM; клиенту проще удалить и отправить заново.
+            throw ApiException.validation("secret messages cannot be edited");
+        }
         String trimmed = newBody == null ? null : newBody.trim();
         if ((trimmed == null || trimmed.isEmpty())
                 && attachmentRepository.findByMessageId(messageId).isEmpty()) {
@@ -303,6 +307,8 @@ public class MessageService {
         if (target.isAfter(now)) target = now;
         participant.markRead(target);
         chatRepository.saveParticipant(participant);
+        // Прочтение закрывает уведомления чата: SSE-снапшот при переподключении их больше не отдаёт.
+        messageRepository.markNotificationsRead(currentUserId, chatId, target);
     }
 
     private void requireWriteRight(Chat chat, ChatParticipant participant, boolean isComment) {

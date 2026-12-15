@@ -13,7 +13,8 @@ services:
       timeout: 3s
       retries: 10
     ports:
-      - "5433:5432"
+      # Только localhost хоста (для локального mvn spring-boot:run), наружу не публикуется.
+      - "127.0.0.1:5433:5432"
 
   redis:
     image: redis:7-alpine
@@ -21,7 +22,7 @@ services:
     volumes:
       - redisdata:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
@@ -36,8 +37,8 @@ services:
       timeout: 3s
       retries: 10
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
   spiritus-app:
     restart: unless-stopped
@@ -56,7 +57,8 @@ services:
       RABBITMQ_PORT: "5672"
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
-      JWT_SECRET: ${JWT_SECRET:-spiritus-dev-secret-key-for-local-development-0123456789}
+      # Обязателен: с публичным дефолтом любой мог выпустить себе токен (в т.ч. ADMIN).
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
       SPIRITUS_ADMIN_USERNAMES: ${SPIRITUS_ADMIN_USERNAMES:-}
       STORAGE_DIR: /data/spiritus-files
     volumes:
@@ -87,7 +89,8 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      JWT_SECRET: ${JWT_SECRET:-spiritus-dev-secret-key-for-local-development-0123456789}
+      # Обязателен: с публичным дефолтом любой мог выпустить себе токен (в т.ч. ADMIN).
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
     depends_on:
       postgres:
         condition: service_healthy

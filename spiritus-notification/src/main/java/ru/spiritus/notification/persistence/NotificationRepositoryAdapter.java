@@ -30,6 +30,16 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
                 .map(NotificationRepositoryAdapter::toDomain).toList();
     }
 
+    @Override public List<Notification> findRecentUnreadByRecipientId(UUID recipientId, java.time.Instant since, int limit) {
+        return jpa.findByRecipientIdAndReadFalseAndCreatedAtAfterOrderByCreatedAtDesc(
+                        recipientId, since, org.springframework.data.domain.PageRequest.of(0, Math.max(1, limit)))
+                .stream().map(NotificationRepositoryAdapter::toDomain).toList();
+    }
+    @Override @org.springframework.transaction.annotation.Transactional
+    public int deleteCreatedBefore(java.time.Instant before) {
+        return jpa.deleteCreatedBefore(before);
+    }
+
     static ru.spiritus.notification.persistence.entity.NotificationJpaEntity toEntity(Notification n) {
         return new ru.spiritus.notification.persistence.entity.NotificationJpaEntity(
                 n.getId(), n.getRecipientId(), n.getChatId(), n.getMessageId(), n.getType(), n.isRead(), n.getCreatedAt());

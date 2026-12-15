@@ -92,6 +92,11 @@ public class MessageRepositoryAdapter implements MessageRepository {
         notifications.deleteByMessageId(messageId);
     }
 
+    @Override @org.springframework.transaction.annotation.Transactional
+    public int markNotificationsRead(UUID recipientId, UUID chatId, Instant upTo) {
+        return notifications.markReadUpTo(recipientId, chatId, upTo);
+    }
+
     @Override public long countUnread(UUID chatId, UUID readerId, Instant lastReadAt) {
         if (lastReadAt == null) {
             return jpa.countByChatIdAndSenderIdNotAndDeletedAtIsNull(chatId, readerId);

@@ -1,0 +1,10 @@
+# Скопировать в /etc/systemd/system/ и поправить WorkingDirectory/ExecStart под путь к репозиторию.
+[Unit]
+Description=Spiritus: подтянуть обновления из основной ветки и образы GHCR
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/spiritus
+ExecStart=/opt/spiritus/scripts/server-update.sh
