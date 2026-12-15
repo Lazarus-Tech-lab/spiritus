@@ -1,0 +1,48 @@
+package ru.spiritus.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ReactionCount
+import ru.spiritus.android.ui.reactionAfterPick
+import ru.spiritus.android.ui.withMyReaction
+
+/** #9: оптимистичное применение реакции совпадает с тем, что вернёт сервер. */
+class ReactionsTest {
+    private fun msg(vararg r: ReactionCount) =
+        MessageResponse(id = "m", chatId = "c", senderId = "u", createdAt = "2026-12-15T10:00:00Z", reactions = r.toList())
+
+    @Test
+    fun addFirstReaction() {
+        val m = msg().withMyReaction("👍")
+        assertEquals(listOf(ReactionCount("👍", 1, true)), m.reactions)
+        assertEquals("👍", m.myReaction)
+    }
+
+    @Test
+    fun joinExistingReaction() {
+        val m = msg(ReactionCount("❤️", 2, false)).withMyReaction("❤️")
+        assertEquals(listOf(ReactionCount("❤️", 3, true)), m.reactions)
+    }
+
+    @Test
+    fun switchReactionMovesMyVote() {
+        val m = msg(ReactionCount("👍", 1, true), ReactionCount("🔥", 1, false)).withMyReaction("🔥")
+        assertEquals(listOf(ReactionCount("🔥", 2, true)), m.reactions)
+    }
+
+    @Test
+    fun removeKeepsOthers() {
+        val m = msg(ReactionCount("👍", 3, true)).withMyReaction(null)
+        assertEquals(listOf(ReactionCount("👍", 2, false)), m.reactions)
+        assertNull(m.myReaction)
+    }
+
+    @Test
+    fun pickSameMeansRemove() {
+        val m = msg(ReactionCount("👍", 1, true))
+        assertNull(m.reactionAfterPick("👍"))
+        assertEquals("😂", m.reactionAfterPick("😂"))
+    }
+}

@@ -155,10 +155,24 @@ data class MessageResponse(
     val attachments: List<AttachmentResponse> = emptyList(),
     /** Ответ на сообщение (#8): id и цитата (null — сообщение, на которое ответили, исчезло). */
     val replyToMessageId: String? = null,
-    val replyTo: ReplyPreview? = null
+    val replyTo: ReplyPreview? = null,
+    /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
+    val reactions: List<ReactionCount> = emptyList()
 ) {
+    /** Моя реакция на сообщение, если есть (у пользователя она одна). */
+    val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
     val isSecret: Boolean get() = nonce != null
 }
+
+@Serializable
+data class ReactionCount(
+    val emoji: String,
+    val count: Long = 0,
+    val mine: Boolean = false
+)
+
+@Serializable
+data class ReactionRequest(val emoji: String)
 
 /** Цитата сообщения, на которое ответили (#8). В SECRET body — шифротекст с nonce. */
 @Serializable
@@ -292,9 +306,11 @@ data class ChatEventPayload(
     companion object {
         const val MESSAGE_UPDATED = "message.updated"
         const val MESSAGE_DELETED = "message.deleted"
+        /** Реакции на сообщение изменились (#9). */
+        const val MESSAGE_REACTIONS = "message.reactions"
         const val CHAT_READ = "chat.read"
         const val CHAT_TYPING = "chat.typing"
-        val ALL = setOf(MESSAGE_UPDATED, MESSAGE_DELETED, CHAT_READ, CHAT_TYPING)
+        val ALL = setOf(MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING)
     }
 }
 

@@ -102,7 +102,9 @@ internal fun MessageBubble(
     onLongClick: () -> Unit,
     onImageClick: (AttachmentResponse) -> Unit,
     onComments: () -> Unit,
-    onReplyClick: (String) -> Unit = {}
+    onReplyClick: (String) -> Unit = {},
+    /** Реакция (#9): выбран эмодзи (чип или двойной тап); что делать — решает экран. */
+    onReact: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val locale = rememberLocale()
@@ -179,7 +181,11 @@ internal fun MessageBubble(
                         ),
                         color = bubbleColor,
                         border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+                        modifier = Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClick = onLongClick,
+                            onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
+                        )
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             if (!message.forwardedFromNickname.isNullOrBlank()) {
@@ -241,6 +247,9 @@ internal fun MessageBubble(
                             }
                         }
                     }
+                }
+                if (!message.deleted && message.reactions.isNotEmpty()) {
+                    ReactionChips(message.reactions, alignEnd = isOwn, onToggle = { onReact?.invoke(it) })
                 }
                 // time + edited marker + read ticks live UNDER the bubble
                 Row(

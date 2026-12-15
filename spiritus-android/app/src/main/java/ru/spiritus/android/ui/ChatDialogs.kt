@@ -51,6 +51,7 @@ internal fun MessageActionsDialog(
     onReceipts: () -> Unit,
     onCopy: () -> Unit,
     onReply: (() -> Unit)? = null,
+    onReact: ((String) -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -58,6 +59,9 @@ internal fun MessageActionsDialog(
         title = { Text(formatFullDateTime(msg.createdAt, locale)) },
         text = {
             Column {
+                if (onReact != null && !msg.deleted) {
+                    QuickReactionsRow(mine = msg.myReaction, onPick = onReact)
+                }
                 if (onReply != null && !msg.deleted) {
                     DialogRow(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply), onReply)
                 }

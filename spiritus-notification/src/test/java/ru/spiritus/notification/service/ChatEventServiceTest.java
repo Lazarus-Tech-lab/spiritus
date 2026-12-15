@@ -59,6 +59,17 @@ class ChatEventServiceTest {
     }
 
     @Test
+    void reactionsEventIsDelivered() {
+        // #9: message.reactions — известный тип, уходит онлайн-участникам вместе с автором.
+        ChatEventMessage e = new ChatEventMessage("message.reactions", chatId, actor, UUID.randomUUID(), Instant.now());
+
+        assertEquals(2, service.dispatch(e));
+
+        verify(eventStreamService).publish(actor, "message.reactions", e);
+        verify(eventStreamService).publish(other, "message.reactions", e);
+    }
+
+    @Test
     void unknownTypeIsRejected() {
         reset(participantReader);
         assertThrows(IllegalArgumentException.class,

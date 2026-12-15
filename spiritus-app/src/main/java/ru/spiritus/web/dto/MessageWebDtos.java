@@ -33,6 +33,12 @@ public final class MessageWebDtos {
             String kind,
             boolean deleted) {}
 
+    /** Поставить реакцию (#9): один эмодзи; заменяет прежнюю реакцию пользователя на это сообщение. */
+    public record ReactionRequest(@NotBlank String emoji) {}
+
+    /** Реакция в ответе: эмодзи, сколько поставили, есть ли среди них я. */
+    public record ReactionResponse(String emoji, long count, boolean mine) {}
+
     public record ForwardMessageRequest(@NotNull UUID sourceMessageId) {}
 
     public record EditMessageRequest(@NotBlank String body) {}
@@ -68,7 +74,8 @@ public final class MessageWebDtos {
             boolean isReadByAll,
             List<AttachmentWebDtos.AttachmentResponse> attachments,
             UUID replyToMessageId,
-            ReplyPreview replyTo) {}
+            ReplyPreview replyTo,
+            List<ReactionResponse> reactions) {}
 
     public record MessagePageResponse(List<MessageResponse> items, String nextCursor) {}
 

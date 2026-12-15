@@ -205,12 +205,14 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | GET | /api/chats/{chatId}/messages/{messageId} | Одно сообщение (клиент подтягивает его по SSE-событию message.updated/deleted) |
 | MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение (после коммита — SSE message.updated участникам) |
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение (SSE message.deleted) |
+| MessageController | PUT | /api/chats/{chatId}/messages/{messageId}/reaction | Поставить реакцию {emoji} — один эмодзи, заменяет прежнюю реакцию пользователя; любой участник (и подписчик канала); удалённое — 400; ответ — MessageResponse; SSE message.reactions (#9) |
+| MessageController | DELETE | /api/chats/{chatId}/messages/{messageId}/reaction | Снять свою реакцию; SSE message.reactions (#9) |
 | MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts; SSE chat.read) |
 | MessageController | POST | /api/chats/{chatId}/typing | «Печатает…»: ничего не хранит, SSE chat.typing остальным участникам; 204 |
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
-| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; события чата message.updated, message.deleted, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at} (очередь chat-events, TTL 30 с) |
+| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; события чата message.updated, message.deleted, message.reactions, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at} (очередь chat-events, TTL 30 с) |
 | StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию) |
 | StickerPackController | POST | /api/sticker-packs | Создать стикерпак (title до 64, description до 512; сразу установлен себе) |
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
@@ -617,6 +619,19 @@ _Сценариев нет._
 | editedAt | Instant |
 | deletedAt | Instant |
 | replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
+
+### Сущность: MessageReaction (#9)
+
+Таблица `message_reactions` (V8): одна реакция на пользователя на сообщение (UNIQUE message_id + user_id), каскадно удаляется вместе с сообщением. В `MessageResponse.reactions` — сводка `[{emoji, count, mine}]`, по убыванию count; у удалённого сообщения пусто.
+
+**Поля:**
+| Поле | Тип |
+| --- | --- |
+| id | UUID |
+| messageId | UUID |
+| userId | UUID |
+| emoji | String (1..16 символов, без обычного текста) |
+| createdAt | Instant |
 
 ### Сущность: Attachment
 

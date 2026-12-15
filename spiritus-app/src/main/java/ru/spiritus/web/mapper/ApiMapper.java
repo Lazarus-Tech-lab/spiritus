@@ -16,6 +16,7 @@ import ru.spiritus.web.dto.StickerWebDtos;
 import ru.spiritus.web.dto.UserWebDtos;
 
 import java.util.List;
+import java.util.UUID;
 
 /** Маппинг домен -> web DTO строго по полям схемы. Профили обогащаются аватаркой/статусом/онлайном при чтении. */
 @Component
@@ -24,11 +25,15 @@ public class ApiMapper {
     private final UserService userService;
     private final MessageService messageService;
 
-    public ApiMapper(AttachmentService attachmentService, UserService userService, MessageService messageService) {
+    public ApiMapper(AttachmentService attachmentService, UserService userService, MessageService messageService,
+                     ru.spiritus.application.service.ReactionService reactionService) {
         this.attachmentService = attachmentService;
         this.userService = userService;
         this.messageService = messageService;
+        this.reactionService = reactionService;
     }
+
+    private final ru.spiritus.application.service.ReactionService reactionService;
 
     public String avatarUrl(User user) {
         return user.getAvatarStorageKey() == null ? null : "/api/public/avatars/" + user.getId();
@@ -82,7 +87,21 @@ public class ApiMapper {
                 stats.readByMe(), stats.readCount(), stats.isReadByAll(),
                 safeAttachments,
                 message.getReplyToMessageId(),
-                deleted ? null : toReplyPreview(message));
+                deleted ? null : toReplyPreview(message),
+                deleted ? List.of() : reactions(message));
+    }
+
+    private List<MessageWebDtos.ReactionResponse> reactions(Message message) {
+        UUID viewer = currentUserId();
+        return reactionService.summary(message.getId(), viewer).stream()
+                .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine()))
+                .toList();
+    }
+
+    private UUID currentUserId() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getPrincipal() instanceof ru.spiritus.infrastructure.security.AuthenticatedUser p
+                ? p.userId() : null;
     }
 
     private MessageWebDtos.ReplyPreview toReplyPreview(Message message) {
@@ -149,7 +168,8 @@ public class ApiMapper {
                 r.readByMe(), r.readCount(), r.isReadByAll(), r.attachments(),
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
-                        null, null, r.replyTo().kind(), r.replyTo().deleted()));
+                        null, null, r.replyTo().kind(), r.replyTo().deleted()),
+                r.reactions());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {

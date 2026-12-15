@@ -1,0 +1,119 @@
+package ru.spiritus.application.service;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.port.out.ChatEvent;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.application.port.out.MessageReactionRepository;
+import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.domain.Message;
+import ru.spiritus.domain.MessageReaction;
+import ru.spiritus.application.exception.ApiException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * Реакции на сообщения (#9). Ставить может любой участник чата (в канале — и подписчик),
+ * одна реакция на пользователя: новая заменяет прежнюю, та же — снимается клиентом через DELETE.
+ * После коммита публикуется ChatEvent message.reactions — клиенты перечитывают сообщение.
+ */
+@Service
+public class ReactionService {
+    private final MessageRepository messageRepository;
+    private final ChatRepository chatRepository;
+    private final MessageReactionRepository reactionRepository;
+    private final MessageEventPublisher eventPublisher;
+
+    public ReactionService(MessageRepository messageRepository, ChatRepository chatRepository,
+                           MessageReactionRepository reactionRepository, MessageEventPublisher eventPublisher) {
+        this.messageRepository = messageRepository;
+        this.chatRepository = chatRepository;
+        this.reactionRepository = reactionRepository;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /** Сводка по эмодзи: сколько поставили и есть ли среди них текущий пользователь. */
+    public record ReactionSummary(String emoji, long count, boolean mine) {}
+
+    @Transactional
+    public Message react(UUID userId, UUID chatId, UUID messageId, String emoji) {
+        Message message = requireReactable(userId, chatId, messageId);
+        String normalized;
+        try {
+            normalized = MessageReaction.normalizeEmoji(emoji);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        var existing = reactionRepository.find(messageId, userId);
+        if (existing.isPresent() && existing.get().getEmoji().equals(normalized)) {
+            return message; // уже стоит — идемпотентно, без события
+        }
+        reactionRepository.save(MessageReaction.create(messageId, userId, normalized));
+        publish(chatId, userId, messageId);
+        return message;
+    }
+
+    @Transactional
+    public Message unreact(UUID userId, UUID chatId, UUID messageId) {
+        Message message = requireReactable(userId, chatId, messageId);
+        if (reactionRepository.find(messageId, userId).isPresent()) {
+            reactionRepository.delete(messageId, userId);
+            publish(chatId, userId, messageId);
+        }
+        return message;
+    }
+
+    public List<ReactionSummary> summary(UUID messageId, UUID viewerId) {
+        return summarize(reactionRepository.findByMessageId(messageId), viewerId);
+    }
+
+    /** Сводки сразу для страницы ленты. */
+    public Map<UUID, List<ReactionSummary>> summaries(Collection<UUID> messageIds, UUID viewerId) {
+        return reactionRepository.findByMessageIds(messageIds).stream()
+                .collect(Collectors.groupingBy(MessageReaction::getMessageId, LinkedHashMap::new, Collectors.toList()))
+                .entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> summarize(e.getValue(), viewerId)));
+    }
+
+    /** Порядок — по числу (больше — левее), при равенстве — кто раньше появился. */
+    static List<ReactionSummary> summarize(List<MessageReaction> reactions, UUID viewerId) {
+        Map<String, long[]> counts = new LinkedHashMap<>();
+        Map<String, Boolean> mine = new LinkedHashMap<>();
+        reactions.stream()
+                .sorted((a, b) -> a.getCreatedAt().compareTo(b.getCreatedAt()))
+                .forEach(r -> {
+                    counts.computeIfAbsent(r.getEmoji(), k -> new long[1])[0]++;
+                    if (r.getUserId().equals(viewerId)) mine.put(r.getEmoji(), true);
+                });
+        List<ReactionSummary> out = new ArrayList<>();
+        counts.forEach((emoji, c) -> out.add(new ReactionSummary(emoji, c[0], mine.getOrDefault(emoji, false))));
+        out.sort((a, b) -> Long.compare(b.count(), a.count())); // стабильная сортировка сохраняет порядок появления
+        return out;
+    }
+
+    private Message requireReactable(UUID userId, UUID chatId, UUID messageId) {
+        chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
+        chatRepository.findParticipant(chatId, userId)
+                .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(chatId))
+                .filter(m -> !m.isExpired(Instant.now()))
+                .orElseThrow(() -> ApiException.notFound("message"));
+        if (message.isDeleted()) {
+            throw ApiException.validation("cannot react to a deleted message");
+        }
+        return message;
+    }
+
+    private void publish(UUID chatId, UUID userId, UUID messageId) {
+        eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.MESSAGE_REACTIONS, chatId, userId, messageId, Instant.now()));
+    }
+}

@@ -14,7 +14,8 @@ import java.util.UUID;
  */
 @Service
 public class ChatEventService {
-    static final Set<String> KNOWN_TYPES = Set.of("message.updated", "message.deleted", "chat.read", ChatEventMessage.CHAT_TYPING);
+    static final Set<String> KNOWN_TYPES = Set.of(
+            "message.updated", "message.deleted", "message.reactions", "chat.read", ChatEventMessage.CHAT_TYPING);
 
     private final ChatParticipantReader participantReader;
     private final EventStreamService eventStreamService;
