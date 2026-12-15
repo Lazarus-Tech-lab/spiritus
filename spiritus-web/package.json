@@ -1,0 +1,23 @@
+{
+  "name": "spiritus-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Web-клиент мессенджера spiritus (React + Vite) для бэкенда spiritus-app (:8080) и SSE spiritus-notification (:8081)",
+  "scripts": {
+    "dev": "vite --port 9845 --host",
+    "build": "vite build",
+    "preview": "vite preview --port 9845 --host"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.19"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

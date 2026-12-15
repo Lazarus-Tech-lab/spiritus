@@ -1,0 +1,285 @@
+// API-клиент spiritus. Контракты — DTO бэкенда (spiritus-app web/dto):
+//   AuthResponse       { id, username, displayName, accessToken, tokenType, expiresIn }
+//                      (профильные поля тут нет — полный профиль даёт GET /api/users/me)
+//   ChatResponse       { id, type, title, createdAt, updatedAt, participants:[ParticipantResponse], lastMessage, unreadCount }
+//   ParticipantResponse{ userId, username, displayName, avatarUrl, statusText, online, lastSeenAt, role, joinedAt }
+//   ChatPageResponse   { items, nextCursor }
+//   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted, attachments:[...] }
+//   MessagePageResponse{ items }
+//   AttachmentResponse { id, messageId, uploaderId, fileName, contentType, sizeBytes, createdAt }
+//   UserResponse       { id, username, displayName, avatarUrl, statusText, online, lastSeenAt, updatedAt }
+//   UpdateProfileRequest { displayName?, statusText? } — statusText: null = без изменений, "" = очистить
+//   ErrorResponse      { code, message, details[], timestamp, path }
+//
+// Профиль и поиск:
+//   GET    /api/users/search?q=<prefix>  — префикс username без учёта регистра (min 1 симв.,
+//                                          ведущий '@' срезается сервером), limit 20, без себя; пустой запрос — 400
+//   POST   /api/users/me/avatar          — multipart "file": JPEG/PNG/WebP ≤10 МБ -> UserResponse
+//   DELETE /api/users/me/avatar          — убрать аватарку -> UserResponse
+//   GET    /api/public/avatars/{userId}  — публичная отдача аватарки (без токена; avatarUrl на это и указывает)
+//
+// Presence: online считается по Redis-ключу (TTL 90 с, продлевается SSE-heartbeat каждые ~30 с
+// и REST-активностью /me); lastSeenAt пишет notification-процесс при отключении последней SSE-подписки.
+//
+// Авторизация: access JWT (Bearer, 15 мин) хранится в localStorage, refresh — httpOnly cookie.
+// При 401 один раз вызываем POST /api/auth/refresh (single-flight) и повторяем запрос.
+// Logout-эндпоинта в бэке нет: выход — только локальная очистка токена.
+
+const TOKEN_KEY = 'spiritus.accessToken';
+const USER_KEY = 'spiritus.user';
+
+export class ApiError extends Error {
+  constructor(status, code, message, details = []) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function isAuthPath(path) {
+  return path.startsWith('/api/auth/');
+}
+
+async function parseError(res, path) {
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (data && (data.message || data.code)) {
+    return new ApiError(res.status, data.code || 'err_http', data.message || data.code, data.details || []);
+  }
+  return new ApiError(res.status, 'err_http', `HTTP ${res.status} (${path})`, []);
+}
+
+class ApiClient {
+  constructor() {
+    this.accessToken = localStorage.getItem(TOKEN_KEY) || null;
+    this.onTokenChange = null; // (authResponse) => void
+    this.onAuthExpired = null; // () => void
+    this._refreshPromise = null;
+  }
+
+  setSession(auth) {
+    if (!auth) return;
+    this.accessToken = auth.accessToken;
+    localStorage.setItem(TOKEN_KEY, auth.accessToken);
+    // AuthResponse не содержит профильных полей; при refresh не затираем уже
+    // загруженный обогащённый профиль (avatarUrl/statusText/online/...) из /api/users/me.
+    const prev = this.storedUser();
+    const base = prev && prev.id === auth.id ? prev : {};
+    localStorage.setItem(
+      USER_KEY,
+      JSON.stringify({
+        ...base,
+        id: auth.id,
+        username: auth.username,
+        displayName: auth.displayName,
+      }),
+    );
+    this.onTokenChange?.(auth);
+  }
+
+  /** Запомнить полный профиль (ответ /api/users/me и т.п.) в localStorage. */
+  storeProfile(profile) {
+    if (!profile?.id) return;
+    try {
+      localStorage.setItem(USER_KEY, JSON.stringify(profile));
+    } catch {
+      // localStorage недоступен — сессия просто не переживёт перезагрузку.
+    }
+  }
+
+  storedUser() {
+    try {
+      const raw = localStorage.getItem(USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clearSession() {
+    this.accessToken = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  }
+
+  /** Ротация refresh-токена по httpOnly cookie. Single-flight: параллельные 401 делят один вызов. */
+  refresh() {
+    if (!this._refreshPromise) {
+      this._refreshPromise = (async () => {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (!res.ok) throw await parseError(res, '/api/auth/refresh');
+        const auth = await res.json();
+        this.setSession(auth);
+        return auth;
+      })().finally(() => {
+        this._refreshPromise = null;
+      });
+    }
+    return this._refreshPromise;
+  }
+
+  async tryRefresh() {
+    try {
+      return await this.refresh();
+    } catch {
+      return null;
+    }
+  }
+
+  _headers(json) {
+    const headers = {};
+    if (json) headers['Content-Type'] = 'application/json';
+    if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+    return headers;
+  }
+
+  async _fetch(path, makeInit) {
+    let res = await fetch(path, makeInit());
+    if (res.status === 401 && !isAuthPath(path)) {
+      try {
+        await this.refresh();
+      } catch {
+        this.onAuthExpired?.();
+        throw new ApiError(401, 'err_unauthorized', 'Сессия истекла. Войдите снова.', []);
+      }
+      res = await fetch(path, makeInit());
+    }
+    return res;
+  }
+
+  async request(path, { method = 'GET', body } = {}) {
+    const res = await this._fetch(path, () => ({
+      method,
+      headers: this._headers(body !== undefined),
+      credentials: 'include',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }));
+    if (res.status === 204) return null;
+    if (!res.ok) throw await parseError(res, path);
+    return res.json();
+  }
+
+  get(path) {
+    return this.request(path, { method: 'GET' });
+  }
+
+  post(path, body) {
+    return this.request(path, { method: 'POST', body: body ?? {} });
+  }
+
+  patch(path, body) {
+    return this.request(path, { method: 'PATCH', body });
+  }
+
+  del(path) {
+    return this.request(path, { method: 'DELETE' });
+  }
+
+  // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
+
+  async register({ username, displayName, password }) {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ username, displayName, password }),
+    });
+    if (!res.ok) throw await parseError(res, '/api/auth/register');
+    const auth = await res.json();
+    this.setSession(auth);
+    return auth;
+  }
+
+  async login({ username, password }) {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) throw await parseError(res, '/api/auth/login');
+    const auth = await res.json();
+    this.setSession(auth);
+    return auth;
+  }
+
+  // --- Файлы ---
+
+  async _uploadFile(path, file) {
+    const res = await this._fetch(path, () => {
+      const form = new FormData();
+      form.append('file', file);
+      const headers = {};
+      if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+      return { method: 'POST', headers, credentials: 'include', body: form };
+    });
+    if (!res.ok) throw await parseError(res, path);
+    return res.json();
+  }
+
+  /** POST /api/attachments multipart, поле "file". Возвращает AttachmentResponse (messageId=null). */
+  uploadAttachment(file) {
+    return this._uploadFile('/api/attachments', file);
+  }
+
+  /** POST /api/users/me/avatar multipart "file" (JPEG/PNG/WebP ≤10 МБ). Возвращает UserResponse. */
+  uploadAvatar(file) {
+    return this._uploadFile('/api/users/me/avatar', file);
+  }
+
+  /** DELETE /api/users/me/avatar. Возвращает UserResponse с avatarUrl=null. */
+  deleteAvatar() {
+    return this.del('/api/users/me/avatar');
+  }
+
+  /**
+   * GET /api/users/search?q=... — поиск по префиксу username (без учёта регистра,
+   * до 20 результатов, без себя). Пустой запрос бэк отклоняет 400 — вызывающий
+   * код не должен дергать поиск с пустой строкой.
+   */
+  async searchUsers(query) {
+    const qs = new URLSearchParams({ q: query });
+    const result = await this.get(`/api/users/search?${qs.toString()}`);
+    return Array.isArray(result) ? result : [];
+  }
+
+  /**
+   * GET /api/attachments/{id}/content нельзя открыть через <img>/<a>:
+   * эндпоинт требует Bearer, а EventSource/теги заголовок не ставят.
+   * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
+   */
+  async downloadAttachmentBlob(attachmentId) {
+    const path = `/api/attachments/${attachmentId}/content`;
+    const res = await this._fetch(path, () => ({
+      method: 'GET',
+      headers: this._headers(false),
+      credentials: 'include',
+    }));
+    if (!res.ok) throw await parseError(res, path);
+    return res.blob();
+  }
+}
+
+export const api = new ApiClient();
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isUuid(value) {
+  return UUID_RE.test(String(value || '').trim());
+}
+
+export function errorText(err) {
+  if (!err) return 'Что-то пошло не так';
+  if (err instanceof ApiError) {
+    const details = (err.details || []).filter((d) => d && d !== err.message);
+    return details.length ? `${err.message}: ${details.join('; ')}` : err.message;
+  }
+  return err.message || String(err);
+}

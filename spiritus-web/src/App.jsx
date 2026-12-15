@@ -1,0 +1,1917 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, errorText, isUuid } from './lib/api.js';
+
+// Клиент по контракту бэка (spiritus.md / web DTO):
+//  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
+//    регистра, до 20, без себя); UUID-ввод оставлен как запасной путь.
+//  - Профиль обогащён: avatarUrl (публичный /api/public/avatars/{id}), statusText,
+//    online (Redis presence, TTL 90 с + SSE-heartbeat 30 с), lastSeenAt (пишется
+//    при отключении последней SSE-подписки). Те же поля приходят в participants чатов.
+//  - Сообщение — только с непустым body; вложения сначала грузятся POST /api/attachments,
+//    потом их id уходят в POST .../messages как attachmentIds.
+//  - SSE шлёт только notification.created; тело сообщения оттуда не достать,
+//    поэтому по событию перечитываем историю (after=...) и список чатов.
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const PAGE_LIMIT = 50;
+
+function formatTime(iso) {
+  if (!iso) return '';
+  return new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+}
+
+function formatListTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return formatTime(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return 'Вчера';
+  return new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' }).format(d);
+}
+
+function formatDayLabel(iso) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Сегодня';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return 'Вчера';
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(d);
+}
+
+function dayKey(iso) {
+  return new Date(iso).toDateString();
+}
+
+function formatBytes(size) {
+  if (!size && size !== 0) return '';
+  if (size < 1024) return `${size} Б`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} КБ`;
+  return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+function initials(name) {
+  const parts = String(name || '?')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase());
+  return parts.join('') || '?';
+}
+
+function shortId(id) {
+  return id ? `${id.slice(0, 8)}…` : '???';
+}
+
+function userLabel(user, userId) {
+  if (user) return user.displayName || user.username || shortId(userId);
+  return shortId(userId);
+}
+
+function chatTitle(chat, meId, usersById) {
+  if (!chat) return 'Чат';
+  if (chat.type === 'GROUP') return chat.title || 'Беседа';
+  const other = (chat.participants || []).find((p) => p.userId !== meId);
+  if (!other) return 'Личный чат';
+  // ParticipantResponse уже обогащён профилем — предпочитаем его, кэш как запасной.
+  const cached = usersById[other.userId];
+  return other.displayName || cached?.displayName || other.username || cached?.username || shortId(other.userId);
+}
+
+function otherParticipant(chat, meId) {
+  if (!chat || chat.type === 'GROUP') return null;
+  return (chat.participants || []).find((p) => p.userId !== meId) || null;
+}
+
+/** Нормализация ParticipantResponse к форме профиля (UserResponse-подобной). */
+function participantProfile(p) {
+  if (!p?.userId) return null;
+  return {
+    id: p.userId,
+    username: p.username || null,
+    displayName: p.displayName || null,
+    avatarUrl: p.avatarUrl || null,
+    statusText: p.statusText || null,
+    online: Boolean(p.online),
+    lastSeenAt: p.lastSeenAt || null,
+  };
+}
+
+/** Профиль второго участника DIRECT: свежее из ответа чата поверх кэша. */
+function otherProfile(chat, meId, usersById) {
+  const other = otherParticipant(chat, meId);
+  if (!other) return null;
+  const cached = usersById[other.userId] || {};
+  return {
+    ...cached,
+    ...participantProfile(other),
+    updatedAt: cached.updatedAt || null,
+  };
+}
+
+function avatarSrc(profile, versionBump = '') {
+  if (!profile?.avatarUrl) return null;
+  const version = profile.updatedAt || versionBump || '';
+  if (!version) return profile.avatarUrl;
+  const sep = profile.avatarUrl.includes('?') ? '&' : '?';
+  return `${profile.avatarUrl}${sep}v=${encodeURIComponent(version)}`;
+}
+
+function formatLastSeen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const now = new Date();
+  const time = formatTime(iso);
+  if (d.toDateString() === now.toDateString()) return `сегодня в ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `вчера в ${time}`;
+  const day = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(d);
+  return `${day} в ${time}`;
+}
+
+function presenceText(profile) {
+  if (!profile) return '';
+  if (profile.online) return 'в сети';
+  if (profile.lastSeenAt) return `был(а) ${formatLastSeen(profile.lastSeenAt)}`;
+  return 'не в сети';
+}
+
+function Avatar({ profile, name, sizeClass = '', versionBump = '', showPresence = false }) {
+  const [imgError, setImgError] = useState(false);
+  const src = avatarSrc(profile, versionBump);
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+  const label = name || userLabel(profile, profile?.id);
+  return (
+    <span className={`avatar ${sizeClass}`}>
+      {src && !imgError ? (
+        <img className="avatar-img" src={src} alt="" onError={() => setImgError(true)} />
+      ) : (
+        initials(label)
+      )}
+      {showPresence && profile && (
+        <span
+          className={`presence-dot ${profile.online ? 'online' : ''}`}
+          title={presenceText(profile)}
+        />
+      )}
+    </span>
+  );
+}
+
+function UserSearchList({ users, onPick, disabledIds }) {
+  if (!users?.length) return null;
+  return (
+    <div className="search-results">
+      {users.map((u) => {
+        const picked = disabledIds?.has(u.id);
+        return (
+          <button
+            type="button"
+            key={u.id}
+            className="found-user search-result"
+            onClick={() => onPick(u)}
+            disabled={picked}
+          >
+            <Avatar profile={u} showPresence />
+            <span className="search-result-text">
+              <strong>{userLabel(u, u.id)}{picked ? ' · добавлен' : ''}</strong>
+              <small>@{u.username}{presenceText(u) ? ` · ${presenceText(u)}` : ''}</small>
+              {u.statusText && <small className="status-line">«{u.statusText}»</small>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function lastMessagePreview(chat) {
+  const msg = chat?.lastMessage;
+  if (!msg) return 'Нет сообщений';
+  if (msg.deleted) return 'Сообщение удалено';
+  if (msg.body) return msg.body;
+  if (msg.attachments?.length) return `Вложение: ${msg.attachments[0].fileName}`;
+  return '';
+}
+
+function attachmentAllowed(file) {
+  const type = (file.type || '').toLowerCase();
+  return (
+    type.startsWith('image/') ||
+    type.startsWith('text/') ||
+    type === 'application/pdf' ||
+    type === 'application/zip' ||
+    type === 'application/x-zip-compressed'
+  );
+}
+
+function mergeMessages(prev, incoming) {
+  const byId = new Map(prev.map((m) => [m.id, m]));
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) =>
+    a.createdAt === b.createdAt ? String(a.id).localeCompare(String(b.id)) : a.createdAt.localeCompare(b.createdAt),
+  );
+}
+
+// ---------------- Вложения ----------------
+
+function AttachmentChip({ attachment, onError }) {
+  const [thumbUrl, setThumbUrl] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const isImage = (attachment.contentType || '').startsWith('image/');
+
+  useEffect(() => {
+    if (!isImage) return undefined;
+    let cancelled = false;
+    let createdUrl = null;
+    api
+      .downloadAttachmentBlob(attachment.id)
+      .then((blob) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setThumbUrl(createdUrl);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [attachment.id, isImage]);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const blob = await api.downloadAttachmentBlob(attachment.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = attachment.fileName || 'file';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      onError?.(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button type="button" className="attachment-chip" onClick={download} disabled={busy} title="Скачать файл">
+      {isImage && thumbUrl ? (
+        <img className="attachment-thumb" src={thumbUrl} alt={attachment.fileName} />
+      ) : (
+        <span className="attachment-badge">{isImage ? 'IMG' : 'FILE'}</span>
+      )}
+      <span className="attachment-meta">
+        <span className="attachment-name">{attachment.fileName}</span>
+        <span className="attachment-size">{formatBytes(attachment.sizeBytes)}{busy ? ' · загрузка…' : ' · скачать'}</span>
+      </span>
+    </button>
+  );
+}
+
+// ---------------- Авторизация ----------------
+
+function AuthScreen({ onAuthed }) {
+  const [mode, setMode] = useState('login');
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    if (mode === 'register' && password.length < 8) {
+      setError('Пароль должен быть не короче 8 символов');
+      return;
+    }
+    setBusy(true);
+    try {
+      const auth =
+        mode === 'register'
+          ? await api.register({ username: username.trim(), displayName: displayName.trim(), password })
+          : await api.login({ username: username.trim(), password });
+      onAuthed(auth);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="auth-layout">
+      <aside className="auth-brand">
+        <div className="brand-mark">S</div>
+        <h1>Spiritus</h1>
+        <p>Мессенджер: личные чаты 1-на-1 и беседы, вложения до 10 МБ и живые уведомления через SSE.</p>
+        <ul>
+          <li>DIRECT и GROUP-чаты с ролями OWNER / MEMBER</li>
+          <li>Поиск людей по @nickname, аватарки и статусы профиля</li>
+          <li>Онлайн и «был(а)…» по presence во время SSE-подписки</li>
+          <li>Редактирование и мягкое удаление своих сообщений</li>
+          <li>Прочитанность по чату и счётчик непрочитанных</li>
+        </ul>
+      </aside>
+
+      <main className="auth-main">
+        <form className="auth-card" onSubmit={submit}>
+          <div className="auth-tabs">
+            <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(null); }}>
+              Вход
+            </button>
+            <button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(null); }}>
+              Регистрация
+            </button>
+          </div>
+
+          <label>
+            Username
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              maxLength={64}
+              autoComplete="username"
+              required
+              placeholder="например, alice"
+            />
+          </label>
+
+          {mode === 'register' && (
+            <label>
+              Отображаемое имя
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                maxLength={128}
+                autoComplete="name"
+                required
+                placeholder="Как вас будут видеть в чатах"
+              />
+            </label>
+          )}
+
+          <label>
+            Пароль
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+              required
+              placeholder={mode === 'register' ? 'Минимум 8 символов' : 'Пароль'}
+            />
+          </label>
+
+          {error && <div className="alert alert-error">{error}</div>}
+
+          <button type="submit" className="primary-button" disabled={busy}>
+            {busy ? '…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}
+          </button>
+          <p className="auth-hint">
+            После входа access-токен живёт 15 минут, дальше клиент сам обновляет его по refresh-cookie.
+          </p>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+// ---------------- Создание чата ----------------
+
+function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
+  const [mode, setMode] = useState('DIRECT');
+  const [directQuery, setDirectQuery] = useState('');
+  const [directResults, setDirectResults] = useState([]);
+  const [directSearching, setDirectSearching] = useState(false);
+  const [directSearchError, setDirectSearchError] = useState(null);
+  const [directId, setDirectId] = useState('');
+  const [directUser, setDirectUser] = useState(null);
+  const [title, setTitle] = useState('');
+  const [groupQuery, setGroupQuery] = useState('');
+  const [groupResults, setGroupResults] = useState([]);
+  const [groupSearching, setGroupSearching] = useState(false);
+  const [groupSearchError, setGroupSearchError] = useState(null);
+  const [selectedGroupUsers, setSelectedGroupUsers] = useState([]);
+  const [groupUuid, setGroupUuid] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const directSearchSeqRef = useRef(0);
+  const groupSearchSeqRef = useRef(0);
+
+  // Поиск по префиксу @username (GET /api/users/search): дебаунс 300 мс,
+  // пустой запрос на бэк не отправляем (там это 400), ведущий '@' срезает сервер.
+  useEffect(() => {
+    if (mode !== 'DIRECT') return undefined;
+    const q = directQuery.trim();
+    if (q.replace(/^@/, '').trim().length < 1) {
+      setDirectResults([]);
+      setDirectSearching(false);
+      setDirectSearchError(null);
+      return undefined;
+    }
+    setDirectSearching(true);
+    const seq = ++directSearchSeqRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await api.searchUsers(q);
+        if (seq !== directSearchSeqRef.current) return;
+        setDirectResults(results);
+        setDirectSearchError(null);
+        onProfiles?.(results);
+      } catch (err) {
+        if (seq !== directSearchSeqRef.current) return;
+        setDirectResults([]);
+        setDirectSearchError(errorText(err));
+      } finally {
+        if (seq === directSearchSeqRef.current) setDirectSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [directQuery, mode, onProfiles]);
+
+  useEffect(() => {
+    if (mode !== 'GROUP') return undefined;
+    const q = groupQuery.trim();
+    if (q.replace(/^@/, '').trim().length < 1) {
+      setGroupResults([]);
+      setGroupSearching(false);
+      setGroupSearchError(null);
+      return undefined;
+    }
+    setGroupSearching(true);
+    const seq = ++groupSearchSeqRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await api.searchUsers(q);
+        if (seq !== groupSearchSeqRef.current) return;
+        setGroupResults(results);
+        setGroupSearchError(null);
+        onProfiles?.(results);
+      } catch (err) {
+        if (seq !== groupSearchSeqRef.current) return;
+        setGroupResults([]);
+        setGroupSearchError(errorText(err));
+      } finally {
+        if (seq === groupSearchSeqRef.current) setGroupSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [groupQuery, mode, onProfiles]);
+
+  const lookup = async (rawId) => {
+    const id = rawId.trim();
+    if (!isUuid(id)) throw new Error('Нужен корректный UUID пользователя');
+    return api.get(`/api/users/${id}`);
+  };
+
+  const checkDirect = async () => {
+    setError(null);
+    setDirectUser(null);
+    try {
+      const user = await lookup(directId);
+      setDirectUser(user);
+      onProfiles?.([user]);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const pickDirect = (user) => {
+    setDirectUser(user);
+    setDirectId(user.id);
+    setDirectQuery('');
+    setDirectResults([]);
+    setDirectSearchError(null);
+    onProfiles?.([user]);
+  };
+
+  const addGroupUser = (user) => {
+    setError(null);
+    if (user.id === meId) {
+      setError('Себя в участники добавлять не нужно — создатель попадает в беседу автоматически');
+      return;
+    }
+    setSelectedGroupUsers((prev) => (prev.some((u) => u.id === user.id) ? prev : [...prev, user]));
+    onProfiles?.([user]);
+  };
+
+  const addGroupByUuid = async () => {
+    setError(null);
+    try {
+      const user = await lookup(groupUuid);
+      addGroupUser(user);
+      setGroupUuid('');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const create = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      let chat;
+      if (mode === 'DIRECT') {
+        const id = isUuid(directId.trim()) ? directId.trim() : directUser?.id;
+        if (!id) throw new Error('Найдите собеседника по @nickname выше или вставьте его UUID');
+        if (id === meId) throw new Error('Нельзя создать DIRECT-чат с самим собой');
+        chat = await api.post('/api/chats', { type: 'DIRECT', participantIds: [id] });
+      } else {
+        if (!title.trim()) throw new Error('Для беседы нужно название');
+        const ids = selectedGroupUsers.map((u) => u.id).filter((id) => id !== meId);
+        if (!ids.length) throw new Error('Добавьте хотя бы одного участника поиском по нику или по UUID');
+        chat = await api.post('/api/chats', {
+          type: 'GROUP',
+          title: title.trim(),
+          participantIds: ids,
+        });
+      }
+      onCreated(chat);
+    } catch (err) {
+      setError(errorText(err));
+      onError?.(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Новый чат</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+
+        <div className="auth-tabs">
+          <button type="button" className={mode === 'DIRECT' ? 'active' : ''} onClick={() => setMode('DIRECT')}>Личный (DIRECT)</button>
+          <button type="button" className={mode === 'GROUP' ? 'active' : ''} onClick={() => setMode('GROUP')}>Беседа (GROUP)</button>
+        </div>
+
+        <p className="modal-note">
+          Собеседника можно найти по префиксу @username (без учёта регистра).
+          UUID — запасной способ, если знаете его точно.
+        </p>
+
+        <form onSubmit={create}>
+          {mode === 'DIRECT' ? (
+            <>
+              <div className="field">
+                <span className="field-caption">Поиск по @nickname</span>
+                <input
+                  aria-label="Поиск по @nickname"
+                  value={directQuery}
+                  onChange={(e) => setDirectQuery(e.target.value)}
+                  placeholder="@alice…"
+                  autoComplete="off"
+                />
+                {directSearching && <p className="muted small-text">Ищем…</p>}
+                {directSearchError && <div className="alert alert-error">{directSearchError}</div>}
+                {!directSearching && !directResults.length && directQuery.trim().replace(/^@/, '').trim().length >= 1 && (
+                  <p className="muted small-text">Никого не найдено. Поиск — по префиксу username, регистр не важен.</p>
+                )}
+                <UserSearchList users={directResults} onPick={pickDirect} />
+              </div>
+
+              <div className="field">
+                <span className="field-caption">Или по UUID</span>
+                <div className="row">
+                  <input aria-label="UUID собеседника" value={directId} onChange={(e) => { setDirectId(e.target.value); if (directUser && e.target.value.trim() !== directUser.id) setDirectUser(null); }} placeholder="00000000-0000-…" />
+                  <button type="button" className="secondary-button" onClick={checkDirect}>Проверить</button>
+                </div>
+              </div>
+              {directUser && (
+                <div className="found-user">
+                  <Avatar profile={directUser} showPresence />
+                  <span>
+                    <strong>{userLabel(directUser, directUser.id)}</strong>
+                    <small>@{directUser.username}{presenceText(directUser) ? ` · ${presenceText(directUser)}` : ''}</small>
+                    {directUser.statusText && <small className="status-line">«{directUser.statusText}»</small>}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <label>
+                Название беседы
+                <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} placeholder="Например, Команда" />
+              </label>
+              <div className="field">
+                <span className="field-caption">Добавить участника — поиск по @nickname</span>
+                <input
+                  aria-label="Поиск участника по @nickname"
+                  value={groupQuery}
+                  onChange={(e) => setGroupQuery(e.target.value)}
+                  placeholder="@bob…"
+                  autoComplete="off"
+                />
+                {groupSearching && <p className="muted small-text">Ищем…</p>}
+                {groupSearchError && <div className="alert alert-error">{groupSearchError}</div>}
+                {!groupSearching && !groupResults.length && groupQuery.trim().replace(/^@/, '').trim().length >= 1 && (
+                  <p className="muted small-text">Никого не найдено. Поиск — по префиксу username.</p>
+                )}
+                <UserSearchList
+                  users={groupResults}
+                  onPick={(u) => { addGroupUser(u); setGroupQuery(''); setGroupResults([]); }}
+                  disabledIds={new Set(selectedGroupUsers.map((u) => u.id))}
+                />
+              </div>
+
+              {!!selectedGroupUsers.length && (
+                <div className="field">
+                  <span className="field-caption">Участники ({selectedGroupUsers.length})</span>
+                  <div className="selected-users">
+                    {selectedGroupUsers.map((u) => (
+                      <span className="selected-user" key={u.id}>
+                        <Avatar profile={u} sizeClass="small-avatar" showPresence />
+                        <span title={`@${u.username}`}>
+                          {userLabel(u, u.id)}
+                          <small>@{u.username}</small>
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={() => setSelectedGroupUsers((prev) => prev.filter((x) => x.id !== u.id))}
+                          aria-label={`Убрать ${userLabel(u, u.id)}`}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="field">
+                <span className="field-caption">Или добавить по UUID</span>
+                <div className="row">
+                  <input
+                    aria-label="UUID участника"
+                    value={groupUuid}
+                    onChange={(e) => setGroupUuid(e.target.value)}
+                    placeholder="UUID участника"
+                  />
+                  <button type="button" className="secondary-button" onClick={addGroupByUuid}>Добавить</button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {error && <div className="alert alert-error">{error}</div>}
+          <button type="submit" className="primary-button" disabled={busy}>
+            {busy ? 'Создаём…' : mode === 'DIRECT' ? 'Открыть личный чат' : 'Создать беседу'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Приложение ----------------
+
+export default function App() {
+  const [bootLoading, setBootLoading] = useState(true);
+  const [user, setUser] = useState(() => api.storedUser());
+  const [accessToken, setAccessToken] = useState(() => api.accessToken);
+
+  const [chats, setChats] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [chatsLoading, setChatsLoading] = useState(false);
+  const [chatsLoadingMore, setChatsLoadingMore] = useState(false);
+  const [chatsError, setChatsError] = useState(null);
+  const [chatQuery, setChatQuery] = useState('');
+
+  const [selectedChatId, setSelectedChatId] = useState(null);
+  const [chatDetail, setChatDetail] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState(null);
+  const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+
+  const [usersById, setUsersById] = useState({});
+  const [draft, setDraft] = useState('');
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const [sending, setSending] = useState(false);
+  const [composerError, setComposerError] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editBody, setEditBody] = useState('');
+
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileStatus, setProfileStatus] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState(null);
+  const [avatarBump, setAvatarBump] = useState(0);
+
+  const [addParticipantId, setAddParticipantId] = useState('');
+  const [addParticipantBusy, setAddParticipantBusy] = useState(false);
+  const [addParticipantQuery, setAddParticipantQuery] = useState('');
+  const [addParticipantResults, setAddParticipantResults] = useState([]);
+  const [addParticipantSearching, setAddParticipantSearching] = useState(false);
+  const [addParticipantSearchError, setAddParticipantSearchError] = useState(null);
+
+  const [sseConnected, setSseConnected] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const userRef = useRef(null);
+  const selectedChatIdRef = useRef(null);
+  const messagesRef = useRef([]);
+  const usersRef = useRef({});
+  const fetchingUsersRef = useRef(new Set());
+  const nextCursorRef = useRef(null);
+  const messagesScrollRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const avatarInputRef = useRef(null);
+  const addParticipantSearchSeqRef = useRef(0);
+  const chatsRefreshTimerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  const meId = user?.id || null;
+
+  const showToast = useCallback((text) => {
+    setToast(text);
+    clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  const applyMessages = useCallback((updater) => {
+    setMessages((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      messagesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    usersRef.current = usersById;
+  }, [usersById]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // Fallback для развёрнутого бэка со сломанным GET /api/chats (500 на старом
+  // postgres-запросе, см. JpaChatRepository): запоминаем id чатов, которые
+  // клиент уже видел (создание, открытие, SSE-уведомления), и при ошибке
+  // списка достраиваем его через GET /api/chats/{id}. После фикса бэка
+  // основной путь снова работает и fallback не используется.
+  const rememberChatId = useCallback((chatId) => {
+    const userId = userRef.current?.id;
+    if (!userId || !chatId) return;
+    const key = `spiritus.knownChats.${userId}`;
+    try {
+      const known = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!known.includes(chatId)) {
+        localStorage.setItem(key, JSON.stringify([chatId, ...known].slice(0, 200)));
+      }
+    } catch {
+      // localStorage недоступен — обойдёмся без fallback.
+    }
+  }, []);
+
+  const knownChatIds = useCallback(() => {
+    const userId = userRef.current?.id;
+    if (!userId) return [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(`spiritus.knownChats.${userId}`) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  // ParticipantResponse уже содержит профиль (аватар/статус/online/lastSeenAt) —
+  // сеем кэш из ответов чатов, GET /api/users/{id} остаётся только запасным путём.
+  const seedUsers = useCallback((profiles) => {
+    const list = (profiles || []).filter((p) => p?.id);
+    if (!list.length) return;
+    setUsersById((prev) => {
+      const next = { ...prev };
+      for (const p of list) {
+        const old = next[p.id] || {};
+        next[p.id] = {
+          ...old,
+          ...p,
+          username: p.username || old.username || null,
+          displayName: p.displayName || old.displayName || null,
+          avatarUrl: p.avatarUrl !== undefined ? p.avatarUrl : old.avatarUrl || null,
+          statusText: p.statusText !== undefined ? p.statusText : old.statusText || null,
+          online: p.online !== undefined ? Boolean(p.online) : Boolean(old.online),
+          lastSeenAt: p.lastSeenAt !== undefined ? p.lastSeenAt : old.lastSeenAt || null,
+          updatedAt: p.updatedAt || old.updatedAt || null,
+        };
+      }
+      return next;
+    });
+  }, []);
+
+  const seedFromParticipants = useCallback(
+    (participants) => seedUsers((participants || []).map(participantProfile)),
+    [seedUsers],
+  );
+
+  const resolveUsers = useCallback(async (ids) => {
+    const missing = [...new Set(ids || [])].filter(
+      (id) => id && !usersRef.current[id] && !fetchingUsersRef.current.has(id),
+    );
+    if (!missing.length) return;
+    missing.forEach((id) => fetchingUsersRef.current.add(id));
+    const results = await Promise.allSettled(missing.map((id) => api.get(`/api/users/${id}`)));
+    const found = {};
+    results.forEach((result, i) => {
+      fetchingUsersRef.current.delete(missing[i]);
+      if (result.status === 'fulfilled' && result.value) found[missing[i]] = result.value;
+    });
+    if (Object.keys(found).length) setUsersById((prev) => ({ ...prev, ...found }));
+  }, []);
+
+  const scrollMessagesToBottom = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = messagesScrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
+
+  // --- Загрузка сессии: токен из localStorage, иначе api сам попробует refresh по cookie ---
+  useEffect(() => {
+    let cancelled = false;
+    api.onTokenChange = (auth) => {
+      if (cancelled) return;
+      setAccessToken(auth.accessToken);
+      // AuthResponse без профильных полей: при refresh сохраняем уже загруженные
+      // avatarUrl/statusText/online/lastSeenAt, иначе после обновления токена
+      // аватарка и статус в интерфейсе пропадут.
+      setUser((prev) =>
+        prev && prev.id === auth.id
+          ? { ...prev, username: auth.username || prev.username, displayName: auth.displayName || prev.displayName }
+          : { id: auth.id, username: auth.username, displayName: auth.displayName },
+      );
+    };
+    api.onAuthExpired = () => {
+      if (cancelled) return;
+      setUser(null);
+      setAccessToken(null);
+    };
+    (async () => {
+      try {
+        const me = await api.get('/api/users/me');
+        if (!cancelled) {
+          api.storeProfile(me);
+          setUser(me);
+          setUsersById((prev) => ({ ...prev, [me.id]: me }));
+          setAccessToken(api.accessToken);
+        }
+      } catch (err) {
+        if (!cancelled && err?.status === 401) {
+          setUser(null);
+          setAccessToken(null);
+        }
+      } finally {
+        if (!cancelled) setBootLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadChats = useCallback(
+    async ({ append = false } = {}) => {
+      if (append) setChatsLoadingMore(true);
+      else setChatsLoading(true);
+      setChatsError(null);
+      try {
+        const cursor = append ? nextCursorRef.current : null;
+        const qs = new URLSearchParams({ limit: String(PAGE_LIMIT) });
+        if (cursor) qs.set('cursor', cursor);
+        const page = await api.get(`/api/chats?${qs.toString()}`);
+        const items = page.items || [];
+        setChats((prev) => {
+          if (!append) return items;
+          const ids = new Set(prev.map((c) => c.id));
+          return [...prev, ...items.filter((c) => !ids.has(c.id))];
+        });
+        setNextCursor(page.nextCursor || null);
+        nextCursorRef.current = page.nextCursor || null;
+        seedFromParticipants(items.flatMap((c) => c.participants || []));
+        if (items.length) {
+          resolveUsers(items.map((c) => c.lastMessage?.senderId).filter(Boolean));
+        }
+      } catch (err) {
+        if (!append && knownChatIds().length) {
+          console.warn('GET /api/chats недоступен, собираем список из известных чатов', err);
+          const results = await Promise.allSettled(knownChatIds().map((id) => api.get(`/api/chats/${id}`)));
+          const items = results
+            .filter((r) => r.status === 'fulfilled' && r.value)
+            .map((r) => r.value)
+            .sort((a, b) =>
+              a.updatedAt === b.updatedAt
+                ? String(b.id).localeCompare(String(a.id))
+                : String(b.updatedAt).localeCompare(String(a.updatedAt)),
+            );
+          if (items.length) {
+            setChats(items);
+            setNextCursor(null);
+            nextCursorRef.current = null;
+            setChatsError(null);
+            seedFromParticipants(items.flatMap((c) => c.participants || []));
+            return;
+          }
+        }
+        setChatsError(errorText(err));
+      } finally {
+        setChatsLoading(false);
+        setChatsLoadingMore(false);
+      }
+    },
+    [resolveUsers, knownChatIds, seedFromParticipants],
+  );
+
+  useEffect(() => {
+    if (user) loadChats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const markRead = useCallback(async (chatId) => {
+    try {
+      await api.post(`/api/chats/${chatId}/read`, {});
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, unreadCount: 0 } : c)));
+    } catch {
+      // Прочитанность не критична: счётчик поправит следующая загрузка списка.
+    }
+  }, []);
+
+  const fetchAfter = useCallback(async (chatId) => {
+    const current = messagesRef.current;
+    const last = current[current.length - 1];
+    const qs = new URLSearchParams({ limit: '100' });
+    if (last?.createdAt) qs.set('after', last.createdAt);
+    const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+    const incoming = page.items || [];
+    if (incoming.length) {
+      const nearBottom = (() => {
+        const el = messagesScrollRef.current;
+        if (!el) return true;
+        return el.scrollHeight - el.scrollTop - el.clientHeight < 240;
+      })();
+      applyMessages((prev) => mergeMessages(prev, incoming));
+      resolveUsers(incoming.map((m) => m.senderId));
+      if (nearBottom) scrollMessagesToBottom();
+    }
+    return incoming;
+  }, [applyMessages, resolveUsers, scrollMessagesToBottom]);
+
+  const refreshChatsSoon = useCallback(() => {
+    clearTimeout(chatsRefreshTimerRef.current);
+    chatsRefreshTimerRef.current = setTimeout(() => loadChats(), 350);
+  }, [loadChats]);
+
+  const openChat = useCallback(
+    async (chatId) => {
+      rememberChatId(chatId);
+      selectedChatIdRef.current = chatId;
+      setSelectedChatId(chatId);
+      setShowInfo(false);
+      setEditingId(null);
+      setComposerError(null);
+      setMessagesError(null);
+      applyMessages([]);
+      setChatDetail(null);
+      setHasMoreOlder(false);
+      setMessagesLoading(true);
+      try {
+        const [detail, history] = await Promise.all([
+          api.get(`/api/chats/${chatId}`),
+          api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`),
+        ]);
+        if (selectedChatIdRef.current !== chatId) return;
+        setChatDetail(detail);
+        seedFromParticipants(detail.participants || []);
+        const items = history.items || [];
+        applyMessages(items);
+        setHasMoreOlder(items.length >= PAGE_LIMIT);
+        resolveUsers(items.map((m) => m.senderId));
+        setChats((prev) => prev.map((c) => (c.id === chatId ? { ...detail, unreadCount: 0 } : c)));
+        await markRead(chatId);
+        scrollMessagesToBottom();
+      } catch (err) {
+        if (selectedChatIdRef.current === chatId) setMessagesError(errorText(err));
+      } finally {
+        if (selectedChatIdRef.current === chatId) setMessagesLoading(false);
+      }
+    },
+    [applyMessages, markRead, rememberChatId, resolveUsers, scrollMessagesToBottom, seedFromParticipants],
+  );
+
+  const closeChat = useCallback(() => {
+    selectedChatIdRef.current = null;
+    setSelectedChatId(null);
+    setChatDetail(null);
+    setShowInfo(false);
+    setEditingId(null);
+  }, []);
+
+  // --- SSE: подписка на notification-процессе (прокси /api/events/stream -> :8081) ---
+  useEffect(() => {
+    if (!user || !accessToken) return undefined;
+    const url = `/api/events/stream?access_token=${encodeURIComponent(accessToken)}`;
+    const source = new EventSource(url);
+    setSseConnected(false);
+
+    const handleNotification = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        data = null;
+      }
+      const chatId = data?.chatId;
+      if (chatId) rememberChatId(chatId);
+      if (chatId && chatId === selectedChatIdRef.current) {
+        fetchAfter(chatId)
+          .then(() => markRead(chatId))
+          .catch(() => {});
+      }
+      refreshChatsSoon();
+    };
+
+    source.addEventListener('connected', () => setSseConnected(true));
+    source.addEventListener('notification.created', handleNotification);
+    source.addEventListener('message.created', handleNotification);
+    source.onopen = () => setSseConnected(true);
+    source.onerror = () => setSseConnected(false);
+
+    return () => {
+      source.close();
+      setSseConnected(false);
+    };
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId]);
+
+  // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
+  // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
+  // (серверный TTL ключа — 90 с, продлевается нашим SSE-heartbeat).
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const timer = setInterval(async () => {
+      loadChats().catch(() => {});
+      const chatId = selectedChatIdRef.current;
+      if (!chatId) return;
+      try {
+        const detail = await api.get(`/api/chats/${chatId}`);
+        if (selectedChatIdRef.current !== chatId) return;
+        setChatDetail(detail);
+        seedFromParticipants(detail.participants || []);
+        setChats((prev) =>
+          prev.map((c) => (c.id === chatId ? { ...detail, unreadCount: c.unreadCount } : c)),
+        );
+      } catch {
+        // Тихо: следующее обновление списка покажет ошибку, если таковая стойкая.
+      }
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [user?.id, loadChats, seedFromParticipants]);
+
+  // Fallback-поллинг, пока SSE недоступен (например, прокси оборвал поток).
+  useEffect(() => {
+    if (!user || sseConnected) return undefined;
+    const timer = setInterval(() => {
+      const chatId = selectedChatIdRef.current;
+      if (chatId) {
+        fetchAfter(chatId)
+          .then(() => markRead(chatId))
+          .catch(() => {});
+      }
+      loadChats().catch(() => {});
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [user?.id, sseConnected, fetchAfter, markRead, loadChats]);
+
+  // Поиск участника по @nickname для OWNER беседы (дебаунс, пустой запрос не шлём).
+  useEffect(() => {
+    const q = addParticipantQuery.trim();
+    if (q.replace(/^@/, '').trim().length < 1) {
+      setAddParticipantResults([]);
+      setAddParticipantSearching(false);
+      setAddParticipantSearchError(null);
+      return undefined;
+    }
+    setAddParticipantSearching(true);
+    const seq = ++addParticipantSearchSeqRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await api.searchUsers(q);
+        if (seq !== addParticipantSearchSeqRef.current) return;
+        setAddParticipantResults(results);
+        setAddParticipantSearchError(null);
+        seedUsers(results);
+      } catch (err) {
+        if (seq !== addParticipantSearchSeqRef.current) return;
+        setAddParticipantResults([]);
+        setAddParticipantSearchError(errorText(err));
+      } finally {
+        if (seq === addParticipantSearchSeqRef.current) setAddParticipantSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [addParticipantQuery, seedUsers]);
+
+  // --- Сообщения ---
+
+  const loadOlder = async () => {
+    const chatId = selectedChatId;
+    const first = messagesRef.current[0];
+    if (!chatId || !first || loadingOlder) return;
+    const el = messagesScrollRef.current;
+    const prevHeight = el?.scrollHeight || 0;
+    const prevTop = el?.scrollTop || 0;
+    setLoadingOlder(true);
+    try {
+      const qs = new URLSearchParams({ limit: String(PAGE_LIMIT), before: first.createdAt });
+      const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+      const items = page.items || [];
+      applyMessages((prev) => mergeMessages(items, prev));
+      setHasMoreOlder(items.length >= PAGE_LIMIT);
+      resolveUsers(items.map((m) => m.senderId));
+      requestAnimationFrame(() => {
+        const node = messagesScrollRef.current;
+        if (node) node.scrollTop = prevTop + (node.scrollHeight - prevHeight);
+      });
+    } catch (err) {
+      setMessagesError(errorText(err));
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const addFiles = (fileList) => {
+    const files = [...(fileList || [])];
+    if (!files.length) return;
+    const accepted = [];
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        showToast(`«${file.name}» больше 10 МБ — бэк такие не принимает`);
+        continue;
+      }
+      if (!attachmentAllowed(file)) {
+        showToast(`«${file.name}»: тип не разрешён (нужен image/*, text/*, pdf или zip)`);
+        continue;
+      }
+      accepted.push({
+        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file,
+        attachmentId: null,
+        status: 'ready',
+      });
+    }
+    if (accepted.length) setPendingFiles((prev) => [...prev, ...accepted]);
+  };
+
+  const removePending = async (key) => {
+    const item = pendingFiles.find((p) => p.key === key);
+    setPendingFiles((prev) => prev.filter((p) => p.key !== key));
+    if (item?.attachmentId) {
+      try {
+        await api.del(`/api/attachments/${item.attachmentId}`);
+      } catch {
+        // Неподключённое вложение можно удалить и позже из UI отправки.
+      }
+    }
+  };
+
+  const sendMessage = async () => {
+    const body = draft.trim();
+    const chatId = selectedChatId;
+    if (!chatId || !body || sending) return;
+    setSending(true);
+    setComposerError(null);
+    try {
+      const attachmentIds = [];
+      for (const pending of pendingFiles) {
+        let attachmentId = pending.attachmentId;
+        if (!attachmentId) {
+          setPendingFiles((prev) => prev.map((p) => (p.key === pending.key ? { ...p, status: 'uploading' } : p)));
+          const uploaded = await api.uploadAttachment(pending.file);
+          attachmentId = uploaded.id;
+          setPendingFiles((prev) =>
+            prev.map((p) => (p.key === pending.key ? { ...p, attachmentId, status: 'uploaded' } : p)),
+          );
+        }
+        attachmentIds.push(attachmentId);
+      }
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        body,
+        attachmentIds: attachmentIds.length ? attachmentIds : undefined,
+      });
+      setDraft('');
+      setPendingFiles([]);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      markRead(chatId);
+    } catch (err) {
+      const text = errorText(err);
+      setComposerError(text);
+      showToast(text);
+      setPendingFiles((prev) => prev.map((p) => ({ ...p, status: p.attachmentId ? 'uploaded' : 'ready' })));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const saveEdit = async (message) => {
+    const body = editBody.trim();
+    if (!body) return;
+    try {
+      const updated = await api.patch(`/api/chats/${selectedChatId}/messages/${message.id}`, { body });
+      applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      setEditingId(null);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const deleteMessage = async (message) => {
+    if (!window.confirm('Удалить сообщение? Оно останется как «Сообщение удалено».')) return;
+    try {
+      const updated = await api.del(`/api/chats/${selectedChatId}/messages/${message.id}`);
+      applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      loadChats().catch(() => {});
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  // --- Участники (только GROUP, только OWNER — проверяет бэк) ---
+
+  const addParticipantById = async (userId) => {
+    if (!selectedChatId || addParticipantBusy) return;
+    setAddParticipantBusy(true);
+    try {
+      const updated = await api.post(`/api/chats/${selectedChatId}/participants`, { userId });
+      setChatDetail(updated);
+      setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setAddParticipantId('');
+      setAddParticipantQuery('');
+      setAddParticipantResults([]);
+      seedFromParticipants(updated.participants || []);
+      showToast('Участник добавлен');
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setAddParticipantBusy(false);
+    }
+  };
+
+  const addParticipant = async () => {
+    const userId = addParticipantId.trim();
+    if (!isUuid(userId)) {
+      showToast('Нужен корректный UUID пользователя');
+      return;
+    }
+    return addParticipantById(userId);
+  };
+
+  const removeParticipant = async (participant) => {
+    const target = usersById[participant.userId];
+    if (!window.confirm(`Убрать ${userLabel(target, participant.userId)} из беседы?`)) return;
+    try {
+      await api.del(`/api/chats/${selectedChatId}/participants/${participant.userId}`);
+      const updated = await api.get(`/api/chats/${selectedChatId}`);
+      seedFromParticipants(updated.participants || []);
+      setChatDetail(updated);
+      setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      showToast('Участник убран');
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  // --- Профиль / выход ---
+
+  /** Применить полный профиль своего пользователя (ответы /me, PATCH, аватарки). */
+  const applyUserProfile = useCallback((profile) => {
+    if (!profile?.id) return;
+    if (userRef.current?.id === profile.id) api.storeProfile(profile);
+    setUser((prev) => (prev && prev.id === profile.id ? { ...prev, ...profile } : prev));
+    setUsersById((prev) => ({ ...prev, [profile.id]: { ...(prev[profile.id] || {}), ...profile } }));
+  }, []);
+
+  const handleAuthed = async (auth) => {
+    setAccessToken(auth.accessToken);
+    setUser((prev) =>
+      prev && prev.id === auth.id
+        ? { ...prev, username: auth.username || prev.username, displayName: auth.displayName || prev.displayName }
+        : { id: auth.id, username: auth.username, displayName: auth.displayName },
+    );
+    try {
+      const me = await api.get('/api/users/me');
+      applyUserProfile(me);
+    } catch {
+      // Минимальный профиль из AuthResponse уже установлен; полный подтянется позже.
+    }
+  };
+
+  const logout = () => {
+    // Эндпоинта logout в бэке нет: чистим локальную сессию.
+    // httpOnly refresh-cookie отозвать с клиента нельзя — новый вход её перезапишет.
+    api.clearSession();
+    setUser(null);
+    setAccessToken(null);
+    setChats([]);
+    setProfileOpen(false);
+    closeChat();
+    applyMessages([]);
+  };
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setProfileSaving(true);
+    try {
+      if (!profileName.trim()) throw new Error('Отображаемое имя не может быть пустым');
+      // statusText: строка "" очищает статус на бэке, >255 после trim и
+      // HTML/управляющие символы он отклоняет 400 — повторяем проверку на клиенте.
+      const status = profileStatus.trim();
+      if (status.length > 255) throw new Error('Статус длиннее 255 символов');
+      // eslint-disable-next-line no-control-regex
+      if (/[<>\u0000-\u001f\u007f]/.test(status)) {
+        throw new Error('Статус — обычный текст без HTML и управляющих символов');
+      }
+      const updated = await api.patch('/api/users/me', {
+        displayName: profileName.trim(),
+        statusText: profileStatus,
+      });
+      applyUserProfile(updated);
+      showToast('Профиль обновлён');
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const onAvatarFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes((file.type || '').toLowerCase())) {
+      setAvatarError('Аватарка должна быть JPEG, PNG или WebP');
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setAvatarError('Аватарка больше 10 МБ');
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      const updated = await api.uploadAvatar(file);
+      applyUserProfile(updated);
+      setAvatarBump((b) => b + 1);
+      showToast('Аватарка обновлена');
+    } catch (err) {
+      setAvatarError(errorText(err));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const deleteAvatar = async () => {
+    if (!window.confirm('Удалить аватарку?')) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const updated = await api.deleteAvatar();
+      applyUserProfile(updated);
+      setAvatarBump((b) => b + 1);
+      showToast('Аватарка удалена');
+    } catch (err) {
+      setAvatarError(errorText(err));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const copyMyId = async () => {
+    if (!meId) return;
+    try {
+      await navigator.clipboard.writeText(meId);
+      showToast('Мой UUID скопирован — отправьте его тому, кто создаёт чат с вами');
+    } catch {
+      showToast(`Мой UUID: ${meId}`);
+    }
+  };
+
+  const handleChatCreated = (chat) => {
+    rememberChatId(chat.id);
+    setNewChatOpen(false);
+    setChats((prev) => [chat, ...prev.filter((c) => c.id !== chat.id)]);
+    seedFromParticipants(chat.participants || []);
+    openChat(chat.id);
+    loadChats().catch(() => {});
+  };
+
+  if (bootLoading) {
+    return (
+      <div className="boot-screen">
+        <div className="brand-mark">S</div>
+        <p>Подключаемся к Spiritus…</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen onAuthed={handleAuthed} />;
+  }
+
+  const selectedChat = chats.find((c) => c.id === selectedChatId) || chatDetail;
+  const myParticipant = (chatDetail?.participants || []).find((p) => p.userId === meId);
+  const isGroupOwner = chatDetail?.type === 'GROUP' && myParticipant?.role === 'OWNER';
+  const filteredChats = chats.filter((chat) => {
+    if (!chatQuery.trim()) return true;
+    const q = chatQuery.trim().toLowerCase();
+    const haystack = [
+      chatTitle(chat, meId, usersById),
+      chat.lastMessage?.body || '',
+      ...(chat.participants || []).flatMap((p) => [p.displayName || '', p.username || '', p.statusText || '']),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+
+  const currentChat = chatDetail || selectedChat;
+  const currentOtherProfile = currentChat?.type === 'DIRECT' ? otherProfile(currentChat, meId, usersById) : null;
+
+  return (
+    <div className={`app-layout ${selectedChatId ? 'chat-open' : ''}`}>
+      {/* Сайдбар со списком чатов */}
+      <aside className="sidebar">
+        <header className="sidebar-header">
+          <div className="sidebar-brand">
+            <span className="brand-mark small">S</span>
+            <div>
+              <strong>Spiritus</strong>
+              <small title={meId}>
+                {user.displayName} · @{user.username}
+                {user.online ? ' · в сети' : ''}
+                {sseConnected ? '' : ' · офлайн-обновления'}
+              </small>
+              {user.statusText && (
+                <small className="sidebar-status" title={user.statusText}>«{user.statusText}»</small>
+              )}
+            </div>
+          </div>
+          <div className="sidebar-actions">
+            <button
+              type="button"
+              className="icon-button"
+              title="Мой профиль"
+              onClick={() => {
+                setProfileName(user.displayName || '');
+                setProfileStatus(user.statusText || '');
+                setAvatarError(null);
+                setProfileOpen(true);
+              }}
+            >
+              <Avatar profile={user} sizeClass="small-avatar" showPresence versionBump={avatarBump} />
+            </button>
+            <button type="button" className="primary-button compact" onClick={() => setNewChatOpen(true)}>
+              Новый чат
+            </button>
+          </div>
+        </header>
+
+        <div className="chat-search">
+          <input value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="Поиск по чатам…" />
+        </div>
+
+        <div className="chat-list">
+          {chatsLoading && !chats.length && <p className="muted pad">Загружаем чаты…</p>}
+          {chatsError && (
+            <div className="pad">
+              <div className="alert alert-error">{chatsError}</div>
+              <button type="button" className="secondary-button" onClick={() => loadChats()}>Повторить</button>
+            </div>
+          )}
+          {!chatsLoading && !chats.length && !chatsError && (
+            <div className="empty-state">
+              <p>У вас пока нет чатов</p>
+              <button type="button" className="primary-button" onClick={() => setNewChatOpen(true)}>Создать первый чат</button>
+            </div>
+          )}
+          {filteredChats.map((chat) => {
+            const title = chatTitle(chat, meId, usersById);
+            return (
+              <button
+                type="button"
+                key={chat.id}
+                className={`chat-item ${chat.id === selectedChatId ? 'active' : ''}`}
+                onClick={() => openChat(chat.id)}
+              >
+                <Avatar
+                  profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
+                  name={title}
+                  showPresence={chat.type === 'DIRECT'}
+                />
+                <span className="chat-item-text">
+                  <span className="chat-item-top">
+                    <strong>{title}</strong>
+                    <small>{formatListTime(chat.lastMessage?.createdAt || chat.updatedAt)}</small>
+                  </span>
+                  <span className="chat-item-preview">
+                    {chat.lastMessage?.senderId && chat.type === 'GROUP' && chat.lastMessage.senderId !== meId
+                      ? `${userLabel(usersById[chat.lastMessage.senderId], chat.lastMessage.senderId)}: ${lastMessagePreview(chat)}`
+                      : lastMessagePreview(chat)}
+                  </span>
+                </span>
+                {chat.unreadCount > 0 && (
+                  <span className="unread-badge">{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</span>
+                )}
+              </button>
+            );
+          })}
+
+          {nextCursor && !chatQuery && (
+            <button type="button" className="link-button pad-button" onClick={() => loadChats({ append: true })} disabled={chatsLoadingMore}>
+              {chatsLoadingMore ? 'Загружаем…' : 'Показать ещё чаты'}
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Окно чата */}
+      <main className="chat-main">
+        {!selectedChatId ? (
+          <div className="chat-placeholder">
+            <div className="brand-mark large">S</div>
+            <h2>Выберите чат слева</h2>
+            <p>Или создайте новый — личный поиском по @nickname или беседу с несколькими участниками.</p>
+            <button type="button" className="primary-button" onClick={() => setNewChatOpen(true)}>Новый чат</button>
+          </div>
+        ) : (
+          <>
+            <header className="chat-header">
+              <button type="button" className="icon-button back-button" onClick={closeChat} aria-label="К списку чатов">‹</button>
+              <button type="button" className="chat-title-block" onClick={() => setShowInfo((v) => !v)}>
+                <Avatar profile={currentOtherProfile} name={chatTitle(currentChat, meId, usersById)} showPresence={Boolean(currentOtherProfile)} />
+                <span>
+                  <strong>{chatTitle(currentChat, meId, usersById)}</strong>
+                  <small title={currentOtherProfile?.statusText || ''}>
+                    {currentChat?.type === 'GROUP'
+                      ? `Беседа · участников: ${(currentChat.participants || []).length}`
+                      : [
+                          presenceText(currentOtherProfile) || 'Личный чат 1-на-1',
+                          currentOtherProfile?.statusText ? `«${currentOtherProfile.statusText}»` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                  </small>
+                </span>
+              </button>
+              <span className={`sse-status ${sseConnected ? 'online' : 'offline'}`} title="SSE-подписка на notification.created">
+                {sseConnected ? '● live' : '● reconnect'}
+              </span>
+            </header>
+
+            {showInfo && chatDetail && (
+              <section className="chat-info">
+                <h3>{chatDetail.type === 'GROUP' ? 'Участники беседы' : 'Участники'}</h3>
+                <ul className="participant-list">
+                  {(chatDetail.participants || []).map((p) => {
+                    const participantUser = { ...(usersById[p.userId] || {}), ...participantProfile(p) };
+                    const status = p.statusText || participantUser.statusText;
+                    return (
+                      <li key={p.userId}>
+                        <Avatar profile={participantUser} sizeClass="small-avatar" showPresence />
+                        <span className="participant-text">
+                          <strong>
+                            {userLabel(participantUser, p.userId)}
+                            {p.userId === meId ? ' (вы)' : ''}
+                          </strong>
+                          <small>
+                            {participantUser.username ? `@${participantUser.username} · ` : ''}
+                            {presenceText(participantUser)}
+                          </small>
+                          <small>в чате с {formatListTime(p.joinedAt)}</small>
+                          {status && <small className="status-line">«{status}»</small>}
+                        </span>
+                        <span className={`role-badge ${p.role === 'OWNER' ? 'owner' : ''}`}>{p.role}</span>
+                        {isGroupOwner && p.userId !== meId && (
+                          <button type="button" className="link-button danger" onClick={() => removeParticipant(p)}>
+                            Убрать
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {isGroupOwner && (
+                  <div className="add-participant">
+                    <div className="field-caption">Добавить участника по @nickname</div>
+                    <input
+                      aria-label="Поиск нового участника по @nickname"
+                      value={addParticipantQuery}
+                      onChange={(e) => setAddParticipantQuery(e.target.value)}
+                      placeholder="@username нового участника…"
+                      autoComplete="off"
+                    />
+                    {addParticipantSearching && <p className="muted small-text">Ищем…</p>}
+                    {addParticipantSearchError && (
+                      <div className="alert alert-error">{addParticipantSearchError}</div>
+                    )}
+                    <UserSearchList
+                      users={addParticipantResults.filter(
+                        (u) => !(chatDetail.participants || []).some((p) => p.userId === u.id),
+                      )}
+                      onPick={(u) => addParticipantById(u.id)}
+                    />
+                    <div className="field-caption add-by-uuid-caption">Или по UUID</div>
+                    <div className="row">
+                      <input
+                        aria-label="UUID нового участника"
+                        value={addParticipantId}
+                        onChange={(e) => setAddParticipantId(e.target.value)}
+                        placeholder="UUID нового участника"
+                      />
+                      <button type="button" className="secondary-button" onClick={addParticipant} disabled={addParticipantBusy}>
+                        {addParticipantBusy ? '…' : 'Добавить'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {chatDetail.type === 'GROUP' && !isGroupOwner && (
+                  <p className="muted small-text">Состав беседы меняет только OWNER.</p>
+                )}
+              </section>
+            )}
+
+            <section className="messages-scroll" ref={messagesScrollRef}>
+              {messagesLoading && <p className="muted center">Загружаем сообщения…</p>}
+              {messagesError && (
+                <div className="center-block">
+                  <div className="alert alert-error">{messagesError}</div>
+                  <button type="button" className="secondary-button" onClick={() => openChat(selectedChatId)}>Повторить</button>
+                </div>
+              )}
+
+              {!!messages.length && (
+                <button type="button" className="link-button center-link" onClick={loadOlder} disabled={loadingOlder || !hasMoreOlder}>
+                  {loadingOlder ? 'Загружаем…' : hasMoreOlder ? 'Показать более ранние сообщения' : ''}
+                </button>
+              )}
+
+              {messages.map((message, index) => {
+                const own = message.senderId === meId;
+                const prev = messages[index - 1];
+                const showDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
+                const sender = usersById[message.senderId];
+                return (
+                  <div key={message.id}>
+                    {showDay && <div className="day-separator"><span>{formatDayLabel(message.createdAt)}</span></div>}
+                    <div className={`message-row ${own ? 'own' : ''}`}>
+                      {!own && <Avatar profile={sender} sizeClass="small-avatar" />}
+                      <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
+                        {!own && chatDetail?.type === 'GROUP' && (
+                          <div className="message-sender">{userLabel(sender, message.senderId)}</div>
+                        )}
+
+                        {message.deleted ? (
+                          <span className="deleted-text">Сообщение удалено</span>
+                        ) : editingId === message.id ? (
+                          <span className="edit-form">
+                            <textarea value={editBody} onChange={(e) => setEditBody(e.target.value)} rows={2} autoFocus />
+                            <span className="row end">
+                              <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>Отмена</button>
+                              <button type="button" className="primary-button compact" onClick={() => saveEdit(message)}>Сохранить</button>
+                            </span>
+                          </span>
+                        ) : (
+                          <>
+                            {message.body && <span className="message-body">{message.body}</span>}
+                            {!!message.attachments?.length && (
+                              <span className="message-attachments">
+                                {message.attachments.map((a) => (
+                                  <AttachmentChip key={a.id} attachment={a} onError={showToast} />
+                                ))}
+                              </span>
+                            )}
+                          </>
+                        )}
+
+                        <span className="message-meta">
+                          {message.editedAt && !message.deleted ? 'изменено · ' : ''}
+                          {formatTime(message.createdAt)}
+                          {own && !message.deleted && editingId !== message.id && (
+                            <>
+                              {' · '}
+                              <button type="button" className="link-button" onClick={() => { setEditingId(message.id); setEditBody(message.body || ''); }}>
+                                Изменить
+                              </button>
+                              {' · '}
+                              <button type="button" className="link-button danger" onClick={() => deleteMessage(message)}>
+                                Удалить
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {!messagesLoading && !messages.length && !messagesError && (
+                <p className="muted center">Сообщений пока нет. Напишите первое.</p>
+              )}
+            </section>
+
+            <form
+              className="composer"
+              onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
+            >
+              {!!pendingFiles.length && (
+                <div className="pending-files">
+                  {pendingFiles.map((pending) => (
+                    <span className="pending-file" key={pending.key}>
+                      <span title={pending.file.name}>
+                        {pending.file.name}
+                        <small>
+                          {pending.status === 'uploading'
+                            ? ' · загружаем…'
+                            : pending.attachmentId
+                              ? ' · прикреплён к отправке'
+                              : ` · ${formatBytes(pending.file.size)}`}
+                        </small>
+                      </span>
+                      <button type="button" className="icon-button" onClick={() => removePending(pending.key)} aria-label="Убрать файл">×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {composerError && <div className="alert alert-error">{composerError}</div>}
+
+              <div className="composer-row">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
+                />
+                <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
+                  Файл
+                </button>
+                <textarea
+                  aria-label="Сообщение"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      sendMessage();
+                    }
+                  }}
+                  rows={1}
+                  placeholder="Сообщение… (бэк требует непустой текст, даже с файлами)"
+                />
+                <button type="submit" className="primary-button" disabled={sending || !draft.trim()}>
+                  {sending ? '…' : 'Отправить'}
+                </button>
+              </div>
+              <small className="muted composer-hint">
+                Enter — отправить, Shift+Enter — новая строка. Вложение: ≤10 МБ, image/*, text/*, pdf, zip.
+              </small>
+            </form>
+          </>
+        )}
+      </main>
+
+      {profileOpen && (
+        <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Мой профиль</h2>
+              <button type="button" className="icon-button" onClick={() => setProfileOpen(false)} aria-label="Закрыть">×</button>
+            </div>
+
+            <div className="profile-card">
+              <Avatar profile={user} sizeClass="large-avatar" showPresence versionBump={avatarBump} />
+              <div>
+                <strong>{user.displayName}</strong>
+                <small>@{user.username}{presenceText(user) ? ` · ${presenceText(user)}` : ''}</small>
+                {user.statusText && <small className="status-line">«{user.statusText}»</small>}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-caption">Аватарка</span>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                hidden
+                onChange={onAvatarFile}
+              />
+              <div className="row">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarBusy}
+                >
+                  {user.avatarUrl ? 'Сменить аватарку' : 'Загрузить аватарку'}
+                </button>
+                {user.avatarUrl && (
+                  <button type="button" className="link-button danger" onClick={deleteAvatar} disabled={avatarBusy}>
+                    Удалить аватарку
+                  </button>
+                )}
+                {avatarBusy && <span className="muted small-text">Загружаем…</span>}
+              </div>
+              {avatarError && <div className="alert alert-error">{avatarError}</div>}
+              <p className="modal-note">
+                JPEG, PNG или WebP до 10 МБ. Аватарка отдаётся публично по
+                <code> /api/public/avatars/…</code> — её видят участники ваших чатов.
+              </p>
+            </div>
+
+            <form onSubmit={saveProfile}>
+              <label>
+                Отображаемое имя
+                <input value={profileName} onChange={(e) => setProfileName(e.target.value)} maxLength={128} />
+              </label>
+              <label>
+                Статус
+                <input
+                  aria-label="Статус"
+                  value={profileStatus}
+                  onChange={(e) => setProfileStatus(e.target.value)}
+                  maxLength={255}
+                  placeholder="Например: в работе, не беспокоить"
+                />
+              </label>
+              <small className="muted counter">{255 - profileStatus.length} из 255</small>
+              <button type="submit" className="primary-button" disabled={profileSaving || !profileName.trim()}>
+                {profileSaving ? 'Сохраняем…' : 'Сохранить'}
+              </button>
+            </form>
+            <p className="modal-note">
+              Пустой статус очищает его. Статус — обычный текст без HTML и управляющих символов, до 255 символов.
+            </p>
+
+            <div className="field">
+              <span className="field-caption">Мой UUID (для создания чатов со мной)</span>
+              <div className="row">
+                <input aria-label="Мой UUID" readOnly value={meId || ''} />
+                <button type="button" className="secondary-button" onClick={copyMyId}>Копировать</button>
+              </div>
+            </div>
+            <p className="modal-note">
+              Собеседник может найти вас поиском по @nickname в диалоге «Новый чат» —
+              там же виден ваш онлайн. UUID выше — запасной способ точного добавления.
+              Статус «онлайн» держится, пока открыта SSE-подписка (heartbeat каждые ~30 с);
+              после закрытия вкладки собеседники видят «был(а)…» из БД.
+            </p>
+
+            <button type="button" className="danger-button" onClick={logout}>
+              Выйти (локально)
+            </button>
+            <small className="muted">Logout-эндпоинта в бэке нет: выход очищает токен в браузере, refresh-cookie перезапишет следующий вход.</small>
+          </div>
+        </div>
+      )}
+
+      {newChatOpen && (
+        <NewChatModal
+          meId={meId}
+          onClose={() => setNewChatOpen(false)}
+          onCreated={handleChatCreated}
+          onError={showToast}
+          onProfiles={seedUsers}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
