@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.ui.components.AttachmentCache
+import ru.spiritus.android.ui.components.BitmapCache
+import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -92,20 +95,34 @@ fun rememberStickerPreview(
 ): Bitmap? {
     val context = LocalContext.current
     val state by produceState<Bitmap?>(null, packId, stickerId) {
-        val dir = File(context.cacheDir, "stickers").apply { mkdirs() }
-        val file = File(dir, "$stickerId.webm")
-        if (!file.exists() || file.length() == 0L) {
-            runCatching { withContext(Dispatchers.IO) { vm.api.downloadStickerTo(packId, stickerId, file) } }
-        }
+        val memKey = "stickerframe:$stickerId"
+        BitmapCache.get(memKey)?.let { value = it; return@produceState }
         value = withContext(Dispatchers.IO) {
-            if (!file.exists()) null else runCatching {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(file.absolutePath)
-                val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                retriever.release()
-                frame
+            runCatching {
+                // Frame disk cache first (survives restarts, no re-extraction).
+                val frameFile = AttachmentCache.file(context, "stickerframe_$stickerId.jpg")
+                if (frameFile.exists() && frameFile.length() > 0) {
+                    BitmapFactory.decodeFile(frameFile.absolutePath)
+                } else {
+                    val webm = AttachmentCache.obtain(context, "sticker_$stickerId.webm") { dest ->
+                        vm.api.downloadStickerTo(packId, stickerId, dest)
+                    }
+                    val retriever = MediaMetadataRetriever()
+                    retriever.setDataSource(webm.absolutePath)
+                    val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    retriever.release()
+                    if (frame != null) {
+                        runCatching {
+                            frameFile.outputStream().use { out ->
+                                frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                            }
+                        }
+                    }
+                    frame
+                }
             }.getOrNull()
         }
+        value?.let { BitmapCache.put(memKey, it) }
     }
     return state
 }
