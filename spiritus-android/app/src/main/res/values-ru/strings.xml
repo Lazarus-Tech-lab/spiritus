@@ -428,4 +428,8 @@
     <string name="media_save_failed">Не удалось сохранить</string>
     <string name="share_title">Отправить в…</string>
     <string name="share_files_count">Файлов: %1$d</string>
+    <string name="video_play_error">Не удалось воспроизвести видео</string>
+    <string name="action_download">Скачать</string>
+    <string name="downloads_saved">Сохранено</string>
+    <string name="downloads_failed">Не удалось скачать</string>
 </resources>

@@ -428,4 +428,8 @@
     <string name="media_save_failed">Could not save</string>
     <string name="share_title">Send to…</string>
     <string name="share_files_count">Files: %1$d</string>
+    <string name="video_play_error">Couldn\'t play this video</string>
+    <string name="action_download">Download</string>
+    <string name="downloads_saved">Saved to gallery</string>
+    <string name="downloads_failed">Download failed</string>
 </resources>

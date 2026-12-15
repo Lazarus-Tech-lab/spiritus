@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Info
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Dns
@@ -137,6 +142,12 @@ fun MainTabsScreen(
     var tab by rememberSaveable { mutableStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
+    androidx.activity.compose.BackHandler(enabled = tab != 0) {
+        tab = 0
+    }
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -432,12 +443,14 @@ fun ChatListScreen(
                             label = { Text(folder.title) }
                         )
                     }
-                    item {
-                        FilterChip(
-                            selected = selectedFolder == "none",
-                            onClick = { selectedFolder = if (selectedFolder == "none") null else "none" },
-                            label = { Text(stringResource(R.string.chats_no_folder)) }
-                        )
+                    if (folders.isNotEmpty()) {
+                        item {
+                            FilterChip(
+                                selected = selectedFolder == "none",
+                                onClick = { selectedFolder = if (selectedFolder == "none") null else "none" },
+                                label = { Text(stringResource(R.string.chats_no_folder)) }
+                            )
+                        }
                     }
                 }
 
@@ -505,15 +518,17 @@ fun ChatListScreen(
             title = { Text(chat.displayTitle(selfId).ifBlank { chat.title ?: "" }) },
             text = {
                 Column {
-                    Row(
-                        Modifier.fillMaxWidth().combinedClickable(onClick = {
-                            menuForChat = null
-                            folderDialogFor = chat
-                        }).padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Folder, contentDescription = null)
-                        Text(stringResource(R.string.action_to_folder), Modifier.padding(start = 12.dp))
+                    if (folders.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().combinedClickable(onClick = {
+                                menuForChat = null
+                                folderDialogFor = chat
+                            }).padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Folder, contentDescription = null)
+                            Text(stringResource(R.string.action_to_folder), Modifier.padding(start = 12.dp))
+                        }
                     }
                     Row(
                         Modifier.fillMaxWidth().combinedClickable(onClick = {
@@ -1273,9 +1288,11 @@ private fun AppDrawerContent(
 
     Column(
         Modifier
-            .fillMaxWidth()
+            .width(300.dp)
+            .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(16.dp)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().combinedClickable(onClick = { onSelectTab(2) }),
@@ -1299,11 +1316,11 @@ private fun AppDrawerContent(
         HorizontalDivider()
         Spacer(Modifier.height(8.dp))
 
-        DrawerItem(stringResource(R.string.drawer_my_profile)) { onSelectTab(2) }
-        DrawerItem(stringResource(R.string.drawer_new_group)) { onCreateGroup() }
-        DrawerItem(stringResource(R.string.drawer_new_channel)) { onCreateChannel() }
-        DrawerItem(stringResource(R.string.drawer_contacts)) { onSelectTab(1) }
-        DrawerItem(stringResource(R.string.drawer_saved)) {
+        DrawerItem(Icons.Filled.Person, stringResource(R.string.drawer_my_profile)) { onSelectTab(2) }
+        DrawerItem(Icons.Filled.Group, stringResource(R.string.drawer_new_group)) { onCreateGroup() }
+        DrawerItem(Icons.Filled.Campaign, stringResource(R.string.drawer_new_channel)) { onCreateChannel() }
+        DrawerItem(Icons.Filled.PersonSearch, stringResource(R.string.drawer_contacts)) { onSelectTab(1) }
+        DrawerItem(Icons.Filled.Bookmark, stringResource(R.string.drawer_saved)) {
             scope.launch {
                 var found: String? = null
                 try {
@@ -1326,9 +1343,9 @@ private fun AppDrawerContent(
                 }
             }
         }
-        DrawerItem(stringResource(R.string.settings_stickers)) { onOpenStickers() }
-        DrawerItem(stringResource(R.string.nav_settings)) { onSelectTab(3) }
-        DrawerItem(stringResource(R.string.drawer_invite)) {
+        DrawerItem(Icons.Filled.EmojiEvents, stringResource(R.string.settings_stickers)) { onOpenStickers() }
+        DrawerItem(Icons.Filled.Settings, stringResource(R.string.nav_settings)) { onSelectTab(3) }
+        DrawerItem(Icons.Filled.Share, stringResource(R.string.drawer_invite)) {
             val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.invite_text))
@@ -1343,7 +1360,12 @@ private fun AppDrawerContent(
             }).padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.drawer_night_mode), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Icon(
+                Icons.Filled.DarkMode, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(stringResource(R.string.drawer_night_mode), modifier = Modifier.padding(start = 16.dp).weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(checked = nightNow, onCheckedChange = { vm.setTheme(if (it) "material_dark" else "dynamic") })
         }
         Spacer(Modifier.height(24.dp))
@@ -1359,10 +1381,24 @@ private fun AppDrawerContent(
 }
 
 @Composable
-private fun DrawerItem(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick).padding(vertical = 12.dp)
-    )
+private fun DrawerItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 16.dp)
+        )
+    }
 }
