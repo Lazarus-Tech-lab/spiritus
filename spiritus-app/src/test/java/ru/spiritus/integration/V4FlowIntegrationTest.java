@@ -1,0 +1,273 @@
+package ru.spiritus.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import ru.spiritus.application.service.MessageService;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Интеграционный сценарий v4: стикерпаки (реальная конвертация), SECRET-чаты, read-receipts, cleanup, статус медиа-обработки. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class V4FlowIntegrationTest {
+
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired MessageService messageService;
+
+    private record Auth(String token, String userId) {}
+
+    private JsonNode json(MvcResult r) throws Exception { return objectMapper.readTree(r.getResponse().getContentAsString()); }
+    private String bearer(String t) { return "Bearer " + t; }
+
+    private Auth register(String username) throws Exception {
+        MvcResult r = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"displayName\":\"" + username + "\",\"password\":\"password123\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode body = json(r);
+        return new Auth(body.get("accessToken").asText(), body.get("id").asText());
+    }
+
+    private byte[] tinyPng() throws Exception {
+        BufferedImage img = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", out);
+        return out.toByteArray();
+    }
+
+    @Test
+    void stickerPackFlow() throws Exception {
+        Auth owner = register("v4sowner");
+        Auth other = register("v4sother");
+
+        MvcResult packRes = mockMvc.perform(post("/api/sticker-packs")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Cats\",\"description\":\"cute\",\"isPublic\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.installedByMe").value(true))
+                .andExpect(jsonPath("$.stickerCount").value(0))
+                .andReturn();
+        String packId = json(packRes).get("id").asText();
+
+        MockMultipartFile png = new MockMultipartFile("file", "cat.png", "image/png", tinyPng());
+        MvcResult stickerRes = mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                        .file(png).param("emoji", "cat")
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.width").value(512))
+                .andExpect(jsonPath("$.height").value(512))
+                .andExpect(jsonPath("$.contentType").value("video/webm"))
+                .andReturn();
+        String stickerId = json(stickerRes).get("id").asText();
+
+        // WebM доступен любому авторизованному для публичного пака
+        MvcResult content = mockMvc.perform(get("/api/sticker-packs/{packId}/stickers/{stickerId}/content", packId, stickerId)
+                        .header("Authorization", bearer(other.token())))
+                .andExpect(status().isOk()).andReturn();
+        byte[] webm = content.getResponse().getContentAsByteArray();
+        assertTrue(webm.length > 4 && (webm[0] & 0xFF) == 0x1A && (webm[1] & 0xFF) == 0x45, "expected WebM EBML header");
+
+        // приватный пак чужому недоступен
+        MvcResult privRes = mockMvc.perform(post("/api/sticker-packs")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Priv4\",\"isPublic\":false}"))
+                .andExpect(status().isCreated()).andReturn();
+        String privId = json(privRes).get("id").asText();
+        mockMvc.perform(get("/api/sticker-packs/{packId}", privId)
+                        .header("Authorization", bearer(other.token())))
+                .andExpect(status().isNotFound());
+
+        // установка публичного пака и отправка стикера в DIRECT
+        mockMvc.perform(post("/api/sticker-packs/{packId}/install", packId)
+                        .header("Authorization", bearer(other.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.installedByMe").value(true));
+        MvcResult chatRes = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + other.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn();
+        String chatId = json(chatRes).get("id").asText();
+        MvcResult sent = mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(other.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stickerId\":\"" + stickerId + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.stickerPackId").value(packId))
+                .andExpect(jsonPath("$.attachments[0].kind").value("STICKER"))
+                .andReturn();
+        String attachmentId = json(sent).get("attachments").get(0).get("id").asText();
+
+        // soft-delete пака: снапшот в сообщении продолжает отдаваться
+        mockMvc.perform(delete("/api/sticker-packs/{packId}", packId)
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/attachments/{id}/content", attachmentId)
+                        .header("Authorization", bearer(other.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/sticker-packs/{packId}", packId)
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void secretAndReadReceiptsFlow() throws Exception {
+        Auth a = register("v4secreta");
+        Auth b = register("v4secretb");
+
+        MvcResult chatRes = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SECRET"))
+                .andReturn();
+        String secretId = json(chatRes).get("id").asText();
+        MvcResult again = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn();
+        assertEquals(secretId, json(again).get("id").asText(), "SECRET chat must be idempotent by pair");
+
+        mockMvc.perform(post("/api/chats/{chatId}/messages", secretId)
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"Y2lwaGVy\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/chats/{chatId}/messages", secretId)
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Y2lwaGVy\",\"nonce\":\"abc123\",\"stickerId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isForbidden());
+        MvcResult sent = mockMvc.perform(post("/api/chats/{chatId}/messages", secretId)
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Y2lwaGVy\",\"nonce\":\"abc123\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nonce").value("abc123"))
+                .andReturn();
+        String secretMessageId = json(sent).get("id").asText();
+        Instant expiresAt = Instant.parse(json(sent).get("expiresAt").asText());
+        assertTrue(expiresAt.isAfter(Instant.now().plusSeconds(23 * 3600)), "secret message must live ~24h");
+
+        mockMvc.perform(get("/api/chats/{chatId}/messages/search", secretId)
+                        .param("query", "cipher").header("Authorization", bearer(a.token())))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/chats/{chatId}/messages", secretId)
+                        .param("type", "LINKS").header("Authorization", bearer(a.token())))
+                .andExpect(status().isBadRequest());
+
+        // превью SECRET-чата в списке не содержит текста
+        MvcResult list = mockMvc.perform(get("/api/chats").param("limit", "100")
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk()).andReturn();
+        for (JsonNode chat : json(list).get("items")) {
+            if (secretId.equals(chat.get("id").asText())) {
+                assertTrue(chat.get("lastMessage").get("body").isNull(), "secret lastMessage preview must hide ciphertext");
+            }
+        }
+
+        // read-receipts в DIRECT
+        Auth c = register("v4readc");
+        MvcResult direct = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + c.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn();
+        String directId = json(direct).get("id").asText();
+        MvcResult msg = mockMvc.perform(post("/api/chats/{chatId}/messages", directId)
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"readable\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String messageId = json(msg).get("id").asText();
+
+        mockMvc.perform(get("/api/chats/{chatId}/messages", directId)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(0))
+                .andExpect(jsonPath("$.items[0].isReadByAll").value(false));
+        mockMvc.perform(get("/api/chats/{chatId}/messages/{messageId}/read-receipts", directId, messageId)
+                        .header("Authorization", bearer(c.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/chats/{chatId}/messages/{messageId}/read-receipts", directId, messageId)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readBy.length()").value(0))
+                .andExpect(jsonPath("$.unreadBy[0].userId").value(c.userId()));
+
+        mockMvc.perform(post("/api/chats/{chatId}/read", directId)
+                        .header("Authorization", bearer(c.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/chats/{chatId}/messages", directId)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(1))
+                .andExpect(jsonPath("$.items[0].isReadByAll").value(true));
+        mockMvc.perform(get("/api/chats/{chatId}/messages/{messageId}/read-receipts", directId, messageId)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readBy[0].userId").value(c.userId()));
+    }
+
+    @Test
+    void mediaStatusAndSecretCleanupFlow() throws Exception {
+        Auth a = register("v4mediaa");
+
+        MockMultipartFile img = new MockMultipartFile("file", "p.png", "image/png",
+                "PNG".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/attachments").file(img)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("IMAGE"))
+                .andExpect(jsonPath("$.processingStatus").value("QUEUED"));
+
+        // истёкшее SECRET-сообщение удаляется cleanup'ом вместе с вложением
+        Auth b = register("v4mediab");
+        MvcResult secret = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn();
+        String secretChatId = json(secret).get("id").asText();
+        UUID expiredId = UUID.randomUUID();
+        jdbc.update("insert into messages(id, chat_id, sender_id, body, nonce, expires_at, created_at) values (?,?,?,?,?,?,?)",
+                expiredId, UUID.fromString(secretChatId), UUID.fromString(a.userId()), "old-cipher", "n1",
+                Timestamp.from(Instant.now().minusSeconds(3600)), Timestamp.from(Instant.now().minusSeconds(25 * 3600)));
+        jdbc.update("insert into attachments(id, message_id, uploader_id, kind, file_name, content_type, size_bytes, storage_key, processing_status, created_at) values (?,?,?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), expiredId, UUID.fromString(a.userId()), "DOCUMENT", "s.bin", "application/octet-stream",
+                1L, "attachments/does-not-exist-secret", "QUEUED", Timestamp.from(Instant.now()));
+
+        int deleted = messageService.cleanupExpiredSecretMessages();
+        assertTrue(deleted >= 1);
+        Integer remaining = jdbc.queryForObject("select count(*) from messages where id = ?", Integer.class, expiredId);
+        assertEquals(0, remaining);
+        Integer remainingAtt = jdbc.queryForObject("select count(*) from attachments where message_id = ?", Integer.class, expiredId);
+        assertEquals(0, remainingAtt);
+    }
+}

@@ -1,0 +1,98 @@
+package ru.spiritus.infrastructure.persistence.adapter;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.port.out.UserRepository;
+import ru.spiritus.domain.ChatFolder;
+import ru.spiritus.domain.User;
+import ru.spiritus.infrastructure.persistence.JpaChatFolderRepository;
+import ru.spiritus.infrastructure.persistence.JpaChatParticipantRepository;
+import ru.spiritus.infrastructure.persistence.JpaUserRepository;
+import ru.spiritus.infrastructure.persistence.entity.ChatFolderJpaEntity;
+import ru.spiritus.infrastructure.persistence.entity.UserJpaEntity;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public class UserRepositoryAdapter implements UserRepository {
+    private final JpaUserRepository jpa;
+    private final JpaChatFolderRepository folders;
+    private final JpaChatParticipantRepository participants;
+
+    public UserRepositoryAdapter(JpaUserRepository jpa, JpaChatFolderRepository folders,
+                                 JpaChatParticipantRepository participants) {
+        this.jpa = jpa;
+        this.folders = folders;
+        this.participants = participants;
+    }
+
+    @Override public User save(User user) {
+        return toDomain(jpa.save(toEntity(user)));
+    }
+    @Override public Optional<User> findById(UUID id) {
+        return jpa.findById(id).map(UserRepositoryAdapter::toDomain);
+    }
+    @Override public Optional<User> findByUsername(String username) {
+        return jpa.findByUsername(username).map(UserRepositoryAdapter::toDomain);
+    }
+    @Override public boolean existsByUsername(String username) {
+        return jpa.existsByUsername(username);
+    }
+    @Override public List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit) {
+        String pattern = escapeLike(normalizedLowerPrefix) + "%";
+        return jpa.searchByPrefix(pattern, excludeUserId, PageRequest.of(0, Math.max(1, limit)))
+                .stream().map(UserRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override public ChatFolder saveFolder(ChatFolder folder) {
+        return toFolderDomain(folders.save(toFolderEntity(folder)));
+    }
+    @Override public Optional<ChatFolder> findFolderById(UUID folderId) {
+        return folders.findById(folderId).map(UserRepositoryAdapter::toFolderDomain);
+    }
+    @Override public List<ChatFolder> findFoldersByUserId(UUID userId) {
+        return folders.findByUserIdOrderBySortOrderAscCreatedAtAsc(userId).stream()
+                .map(UserRepositoryAdapter::toFolderDomain).toList();
+    }
+    @Override public long countFoldersByUserId(UUID userId) {
+        return folders.countByUserId(userId);
+    }
+    @Override public void deleteFolder(ChatFolder folder) {
+        folders.deleteById(folder.getId());
+    }
+    @Override public long countChatsInFolder(UUID userId, UUID folderId) {
+        return participants.countByUserIdAndChatFolderId(userId, folderId);
+    }
+    @Override @Transactional
+    public void clearFolderAssignments(UUID folderId) {
+        participants.clearFolderAssignments(folderId);
+    }
+
+    static String escapeLike(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '\\' || c == '%' || c == '_') sb.append('\\');
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    static UserJpaEntity toEntity(User u) {
+        return new UserJpaEntity(u.getId(), u.getUsername(), u.getDisplayName(), u.getPasswordHash(), u.getRole(),
+                u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt());
+    }
+    static User toDomain(UserJpaEntity e) {
+        return new User(e.getId(), e.getUsername(), e.getDisplayName(), e.getPasswordHash(), e.getRole(),
+                e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt());
+    }
+    static ChatFolderJpaEntity toFolderEntity(ChatFolder f) {
+        return new ChatFolderJpaEntity(f.getId(), f.getUserId(), f.getTitle(), f.getColor(), f.getSortOrder(), f.getCreatedAt(), f.getUpdatedAt());
+    }
+    static ChatFolder toFolderDomain(ChatFolderJpaEntity e) {
+        return new ChatFolder(e.getId(), e.getUserId(), e.getTitle(), e.getColor(), e.getSortOrder(), e.getCreatedAt(), e.getUpdatedAt());
+    }
+}

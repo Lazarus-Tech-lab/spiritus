@@ -1,0 +1,38 @@
+package ru.spiritus.infrastructure.persistence;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import ru.spiritus.infrastructure.persistence.entity.ChatJpaEntity;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
+
+    // Два запроса вместо «:cursorUpdatedAt is null or ...»: PostgreSQL не может
+    // определить тип параметра, который сравнивается только с null
+    // (SQLState 42P18 -> 500 на GET /api/chats). Курсорные параметры здесь non-null.
+    @Query("""
+            select c from ChatJpaEntity c
+            where c.id in (select p.chatId from ChatParticipantJpaEntity p where p.userId = :userId)
+            order by c.updatedAt desc, c.id desc
+            """)
+    List<ChatJpaEntity> findChatsByUserId(
+            @Param("userId") UUID userId,
+            org.springframework.data.domain.Pageable pageable);
+
+    @Query("""
+            select c from ChatJpaEntity c
+            where c.id in (select p.chatId from ChatParticipantJpaEntity p where p.userId = :userId)
+              and (c.updatedAt < :cursorUpdatedAt
+                   or (c.updatedAt = :cursorUpdatedAt and c.id < :cursorId))
+            order by c.updatedAt desc, c.id desc
+            """)
+    List<ChatJpaEntity> findChatsByUserIdAfterCursor(
+            @Param("userId") UUID userId,
+            @Param("cursorUpdatedAt") Instant cursorUpdatedAt,
+            @Param("cursorId") UUID cursorId,
+            org.springframework.data.domain.Pageable pageable);
+}

@@ -1,0 +1,43 @@
+package ru.spiritus.web.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/** DTO профиля и папок чатов (dto_user_response, dto_chat_folder_request/response). */
+public final class UserWebDtos {
+    private UserWebDtos() {}
+
+    /** PATCH /api/users/me: пустая строка statusText очищает статус. */
+    public record UpdateProfileRequest(
+            @Size(max = 128) String displayName,
+            String statusText) {}
+
+    /** avatarUrl=/api/public/avatars/{userId} (null без аватарки); online вычисляется сервисом по Redis presence. */
+    public record UserResponse(
+            UUID id,
+            String username,
+            String displayName,
+            String avatarUrl,
+            String statusText,
+            boolean online,
+            Instant lastSeenAt,
+            Instant updatedAt) {}
+
+    public record ChatFolderRequest(
+            @NotBlank @Size(max = 64) String title,
+            @Size(max = 16) String color,
+            Integer sortOrder) {}
+
+    public record ChatFolderResponse(
+            UUID id,
+            UUID userId,
+            String title,
+            String color,
+            Integer sortOrder,
+            Instant createdAt,
+            Instant updatedAt,
+            long chatCount) {}
+}

@@ -1,0 +1,140 @@
+package ru.spiritus.web.controller;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.service.MessageService;
+import ru.spiritus.infrastructure.security.AuthenticatedUser;
+import ru.spiritus.web.dto.MessageWebDtos;
+import ru.spiritus.web.mapper.ApiMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/chats/{chatId}/messages")
+@Tag(name = "Messages")
+@SecurityRequirement(name = "bearerAuth")
+public class MessageController {
+    private final MessageService messageService;
+    private final ApiMapper mapper;
+
+    public MessageController(MessageService messageService, ApiMapper mapper) {
+        this.messageService = messageService;
+        this.mapper = mapper;
+    }
+
+    @PostMapping
+    @Operation(summary = "Отправить сообщение (+ attachmentIds; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала)")
+    public ResponseEntity<MessageWebDtos.MessageResponse> send(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                               @PathVariable UUID chatId,
+                                                               @Valid @RequestBody MessageWebDtos.SendMessageRequest request) {
+        var message = messageService.sendMessage(principal.userId(), chatId, request.body(), request.attachmentIds(),
+                request.parentMessageId(), request.stickerId(), request.nonce());
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toMessageResponse(message));
+    }
+
+    @PostMapping("/forward")
+    @Operation(summary = "Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»)")
+    public ResponseEntity<MessageWebDtos.MessageResponse> forward(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                  @PathVariable UUID chatId,
+                                                                  @Valid @RequestBody MessageWebDtos.ForwardMessageRequest request) {
+        var message = messageService.forwardMessage(principal.userId(), chatId, request.sourceMessageId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toMessageResponse(message));
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "Поиск по тексту сообщений в чате (?query=&cursor=&limit=)")
+    public MessageWebDtos.MessagePageResponse search(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                     @PathVariable UUID chatId,
+                                                     @RequestParam(required = false) String query,
+                                                     @RequestParam(required = false) String cursor,
+                                                     @RequestParam(defaultValue = "50") int limit) {
+        var page = messageService.searchMessages(principal.userId(), chatId, query, cursor, limit);
+        return toPage(page);
+    }
+
+    @GetMapping("/{postId}/comments")
+    @Operation(summary = "Комментарии к посту канала (курсорная пагинация)")
+    public MessageWebDtos.MessagePageResponse comments(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                       @PathVariable UUID chatId,
+                                                       @PathVariable UUID postId,
+                                                       @RequestParam(required = false) String cursor,
+                                                       @RequestParam(defaultValue = "50") int limit) {
+        var page = messageService.listComments(principal.userId(), chatId, postId, cursor, limit);
+        return toPage(page);
+    }
+
+    @GetMapping
+    @Operation(summary = "История (after/before + limit); фильтр ?type=MEDIA|LINKS|DOCUMENTS")
+    public MessageWebDtos.MessagePageResponse history(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                      @PathVariable UUID chatId,
+                                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant before,
+                                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant after,
+                                                      @RequestParam(required = false) String type,
+                                                      @RequestParam(defaultValue = "50") int limit) {
+        var filter = parseFilter(type);
+        var messages = messageService.getHistory(principal.userId(), chatId, before, after, limit, filter);
+        return new MessageWebDtos.MessagePageResponse(messages.stream().map(mapper::toMessageResponse).toList(), null);
+    }
+
+    @GetMapping("/{messageId}/read-receipts")
+    @Operation(summary = "Кто прочитал сообщение (по lastReadAt участников; виден отправителю)")
+    public MessageWebDtos.ReadReceiptsResponse readReceipts(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                            @PathVariable UUID chatId,
+                                                            @PathVariable UUID messageId) {
+        var receipts = messageService.getReadReceipts(principal.userId(), chatId, messageId);
+        return new MessageWebDtos.ReadReceiptsResponse(
+                receipts.messageId(),
+                receipts.readBy().stream().map(mapper::toReaderInfoResponse).toList(),
+                receipts.unreadBy().stream().map(mapper::toReaderInfoResponse).toList());
+    }
+
+    @PatchMapping("/{messageId}")
+    @Operation(summary = "Редактировать своё сообщение")
+    public MessageWebDtos.MessageResponse edit(@AuthenticationPrincipal AuthenticatedUser principal,
+                                               @PathVariable UUID chatId,
+                                               @PathVariable UUID messageId,
+                                               @Valid @RequestBody MessageWebDtos.EditMessageRequest request) {
+        return mapper.toMessageResponse(messageService.editOwn(principal.userId(), chatId, messageId, request.body()));
+    }
+
+    @DeleteMapping("/{messageId}")
+    @Operation(summary = "Мягко удалить своё сообщение")
+    public MessageWebDtos.MessageResponse delete(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                 @PathVariable UUID chatId,
+                                                 @PathVariable UUID messageId) {
+        return mapper.toMessageResponse(messageService.deleteOwn(principal.userId(), chatId, messageId));
+    }
+
+    private MessageWebDtos.MessagePageResponse toPage(MessageService.CursorPage page) {
+        return new MessageWebDtos.MessagePageResponse(
+                page.items().stream().map(mapper::toMessageResponse).toList(), page.nextCursor());
+    }
+
+    private MessageRepository.Filter parseFilter(String type) {
+        if (type == null || type.isBlank()) return MessageRepository.Filter.NONE;
+        try {
+            return MessageRepository.Filter.valueOf(type.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation("type must be MEDIA, LINKS or DOCUMENTS");
+        }
+    }
+}

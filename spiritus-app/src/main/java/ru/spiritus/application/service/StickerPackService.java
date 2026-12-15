@@ -1,0 +1,271 @@
+package ru.spiritus.application.service;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.FfmpegPort;
+import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.StickerPackRepository;
+import ru.spiritus.application.port.out.SystemSettingRepository;
+import ru.spiritus.domain.Sticker;
+import ru.spiritus.domain.StickerPack;
+import ru.spiritus.domain.SystemSetting;
+import ru.spiritus.domain.UserStickerPack;
+
+import java.io.InputStream;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** StickerPackService: паки, синхронная конвертация PNG -> WebM, установка в профиль, снапшоты для отправки. */
+@Service
+public class StickerPackService {
+    public record PackView(StickerPack pack, long stickerCount, boolean installedByMe) {}
+    public record PackDetail(PackView view, List<Sticker> stickers) {}
+    public record StickerSnapshot(UUID stickerId, UUID packId, String storageKey, String contentType, long sizeBytes) {}
+    public record StickerContent(InputStream input, String contentType, long sizeBytes) {}
+
+    static final int MAX_STICKERS_PER_PACK = 120;
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+
+    private final StickerPackRepository repository;
+    private final FfmpegPort ffmpeg;
+    private final FileStorage fileStorage;
+    private final SystemSettingRepository settingsRepository;
+
+    public StickerPackService(StickerPackRepository repository, FfmpegPort ffmpeg, FileStorage fileStorage,
+                              SystemSettingRepository settingsRepository) {
+        this.repository = repository;
+        this.ffmpeg = ffmpeg;
+        this.fileStorage = fileStorage;
+        this.settingsRepository = settingsRepository;
+    }
+
+    @Transactional
+    public PackView createPack(UUID ownerId, String title, String description, Boolean isPublic) {
+        StickerPack pack;
+        try {
+            pack = StickerPack.create(ownerId, title, description, isPublic == null || isPublic);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        pack = repository.savePack(pack);
+        repository.saveUserPack(UserStickerPack.create(ownerId, pack.getId(), nextInstallSortOrder(ownerId)));
+        return toView(pack, ownerId);
+    }
+
+    @Transactional
+    public PackView updatePack(UUID currentUserId, UUID packId, String title, String description,
+                               UUID previewStickerId, Boolean isPublic) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        if (previewStickerId != null) {
+            Sticker preview = repository.findStickerById(previewStickerId)
+                    .orElseThrow(() -> ApiException.notFound("sticker"));
+            if (!preview.getPackId().equals(packId)) {
+                throw ApiException.validation("preview sticker must belong to this pack");
+            }
+        }
+        try {
+            pack.update(title, description, previewStickerId, isPublic);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        return toView(repository.savePack(pack), currentUserId);
+    }
+
+    /** Soft-delete: пак пропадает из каталога и установленных библиотек, отправленные снапшоты не трогаем. */
+    @Transactional
+    public void deletePack(UUID currentUserId, UUID packId) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        pack.softDelete(Instant.now());
+        repository.savePack(pack);
+    }
+
+    /** PNG -> WebM VP9 512x512 синхронно; до 120 стикеров в паке; первый стикер становится превью. */
+    @Transactional
+    public Sticker addSticker(UUID currentUserId, UUID packId, byte[] pngData, String declaredContentType,
+                              String emoji, Integer sortOrder) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        if (!isPng(pngData, declaredContentType)) {
+            throw ApiException.validation("sticker must be a PNG image");
+        }
+        if (emoji != null && emoji.length() > 32) {
+            throw ApiException.validation("emoji must be at most 32 characters");
+        }
+        int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
+                .map(SystemSetting::getMaxUploadSizeMb)
+                .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
+        if (pngData.length > limitMb * 1024L * 1024L) {
+            throw ApiException.payloadTooLarge("sticker exceeds max upload size of " + limitMb + "MB");
+        }
+        long count = repository.countStickersByPackId(packId);
+        if (count >= MAX_STICKERS_PER_PACK) {
+            throw ApiException.validation("sticker pack is limited to 120 stickers");
+        }
+        FfmpegPort.Converted converted;
+        try {
+            converted = ffmpeg.pngToWebm(pngData);
+        } catch (RuntimeException e) {
+            throw ApiException.validation("invalid PNG image");
+        }
+        String storageKey = "stickers/" + UUID.randomUUID() + ".webm";
+        fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
+        Sticker sticker = repository.saveSticker(Sticker.create(
+                packId, storageKey, converted.contentType(), converted.data().length,
+                512, 512, emoji, sortOrder == null ? (int) count : sortOrder));
+        if (pack.getPreviewStickerId() == null) {
+            pack.setPreviewStickerId(sticker.getId());
+            repository.savePack(pack);
+        }
+        return sticker;
+    }
+
+    @Transactional
+    public void removeSticker(UUID currentUserId, UUID packId, UUID stickerId) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (!sticker.getPackId().equals(pack.getId())) {
+            throw ApiException.notFound("sticker");
+        }
+        sticker.softDelete(Instant.now());
+        repository.saveSticker(sticker);
+        if (pack.getPreviewStickerId() != null && pack.getPreviewStickerId().equals(stickerId)) {
+            pack.setPreviewStickerId(null);
+            repository.savePack(pack);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<PackView> searchPacks(UUID currentUserId, String search) {
+        String fragment = search == null || search.isBlank() ? null : search.trim();
+        Map<UUID, StickerPack> byId = new LinkedHashMap<>();
+        for (StickerPack own : repository.findPacksByOwner(currentUserId)) {
+            byId.put(own.getId(), own);
+        }
+        for (StickerPack pub : repository.findPublicPacks(fragment)) {
+            byId.putIfAbsent(pub.getId(), pub);
+        }
+        return byId.values().stream().map(p -> toView(p, currentUserId)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PackDetail getPack(UUID currentUserId, UUID packId) {
+        StickerPack pack = visiblePackOr404(currentUserId, packId);
+        return new PackDetail(toView(pack, currentUserId), repository.findStickersByPackId(packId));
+    }
+
+    /** Публичный пак — любому, иначе только владельцу; повторная установка идемпотентна. */
+    @Transactional
+    public PackView installPack(UUID userId, UUID packId) {
+        StickerPack pack = visiblePackOr404(userId, packId);
+        if (repository.findUserPack(userId, packId).isEmpty()) {
+            repository.saveUserPack(UserStickerPack.create(userId, packId, nextInstallSortOrder(userId)));
+        }
+        return toView(pack, userId);
+    }
+
+    @Transactional
+    public void uninstallPack(UUID userId, UUID packId) {
+        repository.findPackById(packId).orElseThrow(() -> ApiException.notFound("sticker pack"));
+        repository.findUserPack(userId, packId).ifPresent(repository::deleteUserPack);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PackView> listMine(UUID userId) {
+        List<PackView> result = new ArrayList<>();
+        for (UserStickerPack installed : repository.findUserPacks(userId)) {
+            repository.findPackById(installed.getPackId())
+                    .filter(p -> !p.isDeleted())
+                    .ifPresent(pack -> result.add(toView(pack, userId)));
+        }
+        return result;
+    }
+
+    /** Для отправки: стикер не удалён, пак не удалён, пак свой или установлен у отправителя. */
+    @Transactional(readOnly = true)
+    public StickerSnapshot resolveStickerForSending(UUID userId, UUID stickerId) {
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (sticker.isDeleted()) {
+            throw ApiException.notFound("sticker");
+        }
+        StickerPack pack = repository.findPackById(sticker.getPackId())
+                .orElseThrow(() -> ApiException.notFound("sticker pack"));
+        if (pack.isDeleted()) {
+            throw ApiException.notFound("sticker pack");
+        }
+        boolean own = pack.getOwnerId().equals(userId);
+        boolean installed = repository.findUserPack(userId, pack.getId()).isPresent();
+        if (!own && !installed) {
+            throw ApiException.forbidden("sticker pack is not installed in your profile");
+        }
+        return new StickerSnapshot(sticker.getId(), pack.getId(), sticker.getStorageKey(),
+                sticker.getContentType(), sticker.getSizeBytes());
+    }
+
+    @Transactional(readOnly = true)
+    public StickerContent getStickerContent(UUID currentUserId, UUID packId, UUID stickerId) {
+        StickerPack pack = visiblePackOr404(currentUserId, packId);
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (!sticker.getPackId().equals(pack.getId()) || sticker.isDeleted()) {
+            throw ApiException.notFound("sticker");
+        }
+        try {
+            return new StickerContent(fileStorage.get(sticker.getStorageKey()), sticker.getContentType(), sticker.getSizeBytes());
+        } catch (RuntimeException e) {
+            throw ApiException.notFound("sticker");
+        }
+    }
+
+    private PackView toView(StickerPack pack, UUID currentUserId) {
+        return new PackView(pack, repository.countStickersByPackId(pack.getId()),
+                currentUserId != null && repository.findUserPack(currentUserId, pack.getId()).isPresent());
+    }
+
+    private int nextInstallSortOrder(UUID userId) {
+        return (int) repository.countUserPacks(userId);
+    }
+
+    private StickerPack ownPackOr404(UUID currentUserId, UUID packId) {
+        StickerPack pack = repository.findPackById(packId)
+                .orElseThrow(() -> ApiException.notFound("sticker pack"));
+        if (pack.isDeleted()) {
+            throw ApiException.notFound("sticker pack");
+        }
+        if (!pack.getOwnerId().equals(currentUserId)) {
+            throw ApiException.forbidden("only the pack owner can modify it");
+        }
+        return pack;
+    }
+
+    private StickerPack visiblePackOr404(UUID currentUserId, UUID packId) {
+        StickerPack pack = repository.findPackById(packId)
+                .orElseThrow(() -> ApiException.notFound("sticker pack"));
+        if (pack.isDeleted()) {
+            throw ApiException.notFound("sticker pack");
+        }
+        boolean visible = pack.isPublic()
+                || pack.getOwnerId().equals(currentUserId)
+                || (currentUserId != null && repository.findUserPack(currentUserId, packId).isPresent());
+        if (!visible) {
+            throw ApiException.notFound("sticker pack");
+        }
+        return pack;
+    }
+
+    static boolean isPng(byte[] data, String declaredContentType) {
+        if (data != null && data.length >= PNG_SIGNATURE.length) {
+            boolean matches = true;
+            for (int i = 0; i < PNG_SIGNATURE.length; i++) {
+                if (data[i] != PNG_SIGNATURE[i]) { matches = false; break; }
+            }
+            if (matches) return true;
+        }
+        return declaredContentType != null && declaredContentType.toLowerCase(java.util.Locale.ROOT).startsWith("image/png");
+    }
+}

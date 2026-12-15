@@ -1,0 +1,94 @@
+package ru.spiritus.application.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.application.port.out.AttachmentRepository;
+import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.UserRepository;
+import ru.spiritus.domain.Chat;
+import ru.spiritus.domain.ChatParticipant;
+import ru.spiritus.domain.Message;
+import ru.spiritus.domain.ParticipantRole;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class MessageServiceTest {
+    @Mock MessageRepository messageRepository;
+    @Mock ChatRepository chatRepository;
+    @Mock AttachmentService attachmentService;
+    @Mock MessageEventPublisher publisher;
+    @Mock AttachmentRepository attachmentRepository;
+    @Mock UserRepository userRepository;
+    @Mock StickerPackService stickerPackService;
+    @Mock FileStorage fileStorage;
+    @Mock ChatCachePort chatCachePort;
+
+    MessageService service;
+    UUID alice = UUID.randomUUID();
+    UUID bob = UUID.randomUUID();
+    UUID chatId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, chatCachePort, userRepository, stickerPackService, fileStorage);
+    }
+
+    private ChatParticipant participant(UUID userId) {
+        return new ChatParticipant(UUID.randomUUID(), chatId, userId, ParticipantRole.MEMBER, null, Instant.now(), null);
+    }
+
+    @Test
+    void nonParticipantGetsForbidden() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(
+                new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now())));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(bob, chatId, "hi", List.of(), null, null, null));
+        assertEquals("err_forbidden", ex.getCode());
+        assertEquals(403, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void sendSavesClaimsAndPublishesAfterCommitHook() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
+        UUID attachmentId = UUID.randomUUID();
+
+        Message sent = service.sendMessage(alice, chatId, "  hello  ", List.of(attachmentId), null, null, null);
+        assertEquals("hello", sent.getBody());
+        verify(attachmentService).claimForMessage(eq(alice), eq(sent.getId()), eq(List.of(attachmentId)));
+        verify(publisher).publishMessageCreated(sent);
+        verify(chatCachePort).invalidateChatLists(List.of(alice, bob));
+    }
+
+    @Test
+    void editOthersMessageIsForbidden() {
+        Message message = new Message(UUID.randomUUID(), chatId, alice, "hi", null, null, null, null, null, null, Instant.now(), null, null);
+        when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.editOwn(bob, chatId, message.getId(), "changed"));
+        assertEquals("err_forbidden", ex.getCode());
+    }
+}

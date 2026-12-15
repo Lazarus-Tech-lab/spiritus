@@ -1,0 +1,397 @@
+package ru.spiritus.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.AttachmentRepository;
+import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.port.out.UserRepository;
+import ru.spiritus.domain.Attachment;
+import ru.spiritus.domain.Chat;
+import ru.spiritus.domain.ChatParticipant;
+import ru.spiritus.domain.Message;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/** MessageService: отправка (текст/вложения/стикеры/SECRET), пересылка, поиск и фильтры, read-receipts, cleanup SECRET. */
+@Service
+public class MessageService {
+    private static final Logger log = LoggerFactory.getLogger(MessageService.class);
+
+    /** Страница сообщений с курсором (поиск и комментарии). */
+    public record CursorPage(List<Message> items, String nextCursor) {}
+    /** Read-поля сообщения по lastReadAt участников. */
+    public record ReadStats(boolean readByMe, long readCount, boolean isReadByAll) {}
+    public record ReaderInfo(UUID userId, Instant lastReadAt) {}
+    public record ReadReceipts(UUID messageId, List<ReaderInfo> readBy, List<ReaderInfo> unreadBy) {}
+
+    private final MessageRepository messageRepository;
+    private final ChatRepository chatRepository;
+    private final AttachmentService attachmentService;
+    private final AttachmentRepository attachmentRepository;
+    private final MessageEventPublisher messageEventPublisher;
+    private final ChatCachePort chatCachePort;
+    private final UserRepository userRepository;
+    private final StickerPackService stickerPackService;
+    private final FileStorage fileStorage;
+
+    public MessageService(MessageRepository messageRepository, ChatRepository chatRepository,
+                          AttachmentService attachmentService, AttachmentRepository attachmentRepository,
+                          MessageEventPublisher messageEventPublisher, ChatCachePort chatCachePort,
+                          UserRepository userRepository, StickerPackService stickerPackService,
+                          FileStorage fileStorage) {
+        this.messageRepository = messageRepository;
+        this.chatRepository = chatRepository;
+        this.attachmentService = attachmentService;
+        this.attachmentRepository = attachmentRepository;
+        this.messageEventPublisher = messageEventPublisher;
+        this.chatCachePort = chatCachePort;
+        this.userRepository = userRepository;
+        this.stickerPackService = stickerPackService;
+        this.fileStorage = fileStorage;
+    }
+
+    /**
+     * Блок-схема sendMessage: участник и право писать (канал: OWNER/ADMIN/POSTER) или комментировать?
+     * Нет -> 403; да -> в TX сохранить (parent/стикер-снапшот/SECRET шифротекст+expiresAt), привязать вложения, обновить chat;
+     * после коммита опубликовать message.created.
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant participant = requireParticipant(chatId, senderId);
+        requireWriteRight(chat, participant, parentMessageId != null);
+        validateParent(chat, parentMessageId);
+
+        boolean secret = chat.isSecret();
+        if (secret && stickerId != null) {
+            throw ApiException.forbidden("stickers are not allowed in secret chats");
+        }
+        if (secret && (nonce == null || nonce.isBlank())) {
+            throw ApiException.validation("nonce is required for secret messages");
+        }
+        boolean hasAttachments = attachmentIds != null && attachmentIds.stream().anyMatch(Objects::nonNull);
+        if (stickerId != null && hasAttachments) {
+            throw ApiException.validation("send either attachmentIds or stickerId, not both");
+        }
+        String normalizedBody = body == null ? null : body.trim();
+        boolean hasContent = hasAttachments || stickerId != null;
+        if ((normalizedBody == null || normalizedBody.isEmpty()) && !hasContent) {
+            throw ApiException.validation("body must not be blank without attachments");
+        }
+
+        StickerPackService.StickerSnapshot stickerSnapshot = stickerId == null ? null
+                : stickerPackService.resolveStickerForSending(senderId, stickerId);
+
+        Message message = secret
+                ? Message.createSecret(chatId, senderId, body, nonce.trim())
+                : Message.create(chatId, senderId, body, parentMessageId);
+        message = messageRepository.save(message);
+        if (stickerSnapshot != null) {
+            attachmentRepository.save(Attachment.createStickerSnapshot(senderId, message.getId(),
+                    stickerSnapshot.stickerId(), stickerSnapshot.packId(), stickerSnapshot.contentType(),
+                    stickerSnapshot.sizeBytes(), stickerSnapshot.storageKey()));
+        }
+        attachmentService.claimForMessage(senderId, message.getId(), attachmentIds);
+        chat.touch(message.getCreatedAt());
+        chatRepository.saveChat(chat);
+        messageEventPublisher.publishMessageCreated(message);
+        invalidateParticipants(chatId);
+        return message;
+    }
+
+    /** Отправка стикера отдельным входом (снапшот создаёт StickerPackService.resolveStickerForSending). */
+    @Transactional
+    public Message sendStickerMessage(UUID senderId, UUID chatId, UUID stickerId) {
+        return sendMessage(senderId, chatId, null, null, null, stickerId, null);
+    }
+
+    /** Пересылка: участник обоих чатов; в канал — только с правом писать; из/в SECRET запрещено (403). */
+    @Transactional
+    public Message forwardMessage(UUID senderId, UUID targetChatId, UUID sourceMessageId) {
+        Message source = messageRepository.findById(sourceMessageId)
+                .orElseThrow(() -> ApiException.notFound("message"));
+        if (source.isDeleted()) {
+            throw ApiException.validation("cannot forward a deleted message");
+        }
+        Chat sourceChat = requireChat(source.getChatId());
+        Chat targetChat = requireChat(targetChatId);
+        if (sourceChat.isSecret() || targetChat.isSecret()) {
+            throw ApiException.forbidden("forwarding from/to secret chats is forbidden");
+        }
+        requireParticipant(source.getChatId(), senderId);
+        ChatParticipant targetParticipant = requireParticipant(targetChatId, senderId);
+        requireWriteRight(targetChat, targetParticipant, false);
+
+        String nickname = userRepository.findById(source.getSenderId())
+                .map(u -> u.getUsername()).orElse("unknown");
+        Message copy = Message.createForward(targetChatId, senderId, source.getBody(),
+                source.getId(), source.getSenderId(), nickname);
+        copy = messageRepository.save(copy);
+        for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
+            attachmentRepository.save(original.copyForMessage(copy.getId()));
+        }
+        targetChat.touch(copy.getCreatedAt());
+        chatRepository.saveChat(targetChat);
+        messageEventPublisher.publishMessageCreated(copy);
+        invalidateParticipants(targetChatId);
+        return copy;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Message> getHistory(UUID currentUserId, UUID chatId, Instant before, Instant after, int limit,
+                                    MessageRepository.Filter filter) {
+        Chat chat = requireChat(chatId);
+        requireParticipant(chatId, currentUserId);
+        if (chat.isSecret() && filter == MessageRepository.Filter.LINKS) {
+            throw ApiException.validation("LINKS filter is unavailable for secret chats");
+        }
+        int lim = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100));
+        return messageRepository.findHistory(chatId, before, after, lim, filter == null ? MessageRepository.Filter.NONE : filter);
+    }
+
+    /** Поиск подстроки без учёта регистра по body внутри чата. Для SECRET недоступен (400) — текст шифрован. */
+    @Transactional(readOnly = true)
+    public CursorPage searchMessages(UUID currentUserId, UUID chatId, String query, String cursor, int limit) {
+        Chat chat = requireChat(chatId);
+        requireParticipant(chatId, currentUserId);
+        if (chat.isSecret()) {
+            throw ApiException.validation("search is unavailable for secret chats");
+        }
+        if (query == null || query.isBlank()) {
+            throw ApiException.validation("query must not be blank");
+        }
+        int lim = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100));
+        CursorPosition pos = decodeCursor(cursor);
+        List<Message> rows = messageRepository.searchByBody(chatId, query.trim().toLowerCase(java.util.Locale.ROOT),
+                pos.at(), pos.id(), lim + 1);
+        return toPage(rows, lim);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage listComments(UUID currentUserId, UUID chatId, UUID postId, String cursor, int limit) {
+        requireParticipant(chatId, currentUserId);
+        requireMessageInChat(chatId, postId);
+        int lim = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100));
+        CursorPosition pos = decodeCursor(cursor);
+        List<Message> rows = messageRepository.findComments(chatId, postId, pos.at(), pos.id(), lim + 1);
+        return toPage(rows, lim);
+    }
+
+    @Transactional(readOnly = true)
+    public long countComments(UUID postId) {
+        return messageRepository.countComments(postId);
+    }
+
+    /** Read-поля по lastReadAt участников: прочитал тот, у кого lastReadAt >= createdAt сообщения. */
+    @Transactional(readOnly = true)
+    public ReadStats readStats(UUID chatId, UUID currentUserId, Message message) {
+        List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
+        ChatParticipant mine = participants.stream()
+                .filter(p -> p.getUserId().equals(currentUserId)).findFirst().orElse(null);
+        boolean readByMe = message.getSenderId().equals(currentUserId)
+                || (mine != null && mine.getLastReadAt() != null && !mine.getLastReadAt().isBefore(message.getCreatedAt()));
+        List<ChatParticipant> others = participants.stream()
+                .filter(p -> !p.getUserId().equals(message.getSenderId())).toList();
+        long readCount = others.stream()
+                .filter(p -> p.getLastReadAt() != null && !p.getLastReadAt().isBefore(message.getCreatedAt()))
+                .count();
+        boolean isReadByAll = others.isEmpty() || readCount == others.size();
+        return new ReadStats(readByMe, readCount, isReadByAll);
+    }
+
+    /** Кто прочитал сообщение — виден отправителю. */
+    @Transactional(readOnly = true)
+    public ReadReceipts getReadReceipts(UUID currentUserId, UUID chatId, UUID messageId) {
+        Message message = requireMessageInChat(chatId, messageId);
+        requireParticipant(chatId, currentUserId);
+        if (!message.getSenderId().equals(currentUserId)) {
+            throw ApiException.forbidden("read receipts are visible only to the sender");
+        }
+        List<ReaderInfo> readBy = new java.util.ArrayList<>();
+        List<ReaderInfo> unreadBy = new java.util.ArrayList<>();
+        for (ChatParticipant p : chatRepository.findParticipants(chatId)) {
+            if (p.getUserId().equals(message.getSenderId())) continue;
+            ReaderInfo info = new ReaderInfo(p.getUserId(), p.getLastReadAt());
+            if (p.getLastReadAt() != null && !p.getLastReadAt().isBefore(message.getCreatedAt())) {
+                readBy.add(info);
+            } else {
+                unreadBy.add(info);
+            }
+        }
+        return new ReadReceipts(messageId, readBy, unreadBy);
+    }
+
+    /** По расписанию (~раз в минуту): удалить истекшие SECRET-сообщения и их шифрованные файлы. */
+    @Transactional
+    @Scheduled(fixedDelay = 60_000)
+    public int cleanupExpiredSecretMessages() {
+        Instant now = Instant.now();
+        List<Message> expired = messageRepository.findExpiredSecretMessages(now);
+        int deleted = 0;
+        for (Message message : expired) {
+            for (Attachment attachment : attachmentRepository.findByMessageId(message.getId())) {
+                deleteFileQuietly(attachment.getStorageKey());
+                if (attachment.getProcessedStorageKey() != null) {
+                    deleteFileQuietly(attachment.getProcessedStorageKey());
+                }
+                attachmentRepository.delete(attachment);
+            }
+            messageRepository.deleteNotificationsByMessageId(message.getId());
+            messageRepository.delete(message);
+            deleted++;
+        }
+        if (deleted > 0) {
+            log.info("cleaned up {} expired secret messages", deleted);
+        }
+        return deleted;
+    }
+
+    private void deleteFileQuietly(String storageKey) {
+        try {
+            fileStorage.delete(storageKey);
+        } catch (RuntimeException e) {
+            log.warn("failed to delete expired secret file {}: {}", storageKey, e.getMessage());
+        }
+    }
+
+    @Transactional
+    public Message editOwn(UUID currentUserId, UUID chatId, UUID messageId, String newBody) {
+        Message message = requireMessageInChat(chatId, messageId);
+        requireAuthor(message, currentUserId);
+        String trimmed = newBody == null ? null : newBody.trim();
+        if ((trimmed == null || trimmed.isEmpty())
+                && attachmentRepository.findByMessageId(messageId).isEmpty()) {
+            throw ApiException.validation("body must not be blank without attachments");
+        }
+        try {
+            message.edit(newBody, Instant.now());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        return messageRepository.save(message);
+    }
+
+    @Transactional
+    public Message deleteOwn(UUID currentUserId, UUID chatId, UUID messageId) {
+        Message message = requireMessageInChat(chatId, messageId);
+        requireAuthor(message, currentUserId);
+        message.softDelete(Instant.now());
+        return messageRepository.save(message);
+    }
+
+    /** lastReadAt = upTo (или now), идемпотентно — только вперёд. */
+    @Transactional
+    public void markRead(UUID currentUserId, UUID chatId, Instant upTo) {
+        ChatParticipant participant = requireParticipant(chatId, currentUserId);
+        Instant target = upTo == null ? Instant.now() : upTo;
+        Instant now = Instant.now();
+        if (target.isAfter(now)) target = now;
+        participant.markRead(target);
+        chatRepository.saveParticipant(participant);
+    }
+
+    private void requireWriteRight(Chat chat, ChatParticipant participant, boolean isComment) {
+        if (!chat.isChannel()) {
+            return;
+        }
+        if (!isComment) {
+            if (!participant.getRole().canWriteToChannel()) {
+                throw ApiException.forbidden("subscribers cannot post to a channel");
+            }
+        } else if (participant.getRole() == ru.spiritus.domain.ParticipantRole.SUBSCRIBER && !chat.isAllowComments()) {
+            throw ApiException.forbidden("comments are disabled in this channel");
+        }
+    }
+
+    private void validateParent(Chat chat, UUID parentMessageId) {
+        if (parentMessageId == null) return;
+        if (!chat.isChannel()) {
+            throw ApiException.validation("parentMessageId is allowed only for channel post comments");
+        }
+        Message parent = requireMessageInChat(chat.getId(), parentMessageId);
+        if (parent.getParentMessageId() != null) {
+            throw ApiException.validation("cannot comment on a comment");
+        }
+        if (parent.isDeleted()) {
+            throw ApiException.validation("cannot comment on a deleted post");
+        }
+    }
+
+    private void invalidateParticipants(UUID chatId) {
+        List<UUID> participantIds = chatRepository.findParticipants(chatId).stream()
+                .map(ChatParticipant::getUserId).toList();
+        chatCachePort.invalidateChatLists(participantIds);
+    }
+
+    private CursorPage toPage(List<Message> rows, int limit) {
+        boolean hasMore = rows.size() > limit;
+        List<Message> items = hasMore ? rows.subList(0, limit) : rows;
+        String nextCursor = null;
+        if (hasMore && !items.isEmpty()) {
+            Message last = items.get(items.size() - 1);
+            nextCursor = encodeCursor(last.getCreatedAt(), last.getId());
+        }
+        return new CursorPage(items, nextCursor);
+    }
+
+    record CursorPosition(Instant at, UUID id) {}
+
+    static CursorPosition decodeCursor(String cursor) {
+        if (cursor == null || cursor.isBlank()) {
+            return new CursorPosition(null, null);
+        }
+        try {
+            String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            String[] parts = decoded.split("\\|", 2);
+            return new CursorPosition(Instant.parse(parts[0]),
+                    parts.length > 1 && !parts[1].isBlank() ? UUID.fromString(parts[1]) : null);
+        } catch (RuntimeException e) {
+            throw ApiException.validation("invalid cursor");
+        }
+    }
+
+    static String encodeCursor(Instant at, UUID id) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString((at.toString() + "|" + id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Message requireMessageInChat(UUID chatId, UUID messageId) {
+        Message message = messageRepository.findById(messageId)
+                .orElseThrow(() -> ApiException.notFound("message"));
+        if (!message.getChatId().equals(chatId)) {
+            throw ApiException.notFound("message");
+        }
+        return message;
+    }
+
+    private void requireAuthor(Message message, UUID currentUserId) {
+        if (!message.getSenderId().equals(currentUserId)) {
+            throw ApiException.forbidden("can edit or delete only own messages");
+        }
+    }
+
+    private Chat requireChat(UUID chatId) {
+        return chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
+    }
+
+    private ChatParticipant requireParticipant(UUID chatId, UUID userId) {
+        requireChat(chatId);
+        return chatRepository.findParticipant(chatId, userId)
+                .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+    }
+}

@@ -1,0 +1,82 @@
+package ru.spiritus.infrastructure.persistence.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "messages")
+public class MessageJpaEntity {
+    @Id
+    @Column(nullable = false)
+    private UUID id;
+
+    @Column(name = "chat_id", nullable = false)
+    private UUID chatId;
+
+    @Column(name = "sender_id", nullable = false)
+    private UUID senderId;
+
+    @Column(columnDefinition = "TEXT")
+    private String body;
+
+    @Column(name = "parent_message_id")
+    private UUID parentMessageId;
+
+    @Column(name = "forwarded_from_message_id")
+    private UUID forwardedFromMessageId;
+
+    @Column(name = "forwarded_from_user_id")
+    private UUID forwardedFromUserId;
+
+    @Column(name = "forwarded_from_nickname", length = 64)
+    private String forwardedFromNickname;
+
+    @Column(columnDefinition = "TEXT")
+    private String nonce;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    protected MessageJpaEntity() {}
+
+    public MessageJpaEntity(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                            UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                            String nonce, Instant expiresAt,
+                            Instant createdAt, Instant editedAt, Instant deletedAt) {
+        this.id = id; this.chatId = chatId; this.senderId = senderId; this.body = body;
+        this.parentMessageId = parentMessageId;
+        this.forwardedFromMessageId = forwardedFromMessageId;
+        this.forwardedFromUserId = forwardedFromUserId;
+        this.forwardedFromNickname = forwardedFromNickname;
+        this.nonce = nonce;
+        this.expiresAt = expiresAt;
+        this.createdAt = createdAt; this.editedAt = editedAt; this.deletedAt = deletedAt;
+    }
+    public UUID getId() { return id; }
+    public UUID getChatId() { return chatId; }
+    public UUID getSenderId() { return senderId; }
+    public String getBody() { return body; }
+    public UUID getParentMessageId() { return parentMessageId; }
+    public UUID getForwardedFromMessageId() { return forwardedFromMessageId; }
+    public UUID getForwardedFromUserId() { return forwardedFromUserId; }
+    public String getForwardedFromNickname() { return forwardedFromNickname; }
+    public String getNonce() { return nonce; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getEditedAt() { return editedAt; }
+    public Instant getDeletedAt() { return deletedAt; }
+}

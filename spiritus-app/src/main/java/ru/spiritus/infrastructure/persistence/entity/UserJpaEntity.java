@@ -1,0 +1,69 @@
+package ru.spiritus.infrastructure.persistence.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import ru.spiritus.domain.SystemRole;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = "users")
+public class UserJpaEntity {
+    @Id
+    @Column(nullable = false)
+    private UUID id;
+
+    @Column(nullable = false, unique = true, length = 64)
+    private String username;
+
+    @Column(name = "display_name", nullable = false, length = 128)
+    private String displayName;
+
+    @Column(name = "password_hash", nullable = false, columnDefinition = "TEXT")
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private SystemRole role;
+
+    @Column(name = "avatar_storage_key", columnDefinition = "TEXT")
+    private String avatarStorageKey;
+
+    @Column(name = "status_text", length = 255)
+    private String statusText;
+
+    @Column(name = "last_seen_at")
+    private Instant lastSeenAt;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected UserJpaEntity() {}
+
+    public UserJpaEntity(UUID id, String username, String displayName, String passwordHash, SystemRole role,
+                         String avatarStorageKey, String statusText, Instant lastSeenAt,
+                         Instant createdAt, Instant updatedAt) {
+        this.id = id; this.username = username; this.displayName = displayName;
+        this.passwordHash = passwordHash; this.role = role; this.avatarStorageKey = avatarStorageKey;
+        this.statusText = statusText; this.lastSeenAt = lastSeenAt;
+        this.createdAt = createdAt; this.updatedAt = updatedAt;
+    }
+    public UUID getId() { return id; }
+    public String getUsername() { return username; }
+    public String getDisplayName() { return displayName; }
+    public String getPasswordHash() { return passwordHash; }
+    public SystemRole getRole() { return role; }
+    public String getAvatarStorageKey() { return avatarStorageKey; }
+    public String getStatusText() { return statusText; }
+    public Instant getLastSeenAt() { return lastSeenAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}

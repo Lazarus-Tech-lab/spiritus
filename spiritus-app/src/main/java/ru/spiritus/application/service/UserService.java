@@ -1,0 +1,287 @@
+package ru.spiritus.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.PresencePort;
+import ru.spiritus.application.port.out.SystemSettingRepository;
+import ru.spiritus.application.port.out.UserRepository;
+import ru.spiritus.domain.ChatFolder;
+import ru.spiritus.domain.ChatParticipant;
+import ru.spiritus.domain.SystemSetting;
+import ru.spiritus.domain.User;
+
+import java.io.InputStream;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** UserService: профиль (displayName, statusText, аватарка), поиск по @nickname, presence. */
+@Service
+public class UserService {
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
+    /** Профиль, обогащённый вычисляемым online (Redis presence EXISTS). */
+    public record ProfileView(User user, boolean online) {}
+    public record PublicAvatar(InputStream input, String contentType) {}
+    public record ChatFolderView(ChatFolder folder, long chatCount) {}
+
+    static final long MAX_AVATAR_BYTES = 10L * 1024 * 1024;
+    static final Map<String, String> AVATAR_TYPES = Map.of(
+            "image/jpeg", "jpg",
+            "image/png", "png",
+            "image/webp", "webp");
+
+    private final UserRepository userRepository;
+    private final PresencePort presencePort;
+    private final FileStorage fileStorage;
+    private final SystemSettingRepository settingsRepository;
+    private final ChatRepository chatRepository;
+
+    public UserService(UserRepository userRepository, PresencePort presencePort, FileStorage fileStorage,
+                       SystemSettingRepository settingsRepository, ChatRepository chatRepository) {
+        this.userRepository = userRepository;
+        this.presencePort = presencePort;
+        this.fileStorage = fileStorage;
+        this.settingsRepository = settingsRepository;
+        this.chatRepository = chatRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public User getProfile(UUID userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("user"));
+    }
+
+    @Transactional(readOnly = true)
+    public ProfileView getProfileView(UUID userId) {
+        User user = getProfile(userId);
+        return new ProfileView(user, presencePort.isOnline(userId));
+    }
+
+    /** displayName и statusText: trim; статус после чистки до 255; HTML и управляющие символы — 400; пустая строка очищает статус. */
+    @Transactional
+    public User updateProfile(UUID userId, String displayName, String statusText) {
+        User user = getProfile(userId);
+        boolean changed = false;
+        if (displayName != null) {
+            if (displayName.isBlank()) {
+                throw ApiException.validation("displayName must not be blank");
+            }
+            user.rename(displayName);
+            changed = true;
+        }
+        if (statusText != null) {
+            String cleaned = cleanStatus(statusText);
+            user.setStatusText(cleaned);
+            changed = true;
+        }
+        if (changed) {
+            user = userRepository.save(user);
+        }
+        touchPresence(userId);
+        return user;
+    }
+
+    /** Только JPEG/PNG/WebP и до 10 МБ (413). Ключ avatars/{uuid}.{ext}; старый файл удаляется после коммита best-effort. */
+    @Transactional
+    public User setAvatar(UUID userId, String contentType, long sizeBytes, InputStream input) {
+        int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
+                .map(SystemSetting::getMaxUploadSizeMb)
+                .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
+        if (sizeBytes > limitMb * 1024L * 1024L) {
+            throw ApiException.payloadTooLarge("avatar exceeds max upload size of " + limitMb + "MB");
+        }
+        String normalizedType = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT).trim();
+        String extension = AVATAR_TYPES.get(normalizedType);
+        if (extension == null) {
+            throw ApiException.validation("avatar must be JPEG, PNG or WebP");
+        }
+        User user = getProfile(userId);
+        String oldKey = user.getAvatarStorageKey();
+        String newKey = "avatars/" + UUID.randomUUID() + "." + extension;
+        fileStorage.put(newKey, input, sizeBytes);
+        user.setAvatarStorageKey(newKey);
+        User saved = userRepository.save(user);
+        if (oldKey != null && !oldKey.equals(newKey)) {
+            deleteFileAfterCommit(oldKey);
+        }
+        return saved;
+    }
+
+    @Transactional
+    public User deleteAvatar(UUID userId) {
+        User user = getProfile(userId);
+        String oldKey = user.getAvatarStorageKey();
+        if (oldKey == null) {
+            return user;
+        }
+        user.clearAvatar();
+        User saved = userRepository.save(user);
+        deleteFileAfterCommit(oldKey);
+        return saved;
+    }
+
+    /** Публичная отдача без авторизации: 404, если аватарки нет. storageKey наружу не отдаём. */
+    @Transactional(readOnly = true)
+    public PublicAvatar getPublicAvatar(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("avatar"));
+        String key = user.getAvatarStorageKey();
+        if (key == null || key.isBlank()) {
+            throw ApiException.notFound("avatar");
+        }
+        try {
+            return new PublicAvatar(fileStorage.get(key), contentTypeOf(key));
+        } catch (RuntimeException e) {
+            throw ApiException.notFound("avatar");
+        }
+    }
+
+    /** Поиск по @nickname: срезать ведущий '@', префикс без учёта регистра, min 1 символ, limit 20, без себя. */
+    @Transactional(readOnly = true)
+    public List<ProfileView> searchByNickname(UUID currentUserId, String rawQuery) {
+        String normalized = rawQuery == null ? "" : rawQuery.trim();
+        if (normalized.startsWith("@")) {
+            normalized = normalized.substring(1).trim();
+        }
+        if (normalized.isEmpty()) {
+            throw ApiException.validation("search query must be at least 1 character");
+        }
+        String prefix = normalized.toLowerCase(Locale.ROOT);
+        return userRepository.searchByPrefix(prefix, currentUserId, 20).stream()
+                .map(u -> new ProfileView(u, presencePort.isOnline(u.getId())))
+                .toList();
+    }
+
+
+    // --- Папки чатов (серверные, максимум 10 на пользователя) ---
+
+    @Transactional(readOnly = true)
+    public List<ChatFolderView> listChatFolders(UUID userId) {
+        return userRepository.findFoldersByUserId(userId).stream()
+                .map(folder -> new ChatFolderView(folder, userRepository.countChatsInFolder(userId, folder.getId())))
+                .toList();
+    }
+
+    @Transactional
+    public ChatFolder createChatFolder(UUID userId, String title, String color, Integer sortOrder) {
+        long count = userRepository.countFoldersByUserId(userId);
+        if (count >= 10) {
+            throw ApiException.validation("maximum of 10 chat folders per user");
+        }
+        validateFolderColor(color);
+        ChatFolder folder;
+        try {
+            folder = ChatFolder.create(userId, title, color, sortOrder == null ? (int) count : sortOrder);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        return userRepository.saveFolder(folder);
+    }
+
+    @Transactional
+    public ChatFolder updateChatFolder(UUID userId, UUID folderId, String title, String color, Integer sortOrder) {
+        ChatFolder folder = ownFolderOr404(userId, folderId);
+        validateFolderColor(color);
+        try {
+            folder.update(title, color, sortOrder);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        return userRepository.saveFolder(folder);
+    }
+
+    /** При удалении папки чаты не трогаем — только снимаем назначение. */
+    @Transactional
+    public void deleteChatFolder(UUID userId, UUID folderId) {
+        ChatFolder folder = ownFolderOr404(userId, folderId);
+        userRepository.clearFolderAssignments(folderId);
+        userRepository.deleteFolder(folder);
+    }
+
+    /** Поместить свой чат в свою папку или убрать из неё (folderId=null). */
+    @Transactional
+    public void assignChatToFolder(UUID userId, UUID chatId, UUID folderId) {
+        ChatParticipant participant = chatRepository.findParticipant(chatId, userId)
+                .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        if (folderId != null) {
+            ownFolderOr404(userId, folderId);
+        }
+        participant.setChatFolderId(folderId);
+        chatRepository.saveParticipant(participant);
+    }
+
+    private ChatFolder ownFolderOr404(UUID userId, UUID folderId) {
+        ChatFolder folder = userRepository.findFolderById(folderId)
+                .orElseThrow(() -> ApiException.notFound("chat folder"));
+        if (!folder.getUserId().equals(userId)) {
+            throw ApiException.notFound("chat folder");
+        }
+        return folder;
+    }
+
+    private void validateFolderColor(String color) {
+        if (color != null && color.length() > 16) {
+            throw ApiException.validation("color must be at most 16 characters");
+        }
+    }
+
+    /** Дешёвый online при активности REST: ключ presence:{userId} в Redis с TTL 90 с (продлевает SSE heartbeat). */
+    public void touchPresence(UUID userId) {
+        presencePort.touch(userId);
+    }
+
+    private void deleteFileAfterCommit(String storageKey) {
+        Runnable delete = () -> {
+            try {
+                fileStorage.delete(storageKey);
+            } catch (RuntimeException e) {
+                log.warn("failed to delete old avatar file {}: {}", storageKey, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { delete.run(); }
+            });
+        } else {
+            delete.run();
+        }
+    }
+
+    /** Чистый текст: trim, пустой -> null; >255 после trim, управляющие символы и HTML-разметка (< или >) — 400. */
+    static String cleanStatus(String raw) {
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > 255) {
+            throw ApiException.validation("statusText must be at most 255 characters");
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isISOControl(c)) {
+                throw ApiException.validation("statusText must not contain control characters");
+            }
+            if (c == '<' || c == '>') {
+                throw ApiException.validation("statusText must be plain text without HTML markup");
+            }
+        }
+        return trimmed;
+    }
+
+    static String contentTypeOf(String storageKey) {
+        String lower = storageKey.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".webp")) return "image/webp";
+        return "application/octet-stream";
+    }
+}

@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: spiritus-app
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spiritus}
+    username: ${DB_USERNAME:spiritus}
+    password: ${DB_PASSWORD:spiritus}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:spiritus}
+    password: ${RABBITMQ_PASSWORD:spiritus}
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 102MB
+server:
+  port: 8080
+spiritus:
+  security:
+    jwt-secret: ${JWT_SECRET:spiritus-dev-secret-key-for-local-development-0123456789}
+    access-token-ttl-seconds: 900
+    refresh-token-ttl-days: 7
+    cookie-secure: ${COOKIE_SECURE:false}
+  admin:
+    usernames: ${SPIRITUS_ADMIN_USERNAMES:}
+  storage:
+    local-dir: ${STORAGE_DIR:./data/spiritus-files}
+  presence:
+    ttl-seconds: 90
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+logging:
+  level:
+    ru.spiritus: INFO

@@ -1,0 +1,105 @@
+package ru.spiritus.domain;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Domain: Message. body может быть пустым (null), только если есть вложения — это проверяет сервис. Без Spring/JPA. */
+public class Message {
+    private UUID id;
+    private UUID chatId;
+    private UUID senderId;
+    private String body;
+    private UUID parentMessageId;
+    private UUID forwardedFromMessageId;
+    private UUID forwardedFromUserId;
+    private String forwardedFromNickname;
+    private String nonce;
+    private Instant expiresAt;
+    private Instant createdAt;
+    private Instant editedAt;
+    private Instant deletedAt;
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt) {
+        this.id = Objects.requireNonNull(id, "id");
+        this.chatId = Objects.requireNonNull(chatId, "chatId");
+        this.senderId = Objects.requireNonNull(senderId, "senderId");
+        this.body = normalizeBody(body);
+        this.parentMessageId = parentMessageId;
+        this.forwardedFromMessageId = forwardedFromMessageId;
+        this.forwardedFromUserId = forwardedFromUserId;
+        this.forwardedFromNickname = forwardedFromNickname;
+        this.nonce = nonce;
+        this.expiresAt = expiresAt;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.editedAt = editedAt;
+        this.deletedAt = deletedAt;
+    }
+
+    public static Message create(UUID chatId, UUID senderId, String body) {
+        return create(chatId, senderId, body, null);
+    }
+
+    public static Message create(UUID chatId, UUID senderId, String body, UUID parentMessageId) {
+        return new Message(UUID.randomUUID(), chatId, senderId, body, parentMessageId,
+                null, null, null, null, null, Instant.now(), null, null);
+    }
+
+    public static Message createForward(UUID chatId, UUID senderId, String body,
+                                        UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname) {
+        return new Message(UUID.randomUUID(), chatId, senderId, body, null,
+                forwardedFromMessageId, forwardedFromUserId, forwardedFromNickname,
+                null, null, Instant.now(), null, null);
+    }
+
+    /** Секретное сообщение: шифротекст + nonce, серверный срок жизни 24 часа. */
+    public static Message createSecret(UUID chatId, UUID senderId, String ciphertext, String nonce) {
+        Instant now = Instant.now();
+        return new Message(UUID.randomUUID(), chatId, senderId, ciphertext, null,
+                null, null, null, nonce, now.plusSeconds(24 * 3600), now, null, null);
+    }
+
+    public boolean isExpired(Instant now) {
+        return expiresAt != null && !expiresAt.isAfter(now);
+    }
+
+    public void edit(String newBody, Instant now) {
+        if (deletedAt != null) {
+            throw new IllegalArgumentException("message is deleted");
+        }
+        this.body = normalizeBody(newBody);
+        this.editedAt = Objects.requireNonNull(now, "now");
+    }
+
+    public void softDelete(Instant now) {
+        if (deletedAt == null) {
+            this.deletedAt = Objects.requireNonNull(now, "now");
+        }
+    }
+
+    public boolean isDeleted() { return deletedAt != null; }
+    public boolean isComment() { return parentMessageId != null; }
+
+    static String normalizeBody(String body) {
+        if (body == null) return null;
+        String trimmed = body.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    public UUID getId() { return id; }
+    public UUID getChatId() { return chatId; }
+    public UUID getSenderId() { return senderId; }
+    public String getBody() { return body; }
+    public UUID getParentMessageId() { return parentMessageId; }
+    public UUID getForwardedFromMessageId() { return forwardedFromMessageId; }
+    public UUID getForwardedFromUserId() { return forwardedFromUserId; }
+    public String getForwardedFromNickname() { return forwardedFromNickname; }
+    public String getNonce() { return nonce; }
+    public Instant getExpiresAt() { return expiresAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getEditedAt() { return editedAt; }
+    public Instant getDeletedAt() { return deletedAt; }
+}

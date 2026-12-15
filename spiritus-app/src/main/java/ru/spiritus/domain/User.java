@@ -1,0 +1,96 @@
+package ru.spiritus.domain;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Domain: User. Без Spring/JPA. */
+public class User {
+    private UUID id;
+    private String username;
+    private String displayName;
+    private String passwordHash;
+    private SystemRole role;
+    private String avatarStorageKey;
+    private String statusText;
+    private Instant lastSeenAt;
+    private Instant createdAt;
+    private Instant updatedAt;
+
+    public User(UUID id, String username, String displayName, String passwordHash, SystemRole role,
+                String avatarStorageKey, String statusText, Instant lastSeenAt,
+                Instant createdAt, Instant updatedAt) {
+        this.id = Objects.requireNonNull(id, "id");
+        this.username = requireNonBlank(username, "username");
+        this.displayName = requireNonBlank(displayName, "displayName");
+        this.passwordHash = requireNonBlank(passwordHash, "passwordHash");
+        this.role = Objects.requireNonNullElse(role, SystemRole.USER);
+        this.avatarStorageKey = avatarStorageKey;
+        this.statusText = cleanStatusText(statusText);
+        this.lastSeenAt = lastSeenAt;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+    }
+
+    public static User create(String username, String displayName, String passwordHash) {
+        Instant now = Instant.now();
+        return new User(UUID.randomUUID(), username, displayName, passwordHash, SystemRole.USER, null, null, null, now, now);
+    }
+
+    public void rename(String newDisplayName) {
+        this.displayName = requireNonBlank(newDisplayName, "displayName");
+        this.updatedAt = Instant.now();
+    }
+
+    /** Чистый текст до 255 символов; пустой после trim очищается в null. Маркaп/управляющие символы проверяет сервис (400). */
+    public void setStatusText(String newStatusText) {
+        this.statusText = cleanStatusText(newStatusText);
+        if (newStatusText != null) {
+            this.updatedAt = Instant.now();
+        }
+    }
+
+    public void setAvatarStorageKey(String avatarStorageKey) {
+        this.avatarStorageKey = avatarStorageKey;
+        this.updatedAt = Instant.now();
+    }
+
+    public void clearAvatar() {
+        this.avatarStorageKey = null;
+        this.updatedAt = Instant.now();
+    }
+
+    public void markSeen(Instant when) {
+        this.lastSeenAt = Objects.requireNonNull(when, "when");
+    }
+
+    static String cleanStatusText(String statusText) {
+        if (statusText == null) return null;
+        String trimmed = statusText.trim();
+        if (trimmed.length() > 255) {
+            throw new IllegalArgumentException("statusText must be at most 255 characters");
+        }
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    static String requireNonBlank(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " must not be blank");
+        }
+        return value.trim();
+    }
+
+    public UUID getId() { return id; }
+    public String getUsername() { return username; }
+    public String getDisplayName() { return displayName; }
+    public String getPasswordHash() { return passwordHash; }
+    public SystemRole getRole() { return role; }
+    public void setRole(SystemRole role) { this.role = Objects.requireNonNull(role, "role"); }
+    public boolean isAdmin() { return role == SystemRole.ADMIN; }
+    public String getAvatarStorageKey() { return avatarStorageKey; }
+    public String getStatusText() { return statusText; }
+    public Instant getLastSeenAt() { return lastSeenAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = Objects.requireNonNull(updatedAt); }
+}

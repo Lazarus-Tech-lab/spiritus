@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:spiritusdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+  flyway:
+    enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 102MB
+spiritus:
+  admin:
+    usernames: testadmin
+  storage:
+    local-dir: ./target/test-files

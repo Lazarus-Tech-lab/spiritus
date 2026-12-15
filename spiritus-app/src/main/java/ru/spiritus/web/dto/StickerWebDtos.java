@@ -1,0 +1,50 @@
+package ru.spiritus.web.dto;
+
+import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** DTO стикерпаков (dto_sticker_pack_response, dto_create_sticker_pack_request, dto_sticker_response). */
+public final class StickerWebDtos {
+    private StickerWebDtos() {}
+
+    public record CreateStickerPackRequest(
+            @jakarta.validation.constraints.NotBlank @Size(max = 64) String title,
+            @Size(max = 512) String description,
+            Boolean isPublic) {}
+
+    public record UpdateStickerPackRequest(
+            @Size(max = 64) String title,
+            @Size(max = 512) String description,
+            UUID previewStickerId,
+            Boolean isPublic) {}
+
+    public record StickerPackResponse(
+            UUID id,
+            UUID ownerId,
+            String title,
+            String description,
+            UUID previewStickerId,
+            boolean isPublic,
+            Instant createdAt,
+            Instant updatedAt,
+            long stickerCount,
+            boolean installedByMe) {}
+
+    public record StickerResponse(
+            UUID id,
+            UUID packId,
+            String contentType,
+            long sizeBytes,
+            Integer width,
+            Integer height,
+            String emoji,
+            Integer sortOrder,
+            Instant createdAt) {}
+
+    public record StickerPackDetailResponse(
+            StickerPackResponse pack,
+            List<StickerResponse> stickers) {}
+}

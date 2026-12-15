@@ -1,0 +1,43 @@
+package ru.spiritus.application.exception;
+
+import java.util.List;
+
+/** Ошибки API: коды и HTTP-статусы строго по компонентам err_* из схемы. */
+public class ApiException extends RuntimeException {
+    private final int httpStatus;
+    private final String code;
+    private final List<String> details;
+
+    private ApiException(int httpStatus, String code, String message, List<String> details) {
+        super(message);
+        this.httpStatus = httpStatus;
+        this.code = code;
+        this.details = details == null ? List.of() : List.copyOf(details);
+    }
+
+    public static ApiException validation(String message) {
+        return new ApiException(400, "err_validation", message, List.of(message));
+    }
+    public static ApiException validation(String message, List<String> details) {
+        return new ApiException(400, "err_validation", message, details);
+    }
+    public static ApiException unauthorized(String message) {
+        return new ApiException(401, "err_unauthorized", message, List.of());
+    }
+    public static ApiException forbidden(String message) {
+        return new ApiException(403, "err_forbidden", message, List.of());
+    }
+    public static ApiException notFound(String what) {
+        return new ApiException(404, "err_not_found", what + " not found", List.of());
+    }
+    public static ApiException conflict(String message) {
+        return new ApiException(409, "err_conflict", message, List.of());
+    }
+    public static ApiException payloadTooLarge(String message) {
+        return new ApiException(413, "err_payload_too_large", message, List.of());
+    }
+
+    public int getHttpStatus() { return httpStatus; }
+    public String getCode() { return code; }
+    public List<String> getDetails() { return details; }
+}

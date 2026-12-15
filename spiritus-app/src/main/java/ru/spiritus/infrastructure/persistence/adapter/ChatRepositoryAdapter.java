@@ -1,0 +1,104 @@
+package ru.spiritus.infrastructure.persistence.adapter;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.domain.Chat;
+import ru.spiritus.domain.ChatParticipant;
+import ru.spiritus.domain.ChatType;
+import ru.spiritus.infrastructure.persistence.JpaChatParticipantRepository;
+import ru.spiritus.infrastructure.persistence.JpaChatRepository;
+import ru.spiritus.infrastructure.persistence.entity.ChatJpaEntity;
+import ru.spiritus.infrastructure.persistence.entity.ChatParticipantJpaEntity;
+
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Repository
+public class ChatRepositoryAdapter implements ChatRepository {
+    private final JpaChatRepository chats;
+    private final JpaChatParticipantRepository participants;
+
+    public ChatRepositoryAdapter(JpaChatRepository chats, JpaChatParticipantRepository participants) {
+        this.chats = chats;
+        this.participants = participants;
+    }
+
+    @Override public Chat saveChat(Chat chat) {
+        return toDomain(chats.save(toEntity(chat)));
+    }
+    @Override public Optional<Chat> findChatById(UUID chatId) {
+        return chats.findById(chatId).map(ChatRepositoryAdapter::toDomain);
+    }
+    @Override public List<Chat> findChatsByUserId(UUID userId, Instant cursorUpdatedAt, UUID cursorId, int limit) {
+        var pageable = PageRequest.of(0, Math.max(1, limit));
+        var rows = cursorUpdatedAt == null
+                ? chats.findChatsByUserId(userId, pageable)
+                : chats.findChatsByUserIdAfterCursor(userId, cursorUpdatedAt, cursorId, pageable);
+        return rows.stream().map(ChatRepositoryAdapter::toDomain).toList();
+    }
+    @Override public Optional<UUID> findDirectChatIdByPair(UUID userA, UUID userB) {
+        Set<UUID> aChats = participants.findByUserId(userA).stream()
+                .map(ChatParticipantJpaEntity::getChatId).collect(Collectors.toSet());
+        Set<UUID> bChats = participants.findByUserId(userB).stream()
+                .map(ChatParticipantJpaEntity::getChatId).collect(Collectors.toSet());
+        aChats.retainAll(bChats);
+        if (aChats.isEmpty()) return Optional.empty();
+        return chats.findAllById(aChats).stream()
+                .filter(c -> c.getType() == ChatType.DIRECT)
+                .min(Comparator.comparing(ChatJpaEntity::getCreatedAt))
+                .map(ChatJpaEntity::getId);
+    }
+    @Override public Optional<UUID> findSelfChatIdByUserId(UUID userId) {
+        return participants.findByUserId(userId).stream()
+                .map(ChatParticipantJpaEntity::getChatId)
+                .distinct()
+                .flatMap(chatId -> chats.findById(chatId).filter(c -> c.getType() == ChatType.SELF).stream())
+                .min(Comparator.comparing(ChatJpaEntity::getCreatedAt))
+                .map(ChatJpaEntity::getId);
+    }
+    @Override public Optional<UUID> findSecretChatIdByPair(UUID userA, UUID userB) {
+        Set<UUID> aChats = participants.findByUserId(userA).stream()
+                .map(ChatParticipantJpaEntity::getChatId).collect(Collectors.toSet());
+        Set<UUID> bChats = participants.findByUserId(userB).stream()
+                .map(ChatParticipantJpaEntity::getChatId).collect(Collectors.toSet());
+        aChats.retainAll(bChats);
+        if (aChats.isEmpty()) return Optional.empty();
+        return chats.findAllById(aChats).stream()
+                .filter(c -> c.getType() == ChatType.SECRET)
+                .min(Comparator.comparing(ChatJpaEntity::getCreatedAt))
+                .map(ChatJpaEntity::getId);
+    }
+    @Override public List<ChatParticipant> findParticipants(UUID chatId) {
+        return participants.findByChatId(chatId).stream().map(ChatRepositoryAdapter::toParticipantDomain).toList();
+    }
+    @Override public Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId) {
+        return participants.findByChatIdAndUserId(chatId, userId).map(ChatRepositoryAdapter::toParticipantDomain);
+    }
+    @Override public ChatParticipant saveParticipant(ChatParticipant participant) {
+        return toParticipantDomain(participants.save(toParticipantEntity(participant)));
+    }
+    @Override @Transactional
+    public void deleteParticipant(UUID chatId, UUID userId) {
+        participants.deleteByChatIdAndUserId(chatId, userId);
+    }
+
+    static ChatJpaEntity toEntity(Chat c) {
+        return new ChatJpaEntity(c.getId(), c.getType(), c.getTitle(), c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
+    }
+    static Chat toDomain(ChatJpaEntity e) {
+        return new Chat(e.getId(), e.getType(), e.getTitle(), e.isAllowComments(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
+    }
+    static ChatParticipantJpaEntity toParticipantEntity(ChatParticipant p) {
+        return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt());
+    }
+    static ChatParticipant toParticipantDomain(ChatParticipantJpaEntity e) {
+        return new ChatParticipant(e.getId(), e.getChatId(), e.getUserId(), e.getRole(), e.getChatFolderId(), e.getJoinedAt(), e.getLastReadAt());
+    }
+}

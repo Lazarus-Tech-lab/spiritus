@@ -1,0 +1,44 @@
+package ru.spiritus.infrastructure.messaging;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.domain.Message;
+
+/** После коммита TX публикует message.created в RabbitMQ; сбой брокера логируется и не откатывает уже закоммиченное сообщение. */
+@Component
+public class RabbitMessageEventPublisher implements MessageEventPublisher {
+    private static final Logger log = LoggerFactory.getLogger(RabbitMessageEventPublisher.class);
+    private final RabbitTemplate rabbitTemplate;
+
+    public RabbitMessageEventPublisher(RabbitTemplate rabbitTemplate) {
+        this.rabbitTemplate = rabbitTemplate;
+    }
+
+    @Override
+    public void publishMessageCreated(Message message) {
+        MessageCreatedEvent event = MessageCreatedEvent.from(message);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    doPublish(event);
+                }
+            });
+        } else {
+            doPublish(event);
+        }
+    }
+
+    private void doPublish(MessageCreatedEvent event) {
+        try {
+            rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.ROUTING_KEY, event);
+        } catch (RuntimeException e) {
+            log.error("failed to publish message.created for message {}: {}", event.id(), e.getMessage(), e);
+        }
+    }
+}

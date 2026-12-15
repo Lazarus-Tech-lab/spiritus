@@ -1,0 +1,184 @@
+package ru.spiritus.application.service;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.AttachmentRepository;
+import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.MediaEventPublisher;
+import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.port.out.SystemSettingRepository;
+import ru.spiritus.domain.Attachment;
+import ru.spiritus.domain.AttachmentKind;
+import ru.spiritus.domain.SystemSetting;
+
+import java.io.InputStream;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/** AttachmentService: загрузка контента по видам (kind/durationSec), лимит — текущий админ-лимит; claimForMessage; getContent. */
+@Service
+public class AttachmentService {
+    public record AttachmentContent(InputStream input, String fileName, String contentType, long sizeBytes) {}
+
+    private final AttachmentRepository attachmentRepository;
+    private final FileStorage fileStorage;
+    private final ChatRepository chatRepository;
+    private final MessageRepository messageRepository;
+    private final SystemSettingRepository settingsRepository;
+    private final MediaEventPublisher mediaEventPublisher;
+
+    public AttachmentService(AttachmentRepository attachmentRepository, FileStorage fileStorage,
+                             ChatRepository chatRepository, MessageRepository messageRepository,
+                             SystemSettingRepository settingsRepository, MediaEventPublisher mediaEventPublisher) {
+        this.attachmentRepository = attachmentRepository;
+        this.fileStorage = fileStorage;
+        this.chatRepository = chatRepository;
+        this.messageRepository = messageRepository;
+        this.settingsRepository = settingsRepository;
+        this.mediaEventPublisher = mediaEventPublisher;
+    }
+
+    /**
+     * kind определяется по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE.
+     * Для голосовых/видеосообщений durationSec обязателен и не более 180 с (400). Размер — по админ-лимиту (413).
+     */
+    @Transactional
+    public Attachment upload(UUID uploaderId, String fileName, String contentType, long sizeBytes,
+                             String kindParam, Integer durationSec, InputStream input) {
+        int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
+                .map(SystemSetting::getMaxUploadSizeMb)
+                .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
+        if (sizeBytes > limitMb * 1024L * 1024L) {
+            throw ApiException.payloadTooLarge("file exceeds max upload size of " + limitMb + "MB");
+        }
+        String normalizedType = contentType == null || contentType.isBlank()
+                ? "application/octet-stream" : contentType.toLowerCase(Locale.ROOT);
+        AttachmentKind kind = resolveKind(kindParam, normalizedType);
+        if (kind == AttachmentKind.STICKER) {
+            throw ApiException.validation("stickers are sent via sticker packs, not attachment upload");
+        }
+        Integer duration = null;
+        if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
+            if (durationSec == null || durationSec < 1 || durationSec > 180) {
+                throw ApiException.validation("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            }
+            duration = durationSec;
+        }
+        String safeName = sanitizeFileName(fileName);
+        String storageKey = "attachments/" + UUID.randomUUID() + extensionOf(safeName);
+        fileStorage.put(storageKey, input, sizeBytes);
+        try {
+            Attachment saved = attachmentRepository.save(Attachment.createUnattached(
+                    uploaderId, kind, safeName, normalizedType, sizeBytes, duration, storageKey));
+            mediaEventPublisher.enqueueProcessing(saved);
+            return saved;
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+    }
+
+    /** Привязка вложений к сообщению: принадлежат отправителю и ещё не присоединены. */
+    @Transactional
+    public void claimForMessage(UUID senderId, UUID messageId, Collection<UUID> attachmentIds) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) return;
+        for (UUID attachmentId : attachmentIds) {
+            if (attachmentId == null) continue;
+            Attachment attachment = attachmentRepository.findById(attachmentId)
+                    .orElseThrow(() -> ApiException.notFound("attachment"));
+            if (!attachment.getUploaderId().equals(senderId)) {
+                throw ApiException.forbidden("attachment belongs to another user");
+            }
+            if (attachment.isAttached()) {
+                throw ApiException.validation("attachment is already attached to a message");
+            }
+            attachment.attachTo(messageId);
+            // Секретные шифрованные файлы медиа-воркер пропускает.
+            messageRepository.findById(messageId)
+                    .flatMap(m -> chatRepository.findChatById(m.getChatId()))
+                    .filter(c -> c.isSecret())
+                    .ifPresent(c -> attachment.setProcessingStatus(Attachment.STATUS_SKIPPED));
+            attachmentRepository.save(attachment);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public AttachmentContent getContent(UUID currentUserId, UUID attachmentId) {
+        Attachment attachment = attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> ApiException.notFound("attachment"));
+        if (attachment.getMessageId() != null) {
+            var message = messageRepository.findById(attachment.getMessageId())
+                    .orElseThrow(() -> ApiException.notFound("message"));
+            chatRepository.findParticipant(message.getChatId(), currentUserId)
+                    .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        } else if (!attachment.getUploaderId().equals(currentUserId)) {
+            throw ApiException.forbidden("attachment is not attached to any message");
+        }
+        if (attachment.hasProcessedVariant()) {
+            // После DONE медиа-воркера отдаётся оптимизированный вариант, оригинал — fallback.
+            return new AttachmentContent(fileStorage.get(attachment.getProcessedStorageKey()),
+                    attachment.getFileName(), attachment.getProcessedContentType(), attachment.getProcessedSizeBytes());
+        }
+        return new AttachmentContent(fileStorage.get(attachment.getStorageKey()),
+                attachment.getFileName(), attachment.getContentType(), attachment.getSizeBytes());
+    }
+
+    @Transactional
+    public void deleteUnattached(UUID currentUserId, UUID attachmentId) {
+        Attachment attachment = attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> ApiException.notFound("attachment"));
+        if (!attachment.getUploaderId().equals(currentUserId)) {
+            throw ApiException.forbidden("attachment belongs to another user");
+        }
+        if (attachment.isAttached()) {
+            throw ApiException.validation("attached files cannot be deleted here");
+        }
+        fileStorage.delete(attachment.getStorageKey());
+        attachmentRepository.delete(attachment);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Attachment> forMessage(UUID messageId) {
+        return attachmentRepository.findByMessageId(messageId);
+    }
+
+    @Transactional(readOnly = true)
+    public Attachment getById(UUID attachmentId) {
+        return attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> ApiException.notFound("attachment"));
+    }
+
+    static AttachmentKind resolveKind(String kindParam, String normalizedContentType) {
+        if (kindParam != null && !kindParam.isBlank()) {
+            try {
+                return AttachmentKind.valueOf(kindParam.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.validation("unsupported attachment kind: " + kindParam);
+            }
+        }
+        if (normalizedContentType.startsWith("image/")) return AttachmentKind.IMAGE;
+        if (normalizedContentType.startsWith("audio/")) return AttachmentKind.AUDIO;
+        if (normalizedContentType.startsWith("video/")) return AttachmentKind.VIDEO;
+        return AttachmentKind.DOCUMENT;
+    }
+
+    static String sanitizeFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) return "file";
+        String name = fileName.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isBlank() || name.equals(".") || name.equals("..")) return "file";
+        return name.length() > 255 ? name.substring(name.length() - 255) : name;
+    }
+
+    static String extensionOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        if (dot < 0 || dot == fileName.length() - 1) return "";
+        String ext = fileName.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return ext.isEmpty() ? "" : "." + ext;
+    }
+}
