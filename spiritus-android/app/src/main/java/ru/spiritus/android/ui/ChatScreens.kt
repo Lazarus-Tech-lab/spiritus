@@ -131,6 +131,25 @@ fun ChatScreen(
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     /** Ответ на сообщение (#8): что цитируем в следующей отправке. */
     var replyTo by remember(chatId) { mutableStateOf<MessageResponse?>(null) }
+    /**
+     * Реакция (#9): тот же эмодзи — снять, другой — поставить. Сразу меняем ленту (оптимистично),
+     * потом подменяем ответом сервера; ошибка — откат и снэкбар.
+     */
+    fun react(msg: MessageResponse, emoji: String) {
+        val target = msg.reactionAfterPick(emoji)
+        val before = timeline.messages.firstOrNull { it.id == msg.id } ?: return
+        timeline.messages = timeline.messages.map { if (it.id == msg.id) it.withMyReaction(target) else it }
+        scope.launch {
+            try {
+                val fresh = if (target == null) vm.api.removeReaction(chatId, msg.id)
+                    else vm.api.setReaction(chatId, msg.id, target)
+                timeline.messages = timeline.messages.map { if (it.id == msg.id) fresh else it }
+            } catch (e: Exception) {
+                timeline.messages = timeline.messages.map { if (it.id == msg.id) before else it }
+                snackbar.showSnackbar(apiErrorText(context, e))
+            }
+        }
+    }
     /** Прокрутка к сообщению по тапу на цитату. */
     var jumpTo by remember(chatId) { mutableStateOf<String?>(null) }
     var receiptsFor by remember { mutableStateOf<MessageResponse?>(null) }
@@ -746,7 +765,8 @@ fun ChatScreen(
                                     onLongClick = { menuFor = message },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
-                                    onReplyClick = { jumpTo = it }
+                                    onReplyClick = { jumpTo = it },
+                                    onReact = { emoji -> react(message, emoji) }
                                 )
                                 }
                             }
@@ -1030,6 +1050,7 @@ fun ChatScreen(
             onForward = { menuFor = null; onForward(msg.id) },
             onReceipts = { menuFor = null; receiptsFor = msg },
             onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
+            onReact = { emoji -> menuFor = null; react(msg, emoji) },
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

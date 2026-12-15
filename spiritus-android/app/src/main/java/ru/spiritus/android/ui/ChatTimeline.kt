@@ -147,7 +147,7 @@ internal class ChatTimelineState(
     /** Реалтайм-событие чата (#4): правка/удаление — подтянуть сообщение, прочтение — обновить галочки, печать — индикатор. */
     internal suspend fun onChatEvent(event: ChatEventPayload, selfId: String?) {
         when (event.type) {
-            ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED -> {
+            ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED, ChatEventPayload.MESSAGE_REACTIONS -> {
                 val id = event.messageId ?: return
                 if (messages.none { it.id == id }) return
                 val updated = runCatching { vm.api.message(chatId, id) }.getOrNull() ?: return

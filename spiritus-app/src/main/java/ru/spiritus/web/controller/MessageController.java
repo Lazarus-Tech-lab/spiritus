@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,9 +37,13 @@ public class MessageController {
     private final MessageService messageService;
     private final ApiMapper mapper;
 
-    public MessageController(MessageService messageService, ApiMapper mapper) {
+    private final ru.spiritus.application.service.ReactionService reactionService;
+
+    public MessageController(MessageService messageService, ApiMapper mapper,
+                             ru.spiritus.application.service.ReactionService reactionService) {
         this.messageService = messageService;
         this.mapper = mapper;
+        this.reactionService = reactionService;
     }
 
     @PostMapping
@@ -130,6 +135,23 @@ public class MessageController {
                                                  @PathVariable UUID chatId,
                                                  @PathVariable UUID messageId) {
         return mapper.toMessageResponse(messageService.deleteOwn(principal.userId(), chatId, messageId));
+    }
+
+    @PutMapping("/{messageId}/reaction")
+    @Operation(summary = "Поставить реакцию (один эмодзи; заменяет прежнюю реакцию пользователя)")
+    public MessageWebDtos.MessageResponse react(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                @PathVariable UUID chatId,
+                                                @PathVariable UUID messageId,
+                                                @Valid @RequestBody MessageWebDtos.ReactionRequest request) {
+        return mapper.toMessageResponse(reactionService.react(principal.userId(), chatId, messageId, request.emoji()));
+    }
+
+    @DeleteMapping("/{messageId}/reaction")
+    @Operation(summary = "Снять свою реакцию")
+    public MessageWebDtos.MessageResponse unreact(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                  @PathVariable UUID chatId,
+                                                  @PathVariable UUID messageId) {
+        return mapper.toMessageResponse(reactionService.unreact(principal.userId(), chatId, messageId));
     }
 
     private MessageWebDtos.MessagePageResponse toPage(MessageService.CursorPage page) {

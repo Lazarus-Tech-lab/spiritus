@@ -503,6 +503,20 @@ class ApiClient(
             "/api/chats/$chatId/messages/$messageId"
         )
 
+    /** Поставить реакцию (#9); заменяет прежнюю мою реакцию. Возвращает сообщение со свежими реакциями. */
+    suspend fun setReaction(chatId: String, messageId: String, emoji: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId/reaction").put(jsonBody(ReactionRequest(emoji))).build(),
+            "/api/chats/$chatId/messages/$messageId/reaction"
+        )
+
+    /** Снять мою реакцию (#9). */
+    suspend fun removeReaction(chatId: String, messageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId/reaction").delete().build(),
+            "/api/chats/$chatId/messages/$messageId/reaction"
+        )
+
     /** Одно сообщение — подтянуть после SSE-события message.updated/deleted (#4). */
     suspend fun message(chatId: String, messageId: String): MessageResponse =
         requestJson(
