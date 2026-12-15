@@ -235,7 +235,8 @@ class SseDaemonService : Service() {
             "CHANNEL" -> settings.notifChannel.first()
             else -> settings.notifDm.first()
         }
-        if (!typeEnabled) return
+        // #25: упомянут @ник — уведомляем даже при выключенном типе (предвестник mute B7: в заглушённом чате тоже).
+        if (!typeEnabled && !payload.mentioned) return
         val showTextPref = settings.notifShowText.first()
         val chatTitle = chat?.displayTitle(selfId)?.ifBlank { null }
             ?: senderName

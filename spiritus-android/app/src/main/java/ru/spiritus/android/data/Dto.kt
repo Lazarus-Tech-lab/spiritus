@@ -205,6 +205,8 @@ data class ChatResponse(
     val participants: List<ParticipantResponse> = emptyList(),
     val lastMessage: MessageResponse? = null,
     val unreadCount: Long = 0,
+    /** Непрочитанные упоминания меня в чате (#25): отдельный бейдж «@N» в списке. */
+    val mentionUnreadCount: Long = 0,
     val role: String? = null,
     val chatFolderId: String? = null
 ) {
@@ -332,7 +334,9 @@ data class NotificationPayload(
     val messageId: String? = null,
     val type: String? = null,
     @SerialName("isRead") val read: Boolean = false,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    /** #25: меня упомянули в этом сообщении — системное уведомление даже мимо настроек типа (предвестник mute B7). */
+    val mentioned: Boolean = false
 )
 
 

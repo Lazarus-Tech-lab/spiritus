@@ -33,6 +33,7 @@ class ChatServiceTest {
     @Mock MessageRepository messageRepository;
     @Mock ChatCachePort chatCachePort;
     @Mock MessageEventPublisher eventPublisher;
+    @Mock ru.spiritus.application.port.out.MessageMentionRepository mentionRepository;
 
     ChatService service;
     UUID alice = UUID.randomUUID();
@@ -40,7 +41,7 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher);
+        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher, mentionRepository);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }
@@ -61,8 +62,11 @@ class ChatServiceTest {
                 new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null),
                 new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null)));
 
+        when(mentionRepository.countUnreadMentions(eq(chatId), eq(alice), any())).thenReturn(3L);
+
         var view = service.createDirectChat(alice, bob);
         assertEquals(chatId, view.chat().getId());
+        assertEquals(3, view.mentionUnreadCount());
         verify(chatRepository, never()).saveChat(any());
         // #48: идемпотентное повторное открытие существующего чата события не шлёт.
         verify(eventPublisher, never()).publishChatEvent(any());

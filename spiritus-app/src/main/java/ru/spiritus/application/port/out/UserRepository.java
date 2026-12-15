@@ -12,6 +12,8 @@ public interface UserRepository {
     User save(User user);
     Optional<User> findById(UUID id);
     Optional<User> findByUsername(String username);
+    /** Поиск без учёта регистра (#25: разбор @ник обращается к сохранённому логину как есть). */
+    Optional<User> findByUsernameIgnoreCase(String username);
     boolean existsByUsername(String username);
     /** normalizedLowerPrefix уже приведён сервисом к нижнему регистру и очищен от '@'. */
     List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit);

@@ -7,6 +7,7 @@ import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.application.port.out.MessageMentionRepository;
 import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Chat;
@@ -31,7 +32,7 @@ import java.util.UUID;
 @Service
 public class ChatService {
     public record ChatView(Chat chat, List<ChatParticipant> participants, Message lastMessage, long unreadCount,
-                           ParticipantRole myRole, UUID myFolderId) {}
+                           ParticipantRole myRole, UUID myFolderId, long mentionUnreadCount) {}
     public record ChatPage(List<ChatView> items, String nextCursor) {}
 
     private final ChatRepository chatRepository;
@@ -39,15 +40,17 @@ public class ChatService {
     private final MessageRepository messageRepository;
     private final ChatCachePort chatCachePort;
     private final MessageEventPublisher eventPublisher;
+    private final MessageMentionRepository mentionRepository;
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
                        MessageRepository messageRepository, ChatCachePort chatCachePort,
-                       MessageEventPublisher eventPublisher) {
+                       MessageEventPublisher eventPublisher, MessageMentionRepository mentionRepository) {
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
         this.chatCachePort = chatCachePort;
         this.eventPublisher = eventPublisher;
+        this.mentionRepository = mentionRepository;
     }
 
     /** #48: лёгкое chat.updated после коммита — участникам перечитать список/чат; в БД не пишется. */
@@ -333,7 +336,8 @@ public class ChatService {
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
         Message last = messageRepository.findLastByChatId(chatId).orElse(null);
         long unread = messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
-        return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId());
+        long mentions = mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt());
+        return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions);
     }
 
     private ChatView toViewForUser(Chat chat, UUID userId) {
@@ -344,8 +348,9 @@ public class ChatService {
                 .findFirst().orElse(null);
         Instant lastReadAt = mine == null ? null : mine.getLastReadAt();
         long unread = messageRepository.countUnread(chat.getId(), userId, lastReadAt);
+        long mentions = mentionRepository.countUnreadMentions(chat.getId(), userId, lastReadAt);
         return new ChatView(chat, participants, last, unread,
-                mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId());
+                mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions);
     }
 
     private long countOwners(UUID chatId) {

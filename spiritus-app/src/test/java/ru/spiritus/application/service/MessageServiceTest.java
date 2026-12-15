@@ -40,6 +40,7 @@ class MessageServiceTest {
     @Mock StickerPackService stickerPackService;
     @Mock FileStorage fileStorage;
     @Mock ChatCachePort chatCachePort;
+    @Mock ru.spiritus.application.port.out.MessageMentionRepository mentionRepository;
 
     MessageService service;
     UUID alice = UUID.randomUUID();
@@ -48,7 +49,7 @@ class MessageServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, chatCachePort, userRepository, stickerPackService, fileStorage);
+        service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, chatCachePort, userRepository, stickerPackService, fileStorage, mentionRepository);
     }
 
     private ChatParticipant participant(UUID userId) {
@@ -90,6 +91,63 @@ class MessageServiceTest {
         assertEquals(sent.getId(), e.messageId());
         assertEquals(sent.getCreatedAt(), e.at());
         verify(chatCachePort).invalidateChatLists(List.of(alice, bob));
+    }
+
+    // --- #25: упоминания ---
+
+    private ru.spiritus.domain.User userById(UUID id, String username) {
+        return new ru.spiritus.domain.User(id, username, username, "hash", ru.spiritus.domain.SystemRole.USER,
+                null, null, null, Instant.now(), Instant.now());
+    }
+
+    @Test
+    void sendResolvesMentionsToParticipantsExceptSender() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
+        when(userRepository.findByUsernameIgnoreCase("bob")).thenReturn(Optional.of(userById(bob, "bob")));
+        when(userRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(userById(alice, "alice")));
+        when(userRepository.findByUsernameIgnoreCase("stranger")).thenReturn(Optional.of(userById(UUID.randomUUID(), "stranger")));
+
+        Message sent = service.sendMessage(alice, chatId, "привет @Bob, ты и @alice, и @stranger, и @bob ещё раз",
+                List.of(), null, null, null);
+
+        var captor = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(mentionRepository).replaceForMessage(eq(sent.getId()), captor.capture(), any());
+        assertEquals(java.util.Set.of(bob), new java.util.HashSet<>(captor.getValue()));
+    }
+
+    @Test
+    void secretSendDoesNotParseMentions() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+
+        service.sendMessage(alice, chatId, "@bob ciphertext", List.of(), null, null, "nonce1");
+
+        verify(mentionRepository, never()).replaceForMessage(any(), any(), any());
+    }
+
+    @Test
+    void editResyncsMentions() {
+        Message message = new Message(UUID.randomUUID(), chatId, alice, "было без упоминаний", null, null, null, null, null, null, Instant.now(), null, null);
+        when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.DIRECT)));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
+        when(userRepository.findByUsernameIgnoreCase("bob")).thenReturn(Optional.of(userById(bob, "bob")));
+
+        service.editOwn(alice, chatId, message.getId(), "теперь @bob");
+
+        var captor = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(mentionRepository).replaceForMessage(eq(message.getId()), captor.capture(), any());
+        assertEquals(java.util.Set.of(bob), new java.util.HashSet<>(captor.getValue()));
     }
 
     @Test

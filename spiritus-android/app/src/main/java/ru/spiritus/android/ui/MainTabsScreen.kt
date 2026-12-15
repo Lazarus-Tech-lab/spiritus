@@ -683,7 +683,12 @@ private fun ChatListItem(
                         )
                         Spacer(Modifier.size(4.dp))
                     }
-                    if (unread > 0) {
+                    // #25/#27: отдельный бейдж упоминаний «@N» важнее общего счётчика непрочитанных.
+                    if (chat.mentionUnreadCount > 0) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                            Text("@" + chat.mentionUnreadCount.toString())
+                        }
+                    } else if (unread > 0) {
                         Badge { Text(unread.toString()) }
                     }
                 }

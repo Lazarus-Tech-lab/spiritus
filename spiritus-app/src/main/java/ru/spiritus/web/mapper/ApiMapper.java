@@ -202,6 +202,7 @@ public class ApiMapper {
                         ? withoutBody(toLastMessageResponse(view.lastMessage()))
                         : toLastMessageResponse(view.lastMessage()),
                 view.unreadCount(),
+                view.mentionUnreadCount(),
                 view.myRole() == null ? null : view.myRole().name(),
                 view.myFolderId());
     }
