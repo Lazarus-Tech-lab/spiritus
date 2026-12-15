@@ -7,6 +7,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatEvent;
+import org.mockito.ArgumentCaptor;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.AttachmentRepository;
@@ -114,5 +116,92 @@ class MessageServiceTest {
         service.markRead(bob, chatId, upTo);
 
         verify(messageRepository).markNotificationsRead(bob, chatId, upTo);
+    }
+
+    // --- #4: события чата для реалтайма ---
+
+    private Chat chat(ru.spiritus.domain.ChatType type) {
+        // У группы и канала название обязательно (инвариант Chat).
+        String title = type == ru.spiritus.domain.ChatType.GROUP || type == ru.spiritus.domain.ChatType.CHANNEL ? "Test" : null;
+        return new Chat(chatId, type, title, false, alice, Instant.now(), Instant.now());
+    }
+
+    private ChatEvent publishedEvent() {
+        ArgumentCaptor<ChatEvent> captor = ArgumentCaptor.forClass(ChatEvent.class);
+        verify(publisher).publishChatEvent(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void editPublishesMessageUpdated() {
+        Message message = new Message(UUID.randomUUID(), chatId, alice, "hi", null, null, null, null, null, null, Instant.now(), null, null);
+        when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.DIRECT)));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.editOwn(alice, chatId, message.getId(), "changed");
+
+        ChatEvent e = publishedEvent();
+        assertEquals(ChatEvent.MESSAGE_UPDATED, e.type());
+        assertEquals(chatId, e.chatId());
+        assertEquals(alice, e.actorId());
+        assertEquals(message.getId(), e.messageId());
+    }
+
+    @Test
+    void deletePublishesMessageDeleted() {
+        Message message = new Message(UUID.randomUUID(), chatId, alice, "hi", null, null, null, null, null, null, Instant.now(), null, null);
+        when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.deleteOwn(alice, chatId, message.getId());
+
+        ChatEvent e = publishedEvent();
+        assertEquals(ChatEvent.MESSAGE_DELETED, e.type());
+        assertEquals(message.getId(), e.messageId());
+    }
+
+    @Test
+    void markReadPublishesChatReadWithBoundary() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.DIRECT)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(participant(bob)));
+        Instant upTo = Instant.now().minusSeconds(5);
+
+        service.markRead(bob, chatId, upTo);
+
+        ChatEvent e = publishedEvent();
+        assertEquals(ChatEvent.CHAT_READ, e.type());
+        assertEquals(bob, e.actorId());
+        assertEquals(upTo, e.at());
+    }
+
+    @Test
+    void typingPublishesForMember() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.GROUP)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(participant(bob)));
+
+        service.typing(bob, chatId);
+
+        assertEquals(ChatEvent.CHAT_TYPING, publishedEvent().type());
+    }
+
+    @Test
+    void typingIsIgnoredForChannelSubscriber() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.CHANNEL)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.SUBSCRIBER, null, Instant.now(), null)));
+
+        service.typing(bob, chatId);
+
+        verify(publisher, never()).publishChatEvent(any());
+    }
+
+    @Test
+    void getMessageRequiresParticipant() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.DIRECT)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.getMessage(bob, chatId, UUID.randomUUID()));
+        assertEquals("err_forbidden", ex.getCode());
     }
 }

@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -524,7 +525,32 @@ fun ChatScreen(
         "CHANNEL" -> stringResource(R.string.chat_channel_subscribers)
         else -> ""
     }
+    // «Печатает…» вместо статуса (#4): в личке — просто «печатает…», в группе — с именем.
+    val typingIds = timeline.typingUserIds
+    val typingText = when {
+        typingIds.isEmpty() -> null
+        chatInfo?.type == "DIRECT" || chatInfo?.type == "SECRET" -> stringResource(R.string.chat_typing)
+        typingIds.size == 1 -> stringResource(
+            R.string.chat_typing_named,
+            chatInfo?.participants?.firstOrNull { it.userId == typingIds[0] }?.displayName ?: ""
+        )
+        else -> pluralStringResource(R.plurals.chat_typing_many, typingIds.size, typingIds.size)
+    }
     val canPost = chatInfo?.canPost ?: true
+    // Своё «печатает…»: не чаще раза в 4 с, пока меняется текст; в «Избранном» и без права писать — нет.
+    LaunchedEffect(chatId, canPost, chatInfo?.type) {
+        if (!canPost || chatInfo == null || chatInfo.type == "SELF") return@LaunchedEffect
+        var lastSent = 0L
+        var initial = true
+        androidx.compose.runtime.snapshotFlow { textState.text.toString() }.collect { text ->
+            if (initial) { initial = false; return@collect }
+            val now = System.currentTimeMillis()
+            if (text.isNotBlank() && now - lastSent >= 4_000) {
+                lastSent = now
+                vm.api.sendTyping(chatId)
+            }
+        }
+    }
     // Шапка как в Telegram (ROADMAP 2.6): тап → профиль собеседника / инфо группы или канала.
     val openHeader: (() -> Unit)? = when (chatInfo?.type) {
         "DIRECT", "SECRET" -> other?.let { o -> { onOpenUser(o.userId) } }
@@ -564,11 +590,12 @@ fun ChatScreen(
                             }
                             Column {
                                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (subtitle.isNotBlank()) {
+                                if (typingText != null || subtitle.isNotBlank()) {
                                     Text(
-                                        subtitle,
+                                        typingText ?: subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (chatInfo.type == "DIRECT" && other?.online == true)
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = if (typingText != null || (chatInfo.type == "DIRECT" && other?.online == true))
                                             MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )

@@ -261,6 +261,27 @@ data class AdminSettingsResponse(
 data class UpdateAdminSettingsRequest(val maxUploadSizeMb: Int)
 
 /** Payload of the SSE `notification.created` event (spiritus-notification). */
+/**
+ * Лёгкое событие чата из SSE (#4): message.updated, message.deleted, chat.read, chat.typing.
+ * Тела сообщения нет — изменённое сообщение клиент подтягивает по REST.
+ */
+@Serializable
+data class ChatEventPayload(
+    val type: String,
+    val chatId: String,
+    val actorId: String,
+    val messageId: String? = null,
+    val at: String? = null
+) {
+    companion object {
+        const val MESSAGE_UPDATED = "message.updated"
+        const val MESSAGE_DELETED = "message.deleted"
+        const val CHAT_READ = "chat.read"
+        const val CHAT_TYPING = "chat.typing"
+        val ALL = setOf(MESSAGE_UPDATED, MESSAGE_DELETED, CHAT_READ, CHAT_TYPING)
+    }
+}
+
 @Serializable
 data class NotificationPayload(
     val id: String? = null,

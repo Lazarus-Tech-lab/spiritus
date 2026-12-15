@@ -109,6 +109,7 @@ class SseDaemonService : Service() {
                         SseHub.events.tryEmit(event)
                         maybeNotify(event.payload)
                     }
+                    is SseHub.SseEvent.Chat -> SseHub.events.tryEmit(event)
                     is SseHub.SseEvent.Connected -> {
                         // New connection: suppress the unread snapshot replay.
                         streamStartedAtMs = System.currentTimeMillis()

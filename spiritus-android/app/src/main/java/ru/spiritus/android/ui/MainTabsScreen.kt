@@ -328,7 +328,9 @@ fun ChatListScreen(
 
     LaunchedEffect(Unit) { loadHead() }
     LaunchedEffect(Unit) {
-        SseHub.events.collect {
+        SseHub.events.collect { event ->
+            // «Печатает…» список не меняет — не дёргаем сервер на каждое нажатие клавиши (#4).
+            if (event is SseHub.SseEvent.Chat && event.payload.type == ru.spiritus.android.data.ChatEventPayload.CHAT_TYPING) return@collect
             delay(400)
             loadHead()
         }

@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.AttachmentRepository;
 import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.MessageEventPublisher;
@@ -287,7 +288,10 @@ public class MessageService {
         } catch (IllegalArgumentException e) {
             throw ApiException.validation(e.getMessage());
         }
-        return messageRepository.save(message);
+        Message saved = messageRepository.save(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
+        return saved;
     }
 
     @Transactional
@@ -295,7 +299,35 @@ public class MessageService {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
         message.softDelete(Instant.now());
-        return messageRepository.save(message);
+        Message saved = messageRepository.save(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_DELETED, chatId, currentUserId, messageId, Instant.now()));
+        return saved;
+    }
+
+    /** Одно сообщение чата для участника — клиент подтягивает его по событию message.updated/deleted (#4). */
+    @Transactional(readOnly = true)
+    public Message getMessage(UUID currentUserId, UUID chatId, UUID messageId) {
+        requireParticipant(chatId, currentUserId);
+        Message message = requireMessageInChat(chatId, messageId);
+        if (message.isExpired(Instant.now())) {
+            throw ApiException.notFound("message not found");
+        }
+        return message;
+    }
+
+    /**
+     * «Печатает…» (#4): ничего не хранит, только публикует chat.typing. В канале — только тем,
+     * кто может писать посты; подписчики там не печатают в общую ленту.
+     */
+    public void typing(UUID currentUserId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant participant = requireParticipant(chatId, currentUserId);
+        if (chat.isChannel() && !participant.getRole().canWriteToChannel()) {
+            return;
+        }
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_TYPING, chatId, currentUserId, null, Instant.now()));
     }
 
     /** lastReadAt = upTo (или now), идемпотентно — только вперёд. */
@@ -309,6 +341,9 @@ public class MessageService {
         chatRepository.saveParticipant(participant);
         // Прочтение закрывает уведомления чата: SSE-снапшот при переподключении их больше не отдаёт.
         messageRepository.markNotificationsRead(currentUserId, chatId, target);
+        // Собеседники обновляют галочки, мои другие устройства — счётчик непрочитанных (#4).
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_READ, chatId, currentUserId, null, participant.getLastReadAt()));
     }
 
     private void requireWriteRight(Chat chat, ChatParticipant participant, boolean isComment) {

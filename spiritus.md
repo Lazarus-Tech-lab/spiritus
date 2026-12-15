@@ -202,13 +202,15 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
 | MessageController | GET | /api/chats/{chatId}/messages/{messageId}/read-receipts | Кто прочитал сообщение (по lastReadAt участников; виден отправителю) |
-| MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение |
-| MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение |
-| MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts) |
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId} | Одно сообщение (клиент подтягивает его по SSE-событию message.updated/deleted) |
+| MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение (после коммита — SSE message.updated участникам) |
+| MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение (SSE message.deleted) |
+| MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts; SSE chat.read) |
+| MessageController | POST | /api/chats/{chatId}/typing | «Печатает…»: ничего не хранит, SSE chat.typing остальным участникам; 204 |
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
-| EventController (SSE) | GET | /api/events/stream | Подписка SSE: message.created / notification.created |
+| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; события чата message.updated, message.deleted, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at} (очередь chat-events, TTL 30 с) |
 | StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию) |
 | StickerPackController | POST | /api/sticker-packs | Создать стикерпак (title до 64, description до 512; сразу установлен себе) |
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |

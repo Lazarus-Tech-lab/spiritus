@@ -28,6 +28,8 @@ object SseHub {
 
     sealed interface SseEvent {
         data class Notification(val payload: NotificationPayload) : SseEvent
+        /** Правка, удаление, прочтение, «печатает…» (#4). */
+        data class Chat(val payload: ChatEventPayload) : SseEvent
         data object Connected : SseEvent
     }
 
@@ -112,6 +114,10 @@ class SseClient(
                                     runCatching {
                                         json.decodeFromString<NotificationPayload>(payloadText)
                                     }.onSuccess { emit(SseHub.SseEvent.Notification(it)) }
+                                } else if (name in ChatEventPayload.ALL && payloadText.isNotBlank()) {
+                                    runCatching {
+                                        json.decodeFromString<ChatEventPayload>(payloadText)
+                                    }.onSuccess { emit(SseHub.SseEvent.Chat(it)) }
                                 }
                             }
                             line.startsWith(":") -> Unit // heartbeat comment

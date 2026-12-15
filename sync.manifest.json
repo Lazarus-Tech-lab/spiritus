@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 6,
+      "spec_version": 7,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 6,
+        "expected_version": 7,
         "expected_files": []
       },
       "arch_nginx": {
@@ -43,7 +43,7 @@
       "arch_ctrl_message": {
         "element_id": "arch_ctrl_message",
         "kind": "controller",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_ctrl_attachment": {
@@ -55,7 +55,7 @@
       "arch_ctrl_events": {
         "element_id": "arch_ctrl_events",
         "kind": "controller",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_ctrl_stickerpack": {
@@ -91,7 +91,7 @@
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -211,7 +211,7 @@
       "arch_queue": {
         "element_id": "arch_queue",
         "kind": "queue",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_fs": {
@@ -241,7 +241,7 @@
       "arch_worker_notification": {
         "element_id": "arch_worker_notification",
         "kind": "worker",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_svc_events": {
@@ -463,7 +463,7 @@
       "comp_notifications_sse": {
         "element_id": "comp_notifications_sse",
         "kind": "component:composite",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "entity_user": {

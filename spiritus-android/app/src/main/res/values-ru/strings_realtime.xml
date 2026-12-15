@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Реалтайм-события чата (#4). Отдельный файл строк — меньше конфликтов при параллельной работе. -->
+<resources>
+    <string name="chat_typing">печатает…</string>
+    <string name="chat_typing_named">%1$s печатает…</string>
+    <plurals name="chat_typing_many">
+        <item quantity="one">%d печатает…</item>
+        <item quantity="few">%d печатают…</item>
+        <item quantity="many">%d печатают…</item>
+        <item quantity="other">%d печатают…</item>
+    </plurals>
+</resources>

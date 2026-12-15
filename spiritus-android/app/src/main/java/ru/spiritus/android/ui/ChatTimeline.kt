@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseConnectionState
@@ -30,6 +31,8 @@ import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.components.apiErrorText
 
 private const val PAGE = 50
+/** Сколько показывать «печатает…» после последнего события (клиент шлёт раз в 4 с). */
+private const val TYPING_SHOW_MS = 6_000L
 
 @Stable
 internal class ChatTimelineState(
@@ -46,6 +49,10 @@ internal class ChatTimelineState(
     var loadingOlder by mutableStateOf(false); private set
     var reachedStart by mutableStateOf(false); private set
     var errorText by mutableStateOf<String?>(null)
+    /** Кто сейчас печатает: userId → момент, до которого показываем «печатает…» (#4). */
+    var typingUntil by mutableStateOf<Map<String, Long>>(emptyMap()); private set
+
+    val typingUserIds: List<String> get() = typingUntil.keys.toList()
 
     val isSecretChat: Boolean get() = chat?.type == "SECRET"
 
@@ -126,8 +133,38 @@ internal class ChatTimelineState(
         if (fresh.isEmpty()) return false
         val known = messages.map { it.id }.toSet()
         messages = messages + fresh.filter { it.id !in known }
+        // Пришло сообщение — автор больше не «печатает».
+        val senders = fresh.mapNotNull { it.senderId }.toSet()
+        if (senders.isNotEmpty()) typingUntil = typingUntil - senders
         markReadUpTo(messages.lastOrNull()?.createdAt)
         return true
+    }
+
+    /** Реалтайм-событие чата (#4): правка/удаление — подтянуть сообщение, прочтение — обновить галочки, печать — индикатор. */
+    internal suspend fun onChatEvent(event: ChatEventPayload, selfId: String?) {
+        when (event.type) {
+            ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED -> {
+                val id = event.messageId ?: return
+                if (messages.none { it.id == id }) return
+                val updated = runCatching { vm.api.message(chatId, id) }.getOrNull() ?: return
+                messages = messages.map { if (it.id == id) updated else it }
+            }
+            ChatEventPayload.CHAT_READ -> {
+                if (event.actorId == selfId) return
+                // Галочки считает сервер: перечитываем последнюю страницу и подменяем известные сообщения.
+                val recent = runCatching { vm.api.history(chatId, limit = PAGE) }.getOrNull() ?: return
+                val byId = recent.associateBy { it.id }
+                messages = messages.map { byId[it.id] ?: it }
+            }
+            ChatEventPayload.CHAT_TYPING -> {
+                if (event.actorId == selfId) return
+                typingUntil = typingUntil + (event.actorId to System.currentTimeMillis() + TYPING_SHOW_MS)
+            }
+        }
+    }
+
+    internal fun pruneTyping(now: Long = System.currentTimeMillis()) {
+        typingUntil = typingUntil.filterValues { it > now }
     }
 
     // SECRET (E2EE): learn peer identity keys from hellos, derive the session key.
@@ -181,8 +218,16 @@ internal fun rememberChatTimeline(vm: MainViewModel, chatId: String): ChatTimeli
             if (event is SseHub.SseEvent.Notification && event.payload.chatId == chatId) {
                 val ok = runCatching { timeline.fetchNewer() }.getOrDefault(false)
                 if (!ok) timeline.loadInitial()
+            } else if (event is SseHub.SseEvent.Chat && event.payload.chatId == chatId) {
+                timeline.onChatEvent(event.payload, selfUser?.id)
             }
         }
+    }
+    // «Печатает…» гаснет сам, если новых событий нет.
+    LaunchedEffect(timeline.typingUntil) {
+        val next = timeline.typingUntil.values.minOrNull() ?: return@LaunchedEffect
+        delay((next - System.currentTimeMillis()).coerceAtLeast(0) + 50)
+        timeline.pruneTyping()
     }
     LaunchedEffect(chatId, sseState) {
         if (sseState == SseConnectionState.CONNECTED) return@LaunchedEffect
