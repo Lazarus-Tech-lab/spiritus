@@ -767,7 +767,8 @@ fun ChatScreen(
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
                                     onReplyClick = { jumpTo = it },
-                                    onReact = { emoji -> react(message, emoji) }
+                                    onReact = { emoji -> react(message, emoji) },
+                                    onOpenUser = onOpenUser
                                 )
                                 }
                             }
@@ -931,6 +932,27 @@ fun ChatScreen(
                         )
                     }
                 )
+                // #27: подсказки участников при вводе «@» под курсором; в SECRET работают так же
+                // (текст шифруется целиком, серверный счётчик для SECRET не считается — только клиент).
+                if (!panelOpen) {
+                    val mentionQuery = remember(textState.text.toString(), textState.selection) {
+                        findActiveMention(textState.text.toString(), textState.selection.start)
+                    }
+                    val mentionCandidates = remember(chatInfo?.participants, mentionQuery?.query, selfId) {
+                        val q = mentionQuery
+                        if (q == null) emptyList()
+                        else filterMentionCandidates(chatInfo?.participants ?: emptyList(), selfId, q.query)
+                    }
+                    MentionSuggestionsRow(vm = vm, candidates = mentionCandidates) { picked ->
+                        val q = mentionQuery
+                        if (q != null) {
+                            textState.edit {
+                                replace(q.start, q.end, "@${picked.username} ")
+                                placeCursorBeforeCharAt(q.start + picked.username.length + 2)
+                            }
+                        }
+                    }
+                }
             }
             // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
             val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime

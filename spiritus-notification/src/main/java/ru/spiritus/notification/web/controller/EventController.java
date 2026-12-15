@@ -42,8 +42,11 @@ public class EventController {
         eventStreamService.sendToEmitter(emitter, "connected", Map.of("userId", principal.userId().toString()));
         // Сразу отправить снимок непрочитанных; офлайн-получатели получают их при следующем заходе.
         try {
-            notificationService.listUnread(principal.userId()).forEach(notification ->
-                    eventStreamService.sendToEmitter(emitter, "notification.created", NotificationResponse.from(notification)));
+            var unread = notificationService.listUnread(principal.userId());
+            var mentionedIds = notificationService.mentionedMessageIds(unread, principal.userId());
+            unread.forEach(notification ->
+                    eventStreamService.sendToEmitter(emitter, "notification.created",
+                            NotificationResponse.from(notification, mentionedIds.contains(notification.getMessageId()))));
         } catch (RuntimeException e) {
             log.warn("failed to send unread snapshot for user {}: {}", principal.userId(), e.getMessage());
         }

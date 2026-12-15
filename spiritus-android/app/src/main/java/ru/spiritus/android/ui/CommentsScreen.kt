@@ -330,7 +330,8 @@ fun CommentsScreen(
                                     vm = vm, message = message, chat = chat, selfId = selfId,
                                     onLongClick = { if (message.senderId == selfId) commentsMenuFor = message },
                                     onImageClick = { },
-                                    onComments = { }
+                                    onComments = { },
+                                    onOpenUser = onOpenUser
                                 )
                             }
                             if (loadingMore) {

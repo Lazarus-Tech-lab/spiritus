@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.notification.domain.Notification;
 import ru.spiritus.notification.messaging.MessageCreatedEvent;
 import ru.spiritus.notification.port.out.ChatParticipantReader;
+import ru.spiritus.notification.port.out.MentionReader;
 import ru.spiritus.notification.port.out.NotificationRepository;
 import ru.spiritus.notification.web.dto.NotificationResponse;
 
@@ -25,13 +26,16 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final ChatParticipantReader participantReader;
     private final EventStreamService eventStreamService;
+    private final MentionReader mentionReader;
 
     public NotificationService(NotificationRepository notificationRepository,
                                ChatParticipantReader participantReader,
-                               EventStreamService eventStreamService) {
+                               EventStreamService eventStreamService,
+                               MentionReader mentionReader) {
         this.notificationRepository = notificationRepository;
         this.participantReader = participantReader;
         this.eventStreamService = eventStreamService;
+        this.mentionReader = mentionReader;
     }
 
     /** Получатели: участники чата минус senderId; Notification(isRead=false) на каждого. Идемпотентно по (messageId+recipientId). */
@@ -61,8 +65,21 @@ public class NotificationService {
 
     /** Опубликовать notification в SSE для онлайн-получателей; офлайн получат снимок непрочитанных при подписке. */
     public void dispatch(Notification notification) {
+        boolean mentioned = mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId());
         eventStreamService.publish(notification.getRecipientId(), "notification.created",
-                NotificationResponse.from(notification));
+                NotificationResponse.from(notification, mentioned));
+    }
+
+    /** #25: упомянут ли получатель в уведомлении (для SSE-снапшота в EventController). */
+    public boolean isMentioned(Notification notification) {
+        return mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId());
+    }
+
+    /** #25: пакетный вариант для снапшота — id упомянувших сообщений пользователя. */
+    public java.util.Set<UUID> mentionedMessageIds(java.util.Collection<Notification> notifications, UUID userId) {
+        java.util.List<UUID> ids = notifications.stream().map(Notification::getMessageId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        return mentionReader.mentionedMessageIds(userId, ids);
     }
 
     /** Окно и размер SSE-снапшота непрочитанных: раньше отдавалась вся история при каждом переподключении. */

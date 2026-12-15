@@ -14,10 +14,16 @@ public record NotificationResponse(
         UUID messageId,
         String type,
         @JsonProperty("isRead") boolean read,
-        Instant createdAt) {
+        Instant createdAt,
+        boolean mentioned) {
 
     public static NotificationResponse from(Notification n) {
+        return from(n, false);
+    }
+
+    /** #25: mentioned — получатель упомянут в этом сообщении (@ник). */
+    public static NotificationResponse from(Notification n, boolean mentioned) {
         return new NotificationResponse(n.getId(), n.getRecipientId(), n.getChatId(), n.getMessageId(),
-                n.getType(), n.isRead(), n.getCreatedAt());
+                n.getType(), n.isRead(), n.getCreatedAt(), mentioned);
     }
 }

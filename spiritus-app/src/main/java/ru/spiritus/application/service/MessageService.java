@@ -12,11 +12,13 @@ import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.MessageEventPublisher;
+import ru.spiritus.application.port.out.MessageMentionRepository;
 import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.Chat;
 import ru.spiritus.domain.ChatParticipant;
+import ru.spiritus.domain.MentionParser;
 import ru.spiritus.domain.Message;
 
 import java.nio.charset.StandardCharsets;
@@ -48,12 +50,13 @@ public class MessageService {
     private final UserRepository userRepository;
     private final StickerPackService stickerPackService;
     private final FileStorage fileStorage;
+    private final MessageMentionRepository mentionRepository;
 
     public MessageService(MessageRepository messageRepository, ChatRepository chatRepository,
                           AttachmentService attachmentService, AttachmentRepository attachmentRepository,
                           MessageEventPublisher messageEventPublisher, ChatCachePort chatCachePort,
                           UserRepository userRepository, StickerPackService stickerPackService,
-                          FileStorage fileStorage) {
+                          FileStorage fileStorage, MessageMentionRepository mentionRepository) {
         this.messageRepository = messageRepository;
         this.chatRepository = chatRepository;
         this.attachmentService = attachmentService;
@@ -63,6 +66,7 @@ public class MessageService {
         this.userRepository = userRepository;
         this.stickerPackService = stickerPackService;
         this.fileStorage = fileStorage;
+        this.mentionRepository = mentionRepository;
     }
 
     /**
@@ -116,6 +120,10 @@ public class MessageService {
                     stickerSnapshot.sizeBytes(), stickerSnapshot.storageKey()));
         }
         attachmentService.claimForMessage(senderId, message.getId(), attachmentIds);
+        // #25: упоминания из открытого текста; в SECRET сервер видит шифротекст — пропускаем.
+        if (!secret) {
+            syncMentions(message.getId(), chatId, senderId, message.getBody());
+        }
         chat.touch(message.getCreatedAt());
         chatRepository.saveChat(chat);
         messageEventPublisher.publishMessageCreated(message);
@@ -157,6 +165,7 @@ public class MessageService {
         for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
         }
+        syncMentions(copy.getId(), targetChatId, senderId, copy.getBody());
         targetChat.touch(copy.getCreatedAt());
         chatRepository.saveChat(targetChat);
         messageEventPublisher.publishMessageCreated(copy);
@@ -302,6 +311,8 @@ public class MessageService {
             throw ApiException.validation(e.getMessage());
         }
         Message saved = messageRepository.save(message);
+        // #25: набор упоминаний следует за новым текстом (правки SECRET запрещены выше).
+        syncMentions(messageId, chatId, currentUserId, saved.getBody());
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
         return saved;
@@ -407,6 +418,27 @@ public class MessageService {
         return messageRepository.findById(message.getReplyToMessageId())
                 .filter(m -> m.getChatId().equals(message.getChatId()))
                 .filter(m -> !m.isExpired(Instant.now()));
+    }
+
+    /**
+     * #25: разобрать @ник из текста и записать упоминания именно участников чата (не автора).
+     * Токенов нет — старых строк быть не может (новое сообщение), но replace идемпотентен и для правок.
+     */
+    private void syncMentions(UUID messageId, UUID chatId, UUID senderId, String body) {
+        java.util.List<String> tokens = MentionParser.extractTokens(body);
+        java.util.Set<UUID> mentioned = new java.util.LinkedHashSet<>();
+        if (!tokens.isEmpty()) {
+            java.util.Set<UUID> participantIds = chatRepository.findParticipants(chatId).stream()
+                    .map(ChatParticipant::getUserId).collect(java.util.stream.Collectors.toSet());
+            for (String token : tokens) {
+                userRepository.findByUsernameIgnoreCase(token).ifPresent(u -> {
+                    if (!u.getId().equals(senderId) && participantIds.contains(u.getId())) {
+                        mentioned.add(u.getId());
+                    }
+                });
+            }
+        }
+        mentionRepository.replaceForMessage(messageId, mentioned, Instant.now());
     }
 
     private void invalidateParticipants(UUID chatId) {

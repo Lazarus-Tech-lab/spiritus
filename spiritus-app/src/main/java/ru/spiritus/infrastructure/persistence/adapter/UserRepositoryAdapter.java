@@ -38,6 +38,9 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override public Optional<User> findByUsername(String username) {
         return jpa.findByUsername(username).map(UserRepositoryAdapter::toDomain);
     }
+    @Override public Optional<User> findByUsernameIgnoreCase(String username) {
+        return jpa.findByUsernameIgnoreCase(username).map(UserRepositoryAdapter::toDomain);
+    }
     @Override public boolean existsByUsername(String username) {
         return jpa.existsByUsername(username);
     }

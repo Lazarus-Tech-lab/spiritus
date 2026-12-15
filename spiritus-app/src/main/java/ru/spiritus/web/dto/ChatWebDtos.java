@@ -59,6 +59,7 @@ public final class ChatWebDtos {
             List<ParticipantResponse> participants,
             MessageWebDtos.MessageResponse lastMessage,
             long unreadCount,
+            long mentionUnreadCount,
             String role,
             UUID chatFolderId) {}
 

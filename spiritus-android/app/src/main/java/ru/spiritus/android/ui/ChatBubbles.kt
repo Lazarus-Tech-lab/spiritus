@@ -104,7 +104,9 @@ internal fun MessageBubble(
     onComments: () -> Unit,
     onReplyClick: (String) -> Unit = {},
     /** Реакция (#9): выбран эмодзи (чип или двойной тап); что делать — решает экран. */
-    onReact: ((String) -> Unit)? = null
+    onReact: ((String) -> Unit)? = null,
+    /** Упоминание (#27): тап по @ник открывает профиль участника. */
+    onOpenUser: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val locale = rememberLocale()
@@ -228,7 +230,7 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                                    MessageBodyText(message.body, chat?.participants ?: emptyList(), onOpenUser)
                                 }
                             } else {
                                 for (att in message.attachments) {
@@ -242,7 +244,7 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    Text(message.body, style = MaterialTheme.typography.bodyLarge)
+                                    MessageBodyText(message.body, chat?.participants ?: emptyList(), onOpenUser)
                                 }
                             }
                         }

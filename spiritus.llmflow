@@ -21,7 +21,7 @@
           "y": 360.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы. Android 1.4.0 (#4): SseEvent.Chat; лента подтягивает изменённое/удалённое сообщение, на chat.read перечитывает последнюю страницу (галочки), «печатает…» в шапке 6 с после события; своё typing — не чаще раза в 4 с; список чатов не перезагружается на typing. Android 1.5.0 (#5): тема = палитра (dynamic / material / vim:<name>) + режим (system / light / dark / schedule, ночь по умолчанию 22:00–07:00); старые id material_dark, vim:x:dark читаются как палитра + режим без миграции. Иконки статус-бара следуют режиму приложения. Чисто клиентская настройка, API не меняется. Android 1.5.1 (#6): сборка Gradle 8.11.1 / AGP 8.7.3 / compileSdk 35, release с R8 (минификация + сжатие ресурсов, правила в proguard-rules.pro). targetSdk остаётся 34 до #11: на Android 15 сервис dataSync (SSE-демон) ограничен 6 ч в сутки. Android 1.6.0 (#8): свайп влево по сообщению или «Ответить» в меню — панель над полем ввода; цитата в пузыре, тап — прокрутка к оригиналу; в SECRET цитата расшифровывается своим nonce. Android 1.7.0 (#9): чипы реакций под пузырём (моя — с рамкой, тап — поставить/снять), ряд быстрых реакций в меню сообщения, двойной тап — 👍; оптимистично с откатом при ошибке; по SSE message.reactions сообщение перечитывается. Android 1.8.0 (#48): по message.created лента подтягивает своё сообщение с другого устройства (дубликат отсекается по id), по chat.updated/user.updated перечитываются чат и список, свой user.updated — профиль через VM; страховка — foregroundTick из MainActivity.onStart (профиль/список/лента при возврате на передний план) и перечитывание при (пере)подключении SSE; ParticipantResponse.updatedAt сбрасывает кэш аватарки в списке и шапке.",
+          "notes": "REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. Android: TLS проверяется системой, а самоподписанный сертификат своего сервера закрепляется по SHA-256 при первом подключении (TOFU); смена сертификата обрывает соединение (PIN_MISMATCH, «Забыть сертификат» в деталях). HTTP в release — только 10.0.2.2/localhost. Тап по системному уведомлению открывает чат и при запущенном приложении (onNewIntent). Android самообновляется из GitHub Releases (AppUpdater): раз в 6 ч ищет APK spiritus-<versionName>-<versionCode>.apk новее установленного и ставит его системным установщиком (подпись должна совпадать). Android 1.3.0 (ROADMAP этапы 2–3): поле ввода как в Telegram (эмодзи/стикеры слева, скрепка справа, отправка ⇄ запись), вставка картинок из буфера и с клавиатуры, «Поделиться» в Spiritus, живая волна записи с отправкой waveform, своя галерея вложений с камерой, сжатие фото, просмотрщик с зумом и сохранением, тап по шапке → профиль/инфо, разрешения только в момент использования (уведомления — после входа), без запроса оптимизации батареи при старте; SSE-переподключение с джиттером. Кэш вложений на диске (filesDir: картинки, стикеры WebM + кадры, кружки, файлы) с сохранёнными пропорциями; меню ⋮ у вложений (скачать в галерею/загрузки, открыть снаружи); кружки без пузыря, камера привязывается только при видимом оверлее, запись стартует после готовности VideoCapture, отправка — после Finalize; пузырь ≤80% ширины; пошаговая системная «Назад», в корне — сворачивание в фон. Экран чата (Android, #3) разбит: ChatScreens.kt — только сборка экрана; ChatTimeline.kt — держатель ленты (история, пагинация, SSE/опрос, E2EE-сессия); ChatRecorders.kt — состояние записи голосовых и кружков; ChatRecordingUi.kt — оверлей кружка, панели голосового, кнопка записи; ChatDialogs.kt — меню/правка/удаление/прочтения; ChatBubbles.kt — пузыри; ChatAttachments.kt — скачивание, сохранение, превью вложений; ChatRecordingTrim.kt — обрезка; CommentsScreen/SearchInChatScreen/ForwardPickerScreen — отдельные файлы. Android 1.4.0 (#4): SseEvent.Chat; лента подтягивает изменённое/удалённое сообщение, на chat.read перечитывает последнюю страницу (галочки), «печатает…» в шапке 6 с после события; своё typing — не чаще раза в 4 с; список чатов не перезагружается на typing. Android 1.5.0 (#5): тема = палитра (dynamic / material / vim:<name>) + режим (system / light / dark / schedule, ночь по умолчанию 22:00–07:00); старые id material_dark, vim:x:dark читаются как палитра + режим без миграции. Иконки статус-бара следуют режиму приложения. Чисто клиентская настройка, API не меняется. Android 1.5.1 (#6): сборка Gradle 8.11.1 / AGP 8.7.3 / compileSdk 35, release с R8 (минификация + сжатие ресурсов, правила в proguard-rules.pro). targetSdk остаётся 34 до #11: на Android 15 сервис dataSync (SSE-демон) ограничен 6 ч в сутки. Android 1.6.0 (#8): свайп влево по сообщению или «Ответить» в меню — панель над полем ввода; цитата в пузыре, тап — прокрутка к оригиналу; в SECRET цитата расшифровывается своим nonce. Android 1.7.0 (#9): чипы реакций под пузырём (моя — с рамкой, тап — поставить/снять), ряд быстрых реакций в меню сообщения, двойной тап — 👍; оптимистично с откатом при ошибке; по SSE message.reactions сообщение перечитывается. Android 1.8.0 (#48): по message.created лента подтягивает своё сообщение с другого устройства (дубликат отсекается по id), по chat.updated/user.updated перечитываются чат и список, свой user.updated — профиль через VM; страховка — foregroundTick из MainActivity.onStart (профиль/список/лента при возврате на передний план) и перечитывание при (пере)подключении SSE; ParticipantResponse.updatedAt сбрасывает кэш аватарки в списке и шапке. Android 1.9.0 (#27): подсказки участников при вводе «@» (ui/ChatMentions.kt, чистая логика ui/MentionLogic.kt), подсветка упоминаний в пузырях с тапом → профиль (детектор в Initial-проходе, long-press и двойной тап не ломаются), бейдж «@N» в списке чатов; демон уведомляет при mentioned даже мимо настроек типа (mute B7 ещё нет).",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 12,
+          "template_version": 13,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -548,7 +548,7 @@
           "y": 640.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Server-Sent Events: text/event-stream, heartbeat, события только текущего пользователя. SSE-события кроме notification.created: message.updated, message.deleted, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at}. Плюс message.reactions (#9). Плюс message.created (только автору), chat.updated и user.updated (#48) — payload {type, chatId, actorId, messageId, at}, у user.updated chatId=null.",
+          "notes": "Server-Sent Events: text/event-stream, heartbeat, события только текущего пользователя. SSE-события кроме notification.created: message.updated, message.deleted, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at}. Плюс message.reactions (#9). Плюс message.created (только автору), chat.updated и user.updated (#48) — payload {type, chatId, actorId, messageId, at}, у user.updated chatId=null. Плюс поле mentioned в notification.created (#25).",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -567,7 +567,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -986,7 +986,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#48: после коммита — лёгкое chat.updated при создании чата (DIRECT/SECRET только при фактическом создании), добавлении/удалении участника, смене роли и настройках канала.",
+          "notes": "#48: после коммита — лёгкое chat.updated при создании чата (DIRECT/SECRET только при фактическом создании), добавлении/удалении участника, смене роли и настройках канала. ChatView дополнен mentionUnreadCount (#25) — счётчик непрочитанных упоминаний по lastReadAt участника.",
           "desc": "Создание чатов 1-на-1 (идемпотентно), секретных чатов, бесед, каналов и SELF-диалога «Избранное»; управление участниками, ролями и настройками канала.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1063,7 +1063,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1097,7 +1097,7 @@
           "y": 400.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Реалтайм (#4): лёгкие ChatEvent{type, chatId, actorId, messageId, at} через MessageEventPublisher.publishChatEvent, ключ chat.<type>. Ответы на сообщения (#8). #48: при отправке/пересылке — дополнительно ChatEvent message.created (chatId, senderId, messageId) для других устройств автора.",
+          "notes": "Реалтайм (#4): лёгкие ChatEvent{type, chatId, actorId, messageId, at} через MessageEventPublisher.publishChatEvent, ключ chat.<type>. Ответы на сообщения (#8). #48: при отправке/пересылке — дополнительно ChatEvent message.created (chatId, senderId, messageId) для других устройств автора. Упоминания (#25): MentionParser разбирает @ник при отправке/правке/пересылке в message_mentions (участники, не автор; SECRET пропускается).",
           "desc": "Отправка (текст, вложения любого вида, стикеры, комментарии к постам, секретные E2EE-сообщения с TTL 24 часа на сервере), пересылка, поиск и фильтры, read-receipts по lastReadAt: проверка участника и права писать, привязка вложений и стикер-снапшотов, публикация события после коммита.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1316,7 +1316,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 5,
+          "template_version": 6,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1819,7 +1819,7 @@
           "y": 40.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт приложения + Spring Data JPA адаптер: по username/id; префиксный поиск по @nickname (lower(username) LIKE nick%, limit 20, без себя); поля профиля, аватарки, статуса, role и lastSeenAt; папки чатов пользователя (подсчёт для лимита 10).",
+          "notes": "Порт приложения + Spring Data JPA адаптер: по username/id; префиксный поиск по @nickname (lower(username) LIKE nick%, limit 20, без себя); поля профиля, аватарки, статуса, role и lastSeenAt; папки чатов пользователя (подсчёт для лимита 10). Плюс findByUsernameIgnoreCase (#25) — разбор @ник обращается к логину без учёта регистра.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -1831,7 +1831,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2528,7 +2528,7 @@
           "y": 1020.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Слушает RabbitMQ: десериализует message.created, идемпотентно (messageId+recipientId) вызывает NotificationService; ack после успешной обработки, retry -> DLQ. Отдельный процесс. ChatEventWorker слушает chat-events: ChatEventService рассылает событие онлайн-участникам по SSE под именем type (chat.typing — кроме автора; остальное — и автору, для его других устройств). В БД не пишет; ошибка — событие отбрасывается. message.reactions (#9) — в списке известных типов, рассылается как message.updated (и автору — для других устройств). Новые типы (#48): message.created — только автору (другие устройства; получатели уже узнали через notification.created); chat.updated — участникам; user.updated (chatId=null) — самому пользователю и собеседникам по общим чатам (ChatParticipantReader.findCoParticipantUserIds).",
+          "notes": "Слушает RabbitMQ: десериализует message.created, идемпотентно (messageId+recipientId) вызывает NotificationService; ack после успешной обработки, retry -> DLQ. Отдельный процесс. ChatEventWorker слушает chat-events: ChatEventService рассылает событие онлайн-участникам по SSE под именем type (chat.typing — кроме автора; остальное — и автору, для его других устройств). В БД не пишет; ошибка — событие отбрасывается. message.reactions (#9) — в списке известных типов, рассылается как message.updated (и автору — для других устройств). Новые типы (#48): message.created — только автору (другие устройства; получатели уже узнали через notification.created); chat.updated — участникам; user.updated (chatId=null) — самому пользователю и собеседникам по общим чатам (ChatParticipantReader.findCoParticipantUserIds). Payload notification.created дополнен флагом mentioned (#25): получатель упомянут в сообщении (MessageMentionReader по той же БД); снапшот при подписке считает флаг пакетно.",
           "desc": "",
           "group_id": "grp_notifications_svc",
           "db_type": "",
@@ -2540,7 +2540,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2757,6 +2757,48 @@
           "width": 176.0,
           "height": 78.0,
           "notes": "Порт + JPA: message_reactions — find/save (upsert по message_id+user_id)/delete, findByMessageId(s).",
+          "desc": "",
+          "group_id": "grp_infra",
+          "db_type": "",
+          "db_auth": "",
+          "queue_broker": "",
+          "auth_type": "",
+          "endpoints": [],
+          "methods": [],
+          "sequence": "",
+          "component_id": "",
+          "template_id": "",
+          "template_version": 1,
+          "instance_id": "",
+          "requires_auth": false,
+          "fs_path": "",
+          "dto_fields": [],
+          "http_code": "",
+          "dto_id": "",
+          "entity_ref": "",
+          "db_columns": [],
+          "block_ref": "",
+          "action": "",
+          "request_dto": "",
+          "response_dto": "",
+          "error_dto": "",
+          "sync_mode": true,
+          "async_mode": false,
+          "pre": [],
+          "post": [],
+          "effects": [],
+          "raises": [],
+          "step_seq": ""
+        },
+        {
+          "id": "arch_repo_mention",
+          "type": "repository",
+          "label": "MessageMentionRepository",
+          "x": 1260.0,
+          "y": 1080.0,
+          "width": 176.0,
+          "height": 78.0,
+          "notes": "Порт + JPA: message_mentions — replaceForMessage (полная замена разбора), findByMessageId, countUnreadMentions (по lastReadAt, без удалённых). Читается также notification-модулем ради флага mentioned.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -3752,6 +3794,39 @@
         {
           "id": "arch_e_repreaction_db",
           "source": "arch_repo_reaction",
+          "target": "arch_db",
+          "type": "dependency",
+          "label": "JPA (PostgreSQL)",
+          "sequence": "",
+          "cardinality": "",
+          "branch_kind": "",
+          "compensates_step": ""
+        },
+        {
+          "id": "arch_e_svcmsg_repomention",
+          "source": "arch_svc_message",
+          "target": "arch_repo_mention",
+          "type": "dependency",
+          "label": "порт MessageMentionRepository",
+          "sequence": "",
+          "cardinality": "",
+          "branch_kind": "",
+          "compensates_step": ""
+        },
+        {
+          "id": "arch_e_svcchat_repomention",
+          "source": "arch_svc_chat",
+          "target": "arch_repo_mention",
+          "type": "dependency",
+          "label": "mentionUnreadCount для ChatView",
+          "sequence": "",
+          "cardinality": "",
+          "branch_kind": "",
+          "compensates_step": ""
+        },
+        {
+          "id": "arch_e_repomention_db",
+          "source": "arch_repo_mention",
           "target": "arch_db",
           "type": "dependency",
           "label": "JPA (PostgreSQL)",
@@ -8541,6 +8616,77 @@
         "effects": [],
         "raises": [],
         "step_seq": ""
+      },
+      {
+        "id": "table_message_mentions",
+        "type": "db_table",
+        "label": "message_mentions",
+        "x": 1300.0,
+        "y": 760.0,
+        "width": 260.0,
+        "height": 154.0,
+        "notes": "Упоминания @ник (#25, V9): одна строка на (message_id, user_id), unique; разбор открытого текста при отправке/правке/пересылке, только участники чата и не автор; в SECRET упоминаний нет (шифротекст). ON DELETE CASCADE от messages.",
+        "desc": "",
+        "group_id": null,
+        "db_type": "",
+        "db_auth": "",
+        "queue_broker": "",
+        "auth_type": "",
+        "endpoints": [],
+        "methods": [],
+        "sequence": "",
+        "component_id": "",
+        "template_id": "",
+        "template_version": 1,
+        "instance_id": "",
+        "requires_auth": false,
+        "fs_path": "",
+        "dto_fields": [],
+        "http_code": "",
+        "dto_id": "",
+        "entity_ref": "entity_message_mention",
+        "db_columns": [
+          {
+            "name": "id",
+            "type": "uuid",
+            "primary_key": true,
+            "nullable": false,
+            "references": ""
+          },
+          {
+            "name": "message_id",
+            "type": "uuid",
+            "primary_key": false,
+            "nullable": false,
+            "references": "messages.id (ON DELETE CASCADE)"
+          },
+          {
+            "name": "user_id",
+            "type": "uuid",
+            "primary_key": false,
+            "nullable": false,
+            "references": "users.id"
+          },
+          {
+            "name": "created_at",
+            "type": "timestamptz",
+            "primary_key": false,
+            "nullable": false,
+            "references": ""
+          }
+        ],
+        "block_ref": "",
+        "action": "",
+        "request_dto": "",
+        "response_dto": "",
+        "error_dto": "",
+        "sync_mode": true,
+        "async_mode": false,
+        "pre": [],
+        "post": [],
+        "effects": [],
+        "raises": [],
+        "step_seq": ""
       }
     ],
     "edges": [
@@ -8822,6 +8968,28 @@
       {
         "id": "db_fk_reaction_user",
         "source": "table_message_reactions",
+        "target": "table_users",
+        "type": "foreign_key",
+        "label": "user_id -> users.id",
+        "sequence": "",
+        "cardinality": "",
+        "branch_kind": "",
+        "compensates_step": ""
+      },
+      {
+        "id": "db_fk_mention_message",
+        "source": "table_message_mentions",
+        "target": "table_messages",
+        "type": "foreign_key",
+        "label": "message_id -> messages.id",
+        "sequence": "",
+        "cardinality": "",
+        "branch_kind": "",
+        "compensates_step": ""
+      },
+      {
+        "id": "db_fk_mention_user",
+        "source": "table_message_mentions",
         "target": "table_users",
         "type": "foreign_key",
         "label": "user_id -> users.id",
@@ -9374,6 +9542,28 @@
           "type": "Instant"
         }
       ]
+    },
+    {
+      "id": "entity_message_mention",
+      "name": "MessageMention",
+      "fields": [
+        {
+          "name": "id",
+          "type": "UUID"
+        },
+        {
+          "name": "messageId",
+          "type": "UUID"
+        },
+        {
+          "name": "userId",
+          "type": "UUID"
+        },
+        {
+          "name": "createdAt",
+          "type": "Instant"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -9634,6 +9824,12 @@
       "at": "2026-12-15 19:40:00",
       "kind": "feature",
       "text": "Бэкенд 1.6.0 / Android 1.8.0 (#48): синхронизация между устройствами одного аккаунта — лёгкие события user.updated (профиль/аватарка/папки; автор + собеседники), chat.updated (создание чата, участники, роли, настройки канала, папка чата) и message.created (только автору — его другие устройства) через очередь chat-events без записи в БД; ParticipantResponse.updatedAt для сброса кэша аватарки. Android: лента/список/профиль перечитываются по событиям, плюс обновление при возврате на передний план и переподключении SSE."
+    },
+    {
+      "id": "changelog_25_27_mentions",
+      "at": "2026-12-15 20:10:00",
+      "kind": "feature",
+      "text": "Бэкенд 1.7.0 / Android 1.9.0 (#25 + #27): упоминания @ник полным стеком — таблица message_mentions (V9), разбор при отправке/правке/пересылке (участники, не автор; SECRET без упоминаний), mentionUnreadCount в ChatResponse, флаг mentioned в SSE-уведомлении; на Android подсказки при вводе «@», подсветка в пузырях с тапом в профиль и бейдж «@N» в списке."
     }
   ],
   "saved_services": [
@@ -9961,7 +10157,7 @@
       "props": {
         "type": "dto",
         "label": "ChatResponse",
-        "notes": "Список моих чатов дополняется lastMessage и unreadCount на уровне сервиса; role и chatFolderId — собственные для текущего пользователя (папка — до 10 на пользователя). Для SECRET превью сообщения не содержит текста (шифротекст). Участники несут User.updatedAt (#48) — версия для сброса кэша аватарки на Android.",
+        "notes": "Список моих чатов дополняется lastMessage и unreadCount на уровне сервиса; role и chatFolderId — собственные для текущего пользователя (папка — до 10 на пользователя). Для SECRET превью сообщения не содержит текста (шифротекст). Участники несут User.updatedAt (#48) — версия для сброса кэша аватарки на Android. mentionUnreadCount (#25) — непрочитанные упоминания текущего пользователя в чате (по lastReadAt, без удалённых сообщений).",
         "desc": "",
         "db_type": "",
         "db_auth": "",
@@ -9981,7 +10177,8 @@
           "ChatParticipant.chatFolderId",
           "Chat.createdAt",
           "Chat.updatedAt",
-          "User.updatedAt"
+          "User.updatedAt",
+          "MessageMention.mentionUnreadCount"
         ],
         "http_code": "",
         "dto_id": "",
@@ -10017,7 +10214,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 4
+      "version": 5
     },
     {
       "id": "dto_send_message_request",
@@ -10244,7 +10441,7 @@
       "props": {
         "type": "dto",
         "label": "NotificationResponse",
-        "notes": "Payload SSE-события notification.created и элемент списка уведомлений.",
+        "notes": "Payload SSE-события notification.created и элемент списка уведомлений. mentioned (#25) — получатель упомянут @ником в этом сообщении.",
         "desc": "",
         "db_type": "",
         "db_auth": "",
@@ -10262,7 +10459,8 @@
           "Notification.messageId",
           "Notification.type",
           "Notification.isRead",
-          "Notification.createdAt"
+          "Notification.createdAt",
+          "mentioned"
         ],
         "http_code": "",
         "dto_id": "",
@@ -10298,7 +10496,7 @@
       "internal_blocks": [],
       "internal_edges": [],
       "composite_refs": [],
-      "version": 1
+      "version": 2
     },
     {
       "id": "dto_error_response",
@@ -11743,7 +11941,8 @@
         "SECRET: шифротекст на сервере 24 часа, дальше только устройства",
         "Стикер-снапшоты stickerpack:{id} переживают удаление пака",
         "Ответ на сообщение: replyToMessageId + цитата replyTo в ответе (#8)",
-        "Реакции на сообщения: одна на пользователя, событие message.reactions (#9)"
+        "Реакции на сообщения: одна на пользователя, событие message.reactions (#9)",
+        "Упоминания @ник: разбор в message_mentions, счётчик mentionUnreadCount (#25)"
       ],
       "internal_blocks": [
         "arch_ctrl_message",
@@ -11766,7 +11965,7 @@
         "arch_e_repatt_dom"
       ],
       "composite_refs": [],
-      "version": 6
+      "version": 7
     },
     {
       "id": "comp_notifications_sse",
@@ -11797,7 +11996,8 @@
         "Пометка прочитанными при markRead чата; ретенция 30 дней",
         "SSE-события чата (message.updated/deleted, chat.read, chat.typing) из очереди chat-events, без записи в БД",
         "SSE message.reactions (#9)",
-        "SSE message.created/chat.updated/user.updated (#48): свои сообщения и профиль с других устройств, изменения списка чатов"
+        "SSE message.created/chat.updated/user.updated (#48): свои сообщения и профиль с других устройств, изменения списка чатов",
+        "Флаг mentioned в notification.created (#25)"
       ],
       "internal_blocks": [
         "arch_queue",
@@ -11813,7 +12013,7 @@
         "arch_e_svcnotif_sse"
       ],
       "composite_refs": [],
-      "version": 5
+      "version": 6
     }
   ]
 }
