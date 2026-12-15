@@ -101,7 +101,9 @@ data class ParticipantResponse(
     val online: Boolean = false,
     val lastSeenAt: String? = null,
     val role: String? = null,
-    val joinedAt: String? = null
+    val joinedAt: String? = null,
+    /** Профиль пользователя участнику (#48): версия для сброса кэша аватарки (AvatarCircle version). */
+    val updatedAt: String? = null
 )
 
 @Serializable
@@ -292,25 +294,33 @@ data class UpdateAdminSettingsRequest(val maxUploadSizeMb: Int)
 
 /** Payload of the SSE `notification.created` event (spiritus-notification). */
 /**
- * Лёгкое событие чата из SSE (#4): message.updated, message.deleted, chat.read, chat.typing.
+ * Лёгкое событие из SSE (#4, #48): message.created, message.updated, message.deleted,
+ * message.reactions, chat.read, chat.typing, chat.updated, user.updated.
  * Тела сообщения нет — изменённое сообщение клиент подтягивает по REST.
+ * Для user.updated chatId=null, actorId — сам изменившийся пользователь.
  */
 @Serializable
 data class ChatEventPayload(
     val type: String,
-    val chatId: String,
+    val chatId: String? = null,
     val actorId: String,
     val messageId: String? = null,
     val at: String? = null
 ) {
     companion object {
+        /** Новое сообщение (#48): приходит только автору — его другим устройствам. */
+        const val MESSAGE_CREATED = "message.created"
         const val MESSAGE_UPDATED = "message.updated"
         const val MESSAGE_DELETED = "message.deleted"
         /** Реакции на сообщение изменились (#9). */
         const val MESSAGE_REACTIONS = "message.reactions"
         const val CHAT_READ = "chat.read"
         const val CHAT_TYPING = "chat.typing"
-        val ALL = setOf(MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING)
+        /** Чат изменён (#48): создание/участники/роли/настройки/папка — перечитать список и чат. */
+        const val CHAT_UPDATED = "chat.updated"
+        /** Профиль изменён (#48): свой — перечитать /users/me; собеседника — перечитать чаты с ним. */
+        const val USER_UPDATED = "user.updated"
+        val ALL = setOf(MESSAGE_CREATED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING, CHAT_UPDATED, USER_UPDATED)
     }
 }
 

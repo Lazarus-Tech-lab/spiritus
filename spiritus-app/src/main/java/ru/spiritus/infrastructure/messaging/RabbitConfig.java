@@ -25,6 +25,8 @@ public class RabbitConfig {
     public static final String CHAT_ROUTING_PREFIX = "chat.";
     public static final String CHAT_EVENTS_QUEUE = "chat-events";
     public static final int CHAT_EVENTS_TTL_MS = 30_000;
+    /** Пользовательские события (#48): user.updated — ключ user.<type> в ту же очередь chat-events. */
+    public static final String USER_ROUTING_PREFIX = "user.";
 
     @Bean
     public TopicExchange spiritusEventsExchange() {
@@ -52,6 +54,11 @@ public class RabbitConfig {
     @Bean
     public Binding chatEventsBinding() {
         return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with(CHAT_ROUTING_PREFIX + "#");
+    }
+
+    @Bean
+    public Binding userEventsBinding() {
+        return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with(USER_ROUTING_PREFIX + "#");
     }
 
     @Bean

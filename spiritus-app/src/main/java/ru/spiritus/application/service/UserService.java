@@ -7,8 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.PresencePort;
 import ru.spiritus.application.port.out.SystemSettingRepository;
 import ru.spiritus.application.port.out.UserRepository;
@@ -18,6 +20,7 @@ import ru.spiritus.domain.SystemSetting;
 import ru.spiritus.domain.User;
 
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,14 +47,17 @@ public class UserService {
     private final FileStorage fileStorage;
     private final SystemSettingRepository settingsRepository;
     private final ChatRepository chatRepository;
+    private final MessageEventPublisher eventPublisher;
 
     public UserService(UserRepository userRepository, PresencePort presencePort, FileStorage fileStorage,
-                       SystemSettingRepository settingsRepository, ChatRepository chatRepository) {
+                       SystemSettingRepository settingsRepository, ChatRepository chatRepository,
+                       MessageEventPublisher eventPublisher) {
         this.userRepository = userRepository;
         this.presencePort = presencePort;
         this.fileStorage = fileStorage;
         this.settingsRepository = settingsRepository;
         this.chatRepository = chatRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(readOnly = true)
@@ -85,6 +91,7 @@ public class UserService {
         }
         if (changed) {
             user = userRepository.save(user);
+            publishUserUpdated(userId);
         }
         touchPresence(userId);
         return user;
@@ -110,6 +117,7 @@ public class UserService {
         fileStorage.put(newKey, input, sizeBytes);
         user.setAvatarStorageKey(newKey);
         User saved = userRepository.save(user);
+        publishUserUpdated(userId);
         if (oldKey != null && !oldKey.equals(newKey)) {
             deleteFileAfterCommit(oldKey);
         }
@@ -125,6 +133,7 @@ public class UserService {
         }
         user.clearAvatar();
         User saved = userRepository.save(user);
+        publishUserUpdated(userId);
         deleteFileAfterCommit(oldKey);
         return saved;
     }
@@ -184,7 +193,9 @@ public class UserService {
         } catch (IllegalArgumentException e) {
             throw ApiException.validation(e.getMessage());
         }
-        return userRepository.saveFolder(folder);
+        ChatFolder saved = userRepository.saveFolder(folder);
+        publishUserUpdated(userId);
+        return saved;
     }
 
     @Transactional
@@ -196,7 +207,9 @@ public class UserService {
         } catch (IllegalArgumentException e) {
             throw ApiException.validation(e.getMessage());
         }
-        return userRepository.saveFolder(folder);
+        ChatFolder saved = userRepository.saveFolder(folder);
+        publishUserUpdated(userId);
+        return saved;
     }
 
     /** При удалении папки чаты не трогаем — только снимаем назначение. */
@@ -205,6 +218,7 @@ public class UserService {
         ChatFolder folder = ownFolderOr404(userId, folderId);
         userRepository.clearFolderAssignments(folderId);
         userRepository.deleteFolder(folder);
+        publishUserUpdated(userId);
     }
 
     /** Поместить свой чат в свою папку или убрать из неё (folderId=null). */
@@ -217,6 +231,9 @@ public class UserService {
         }
         participant.setChatFolderId(folderId);
         chatRepository.saveParticipant(participant);
+        // #48: назначение папки — только своё состояние списка; другим устройствам автора — chat.updated.
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_UPDATED, chatId, userId, null, Instant.now()));
     }
 
     private ChatFolder ownFolderOr404(UUID userId, UUID folderId) {
@@ -232,6 +249,12 @@ public class UserService {
         if (color != null && color.length() > 16) {
             throw ApiException.validation("color must be at most 16 characters");
         }
+    }
+
+    /** #48: лёгкое user.updated после коммита — другим устройствам пользователя и собеседникам; в БД не пишется. */
+    private void publishUserUpdated(UUID userId) {
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.USER_UPDATED, null, userId, null, Instant.now()));
     }
 
     /** Дешёвый online при активности REST: ключ presence:{userId} в Redis с TTL 90 с (продлевает SSE heartbeat). */

@@ -281,7 +281,8 @@ fun ChatInfoScreen(
                                 AvatarCircle(
                                     displayName = p.displayName,
                                     avatarUrl = p.avatarUrl?.let { vm.api.absoluteUrl(it) },
-                                    authenticated = false
+                                    authenticated = false,
+                                    version = p.updatedAt
                                 )
                                 OnlineDot(p.online, Modifier.align(Alignment.BottomEnd))
                             }

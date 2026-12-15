@@ -45,7 +45,8 @@ public final class ChatWebDtos {
             Instant lastSeenAt,
             Instant lastReadAt,
             String role,
-            Instant joinedAt) {}
+            Instant joinedAt,
+            Instant updatedAt) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(

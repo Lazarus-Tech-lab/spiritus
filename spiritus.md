@@ -212,7 +212,7 @@ _Группы, помеченные как микросервисы, реали�
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
-| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; события чата message.updated, message.deleted, message.reactions, chat.read, chat.typing — payload {type, chatId, actorId, messageId, at} (очередь chat-events, TTL 30 с) |
+| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
 | StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию) |
 | StickerPackController | POST | /api/sticker-packs | Создать стикерпак (title до 64, description до 512; сразу установлен себе) |
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
@@ -259,7 +259,7 @@ _Ошибок не описано._
 | AttachmentService | Загрузка контента: картинка, аудио, видео, голосовые и видеосообщения (до 3 минут), документы. Размер — по текущему админ-лимиту (по умолчанию 10 МБ); сохранение через порт FileStorage, метаданные с видом и длительностью; после загрузки — постановка в очередь медиа-обработки (skip для секретных шифрованных файлов). |
 | AdminSettingsService | Системные настройки платформы (только ADMIN): максимальный размер загружаемого контента в МБ (по умолчанию 10). |
 | StickerPackService | Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebM, каталог, установка пака в профиль и снапшоты отправленных стикеров. |
-| NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку. |
+| NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку. Лёгкие события (#48): message.created рассылает только автору, chat.updated — участникам чата, user.updated — пользователю и его собеседникам по общим чатам. |
 | EventStreamService (SSE-хаб) | Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам; заодно держит дешёвый presence: при подписке ставит presence:{userId} в Redis (TTL ~90 с) и продлевает heartbeat'ом, при disconnect удаляет ключ и пишет User.lastSeenAt. In-memory для минимальной реализации, без SSE-пушей о смене онлайна. |
 
 **Методы сервисов:**

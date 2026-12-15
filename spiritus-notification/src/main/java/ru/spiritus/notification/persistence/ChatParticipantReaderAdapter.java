@@ -16,4 +16,9 @@ public class ChatParticipantReaderAdapter implements ChatParticipantReader {
     @Override public List<UUID> findUserIdsByChatId(UUID chatId) {
         return jpa.findByChatId(chatId).stream().map(ChatParticipantJpaEntity::getUserId).toList();
     }
+
+    @Override public List<UUID> findCoParticipantUserIds(UUID userId) {
+        List<UUID> ids = jpa.findCoParticipantUserIds(userId);
+        return ids != null && !ids.isEmpty() ? ids : List.of(userId);
+    }
 }

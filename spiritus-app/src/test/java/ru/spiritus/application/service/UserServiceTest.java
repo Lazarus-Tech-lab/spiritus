@@ -7,8 +7,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.PresencePort;
 import ru.spiritus.application.port.out.SystemSettingRepository;
 import ru.spiritus.application.port.out.UserRepository;
@@ -31,6 +33,7 @@ class UserServiceTest {
     @Mock FileStorage fileStorage;
     @Mock SystemSettingRepository settingsRepository;
     @Mock ChatRepository chatRepository;
+    @Mock MessageEventPublisher eventPublisher;
 
     UserService service;
     UUID aliceId = UUID.randomUUID();
@@ -38,7 +41,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, presencePort, fileStorage, settingsRepository, chatRepository);
+        service = new UserService(userRepository, presencePort, fileStorage, settingsRepository, chatRepository, eventPublisher);
         alice = User.create("alice", "Alice", "hash");
         // выравниваем id для предсказуемости моков
         alice = new User(aliceId, "alice", "Alice", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, alice.getCreatedAt(), alice.getUpdatedAt());
@@ -99,6 +102,29 @@ class UserServiceTest {
         User saved = service.deleteAvatar(aliceId);
         assertNull(saved.getAvatarStorageKey());
         verify(fileStorage).delete("avatars/old.jpg");
+    }
+
+    @Test
+    void profileAvatarAndFolderChangesPublishUserUpdated() {
+        // #48: свой профиль/аватарка/папки — user.updated (actorId = сам пользователь, chatId = null).
+        service.updateProfile(aliceId, "Alice Cooper", null);
+        service.setAvatar(aliceId, "image/png", 4,
+                new ByteArrayInputStream("data".getBytes(StandardCharsets.UTF_8)));
+        var captor = ArgumentCaptor.forClass(ChatEvent.class);
+        verify(eventPublisher, atLeast(2)).publishChatEvent(captor.capture());
+        for (ChatEvent e : captor.getAllValues()) {
+            assertEquals(ChatEvent.USER_UPDATED, e.type());
+            assertEquals(aliceId, e.actorId());
+            assertNull(e.chatId());
+        }
+
+        // Без изменений (оба поля null) события нет; удаление отсутствующей аватарки — тоже.
+        clearInvocations(eventPublisher);
+        service.updateProfile(aliceId, null, null);
+        verify(eventPublisher, never()).publishChatEvent(any());
+        alice.clearAvatar();
+        service.deleteAvatar(aliceId);
+        verify(eventPublisher, never()).publishChatEvent(any());
     }
 
     @Test

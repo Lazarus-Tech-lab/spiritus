@@ -113,6 +113,8 @@ class SseDaemonService : Service() {
                     is SseHub.SseEvent.Connected -> {
                         // New connection: suppress the unread snapshot replay.
                         streamStartedAtMs = System.currentTimeMillis()
+                        // #48: UI перечитает сервер при (пере)подключении — события могли потеряться.
+                        SseHub.events.tryEmit(event)
                     }
                 }
             }

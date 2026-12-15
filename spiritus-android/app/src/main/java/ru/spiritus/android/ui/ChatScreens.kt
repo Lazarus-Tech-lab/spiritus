@@ -610,7 +610,8 @@ fun ChatScreen(
                                     "DIRECT" -> AvatarCircle(
                                         displayName = other?.displayName ?: title,
                                         avatarUrl = other?.avatarUrl?.let { vm.api.absoluteUrl(it) },
-                                        size = 40.dp, authenticated = false
+                                        size = 40.dp, authenticated = false,
+                                        version = other?.updatedAt
                                     )
                                     else -> AvatarCircle(displayName = title, avatarUrl = null, size = 40.dp)
                                 }

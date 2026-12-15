@@ -4,7 +4,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.ChatCachePort;
+import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
+import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Chat;
@@ -36,13 +38,22 @@ public class ChatService {
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
     private final ChatCachePort chatCachePort;
+    private final MessageEventPublisher eventPublisher;
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
-                       MessageRepository messageRepository, ChatCachePort chatCachePort) {
+                       MessageRepository messageRepository, ChatCachePort chatCachePort,
+                       MessageEventPublisher eventPublisher) {
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
         this.chatCachePort = chatCachePort;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /** #48: лёгкое chat.updated после коммита — участникам перечитать список/чат; в БД не пишется. */
+    private void publishChatUpdated(UUID chatId, UUID actorId) {
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now()));
     }
 
     /** Ровно один SELF-чат пользователя; создаётся при регистрации. */
@@ -72,6 +83,7 @@ public class ChatService {
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), otherUserId, ParticipantRole.MEMBER));
         chatCachePort.invalidateChatLists(List.of(creatorId, otherUserId));
+        publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
 
@@ -91,6 +103,7 @@ public class ChatService {
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), otherUserId, ParticipantRole.MEMBER));
         chatCachePort.invalidateChatLists(List.of(creatorId, otherUserId));
+        publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
 
@@ -119,6 +132,7 @@ public class ChatService {
         List<UUID> all = new ArrayList<>(others);
         all.add(creatorId);
         chatCachePort.invalidateChatLists(all);
+        publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
 
@@ -145,6 +159,7 @@ public class ChatService {
         List<UUID> all = new ArrayList<>(others.keySet());
         all.add(creatorId);
         chatCachePort.invalidateChatLists(all);
+        publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
 
@@ -202,6 +217,7 @@ public class ChatService {
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
         chatCachePort.invalidateChatList(userId);
+        publishChatUpdated(chatId, currentUserId);
         return getChatView(currentUserId, chatId);
     }
 
@@ -222,6 +238,8 @@ public class ChatService {
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
         chatCachePort.invalidateChatList(userId);
+        // #48: событие получат оставшиеся участники и автор; удалённого уведомляем только через перечитку на переднем плане.
+        publishChatUpdated(chatId, currentUserId);
     }
 
     /** Смена роли: канал — OWNER/ADMIN/POSTER/SUBSCRIBER, группа — OWNER/MEMBER; понизить последнего OWNER нельзя. */
@@ -250,6 +268,7 @@ public class ChatService {
         }
         target.setRole(newRole);
         chatRepository.saveParticipant(target);
+        publishChatUpdated(chatId, currentUserId);
         return getChatView(currentUserId, chatId);
     }
 
@@ -270,6 +289,7 @@ public class ChatService {
         }
         chat.setAllowComments(allowComments);
         chatRepository.saveChat(chat);
+        publishChatUpdated(chatId, currentUserId);
         return getChatView(currentUserId, chatId);
     }
 

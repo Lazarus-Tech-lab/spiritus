@@ -151,7 +151,8 @@ fun SharePickerScreen(
                                 displayName = title.ifBlank { "?" },
                                 avatarUrl = if (chat.type == "DIRECT") other?.avatarUrl?.let { vm.api.absoluteUrl(it) } else null,
                                 size = 44.dp,
-                                authenticated = false
+                                authenticated = false,
+                                version = other?.updatedAt
                             )
                             Text(
                                 title, modifier = Modifier.padding(start = 14.dp).weight(1f),

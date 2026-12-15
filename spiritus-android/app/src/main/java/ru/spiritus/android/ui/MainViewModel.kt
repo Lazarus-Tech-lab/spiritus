@@ -78,6 +78,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _ready.value = true
             maybeStartDaemon()
         }
+        // #48: свой профиль изменился с другого устройства — перечитать /users/me.
+        // Чужие profile-события здесь не обрабатываем: они живут внутри ChatResponse участников
+        // (список чатов и лента перечитывают их сами по тому же событию).
+        viewModelScope.launch {
+            SseHub.events.collect { event ->
+                if (event is SseHub.SseEvent.Chat &&
+                    event.payload.type == ru.spiritus.android.data.ChatEventPayload.USER_UPDATED &&
+                    event.payload.actorId == _selfUser.value?.id
+                ) {
+                    refreshProfile()
+                }
+            }
+        }
+        // #48 (страховка): возврат на передний план — пропущенные SSE-события не дошли, перечитываем профиль.
+        viewModelScope.launch {
+            var seen = 0L
+            SseHub.foregroundTick.collect { tick ->
+                if (tick > seen) {
+                    val first = seen == 0L
+                    seen = tick
+                    if (!first && _loggedIn.value) refreshProfile()
+                }
+            }
+        }
     }
 
     private suspend fun restoreSession(server: ServerConfig, fetchProfile: Boolean) {

@@ -280,7 +280,8 @@ fun GlobalSearchScreen(
                                     AvatarCircle(
                                         displayName = other?.displayName ?: title,
                                         avatarUrl = other?.avatarUrl?.let { vm.api.absoluteUrl(it) },
-                                        authenticated = false
+                                        authenticated = false,
+                                        version = other?.updatedAt
                                     )
                                 }
                             )

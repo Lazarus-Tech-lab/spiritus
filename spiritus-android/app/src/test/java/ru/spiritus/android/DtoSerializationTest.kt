@@ -67,6 +67,43 @@ class DtoSerializationTest {
     }
 
     @Test
+    fun deviceSyncEventsFromServer() {
+        // #48: message.created/chat.updated — с chatId; user.updated — chatId=null, actorId — пользователь.
+        // Старый сервер их не шлёт вовсе; SseClient маршрутизирует по имени события в ChatEventPayload.ALL.
+        val created = json.decodeFromString<ChatEventPayload>(
+            """{"type":"message.created","chatId":"c1","actorId":"u1","messageId":"m9","at":"2026-12-15T10:00:00Z"}"""
+        )
+        assertEquals(ChatEventPayload.MESSAGE_CREATED, created.type)
+        assertEquals("c1", created.chatId)
+        assertEquals("m9", created.messageId)
+        assertTrue(created.type in ChatEventPayload.ALL)
+
+        val chatUpdated = json.decodeFromString<ChatEventPayload>(
+            """{"type":"chat.updated","chatId":"c1","actorId":"u1","messageId":null,"at":"2026-12-15T10:00:00Z"}"""
+        )
+        assertEquals(ChatEventPayload.CHAT_UPDATED, chatUpdated.type)
+        assertTrue(chatUpdated.type in ChatEventPayload.ALL)
+
+        val userUpdated = json.decodeFromString<ChatEventPayload>(
+            """{"type":"user.updated","chatId":null,"actorId":"u2","messageId":null,"at":"2026-12-15T10:00:00Z"}"""
+        )
+        assertEquals(ChatEventPayload.USER_UPDATED, userUpdated.type)
+        assertEquals(null, userUpdated.chatId)
+        assertEquals("u2", userUpdated.actorId)
+        assertTrue(userUpdated.type in ChatEventPayload.ALL)
+
+        // Участник с updatedAt (#48) — версия аватарки; без поля (старый сервер) — null.
+        val withVersion = json.decodeFromString<ChatResponse>(
+            """{"id":"c1","type":"DIRECT","participants":[{"userId":"u2","username":"bob","displayName":"Bob","updatedAt":"2026-12-15T10:00:00Z"}]}"""
+        )
+        assertEquals("2026-12-15T10:00:00Z", withVersion.participants[0].updatedAt)
+        val legacy = json.decodeFromString<ChatResponse>(
+            """{"id":"c1","type":"DIRECT","participants":[{"userId":"u2","username":"bob","displayName":"Bob"}]}"""
+        )
+        assertEquals(null, legacy.participants[0].updatedAt)
+    }
+
+    @Test
     fun messageWithReplyQuote() {
         // #8: старый сервер не шлёт replyTo — поля по умолчанию; новый — цитата разбирается.
         val old = json.decodeFromString<ru.spiritus.android.data.MessageResponse>(
