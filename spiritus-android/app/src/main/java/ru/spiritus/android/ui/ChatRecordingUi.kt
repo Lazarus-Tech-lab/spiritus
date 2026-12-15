@@ -1,0 +1,383 @@
+package ru.spiritus.android.ui
+
+// Разметка записи в чате: оверлей кружка, панели голосового, кнопка записи с жестами.
+// Вынесено из ChatScreen (задача #3), поведение не менялось. Состояние — ChatRecorders.kt.
+
+import androidx.camera.core.CameraSelector
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import ru.spiritus.android.R
+
+/** Полноэкранный оверлей кружка: превью камеры, таймер, замок, предпросмотр с обрезкой. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Boolean, sending: Boolean) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                when (video.state) {
+                    "preview" -> formatDurationRecording(video.sec)
+                    else -> "● ${formatDurationRecording(video.sec)} / 3:00"
+                },
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            if (video.state == "locked") {
+                IconButton(onClick = {
+                    video.lensFacing = if (video.lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                        CameraSelector.LENS_FACING_BACK
+                    } else {
+                        CameraSelector.LENS_FACING_FRONT
+                    }
+                }) {
+                    Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            if (video.state == "preview") {
+                val file = video.file
+                if (file != null) {
+                    var previewFailed by remember(file.absolutePath) { mutableStateOf(false) }
+                    if (previewFailed) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Filled.Error, contentDescription = null,
+                                tint = Color.White, modifier = Modifier.size(48.dp)
+                            )
+                            Text(
+                                stringResource(R.string.video_play_error),
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    } else {
+                        AndroidView(
+                            factory = { ctx ->
+                                android.widget.VideoView(ctx).apply {
+                                    setVideoPath(file.absolutePath)
+                                    setOnPreparedListener { it.start() }
+                                    setOnCompletionListener { seekTo(0); start() }
+                                    setOnErrorListener { _, _, _ -> previewFailed = true; true }
+                                }
+                            },
+                            modifier = Modifier.size(300.dp).clip(CircleShape)
+                        )
+                    }
+                }
+            } else {
+                AndroidView(
+                    factory = { video.previewView },
+                    modifier = Modifier.size(300.dp).clip(CircleShape).background(Color.DarkGray)
+                )
+            }
+        }
+        if (video.state == "holding") {
+            Text(
+                stringResource(if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock),
+                color = if (holdCancelled) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        if (video.state == "preview") {
+            RangeSlider(
+                value = video.trimStart..video.trimEnd,
+                onValueChange = { range ->
+                    video.trimStart = range.start
+                    video.trimEnd = range.endInclusive
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = { video.discard() }) {
+                    Text(stringResource(R.string.video_reshoot))
+                }
+                Button(onClick = { video.sendPreview() }, enabled = !sending) {
+                    if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
+                    else {
+                        Icon(Icons.Filled.Send, contentDescription = null)
+                        Text(" " + stringResource(R.string.common_send))
+                    }
+                }
+            }
+        }
+        if (video.state == "locked") {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { video.discard() }) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice), tint = Color.White)
+                }
+                Button(onClick = { video.enterPreview() }) {
+                    Icon(Icons.Filled.Stop, contentDescription = null)
+                    Text(" " + stringResource(R.string.video_record_stop))
+                }
+                IconButton(onClick = {
+                    video.lensFacing = if (video.lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                        CameraSelector.LENS_FACING_BACK
+                    } else {
+                        CameraSelector.LENS_FACING_FRONT
+                    }
+                }) {
+                    Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** Голосовое «на замке»: пауза, живая волна, отправка или предпрослушивание. */
+@Composable
+internal fun VoiceLockedPanel(voice: VoiceRecorderState, sending: Boolean, onAskDiscard: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onAskDiscard) {
+                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice))
+            }
+            IconButton(onClick = { voice.togglePause() }) {
+                Icon(
+                    if (voice.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = null
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!voice.paused) RecordingDot(MaterialTheme.colorScheme.error)
+                    Text(
+                        " " + formatDurationRecording(voice.sec) + if (voice.paused) " ❚❚" else "",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                WaveformBars(
+                    levels = voice.levels,
+                    alignEnd = true,
+                    activeColor = MaterialTheme.colorScheme.error,
+                    inactiveColor = if (voice.paused) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    else MaterialTheme.colorScheme.error,
+                    progress = if (voice.paused) 0f else 1f,
+                    modifier = Modifier.fillMaxWidth().height(28.dp)
+                )
+            }
+            IconButton(onClick = {
+                if (voice.paused) voice.enterPreview() else voice.finishSend()
+            }, enabled = !sending) {
+                if (sending) CircularProgressIndicator(Modifier.size(24.dp))
+                else Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.chat_send_voice))
+            }
+        }
+    }
+}
+
+/** Предпрослушивание голосового с обрезкой. */
+@Composable
+internal fun VoicePreviewPanel(voice: VoiceRecorderState, sending: Boolean) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { voice.discard() }) {
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice))
+                }
+                IconButton(onClick = { voice.togglePreviewPlay() }) {
+                    Icon(
+                        if (voice.previewPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null
+                    )
+                }
+                TrimWaveform(
+                    levels = voice.levels,
+                    startFrac = voice.trimStart,
+                    endFrac = voice.trimEnd,
+                    onStartChange = { voice.trimStart = it },
+                    onEndChange = { voice.trimEnd = it },
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { voice.sendPreview() }, enabled = !sending) {
+                    if (sending) CircularProgressIndicator(Modifier.size(24.dp))
+                    else Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.chat_send_voice))
+                }
+            }
+            val totalMs = (voice.sec * 1000).coerceAtLeast(1)
+            Text(
+                formatDurationRecording(((voice.trimEnd * totalMs).toInt() - (voice.trimStart * totalMs).toInt()) / 1000),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Полоска над полем ввода, пока палец держит кнопку записи голосового. */
+@Composable
+internal fun VoiceHoldingBanner(voice: VoiceRecorderState, holdCancelled: Boolean) {
+    Surface(
+        color = if (holdCancelled) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RecordingDot(MaterialTheme.colorScheme.error)
+            Text(
+                " ${formatDurationRecording(voice.sec)} ",
+                style = MaterialTheme.typography.titleMedium
+            )
+            WaveformBars(
+                levels = voice.levels,
+                alignEnd = true,
+                progress = 1f,
+                activeColor = MaterialTheme.colorScheme.error,
+                inactiveColor = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f).height(24.dp).padding(horizontal = 8.dp)
+            )
+            Text(
+                stringResource(
+                    if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (holdCancelled) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Кнопка записи: короткий тап — смена голос ⇄ кружок (решает вызывающий в [onEnd]),
+ * удержание — запись, свайп влево — отмена, вверх — замок.
+ */
+@Composable
+internal fun RecordButton(
+    recordMode: String,
+    holding: Boolean,
+    holdCancelled: Boolean,
+    holdLockedZone: Boolean,
+    onHoldZones: (cancelled: Boolean, locked: Boolean) -> Unit,
+    onStart: (mode: String) -> Boolean,
+    onEnd: (mode: String, started: Boolean, cancelled: Boolean, locked: Boolean, heldMs: Long) -> Unit,
+) {
+    val onStartState = rememberUpdatedState(onStart)
+    val onEndState = rememberUpdatedState(onEnd)
+    val onHoldZonesState = rememberUpdatedState(onHoldZones)
+    Box(
+        Modifier.size(48.dp)
+            .graphicsLayer(
+                scaleX = if (holding) 1.35f else 1f,
+                scaleY = if (holding) 1.35f else 1f
+            )
+            .pointerInput(recordMode) {
+                awaitPointerEventScope {
+                    while (true) {
+                        var downChange: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                        while (downChange == null) {
+                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            downChange = ev.changes.firstOrNull { it.changedToDown() }
+                        }
+                        val down = downChange!!
+                        val startPos = down.position
+                        val downTime = System.currentTimeMillis()
+                        val modeAtStart = recordMode
+                        val started = onStartState.value(modeAtStart)
+                        var cancelled = false
+                        var locked = false
+                        var up = false
+                        while (!up) {
+                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                            if (!change.pressed) {
+                                up = true
+                                break
+                            }
+                            val dx = change.position.x - startPos.x
+                            val dy = change.position.y - startPos.y
+                            cancelled = dx < -100.dp.toPx()
+                            locked = dy < -100.dp.toPx() && !cancelled
+                            onHoldZonesState.value(cancelled, locked)
+                            change.consume()
+                        }
+                        val heldMs = System.currentTimeMillis() - downTime
+                        onHoldZonesState.value(false, false)
+                        onEndState.value(modeAtStart, started, cancelled, locked, heldMs)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // Смена иконки 🎤 ⇄ ⭕ анимирована, чтобы переключение режима было заметно (2.2).
+        androidx.compose.animation.Crossfade(targetState = recordMode, label = "record-mode") { mode ->
+            Icon(
+                if (mode == "video") Icons.Filled.PhotoCamera else Icons.Filled.Mic,
+                contentDescription = stringResource(
+                    if (mode == "video") R.string.record_hold_video_hint
+                    else R.string.chat_record_voice
+                ),
+                tint = when {
+                    holdCancelled -> MaterialTheme.colorScheme.error
+                    holdLockedZone -> MaterialTheme.colorScheme.primary
+                    holding -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}

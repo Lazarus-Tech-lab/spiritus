@@ -1,0 +1,397 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+package ru.spiritus.android.ui
+
+// Работа с вложениями: скачивание (с расшифровкой SECRET), сохранение на устройство, меню ⋮, превью перед отправкой.
+// Вынесено из ChatScreens.kt (задача #3), поведение не менялось.
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
+import android.content.ContentValues
+import android.widget.Toast
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.spiritus.android.R
+import ru.spiritus.android.data.AttachmentResponse
+import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.ui.components.AttachmentCache
+import java.io.File
+
+internal fun openFile(context: Context, file: File, mime: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime.ifBlank { "*/*" })
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+}
+
+/** Saves an attachment (decrypted when needed) into the device gallery/downloads. */
+internal suspend fun saveAttachmentToDevice(
+    context: android.content.Context,
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray?
+): Boolean = withContext(Dispatchers.IO) {
+    val file = runCatching {
+        downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
+    }.getOrNull() ?: return@withContext false
+    if (!file.exists() || file.length() == 0L) return@withContext false
+    val mime = att.contentType.ifBlank { "application/octet-stream" }
+    val displayName = att.fileName.ifBlank { att.id }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val (relativePath, collection) = when {
+            mime.startsWith("image/") -> "Pictures/Spiritus" to MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("video/") -> "Movies/Spiritus" to MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> "Music/Spiritus" to MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> "Download/Spiritus" to MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(collection, values) ?: return@withContext false
+        val copied = context.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+            true
+        } ?: false
+        if (!copied) return@withContext false
+        values.clear()
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+        context.contentResolver.update(uri, values, null, null)
+        true
+    } else {
+        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Spiritus")
+            .apply { mkdirs() }
+        val dest = File(dir, displayName)
+        file.copyTo(dest, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mime), null)
+        true
+    }
+}
+
+/** ⋮ context menu on an attachment: download to device / open externally. */
+@Composable
+internal fun AttachmentActionsMenu(
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    Box(modifier) {
+        Box(
+            Modifier.size(30.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                .clickable(enabled = !busy) { open = true },
+            contentAlignment = Alignment.Center
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Color.White)
+            } else {
+                Icon(Icons.Filled.MoreVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_download)) },
+                leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                onClick = {
+                    open = false
+                    busy = true
+                    scope.launch {
+                        val ok = saveAttachmentToDevice(context, vm, att, secretKey)
+                        busy = false
+                        Toast.makeText(
+                            context,
+                            context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_open_file)) },
+                leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
+                onClick = {
+                    open = false
+                    scope.launch {
+                        runCatching {
+                            val f = downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
+                            openFile(context, f, att.contentType)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** Downloads an attachment (cached in filesDir), decrypting it first when a SECRET session key is given. */
+internal suspend fun downloadPossiblyDecrypted(
+    context: android.content.Context,
+    vm: MainViewModel,
+    attachmentId: String,
+    suggestedName: String,
+    secretKey: ByteArray?
+): File {
+    val safeName = suggestedName.ifBlank { attachmentId }
+    return withContext(Dispatchers.IO) {
+        val encFile = AttachmentCache.obtain(context, "att_$attachmentId.enc") { dest ->
+            vm.api.downloadAttachmentTo(attachmentId, dest)
+        }
+        if (secretKey == null) {
+            encFile
+        } else {
+            val plain = AttachmentCache.file(context, "att_$attachmentId.plain")
+            if (!plain.exists() || plain.length() == 0L) {
+                val decrypted = SecretCrypto.decryptFile(secretKey, encFile.readBytes())
+                if (decrypted != null) plain.writeBytes(decrypted) else encFile.copyTo(plain, overwrite = true)
+            }
+            plain
+        }
+    }
+}
+
+@Composable
+internal fun AttachPreviewDialog(
+    uris: List<Uri>,
+    index: Int,
+    onIndexChange: (Int) -> Unit,
+    caption: androidx.compose.ui.text.input.TextFieldValue,
+    onCaptionChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    compress: Boolean,
+    onCompressChange: (Boolean) -> Unit,
+    sending: Boolean,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit
+) {
+    val context = LocalContext.current
+    val safeIndex = index.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
+    val uri = uris.getOrNull(safeIndex) ?: return
+    val mime = remember(uri) { context.contentResolver.getType(uri) ?: "" }
+    val isVideo = mime.startsWith("video")
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(Color.Black).padding(16.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.common_cancel), tint = Color.White)
+                }
+                Text(
+                    "${safeIndex + 1} / ${uris.size}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isVideo) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.widget.VideoView(ctx).apply {
+                                setVideoURI(uri)
+                                setOnPreparedListener { it.start() }
+                                setOnCompletionListener { seekTo(0); start() }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (mime.startsWith("image")) {
+                    val bitmapState by produceState<android.graphics.Bitmap?>(null, uri) {
+                        value = withContext(Dispatchers.IO) {
+                            decodeSampled({ context.contentResolver.openInputStream(uri) }, 1600)
+                        }
+                    }
+                    val bmp = bitmapState
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Filled.InsertDriveFile, contentDescription = null,
+                            tint = Color.White, modifier = Modifier.size(72.dp)
+                        )
+                        val name = remember(uri) {
+                            runCatching { readUriParts(context, uri).second }.getOrDefault(uri.lastPathSegment ?: "")
+                        }
+                        Text(name, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            if (uris.size > 1) {
+                LazyRow(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(uris, key = { _, u -> u.toString() }) { i, u ->
+                        val thumb = rememberMediaThumbnail(u)
+                        Box(
+                            Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+                                .background(Color.DarkGray)
+                                .then(
+                                    if (i == safeIndex) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                                    else Modifier
+                                )
+                                .clickable { onIndexChange(i) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val bmp = thumb
+                            if (bmp != null) {
+                                Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Text("•", color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+            val hasCompressible = remember(uris) {
+                uris.any { MediaCompress.isCompressible(context.contentResolver.getType(it)) }
+            }
+            if (hasCompressible) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onCompressChange(!compress) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.Checkbox(checked = compress, onCheckedChange = onCompressChange)
+                    Text(
+                        stringResource(R.string.attach_compress),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = onCaptionChange,
+                    placeholder = { Text(stringResource(R.string.chat_message_hint)) },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 3
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onSend,
+                    enabled = !sending,
+                    shape = CircleShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                    modifier = Modifier.size(52.dp)
+                ) {
+                    if (sending) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
+                    else Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.common_send))
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Comments screen ----------------
+
+internal fun readUriParts(context: Context, uri: Uri): Triple<ByteArray, String, String> {
+    var fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) fileName = c.getString(idx) ?: fileName
+        }
+    }
+    val mime = context.contentResolver.getType(uri) ?: when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "mp4" -> "video/mp4"
+        "m4a", "aac" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "pdf" -> "application/pdf"
+        "txt" -> "text/plain"
+        "zip" -> "application/zip"
+        else -> "application/octet-stream"
+    }
+    val bytes = context.contentResolver.openInputStream(uri)?.readBytes() ?: ByteArray(0)
+    return Triple(bytes, fileName, mime)
+}
