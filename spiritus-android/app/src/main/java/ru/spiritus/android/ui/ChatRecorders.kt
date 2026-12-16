@@ -458,11 +458,17 @@ internal class VideoNoteRecorderState(
         }
     }
 
-    // Bind the camera only while the hold overlay is on screen, so the
-    // preview surface actually exists when frames start flowing to the recorder.
+    // Bind the camera only while the record overlay needs a live preview, so
+    // the surface actually exists when frames start flowing to the recorder.
+    // When the overlay closes (idle/preview) unbind: otherwise CameraX keeps
+    // the camera open for the whole Activity lifetime and the system
+    // "camera in use" indicator never turns off (issue #46).
     internal fun bindCamera(lifecycleOwner: LifecycleOwner) {
         val p = provider ?: return
-        if (!cameraGranted || state == "idle") return
+        if (!cameraGranted || state == "idle" || state == "preview") {
+            unbindCamera()
+            return
+        }
         runCatching {
             p.unbindAll()
             val recorder = Recorder.Builder().build()
@@ -474,6 +480,11 @@ internal class VideoNoteRecorderState(
             p.bindToLifecycle(lifecycleOwner, selector, preview, cap)
             capture = cap
         }
+    }
+
+    internal fun unbindCamera() {
+        capture = null
+        runCatching { provider?.unbindAll() }
     }
 
     internal suspend fun runTimer() {
@@ -489,6 +500,7 @@ internal class VideoNoteRecorderState(
 
     internal fun release() {
         try { recording?.close() } catch (e: Exception) { }
+        unbindCamera()
     }
 }
 
