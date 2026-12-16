@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -20,8 +21,10 @@ import ru.spiritus.application.service.ChatService;
 import ru.spiritus.application.service.UserService;
 import ru.spiritus.infrastructure.security.AuthenticatedUser;
 import ru.spiritus.web.dto.ChatWebDtos;
+import ru.spiritus.web.dto.MessageWebDtos;
 import ru.spiritus.web.mapper.ApiMapper;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @RestController
@@ -105,5 +108,58 @@ public class ChatController {
                                                  @RequestBody ChatWebDtos.AssignChatFolderRequest request) {
         userService.assignChatToFolder(principal.userId(), chatId, request == null ? null : request.folderId());
         return mapper.toChatResponse(chatService.getChat(principal.userId(), chatId));
+    }
+
+    // ---- #7/#85: настройки чата на пользователя, закрепление, очистка истории ----
+
+    @PatchMapping("/{chatId}/notifications")
+    @Operation(summary = "Уведомления чата: muted=true/false (mutedUntil, null — навсегда), preview, sound, vibrate (null — не менять)")
+    public ChatWebDtos.ChatResponse updateNotifications(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                        @PathVariable UUID chatId,
+                                                        @RequestBody(required = false) ChatWebDtos.ChatNotificationSettingsRequest request) {
+        boolean muteChange = request != null && request.muted() != null;
+        Instant mutedUntil = null;
+        if (muteChange && Boolean.TRUE.equals(request.muted())) {
+            mutedUntil = request.mutedUntil() != null ? request.mutedUntil() : Instant.now().plus(java.time.Duration.ofDays(3650));
+        }
+        return mapper.toChatResponse(chatService.updateNotificationSettings(principal.userId(), chatId, mutedUntil,
+                request == null ? null : request.preview(),
+                request == null ? null : request.sound(),
+                request == null ? null : request.vibrate(),
+                muteChange));
+    }
+
+    @PutMapping("/{chatId}/pin")
+    @Operation(summary = "Закрепить чат у себя (в списке закреплённые сверху)")
+    public ChatWebDtos.ChatResponse pinChat(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        return mapper.toChatResponse(chatService.setChatPinned(principal.userId(), chatId, true));
+    }
+
+    @DeleteMapping("/{chatId}/pin")
+    @Operation(summary = "Открепить чат")
+    public ChatWebDtos.ChatResponse unpinChat(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        return mapper.toChatResponse(chatService.setChatPinned(principal.userId(), chatId, false));
+    }
+
+    @PutMapping("/{chatId}/pinned-messages/{messageId}")
+    @Operation(summary = "Закрепить сообщение в шапке чата (одно на чат; GROUP/CHANNEL — OWNER/ADMIN)")
+    public MessageWebDtos.MessageResponse pinMessage(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                     @PathVariable UUID chatId,
+                                                     @PathVariable UUID messageId) {
+        return mapper.toMessageResponse(chatService.pinMessage(principal.userId(), chatId, messageId));
+    }
+
+    @DeleteMapping("/{chatId}/pinned-messages")
+    @Operation(summary = "Снять закрепление сообщения")
+    public ResponseEntity<Void> unpinMessage(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        chatService.unpinMessage(principal.userId(), chatId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{chatId}/messages")
+    @Operation(summary = "Очистить историю чата (GROUP/CHANNEL — OWNER/ADMIN)")
+    public ResponseEntity<Void> clearHistory(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        chatService.clearHistory(principal.userId(), chatId);
+        return ResponseEntity.noContent().build();
     }
 }

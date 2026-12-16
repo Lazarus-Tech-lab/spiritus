@@ -34,6 +34,10 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -182,6 +186,9 @@ fun ChatScreen(
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
+    // #7/#85: настройки уведомлений чата и подтверждение очистки истории.
+    var notificationsOpen by remember { mutableStateOf(false) }
+    var clearHistoryConfirm by remember { mutableStateOf(false) }
     // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
     var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
     var deleteSelectionConfirm by remember { mutableStateOf(false) }
@@ -706,6 +713,37 @@ fun ChatScreen(
                                     onClick = { headerMenuOpen = false; openHeader() }
                                 )
                             }
+                            // #7: закрепить/открепить чат.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (chatInfo?.isPinned == true) R.string.chat_unpin else R.string.chat_pin)) },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    scope.launch {
+                                        runCatching {
+                                            if (chatInfo?.isPinned == true) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId)
+                                        }.onSuccess { timeline.chat = it }
+                                            .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+                                    }
+                                }
+                            )
+                            // #85: уведомления этого чата.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_notifications)) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (chatInfo?.isMuted() == true) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = { headerMenuOpen = false; notificationsOpen = true }
+                            )
+                            // #7: очистить историю.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_clear_history)) },
+                                leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                                onClick = { headerMenuOpen = false; clearHistoryConfirm = true }
+                            )
                         }
                     }
                 }
@@ -713,6 +751,21 @@ fun ChatScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+
+            // #7: закреплённое сообщение над лентой.
+            chatInfo?.pinnedMessage?.let { pinned ->
+                PinnedMessageBar(
+                    message = pinned,
+                    onClick = { jumpTo = pinned.id },
+                    onUnpin = {
+                        scope.launch {
+                            runCatching { vm.api.unpinMessage(chatId) }
+                                .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+                            timeline.refreshChatInfo()
+                        }
+                    }
+                )
+            }
 
             Box(Modifier.weight(1f)) {
                 when {
@@ -1131,6 +1184,19 @@ fun ChatScreen(
                 { menuFor = null; reactionUsersFor = msg to null }
             } else null,
             onSelect = { menuFor = null; selectedIds = setOf(msg.id) },
+            pinned = chatInfo?.pinnedMessage?.id == msg.id,
+            onPin = if (canPost) ({
+                menuFor = null
+                scope.launch {
+                    try {
+                        if (chatInfo?.pinnedMessage?.id == msg.id) vm.api.unpinMessage(chatId)
+                        else vm.api.pinMessage(chatId, msg.id)
+                        timeline.refreshChatInfo()
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+            }) else null,
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1187,6 +1253,51 @@ fun ChatScreen(
                     }
                 }
                 if (skipped > 0) snackbar.showSnackbar(context.getString(R.string.chat_delete_own_only))
+            }
+        }
+    }
+
+    // #85: настройки уведомлений чата применяются сразу.
+    fun applyNotificationSettings(
+        muted: Boolean? = null, mutedUntil: String? = null,
+        preview: Boolean? = null, sound: Boolean? = null, vibrate: Boolean? = null
+    ) {
+        scope.launch {
+            runCatching { vm.api.updateNotificationSettings(chatId, muted, mutedUntil, preview, sound, vibrate) }
+                .onSuccess { timeline.chat = it }
+                .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+        }
+    }
+
+    if (notificationsOpen) {
+        timeline.chat?.let { chat ->
+            ChatNotificationDialog(
+                chat = chat,
+                onDismiss = { notificationsOpen = false },
+                onMute = { muted, until ->
+                    applyNotificationSettings(muted = muted, mutedUntil = if (muted) until else null)
+                },
+                onTogglePreview = { applyNotificationSettings(preview = it) },
+                onToggleSound = { applyNotificationSettings(sound = it) },
+                onToggleVibrate = { applyNotificationSettings(vibrate = it) }
+            )
+        }
+    }
+
+    // #7: очистка истории чата.
+    if (clearHistoryConfirm) {
+        ConfirmDeleteDialog(
+            text = stringResource(R.string.chat_clear_history_confirm),
+            onDismiss = { clearHistoryConfirm = false }
+        ) {
+            clearHistoryConfirm = false
+            scope.launch {
+                try {
+                    vm.api.clearHistory(chatId)
+                    timeline.loadInitial()
+                } catch (e: Exception) {
+                    snackbar.showSnackbar(apiErrorText(context, e))
+                }
             }
         }
     }

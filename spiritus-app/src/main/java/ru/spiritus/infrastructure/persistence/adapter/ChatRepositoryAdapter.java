@@ -75,6 +75,16 @@ public class ChatRepositoryAdapter implements ChatRepository {
                 .min(Comparator.comparing(ChatJpaEntity::getCreatedAt))
                 .map(ChatJpaEntity::getId);
     }
+    @Override public List<Chat> findPinnedChatsByUserId(UUID userId) {
+        List<UUID> chatIds = participants.findByUserIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(userId).stream()
+                .map(ru.spiritus.infrastructure.persistence.entity.ChatParticipantJpaEntity::getChatId).toList();
+        if (chatIds.isEmpty()) return List.of();
+        java.util.Map<UUID, ru.spiritus.infrastructure.persistence.entity.ChatJpaEntity> byId =
+                chats.findAllById(chatIds).stream().collect(java.util.stream.Collectors.toMap(
+                        ru.spiritus.infrastructure.persistence.entity.ChatJpaEntity::getId, c -> c));
+        return chatIds.stream().map(byId::get).filter(java.util.Objects::nonNull)
+                .map(ChatRepositoryAdapter::toDomain).toList();
+    }
     @Override public List<ChatParticipant> findParticipants(UUID chatId) {
         return participants.findByChatId(chatId).stream().map(ChatRepositoryAdapter::toParticipantDomain).toList();
     }
@@ -100,9 +110,11 @@ public class ChatRepositoryAdapter implements ChatRepository {
         return new Chat(e.getId(), e.getType(), e.getTitle(), e.isAllowComments(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
     }
     static ChatParticipantJpaEntity toParticipantEntity(ChatParticipant p) {
-        return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt());
+        return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt(),
+                p.getMutedUntil(), p.getPinnedAt(), p.isNotifyPreview(), p.isNotifySound(), p.isNotifyVibrate());
     }
     static ChatParticipant toParticipantDomain(ChatParticipantJpaEntity e) {
-        return new ChatParticipant(e.getId(), e.getChatId(), e.getUserId(), e.getRole(), e.getChatFolderId(), e.getJoinedAt(), e.getLastReadAt());
+        return new ChatParticipant(e.getId(), e.getChatId(), e.getUserId(), e.getRole(), e.getChatFolderId(), e.getJoinedAt(), e.getLastReadAt(),
+                e.getMutedUntil(), e.getPinnedAt(), e.isNotifyPreview(), e.isNotifySound(), e.isNotifyVibrate());
     }
 }

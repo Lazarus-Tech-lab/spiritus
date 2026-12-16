@@ -2,6 +2,7 @@ package ru.spiritus.infrastructure.persistence;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.spiritus.domain.AttachmentKind;
@@ -128,6 +129,11 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
     List<Object[]> countCommentsByPostIds(@Param("postIds") Collection<UUID> postIds);
 
     List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now);
+
+    /** #7 «Очистить историю»: мягко удалить все живые сообщения чата одним UPDATE. */
+    @Modifying
+    @Query("update MessageJpaEntity m set m.deletedAt = :now where m.chatId = :chatId and m.deletedAt is null")
+    int softDeleteAllInChat(@Param("chatId") UUID chatId, @Param("now") Instant now);
     long countByParentMessageId(UUID parentMessageId);
     long countByChatIdAndSenderIdNotAndDeletedAtIsNullAndCreatedAtAfter(UUID chatId, UUID readerId, Instant after);
     long countByChatIdAndSenderIdNotAndDeletedAtIsNull(UUID chatId, UUID readerId);

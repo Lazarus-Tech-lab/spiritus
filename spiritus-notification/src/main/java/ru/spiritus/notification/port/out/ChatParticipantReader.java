@@ -9,4 +9,7 @@ public interface ChatParticipantReader {
 
     /** Все пользователи, состоящие с данным в общих чатах, включая самого пользователя (#48, user.updated). */
     List<UUID> findCoParticipantUserIds(UUID userId);
+
+    /** #7/#85: userId → mutedUntil для участников чата (mute подавляет системные уведомления). */
+    java.util.Map<UUID, java.time.Instant> mutedUntilByUserId(UUID chatId);
 }

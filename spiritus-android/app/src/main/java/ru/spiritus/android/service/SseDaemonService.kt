@@ -187,6 +187,11 @@ class SseDaemonService : Service() {
     private suspend fun maybeNotify(payload: NotificationPayload) {
         val chatId = payload.chatId ?: return
         if (SseHub.appInForeground && SseHub.openChatId == chatId) return
+        // #7/#85: чат замьючен — системное уведомление не показываем, непрочитанное остаётся в чате.
+        if (payload.muted) {
+            payload.id?.let { markShown(it) }
+            return
+        }
         // Already notified in this session (e.g. SSE replay after reconnect)?
         if (wasShown(payload.id)) return
         val payloadCreatedMs = payload.createdAt?.let {
