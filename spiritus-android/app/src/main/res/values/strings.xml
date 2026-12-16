@@ -113,7 +113,6 @@
     <!-- Chats -->
     <string name="chats_title">Chats</string>
     <string name="chats_empty">No chats yet. Start a conversation from Contacts.</string>
-    <string name="chats_filter_hint">Filter chats…</string>
     <string name="chats_all">All</string>
     <string name="chats_no_folder">No folder</string>
     <string name="chat_saved_messages">Saved messages</string>

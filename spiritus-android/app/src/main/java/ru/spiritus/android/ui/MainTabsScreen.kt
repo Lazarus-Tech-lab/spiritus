@@ -295,7 +295,6 @@ fun ChatListScreen(
     var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var filterText by remember { mutableStateOf("") }
     var selectedFolder by remember { mutableStateOf<String?>(null) } // null=all, "none", else id
     var menuForChat by remember { mutableStateOf<ChatResponse?>(null) }
     var folderDialogFor by remember { mutableStateOf<ChatResponse?>(null) }
@@ -401,9 +400,7 @@ fun ChatListScreen(
             "none" -> chat.chatFolderId == null
             else -> chat.chatFolderId == selectedFolder
         }
-        val q = filterText.trim()
-        val titleOk = q.isEmpty() || chat.displayTitle(selfId).contains(q, ignoreCase = true)
-        folderOk && titleOk
+        folderOk
     }
 
     Scaffold(
@@ -432,12 +429,6 @@ fun ChatListScreen(
             modifier = Modifier.padding(padding).fillMaxSize()
         ) {
             Column(Modifier.fillMaxSize()) {
-                OutlinedTextField(
-                    value = filterText, onValueChange = { filterText = it },
-                    placeholder = { Text(stringResource(R.string.chats_filter_hint)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    singleLine = true
-                )
                 // Папки показываем, только если пользователь их явно создал (#93-чистка).
                 if (folders.isNotEmpty()) {
                     LazyRow(
