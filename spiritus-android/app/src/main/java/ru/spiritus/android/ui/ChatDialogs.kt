@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward
@@ -63,6 +65,9 @@ internal fun MessageActionsDialog(
     /** #7: закрепить/открепить сообщение в шапке чата ([pinned] — уже закреплено). */
     onPin: (() -> Unit)? = null,
     pinned: Boolean = false,
+    /** #42: действия с медиа переехали сюда из ⋮ на вложениях. */
+    onSaveMedia: (() -> Unit)? = null,
+    onOpenMedia: (() -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -101,6 +106,12 @@ internal fun MessageActionsDialog(
                 }
                 if (isOwn && !msg.deleted && chatType != "SELF") {
                     DialogRow(Icons.Filled.DoneAll, stringResource(R.string.read_receipts_title), onReceipts)
+                }
+                if (onSaveMedia != null && !msg.deleted && msg.attachments.isNotEmpty()) {
+                    DialogRow(Icons.Filled.Download, stringResource(R.string.action_download), onSaveMedia)
+                }
+                if (onOpenMedia != null && !msg.deleted && msg.attachments.size == 1) {
+                    DialogRow(Icons.Filled.OpenInNew, stringResource(R.string.chat_open_file), onOpenMedia)
                 }
                 if (!msg.body.isNullOrBlank()) {
                     DialogRow(Icons.Filled.Send, stringResource(R.string.chat_copy), onCopy)
