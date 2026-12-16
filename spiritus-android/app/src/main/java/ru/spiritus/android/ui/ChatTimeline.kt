@@ -54,7 +54,7 @@ internal class ChatTimelineState(
 
     val typingUserIds: List<String> get() = typingUntil.keys.toList()
 
-    val isSecretChat: Boolean get() = chat?.type == "SECRET"
+    val isSecretChat: Boolean get() = requiresSecureFlag(chat?.type)
 
     /** Лента для показа: в SECRET тела расшифрованы, служебные hello скрыты. */
     val displayMessages: List<MessageResponse> by derivedStateOf {

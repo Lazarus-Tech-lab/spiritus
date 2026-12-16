@@ -137,6 +137,9 @@ fun ChatScreen(
     // История, пагинация, SSE и секретная сессия — ChatTimeline.kt.
     val timeline = rememberChatTimeline(vm, chatId)
 
+    // #69: в SECRET-чате запрещаем скриншоты/запись экрана и скрываем превью в «Недавних».
+    SecureWindowEffect(timeline.isSecretChat)
+
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     /** Ответ на сообщение (#8): что цитируем в следующей отправке. */
     var replyTo by remember(chatId) { mutableStateOf<MessageResponse?>(null) }
