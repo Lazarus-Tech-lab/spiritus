@@ -3,7 +3,9 @@ package ru.spiritus.application.port.out;
 import ru.spiritus.domain.Message;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,8 +23,14 @@ public interface MessageRepository {
     /** Комментарии к посту (parentMessageId), хронологический порядок; курсор — после указанной позиции. */
     List<Message> findComments(UUID chatId, UUID postId, Instant cursorAt, UUID cursorId, int limit);
     long countComments(UUID postId);
+    /** Батч числа комментариев к постам (устранение N+1 в ленте). */
+    Map<UUID, Long> countCommentsByPostIds(Collection<UUID> postIds);
     Optional<Message> findLastByChatId(UUID chatId);
+    /** Батч последних сообщений по чатам (устранение N+1 в списке чатов). */
+    Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds);
     long countUnread(UUID chatId, UUID readerId, Instant lastReadAt);
+    /** Батч непрочитанных по чатам (lastReadAt берётся из участника). */
+    Map<UUID, Long> countUnreadByChatIds(UUID readerId, Collection<UUID> chatIds);
     /** Истекшие SECRET-сообщения (expiresAt <= now) для cleanup. */
     List<Message> findExpiredSecretMessages(Instant now);
     /** Полное удаление строки сообщения (cleanup SECRET); уведомления и вложения удаляются сервисом отдельно. */

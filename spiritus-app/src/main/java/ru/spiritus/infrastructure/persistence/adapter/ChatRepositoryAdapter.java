@@ -78,6 +78,10 @@ public class ChatRepositoryAdapter implements ChatRepository {
     @Override public List<ChatParticipant> findParticipants(UUID chatId) {
         return participants.findByChatId(chatId).stream().map(ChatRepositoryAdapter::toParticipantDomain).toList();
     }
+    @Override public List<ChatParticipant> findParticipantsByChatIds(java.util.Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return List.of();
+        return participants.findByChatIdIn(chatIds).stream().map(ChatRepositoryAdapter::toParticipantDomain).toList();
+    }
     @Override public Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId) {
         return participants.findByChatIdAndUserId(chatId, userId).map(ChatRepositoryAdapter::toParticipantDomain);
     }

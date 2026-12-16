@@ -17,6 +17,8 @@ public interface ChatRepository {
     Optional<UUID> findSelfChatIdByUserId(UUID userId);
     Optional<UUID> findSecretChatIdByPair(UUID userA, UUID userB);
     List<ChatParticipant> findParticipants(UUID chatId);
+    /** Батч: участники сразу для нескольких чатов (устранение N+1 в списке чатов). */
+    List<ChatParticipant> findParticipantsByChatIds(java.util.Collection<UUID> chatIds);
     Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId);
     ChatParticipant saveParticipant(ChatParticipant participant);
     void deleteParticipant(UUID chatId, UUID userId);

@@ -164,7 +164,7 @@
 
 - [ ] Разрезать `ChatScreen` на `ChatViewModel` + компоненты: `Composer`, `VoiceRecorder`, `VideoNoteRecorder`, `MessageList`, `AttachFlow`. Делать **вместе** с задачами этапа 2 — не отдельным рефакторингом.
 - [ ] Строковые состояния → `enum`/`sealed` (`recState`, `recordMode`, `tab`).
-- [ ] N+1 на бэке (список чатов, история) — [REVIEW.md](REVIEW.md) §3.1.
+- [x] N+1 на бэке (список чатов, история) — [REVIEW.md](REVIEW.md) §3.1.
 - [ ] Transactional outbox для событий; уникальный индекс на пару для DIRECT/SECRET.
 - [ ] Чистка неприкреплённых вложений старше суток.
 - [x] CI: `mvn verify` + `./gradlew testDebugUnitTest assembleDebug` + web build + docker build на каждый push (`.github/workflows/build.yml`). Lint — позже.

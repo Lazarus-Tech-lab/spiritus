@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import ru.spiritus.infrastructure.persistence.entity.MessageMentionJpaEntity;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,4 +34,15 @@ public interface JpaMessageMentionRepository extends JpaRepository<MessageMentio
             """)
     long countUnreadMentionsAfter(@Param("chatId") UUID chatId, @Param("userId") UUID userId,
                                   @Param("lastReadAt") Instant lastReadAt);
+
+    /** Батч непрочитанных упоминаний: lastReadAt берётся из участника (один запрос на все чаты). */
+    @Query("""
+            select m.chatId, count(mm) from MessageMentionJpaEntity mm, MessageJpaEntity m, ChatParticipantJpaEntity p
+            where mm.messageId = m.id and mm.userId = :userId and m.chatId in :chatIds
+              and p.chatId = m.chatId and p.userId = :userId
+              and m.deletedAt is null and m.senderId <> :userId
+              and (p.lastReadAt is null or m.createdAt > p.lastReadAt)
+            group by m.chatId
+            """)
+    List<Object[]> countUnreadMentionsByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
 }

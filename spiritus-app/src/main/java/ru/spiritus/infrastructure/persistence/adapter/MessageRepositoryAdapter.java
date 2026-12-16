@@ -9,7 +9,10 @@ import ru.spiritus.infrastructure.persistence.JpaMessageRepository;
 import ru.spiritus.infrastructure.persistence.entity.MessageJpaEntity;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -75,8 +78,31 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return jpa.countByParentMessageId(postId);
     }
 
+    @Override public Map<UUID, Long> countCommentsByPostIds(Collection<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countCommentsByPostIds(postIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
+    }
+
     @Override public Optional<Message> findLastByChatId(UUID chatId) {
         return jpa.findFirstByChatIdOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
+    }
+
+    @Override public Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Message> result = new HashMap<>();
+        for (MessageJpaEntity row : jpa.findLastCandidatesByChatIds(chatIds)) {
+            Message candidate = toDomain(row);
+            Message prev = result.get(candidate.getChatId());
+            if (prev == null || candidate.getCreatedAt().isAfter(prev.getCreatedAt())
+                    || (candidate.getCreatedAt().equals(prev.getCreatedAt()) && candidate.getId().compareTo(prev.getId()) > 0)) {
+                result.put(candidate.getChatId(), candidate);
+            }
+        }
+        return result;
     }
     @Override public List<Message> findExpiredSecretMessages(Instant now) {
         return jpa.findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(now)
@@ -102,6 +128,15 @@ public class MessageRepositoryAdapter implements MessageRepository {
             return jpa.countByChatIdAndSenderIdNotAndDeletedAtIsNull(chatId, readerId);
         }
         return jpa.countByChatIdAndSenderIdNotAndDeletedAtIsNullAndCreatedAtAfter(chatId, readerId, lastReadAt);
+    }
+
+    @Override public Map<UUID, Long> countUnreadByChatIds(UUID readerId, Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadByChatIds(readerId, chatIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
     }
 
     static String escapeLike(String value) {
