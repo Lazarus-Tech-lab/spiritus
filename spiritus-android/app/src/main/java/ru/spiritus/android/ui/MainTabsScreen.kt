@@ -120,6 +120,9 @@ import ru.spiritus.android.ui.theme.ThemeMode
 import ru.spiritus.android.ui.theme.VimThemes
 import ru.spiritus.android.ui.theme.themeModeLabel
 
+/** Сколько показывать «печатает…» в списке чатов после последнего события (клиент шлёт раз в 4 с) (#60). */
+private const val TYPING_SHOW_MS = 6_000L
+
 @Composable
 fun MainTabsScreen(
     vm: MainViewModel,
@@ -298,6 +301,18 @@ fun ChatListScreen(
     var typeFilter by rememberSaveable { mutableStateOf("ALL") }
     var menuForChat by remember { mutableStateOf<ChatResponse?>(null) }
     var folderDialogFor by remember { mutableStateOf<ChatResponse?>(null) }
+    // #60: «Имя печатает…» в строке чата: chatId → userId → момент, до которого показываем.
+    val typingUntil = remember { mutableStateOf<Map<String, Map<String, Long>>>(emptyMap()) }
+    val typingStrings = remember(context) {
+        val res = context.resources
+        TypingStrings(
+            plain = res.getString(R.string.chat_typing),
+            named = { name -> res.getString(R.string.chat_typing_named, name) },
+            pair = { a, b -> res.getString(R.string.chat_typing_two, a, b) },
+            more = { name, n -> res.getQuantityString(R.plurals.chat_typing_and_more, n, name, n) },
+            someone = res.getString(R.string.chat_typing_someone),
+        )
+    }
 
     suspend fun loadHead() {
         errorText = null
@@ -332,10 +347,19 @@ fun ChatListScreen(
     LaunchedEffect(Unit) { loadHead() }
     LaunchedEffect(Unit) {
         SseHub.events.collect { event ->
-            // «Печатает…» список не меняет — не дёргаем сервер на каждое нажатие клавиши (#4).
+            // «Печатает…» (#60) список не перечитывает — не дёргаем сервер на каждое нажатие клавиши (#4):
+            // только помечаем чат печатающим, строка гаснет через 6 с без новых событий.
             // Остальные события, включая #48 (message.created автору, chat.updated, user.updated),
             // список перечитывают: превью, непрочитанное, участники и папки актуальны без перезапуска.
-            if (event is SseHub.SseEvent.Chat && event.payload.type == ru.spiritus.android.data.ChatEventPayload.CHAT_TYPING) return@collect
+            if (event is SseHub.SseEvent.Chat && event.payload.type == ru.spiritus.android.data.ChatEventPayload.CHAT_TYPING) {
+                val chatId = event.payload.chatId
+                val actorId = event.payload.actorId
+                if (chatId != null && actorId != selfId) {
+                    typingUntil.value = typingUntil.value +
+                        (chatId to (typingUntil.value[chatId].orEmpty() + (actorId to System.currentTimeMillis() + TYPING_SHOW_MS)))
+                }
+                return@collect
+            }
             delay(400)
             loadHead()
         }
@@ -508,10 +532,23 @@ fun ChatListScreen(
                         LaunchedEffect(shouldLoadMore, nextCursor) {
                             if (shouldLoadMore) loadMore()
                         }
+                        // #60: гаснет сам через 6 с после последнего события chat.typing.
+                        LaunchedEffect(typingUntil.value) {
+                            val next = typingUntil.value.values.flatMap { it.values }.minOrNull() ?: return@LaunchedEffect
+                            delay((next - System.currentTimeMillis()).coerceAtLeast(0) + 50)
+                            val now = System.currentTimeMillis()
+                            typingUntil.value = typingUntil.value.mapValues { (_, byUser) -> byUser.filterValues { it > now } }
+                                .filterValues { it.isNotEmpty() }
+                        }
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                             itemsIndexed(visibleChats, key = { _, c -> c.id }) { _, chat ->
+                                val typingNames = typingNames(
+                                    typingUntil.value[chat.id].orEmpty().keys.toList(),
+                                    chat.participants,
+                                )
+                                val typingText = typingLabel(typingNames, chat.type == "DIRECT", typingStrings)
                                 ChatListItem(
-                                    vm = vm, chat = chat, selfId = selfId,
+                                    vm = vm, chat = chat, selfId = selfId, typingText = typingText,
                                     onClick = { onOpenChat(chat.id) },
                                     onLongClick = { menuForChat = chat }
                                 )
@@ -586,6 +623,8 @@ private fun ChatListItem(
     vm: MainViewModel,
     chat: ChatResponse,
     selfId: String?,
+    /** #60: «Имя печатает…» вместо превью, если кто-то печатает в этом чате. */
+    typingText: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -633,11 +672,15 @@ private fun ChatListItem(
         },
         supportingContent = {
             Text(
-                preview,
+                typingText ?: preview,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = if (unread > 0) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                 else MaterialTheme.typography.bodyMedium,
-                color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                color = when {
+                    typingText != null -> MaterialTheme.colorScheme.primary
+                    unread > 0 -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         },
         leadingContent = {

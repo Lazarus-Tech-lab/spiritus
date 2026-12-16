@@ -7,4 +7,11 @@
         <item quantity="one">%d person is typing…</item>
         <item quantity="other">%d people are typing…</item>
     </plurals>
+    <!-- #60: «Имя печатает…» в группах и списке чатов -->
+    <string name="chat_typing_two">%1$s and %2$s are typing…</string>
+    <plurals name="chat_typing_and_more">
+        <item quantity="one">%1$s and %2$d more are typing…</item>
+        <item quantity="other">%1$s and %2$d more are typing…</item>
+    </plurals>
+    <string name="chat_typing_someone">Someone is typing…</string>
 </resources>

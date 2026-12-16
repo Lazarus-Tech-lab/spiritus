@@ -63,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,6 +120,16 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val locale = rememberLocale()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val typingStrings = remember(context) {
+        val res = context.resources
+        TypingStrings(
+            plain = res.getString(R.string.chat_typing),
+            named = { name -> res.getString(R.string.chat_typing_named, name) },
+            pair = { a, b -> res.getString(R.string.chat_typing_two, a, b) },
+            more = { name, n -> res.getQuantityString(R.plurals.chat_typing_and_more, n, name, n) },
+            someone = res.getString(R.string.chat_typing_someone),
+        )
+    }
     val selfUser by vm.selfUser.collectAsState()
     val selfId = selfUser?.id
     val sseState by SseHub.connectionState.collectAsState()
@@ -552,17 +561,21 @@ fun ChatScreen(
         "CHANNEL" -> stringResource(R.string.chat_channel_subscribers)
         else -> ""
     }
-    // «Печатает…» вместо статуса (#4): в личке — просто «печатает…», в группе — с именем.
+    // «Печатает…» вместо статуса (#4, #60): в личке — просто «печатает…», в группе — с именами
+    // (см. ChatTyping.kt); неизвестного участника перечитываем chatInfo один раз.
     val typingIds = timeline.typingUserIds
-    val typingText = when {
-        typingIds.isEmpty() -> null
-        chatInfo?.type == "DIRECT" || chatInfo?.type == "SECRET" -> stringResource(R.string.chat_typing)
-        typingIds.size == 1 -> stringResource(
-            R.string.chat_typing_named,
-            chatInfo?.participants?.firstOrNull { it.userId == typingIds[0] }?.displayName ?: ""
-        )
-        else -> pluralStringResource(R.plurals.chat_typing_many, typingIds.size, typingIds.size)
+    val typingKey = remember(typingIds) { typingIds.toSet() }
+    LaunchedEffect(chatId, typingKey) {
+        val participants = chatInfo?.participants
+        if (participants != null && typingKey.isNotEmpty() && typingKey.any { id -> participants.none { it.userId == id } }) {
+            timeline.refreshChatInfo()
+        }
     }
+    val typingText = typingLabel(
+        typingNames(typingIds, chatInfo?.participants),
+        chatInfo?.type == "DIRECT" || chatInfo?.type == "SECRET",
+        typingStrings,
+    )
     val canPost = chatInfo?.canPost ?: true
     // Своё «печатает…»: не чаще раза в 4 с, пока меняется текст; в «Избранном» и без права писать — нет.
     LaunchedEffect(chatId, canPost, chatInfo?.type) {
