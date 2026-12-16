@@ -182,11 +182,25 @@ object SecretCrypto {
 }
 
 /**
+ * Хранилище ключевого материала SECRET-чатов: identity-ключ устройства,
+ * публичные ключи собеседников и отметки «hello отправлен».
+ * На Android реализация — [SessionStore] (SharedPreferences + Keystore).
+ */
+interface SecretKeyStore {
+    fun secretIdentityPriv(serverId: String): String?
+    fun saveSecretIdentityPriv(serverId: String, b64: String?)
+    fun secretPeerPub(serverId: String, chatId: String): String?
+    fun saveSecretPeerPub(serverId: String, chatId: String, b64: String)
+    fun secretHelloSent(serverId: String, chatId: String): Boolean
+    fun markSecretHelloSent(serverId: String, chatId: String)
+}
+
+/**
  * Per-account secret-chat state: identity keypair + peer public keys,
- * persisted (encrypted) in [SessionStore] keyed by server.
+ * persisted (encrypted) in [SecretKeyStore] keyed by server.
  */
 class SecretSession(
-    private val sessions: SessionStore,
+    private val sessions: SecretKeyStore,
     private val serverId: String
 ) {
     private var cachedPriv: ByteArray? = null
@@ -204,8 +218,15 @@ class SecretSession(
 
     fun identityPublic(): ByteArray = X25519.publicKey(identityPrivate())
 
-    fun peerPublic(chatId: String): ByteArray? =
-        sessions.secretPeerPub(serverId, chatId)?.let { SecretCrypto.unb64(it) }
+    fun peerPublic(chatId: String): ByteArray? {
+        val stored = sessions.secretPeerPub(serverId, chatId)?.let { SecretCrypto.unb64(it) }
+            ?: return null
+        // #58: из-за старого бага (свой hello заучивался как hello собеседника)
+        // в хранилище мог лежать наш собственный публичный ключ. Он не может
+        // быть ключом собеседника и даёт нерасшифровываемую сессию — игнорируем.
+        if (stored.contentEquals(identityPublic())) return null
+        return stored
+    }
 
     /** Learn the peer identity public key from a hello nonce. Returns true if learned now. */
     fun learnFromMessage(chatId: String, message: MessageResponse): Boolean {
@@ -214,6 +235,10 @@ class SecretSession(
         val pubB64 = nonce.removePrefix("v1.hello.")
         val pub = SecretCrypto.unb64(pubB64) ?: return false
         if (pub.size != 32) return false
+        // #58: свой hello несёт наш же ключ; заучив его как ключ собеседника,
+        // получаем сессию DH(свой priv, свой pub), которая не расшифровывает
+        // чужие сообщения, пока настоящий hello не перезапишет значение.
+        if (pub.contentEquals(identityPublic())) return false
         val existing = peerPublic(chatId)
         if (existing != null && existing.contentEquals(pub)) return false
         sessions.saveSecretPeerPub(serverId, chatId, pubB64)

@@ -126,6 +126,8 @@ private const val TYPING_SHOW_MS = 6_000L
 @Composable
 fun MainTabsScreen(
     vm: MainViewModel,
+    tab: Int,
+    onTabChange: (Int) -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     onNewChat: () -> Unit,
@@ -145,14 +147,10 @@ fun MainTabsScreen(
     onOpenData: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {}
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
         drawerScope.launch { drawerState.close() }
-    }
-    androidx.activity.compose.BackHandler(enabled = tab != 0) {
-        tab = 0
     }
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -162,7 +160,7 @@ fun MainTabsScreen(
                 onClose = { drawerScope.launch { drawerState.close() } },
                 onSelectTab = { index ->
                     drawerScope.launch { drawerState.close() }
-                    tab = index
+                    onTabChange(index)
                 },
                 onCreateGroup = {
                     drawerScope.launch { drawerState.close() }
@@ -188,22 +186,22 @@ fun MainTabsScreen(
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
+                    selected = tab == 0, onClick = { onTabChange(0) },
                     icon = { Icon(Icons.Filled.ChatBubble, contentDescription = stringResource(R.string.nav_chats)) },
                     label = { Text(stringResource(R.string.nav_chats)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
+                    selected = tab == 1, onClick = { onTabChange(1) },
                     icon = { Icon(Icons.Filled.PersonSearch, contentDescription = stringResource(R.string.nav_contacts)) },
                     label = { Text(stringResource(R.string.nav_contacts)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 2, onClick = { tab = 2 },
+                    selected = tab == 2, onClick = { onTabChange(2) },
                     icon = { Icon(Icons.Filled.AccountCircle, contentDescription = stringResource(R.string.nav_profile)) },
                     label = { Text(stringResource(R.string.nav_profile)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 3, onClick = { tab = 3 },
+                    selected = tab == 3, onClick = { onTabChange(3) },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings)) },
                     label = { Text(stringResource(R.string.nav_settings)) }
                 )
@@ -233,7 +231,7 @@ fun MainTabsScreen(
                     vm = vm,
                     onOpenEdit = onOpenEditProfile,
                     onOpenSessions = onOpenSessions,
-                    onOpenSettings = { tab = 3 },
+                    onOpenSettings = { onTabChange(3) },
                     onOpenSaved = {
                         drawerScope.launch {
                             var found: String? = null
@@ -264,7 +262,7 @@ fun MainTabsScreen(
                     onOpenStickers = onOpenStickers,
                     onOpenNotifications = onOpenNotifications,
                     onOpenData = onOpenData,
-                    onOpenProfile = { tab = 2 }
+                    onOpenProfile = { onTabChange(2) }
                 )
             }
         }
