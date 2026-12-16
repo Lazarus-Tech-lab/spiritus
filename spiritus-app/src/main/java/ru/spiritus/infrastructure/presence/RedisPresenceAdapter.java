@@ -10,7 +10,7 @@ import ru.spiritus.application.port.out.PresencePort;
 import java.time.Duration;
 import java.util.UUID;
 
-/** Presence в Redis: ключ presence:{userId} с TTL ~90 с (продлевается heartbeat'ом SSE). Ошибки Redis не ломают запрос. */
+/** Presence в Redis: ключ presence:{userId} с TTL ~150 с (продлевает клиент на переднем плане через /api/users/me/presence, #93). Ошибки Redis не ломают запрос. */
 @Repository
 public class RedisPresenceAdapter implements PresencePort {
     private static final Logger log = LoggerFactory.getLogger(RedisPresenceAdapter.class);
@@ -29,6 +29,15 @@ public class RedisPresenceAdapter implements PresencePort {
             redis.opsForValue().set("presence:" + userId, "online", ttl);
         } catch (RuntimeException e) {
             log.warn("presence touch failed for {}: {}", userId, e.getMessage());
+        }
+    }
+
+    @Override
+    public void delete(UUID userId) {
+        try {
+            redis.delete("presence:" + userId);
+        } catch (RuntimeException e) {
+            log.warn("presence delete failed for {}: {}", userId, e.getMessage());
         }
     }
 

@@ -18,8 +18,8 @@
 //   DELETE /api/users/me/avatar          — убрать аватарку -> UserResponse
 //   GET    /api/public/avatars/{userId}  — публичная отдача аватарки (без токена; avatarUrl на это и указывает)
 //
-// Presence: online считается по Redis-ключу (TTL 90 с, продлевается SSE-heartbeat каждые ~30 с
-// и REST-активностью /me); lastSeenAt пишет notification-процесс при отключении последней SSE-подписки.
+// Presence (#93): online ставит только клиент на переднем плане (POST /api/users/me/presence, TTL ~150 с),
+// при уходе в фон снимает (DELETE) и сервер пишет lastSeenAt. SSE-соединение presence больше не держит.
 //
 // Авторизация: access JWT (Bearer, 15 мин) хранится в localStorage, refresh — httpOnly cookie.
 // При 401 один раз вызываем POST /api/auth/refresh (single-flight) и повторяем запрос.
@@ -181,6 +181,18 @@ class ApiClient {
 
   del(path) {
     return this.request(path, { method: 'DELETE' });
+  }
+
+  // --- Presence (#93) ---
+
+  /** «Я на переднем плане»: продлевает online (TTL на сервере ~150 с, шлём раз в ~60 с). */
+  presenceOn() {
+    return this.post('/api/users/me/presence');
+  }
+
+  /** «Я ушёл в фон»: снимает online, сервер записывает lastSeenAt. */
+  presenceOff() {
+    return this.del('/api/users/me/presence');
   }
 
   // --- Реакции (#59) ---

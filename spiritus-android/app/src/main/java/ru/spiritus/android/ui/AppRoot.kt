@@ -37,6 +37,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
@@ -76,6 +80,20 @@ sealed interface Dest {
 @Composable
 fun AppRoot() {
     val vm: MainViewModel = viewModel()
+    // Presence (#93): «в сети» только пока экран на переднем плане. Фоновый SSE-демон
+    // продолжает слушать сообщения, но больше не держит online.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> vm.onAppForeground()
+                Lifecycle.Event.ON_STOP -> vm.onAppBackground()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val themePalette by vm.themePalette.collectAsState()
     val themeMode by vm.themeMode.collectAsState()
     val nightSchedule by vm.nightSchedule.collectAsState()

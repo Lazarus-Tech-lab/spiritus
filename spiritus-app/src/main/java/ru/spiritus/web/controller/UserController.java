@@ -49,6 +49,20 @@ public class UserController {
         return mapper.toUserResponse(userService.getProfileView(principal.userId()));
     }
 
+    @PostMapping("/me/presence")
+    @Operation(summary = "Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93)")
+    public ResponseEntity<Void> presenceOn(@AuthenticationPrincipal AuthenticatedUser principal) {
+        userService.touchPresence(principal.userId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me/presence")
+    @Operation(summary = "Я ушёл в фон: снять online и записать lastSeenAt (#93)")
+    public ResponseEntity<Void> presenceOff(@AuthenticationPrincipal AuthenticatedUser principal) {
+        userService.clearPresence(principal.userId());
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/me")
     @Operation(summary = "Обновить displayName и statusText")
     public UserWebDtos.UserResponse updateMe(@AuthenticationPrincipal AuthenticatedUser principal,

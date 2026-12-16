@@ -540,6 +540,22 @@ class ApiClient(
         }
     }
 
+    // ---------------- presence (#93) ----------------
+
+    /** Я на переднем плане: продлевает online (TTL на сервере ~150 с, шлём раз в ~60 с). */
+    suspend fun touchPresence() {
+        runCatching {
+            execute(builder("/api/users/me/presence").post(ByteArray(0).toRequestBody(null)).build()).close()
+        }
+    }
+
+    /** Ушёл в фон: снимает online, сервер записывает lastSeenAt. Демон SSE при этом продолжает слушать. */
+    suspend fun clearPresence() {
+        runCatching {
+            execute(builder("/api/users/me/presence").delete().build()).close()
+        }
+    }
+
     suspend fun markRead(chatId: String, upTo: String? = null) {
         try {
             execute(

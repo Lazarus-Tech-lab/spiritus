@@ -8,6 +8,9 @@ import android.content.Context
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +24,9 @@ import ru.spiritus.android.data.ApiException
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.service.SseDaemonService
+
+/** Как часто клиент на переднем плане продлевает presence (TTL на сервере ~150 с, #93). */
+private const val PRESENCE_PING_MS = 60_000L
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -68,6 +74,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _loggedIn.value = false
             }
         }
+        // #93: presence держим, только пока экран на переднем плане и есть сессия.
+        viewModelScope.launch { _loggedIn.collect { syncPresence() } }
         viewModelScope.launch {
             val server = settings.currentServerOnce()
             api.switchServer(server)
@@ -129,6 +137,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopDaemon() {
         SseDaemonService.stop(getApplication<Application>().applicationContext)
+    }
+
+    // ---- presence (#93): online держим, только пока экран на переднем плане ----
+    private var appInForeground = false
+    private var presenceJob: Job? = null
+
+    fun onAppForeground() {
+        appInForeground = true
+        syncPresence()
+    }
+
+    fun onAppBackground() {
+        appInForeground = false
+        syncPresence()
+    }
+
+    /** Продлеваем online раз в минуту (TTL на сервере ~150 с), пока впереди экран и есть сессия. */
+    private fun syncPresence() {
+        val shouldRun = appInForeground && _loggedIn.value
+        if (shouldRun && presenceJob == null) {
+            presenceJob = viewModelScope.launch {
+                while (isActive) {
+                    api.touchPresence()
+                    delay(PRESENCE_PING_MS)
+                }
+            }
+        } else if (!shouldRun && presenceJob != null) {
+            // Ушли в фон: снимаем online (сервер запишет lastSeenAt); демон SSE продолжает слушать.
+            presenceJob?.cancel()
+            presenceJob = null
+            viewModelScope.launch { api.clearPresence() }
+        }
     }
 
     private fun restartDaemonForCurrentServer() {
