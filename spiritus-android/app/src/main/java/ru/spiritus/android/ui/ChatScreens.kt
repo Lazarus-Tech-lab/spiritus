@@ -296,6 +296,9 @@ fun ChatScreen(
             return false
         }
         lastStartAskedPermission = false
+        // #42: новая запись гасит плееры и авто-воспроизведение предыдущего голосового.
+        autoPlayVoiceId = null
+        VoicePlayback.stopAll()
         val ok = voice.start()
         if (ok) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         return ok
@@ -859,9 +862,8 @@ fun ChatScreen(
                                     autoPlayVoiceId = autoPlayVoiceId,
                                     onVoiceFinished = { finishedId ->
                                         val idx = voiceOrder.indexOf(finishedId)
-                                        if (idx >= 0 && idx < voiceOrder.lastIndex) {
-                                            autoPlayVoiceId = voiceOrder[idx + 1]
-                                        }
+                                        // #42: последнее голосовое не остаётся в режиме автозапуска.
+                                        autoPlayVoiceId = if (idx >= 0 && idx < voiceOrder.lastIndex) voiceOrder[idx + 1] else null
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
                                     onOpenStickerPack = onOpenStickerPack,
@@ -1194,6 +1196,37 @@ fun ChatScreen(
                         timeline.refreshChatInfo()
                     } catch (e: Exception) {
                         snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+            }) else null,
+            // #42: действия с медиа живут в меню сообщения, а не в ⋮ на вложении.
+            onSaveMedia = if (msg.attachments.isNotEmpty() && !msg.deleted) ({
+                menuFor = null
+                scope.launch {
+                    var ok = true
+                    for (att in msg.attachments) {
+                        ok = saveAttachmentToDevice(
+                            context, vm, att,
+                            if (timeline.isSecretChat) timeline.secretKey else null
+                        ) && ok
+                    }
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }) else null,
+            onOpenMedia = if (msg.attachments.size == 1 && !msg.deleted) ({
+                menuFor = null
+                val att = msg.attachments.first()
+                scope.launch {
+                    runCatching {
+                        val f = downloadPossiblyDecrypted(
+                            context, vm, att.id, att.fileName.ifBlank { att.id },
+                            if (timeline.isSecretChat) timeline.secretKey else null
+                        )
+                        openFile(context, f, att.contentType)
                     }
                 }
             }) else null,

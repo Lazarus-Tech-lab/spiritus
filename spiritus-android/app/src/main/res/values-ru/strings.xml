@@ -122,6 +122,12 @@
     <string name="chat_deleted_message">Сообщение удалено</string>
     <string name="chat_forwarded_from">Переслано от @%1$s</string>
     <string name="chat_attachment">Вложение</string>
+    <string name="chat_preview_voice">🎤 Голосовое сообщение %1$s</string>
+    <string name="chat_preview_video_note">📹 Видеосообщение</string>
+    <string name="chat_preview_photo">🖼 Фото</string>
+    <string name="chat_preview_video">📹 Видео</string>
+    <string name="chat_preview_sticker">Стикер</string>
+    <string name="chat_preview_file">📎 %1$s</string>
     <string name="chat_message_hint">Сообщение…</string>
     <string name="chat_attach">Прикрепить файл</string>
     <string name="chat_record_voice">Записать голосовое сообщение</string>
