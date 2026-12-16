@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Кто поставил реакцию (#59) -->
+    <string name="reactions_sheet_title">Reactions</string>
+    <string name="reactions_menu_row">Reactions: %1$d</string>
+    <string name="reactions_all_tab">All (%1$d)</string>
+    <string name="reactions_empty">No reactions yet</string>
+</resources>

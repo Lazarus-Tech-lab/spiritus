@@ -13,8 +13,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward
+import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +54,8 @@ internal fun MessageActionsDialog(
     onCopy: () -> Unit,
     onReply: (() -> Unit)? = null,
     onReact: ((String) -> Unit)? = null,
+    /** Кто поставил реакцию (#59): строка «Реакции: N» в меню. */
+    onShowReactions: (() -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -61,6 +65,10 @@ internal fun MessageActionsDialog(
             Column {
                 if (onReact != null && !msg.deleted) {
                     QuickReactionsRow(mine = msg.myReaction, onPick = onReact)
+                }
+                if (onShowReactions != null && !msg.deleted && msg.reactions.isNotEmpty()) {
+                    val total = msg.reactions.sumOf { it.count }
+                    DialogRow(Icons.Filled.Mood, stringResource(R.string.reactions_menu_row, total), onShowReactions)
                 }
                 if (onReply != null && !msg.deleted) {
                     DialogRow(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply), onReply)

@@ -176,6 +176,17 @@ data class ReactionCount(
 @Serializable
 data class ReactionRequest(val emoji: String)
 
+/** Кто поставил реакцию (#59): пользователь + его эмодзи. */
+@Serializable
+data class ReactionUserResponse(
+    val userId: String,
+    val displayName: String? = null,
+    val username: String? = null,
+    val avatarUrl: String? = null,
+    val emoji: String? = null,
+    val createdAt: String? = null
+)
+
 /** Цитата сообщения, на которое ответили (#8). В SECRET body — шифротекст с nonce. */
 @Serializable
 data class ReplyPreview(
