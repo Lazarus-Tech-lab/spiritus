@@ -95,6 +95,10 @@ internal fun MessageBubble(
     selfId: String?,
     secretKey: ByteArray? = null,
     highlighted: Boolean = false,
+    /** Мультивыбор (#10): сообщение выбрано — рамка как у подсвеченного. */
+    selected: Boolean = false,
+    /** Тап по пузырю (в режиме выбора — переключить выбор). */
+    onClick: () -> Unit = {},
     autoPlayVoiceId: String? = null,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
@@ -186,9 +190,9 @@ internal fun MessageBubble(
                             bottomEnd = if (isOwn) 4.dp else 16.dp
                         ),
                         color = bubbleColor,
-                        border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                        border = if (highlighted || selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier.combinedClickable(
-                            onClick = {},
+                            onClick = onClick,
                             onLongClick = onLongClick,
                             onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
                         )

@@ -154,6 +154,11 @@
     <string name="chat_forward">Forward</string>
     <string name="chat_forward_to">Forward to…</string>
     <string name="chat_forwarded">Message forwarded</string>
+    <string name="chat_forward_unavailable">Nothing to forward</string>
+    <string name="chat_select">Select</string>
+    <string name="chat_selected_count">Selected: %1$d</string>
+    <string name="chat_delete_selected_confirm">Delete selected messages (%1$d)?</string>
+    <string name="chat_delete_own_only">You can delete only your own messages</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_edit_hint">Edit message…</string>
