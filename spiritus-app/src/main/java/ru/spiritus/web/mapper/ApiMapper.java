@@ -8,6 +8,7 @@ import ru.spiritus.application.service.UserService;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.ChatParticipant;
 import ru.spiritus.domain.Message;
+import ru.spiritus.domain.PushRegistration;
 import ru.spiritus.domain.User;
 import ru.spiritus.web.dto.AttachmentWebDtos;
 import ru.spiritus.web.dto.ChatWebDtos;
@@ -181,6 +182,12 @@ public class ApiMapper {
         return new UserWebDtos.ChatFolderResponse(
                 folder.getId(), folder.getUserId(), folder.getTitle(), folder.getColor(),
                 folder.getSortOrder(), folder.getCreatedAt(), folder.getUpdatedAt(), view.chatCount());
+    }
+
+    /** #11: UnifiedPush-регистрация пользователя. */
+    public UserWebDtos.PushRegistrationResponse toPushRegistrationResponse(PushRegistration registration) {
+        return new UserWebDtos.PushRegistrationResponse(
+                registration.getId(), registration.getEndpoint(), registration.getDistributor(), registration.getCreatedAt());
     }
 
     private MessageService.ReadStats readStats(Message message) {

@@ -59,6 +59,12 @@ class SettingsStore(context: Context) {
     private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
     private val stickerRecentsKey = stringPreferencesKey("sticker_recents")
     private val stickerFavoritesKey = stringPreferencesKey("sticker_favorites")
+    // UnifiedPush (#11)
+    private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
+    private val pushEndpointIdKey = stringPreferencesKey("push_endpoint_id")
+    private val pushDistributorKey = stringPreferencesKey("push_distributor")
+    private val pushEndpointUrlKey = stringPreferencesKey("push_endpoint_url")
+    private val pushRegistrationIdKey = stringPreferencesKey("push_registration_id")
 
     val servers: Flow<List<ServerConfig>> = ds.data.map { prefs ->
         val raw = prefs[serversKey] ?: return@map emptyList()
@@ -141,6 +147,46 @@ class SettingsStore(context: Context) {
     suspend fun setNotifGroup(v: Boolean) = ds.edit { it[notifGroupKey] = v }
     suspend fun setNotifChannel(v: Boolean) = ds.edit { it[notifChannelKey] = v }
     suspend fun setNotifShowText(v: Boolean) = ds.edit { it[notifShowTextKey] = v }
+
+    // ---- UnifiedPush (#11): push через дистрибьютора вместо вечного SSE-демона ----
+
+    /** Пуш выключен по умолчанию: демон SSE остаётся страховкой. */
+    val pushEnabled: Flow<Boolean> = ds.data.map { it[pushEnabledKey] ?: false }
+    /** Id endpoint'а этой установки: генерится один раз и стабилен. */
+    val pushEndpointId: Flow<String?> = ds.data.map { it[pushEndpointIdKey] }
+    /** Package выбранного дистрибьютора. */
+    val pushDistributor: Flow<String?> = ds.data.map { it[pushDistributorKey] }
+    /** Полный URL endpoint'а, который выдал дистрибьютор (broadcast от REGISTER_RESULT). */
+    val pushEndpointUrl: Flow<String?> = ds.data.map { it[pushEndpointUrlKey] }
+    /** Id регистрации на сервере Spiritus (для удаления при logout/выключении). */
+    val pushRegistrationId: Flow<String?> = ds.data.map { it[pushRegistrationIdKey] }
+
+    suspend fun setPushEnabled(enabled: Boolean) = ds.edit { it[pushEnabledKey] = enabled }
+    suspend fun setPushDistributor(pkg: String?) = ds.edit {
+        if (pkg.isNullOrBlank()) it.remove(pushDistributorKey) else it[pushDistributorKey] = pkg
+    }
+    suspend fun setPushRegistrationId(id: String?) = ds.edit {
+        if (id.isNullOrBlank()) it.remove(pushRegistrationIdKey) else it[pushRegistrationIdKey] = id
+    }
+    suspend fun savePushEndpoint(endpoint: String?) = ds.edit {
+        if (endpoint.isNullOrBlank()) it.remove(pushEndpointUrlKey) else it[pushEndpointUrlKey] = endpoint
+    }
+
+    /** Id endpoint'а установки: генерится один раз (UUID), дальше стабилен. */
+    suspend fun ensurePushEndpointId(): String {
+        val existing = pushEndpointId.first()
+        if (!existing.isNullOrBlank()) return existing
+        val generated = java.util.UUID.randomUUID().toString()
+        ds.edit { it[pushEndpointIdKey] = generated }
+        return generated
+    }
+
+    /** При выключении пуша стираем endpoint/регистрацию/дистрибьютора (id установки можно переиспользовать). */
+    suspend fun clearPush() = ds.edit {
+        it.remove(pushEndpointUrlKey)
+        it.remove(pushRegistrationIdKey)
+        it.remove(pushDistributorKey)
+    }
 
     private fun splitIds(raw: String?): List<String> =
         raw?.split('|')?.filter { it.isNotBlank() } ?: emptyList()

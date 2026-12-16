@@ -133,6 +133,8 @@ fun NotificationSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             NotifToggleRow(stringResource(R.string.notif_show_text), showText) { v ->
                 scope.launch { vm.settings.setNotifShowText(v) }
             }
+            // #11: пуш через UnifiedPush-дистрибьютора (демон SSE остаётся страховкой).
+            PushSettingsSection(vm)
         }
     }
 }
