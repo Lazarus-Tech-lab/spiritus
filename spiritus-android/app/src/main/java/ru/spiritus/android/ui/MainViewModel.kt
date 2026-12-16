@@ -274,6 +274,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 androidx.core.app.NotificationManagerCompat.from(getApplication<Application>())
                     .cancel(chatId, chatId.hashCode())
+                // #49: если это было последнее уведомление чатов — снять сводное.
+                ru.spiritus.android.service.MessageNotificationGroup.refreshSummary(getApplication())
             }
         }
     }
