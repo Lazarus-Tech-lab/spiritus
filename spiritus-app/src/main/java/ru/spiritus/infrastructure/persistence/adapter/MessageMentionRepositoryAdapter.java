@@ -9,8 +9,10 @@ import ru.spiritus.infrastructure.persistence.entity.MessageMentionJpaEntity;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Адаптер упоминаний (#25): полная замена набора на сообщение, счётчик непрочитанных. */
@@ -45,6 +47,15 @@ public class MessageMentionRepositoryAdapter implements MessageMentionRepository
         return lastReadAt == null
                 ? jpa.countUnreadMentionsAll(chatId, userId)
                 : jpa.countUnreadMentionsAfter(chatId, userId, lastReadAt);
+    }
+
+    @Override public Map<UUID, Long> countUnreadMentionsByChatIds(UUID userId, Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadMentionsByChatIds(userId, chatIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
     }
 
     static MessageMention toDomain(MessageMentionJpaEntity e) {

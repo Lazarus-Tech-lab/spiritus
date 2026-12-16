@@ -67,20 +67,56 @@ public class ApiMapper {
     }
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments) {
+        MessageService.ReadStats stats = readStats(message);
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), stats, reactions(message));
+    }
+
+    /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
+    public List<MessageWebDtos.MessageResponse> toMessageResponses(List<Message> messages) {
+        if (messages == null || messages.isEmpty()) return List.of();
+        List<UUID> ids = messages.stream().map(Message::getId).toList();
+        UUID viewer = currentUserId();
+
+        java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> attachmentsByMessage = attachmentService.forMessages(ids).stream()
+                .map(this::toAttachmentResponse)
+                .collect(java.util.stream.Collectors.groupingBy(AttachmentWebDtos.AttachmentResponse::messageId));
+        java.util.Map<UUID, Long> commentCounts = messageService.countCommentsByPostIds(ids);
+        java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
+                viewer == null ? java.util.Map.of() : reactionService.summaries(ids, viewer);
+        // Участники нужны для статистики прочтений; на страницу обычно один чат, но запрос на каждый уникальный.
+        java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
+                : messages.stream().map(Message::getChatId).distinct()
+                    .collect(java.util.stream.Collectors.toMap(id -> id, messageService::getParticipants));
+
+        return messages.stream().map(message -> {
+            List<AttachmentWebDtos.AttachmentResponse> attachments = attachmentsByMessage.getOrDefault(message.getId(), List.of());
+            long comments = commentCounts.getOrDefault(message.getId(), 0L);
+            List<MessageWebDtos.ReactionResponse> reactions = reactionsByMessage.getOrDefault(message.getId(), List.of()).stream()
+                    .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine())).toList();
+            List<ChatParticipant> participants = participantsByChat.getOrDefault(message.getChatId(), List.of());
+            MessageService.ReadStats stats = viewer == null
+                    ? new MessageService.ReadStats(false, 0, false)
+                    : messageService.readStats(message, participants, viewer);
+            return toMessageResponse(message, attachments, comments, stats, reactions);
+        }).toList();
+    }
+
+    private MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments,
+                                                             long commentCount, MessageService.ReadStats stats,
+                                                             List<MessageWebDtos.ReactionResponse> reactions) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
         List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
         var sticker = safeAttachments.stream()
                 .filter(a -> "STICKER".equals(a.kind()))
                 .findFirst().orElse(null);
-        MessageService.ReadStats stats = readStats(message);
         return new MessageWebDtos.MessageResponse(
                 message.getId(), message.getChatId(), message.getSenderId(),
                 deleted ? null : message.getBody(),
                 message.getParentMessageId(), message.getForwardedFromMessageId(),
                 message.getForwardedFromUserId(), message.getForwardedFromNickname(),
                 message.getCreatedAt(), message.getEditedAt(), message.getDeletedAt(),
-                deleted, messageService.countComments(message.getId()),
+                deleted, commentCount,
                 message.getNonce(), message.getExpiresAt(),
                 sticker == null ? null : sticker.stickerId(),
                 sticker == null ? null : sticker.stickerPackId(),
@@ -88,7 +124,7 @@ public class ApiMapper {
                 safeAttachments,
                 message.getReplyToMessageId(),
                 deleted ? null : toReplyPreview(message),
-                deleted ? List.of() : reactions(message));
+                deleted ? List.of() : reactions);
     }
 
     private List<MessageWebDtos.ReactionResponse> reactions(Message message) {
@@ -194,13 +230,55 @@ public class ApiMapper {
     }
 
     public ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view) {
+        return toChatResponse(view, java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), currentUserId());
+    }
+
+    /** Батч-маппинг списка чатов: вложения/комментарии/реакции последних сообщений — одним заходом (#12). */
+    public List<ChatWebDtos.ChatResponse> toChatResponses(List<ChatService.ChatView> views) {
+        if (views == null || views.isEmpty()) return List.of();
+        List<UUID> lastIds = views.stream().map(ChatService.ChatView::lastMessage)
+                .filter(java.util.Objects::nonNull).map(Message::getId).distinct().toList();
+        java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> atts = lastIds.isEmpty() ? java.util.Map.of()
+                : attachmentService.forMessages(lastIds).stream().map(this::toAttachmentResponse)
+                    .collect(java.util.stream.Collectors.groupingBy(AttachmentWebDtos.AttachmentResponse::messageId));
+        java.util.Map<UUID, Long> commentCounts = lastIds.isEmpty() ? java.util.Map.of() : messageService.countCommentsByPostIds(lastIds);
+        UUID viewer = currentUserId();
+        java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
+                (viewer == null || lastIds.isEmpty()) ? java.util.Map.of() : reactionService.summaries(lastIds, viewer);
+        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer)).toList();
+    }
+
+    private ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view,
+                                                    java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> preloadedAtts,
+                                                    java.util.Map<UUID, Long> preloadedCommentCounts,
+                                                    java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> preloadedReactions,
+                                                    UUID viewer) {
+        MessageWebDtos.MessageResponse last = null;
+        Message lastMsg = view.lastMessage();
+        if (lastMsg != null) {
+            List<AttachmentWebDtos.AttachmentResponse> attachments = preloadedAtts.containsKey(lastMsg.getId())
+                    ? preloadedAtts.getOrDefault(lastMsg.getId(), List.of())
+                    : attachmentService.forMessage(lastMsg.getId()).stream().map(this::toAttachmentResponse).toList();
+            long comments = preloadedCommentCounts.containsKey(lastMsg.getId())
+                    ? preloadedCommentCounts.getOrDefault(lastMsg.getId(), 0L)
+                    : messageService.countComments(lastMsg.getId());
+            List<MessageWebDtos.ReactionResponse> reactions = preloadedReactions.containsKey(lastMsg.getId())
+                    ? preloadedReactions.getOrDefault(lastMsg.getId(), List.of()).stream()
+                        .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine())).toList()
+                    : reactions(lastMsg);
+            MessageService.ReadStats stats = viewer == null
+                    ? new MessageService.ReadStats(false, 0, false)
+                    : messageService.readStats(lastMsg, view.participants(), viewer);
+            last = toMessageResponse(lastMsg, attachments, comments, stats, reactions);
+            if (view.chat().isSecret()) {
+                last = withoutBody(last);
+            }
+        }
         return new ChatWebDtos.ChatResponse(
                 view.chat().getId(), view.chat().getType(), view.chat().getTitle(), view.chat().isAllowComments(),
                 view.chat().getCreatedAt(), view.chat().getUpdatedAt(),
                 view.participants().stream().map(this::toParticipantResponse).toList(),
-                view.chat().isSecret() && view.lastMessage() != null
-                        ? withoutBody(toLastMessageResponse(view.lastMessage()))
-                        : toLastMessageResponse(view.lastMessage()),
+                last,
                 view.unreadCount(),
                 view.mentionUnreadCount(),
                 view.myRole() == null ? null : view.myRole().name(),

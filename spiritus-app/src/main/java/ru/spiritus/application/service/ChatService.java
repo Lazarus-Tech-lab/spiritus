@@ -314,7 +314,29 @@ public class ChatService {
         List<Chat> chats = chatRepository.findChatsByUserId(userId, cursorUpdatedAt, cursorId, lim + 1);
         boolean hasMore = chats.size() > lim;
         if (hasMore) chats = chats.subList(0, lim);
-        List<ChatView> items = chats.stream().map(c -> toViewForUser(c, userId)).toList();
+
+        // Батч-загрузка вместо N+1 на каждый чат (#12).
+        List<UUID> chatIds = chats.stream().map(Chat::getId).toList();
+        Map<UUID, List<ChatParticipant>> participantsByChat = chatRepository.findParticipantsByChatIds(chatIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(ChatParticipant::getChatId));
+        Map<UUID, Message> lastByChat = messageRepository.findLastByChatIds(chatIds);
+        Map<UUID, Long> unreadByChat = messageRepository.countUnreadByChatIds(userId, chatIds);
+        List<UUID> mentionChatIds = chats.stream()
+                .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
+        Map<UUID, Long> mentionsByChat = mentionChatIds.isEmpty()
+                ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId, mentionChatIds);
+
+        List<ChatView> items = chats.stream().map(c -> {
+            List<ChatParticipant> participants = participantsByChat.getOrDefault(c.getId(), List.of());
+            Message last = lastByChat.get(c.getId());
+            ChatParticipant mine = participants.stream()
+                    .filter(p -> p.getUserId().equals(userId)).findFirst().orElse(null);
+            long unread = unreadByChat.getOrDefault(c.getId(), 0L);
+            long mentions = mentionsByChat.getOrDefault(c.getId(), 0L);
+            return new ChatView(c, participants, last, unread,
+                    mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions);
+        }).toList();
+
         String nextCursor = null;
         if (hasMore && !chats.isEmpty()) {
             Chat last = chats.get(chats.size() - 1);
@@ -340,20 +362,6 @@ public class ChatService {
         long mentions = (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
         return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions);
-    }
-
-    private ChatView toViewForUser(Chat chat, UUID userId) {
-        List<ChatParticipant> participants = chatRepository.findParticipants(chat.getId());
-        Message last = messageRepository.findLastByChatId(chat.getId()).orElse(null);
-        ChatParticipant mine = participants.stream()
-                .filter(p -> p.getUserId().equals(userId))
-                .findFirst().orElse(null);
-        Instant lastReadAt = mine == null ? null : mine.getLastReadAt();
-        long unread = messageRepository.countUnread(chat.getId(), userId, lastReadAt);
-        long mentions = (chat.isGroup() || chat.isChannel())
-                ? mentionRepository.countUnreadMentions(chat.getId(), userId, lastReadAt) : 0;
-        return new ChatView(chat, participants, last, unread,
-                mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions);
     }
 
     private long countOwners(UUID chatId) {

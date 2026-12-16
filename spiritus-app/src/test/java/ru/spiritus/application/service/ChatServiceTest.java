@@ -132,6 +132,39 @@ class ChatServiceTest {
         assertEquals("err_forbidden", ex.getCode());
     }
 
+    @Test
+    void listMyChatsLoadsParticipantsAndCountersInBatch() {
+        UUID chatId1 = UUID.randomUUID();
+        UUID chatId2 = UUID.randomUUID();
+        Chat group = new Chat(chatId1, ru.spiritus.domain.ChatType.GROUP, "team", false, alice, Instant.now(), Instant.now());
+        Chat direct = new Chat(chatId2, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatsByUserId(eq(alice), isNull(), isNull(), eq(51))).thenReturn(List.of(group, direct));
+
+        var owner = new ChatParticipant(UUID.randomUUID(), chatId1, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        var member = new ChatParticipant(UUID.randomUUID(), chatId1, bob, ParticipantRole.MEMBER, null, Instant.now(), null);
+        var directOwner = new ChatParticipant(UUID.randomUUID(), chatId2, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        when(chatRepository.findParticipantsByChatIds(anyCollection())).thenReturn(List.of(owner, member, directOwner));
+        when(messageRepository.findLastByChatIds(anyCollection())).thenReturn(java.util.Map.of());
+        when(messageRepository.countUnreadByChatIds(eq(alice), anyCollection())).thenReturn(java.util.Map.of(chatId1, 3L));
+        when(mentionRepository.countUnreadMentionsByChatIds(eq(alice), anyCollection())).thenReturn(java.util.Map.of(chatId1, 1L));
+
+        var page = service.listMyChats(alice, null, 50);
+
+        assertEquals(2, page.items().size());
+        assertEquals(3, page.items().get(0).unreadCount());
+        assertEquals(1, page.items().get(0).mentionUnreadCount());
+        assertEquals(0, page.items().get(1).unreadCount());
+        // #12: батч-запросы по странице, а не по запросу на каждый чат.
+        verify(chatRepository, times(1)).findParticipantsByChatIds(anyCollection());
+        verify(messageRepository, times(1)).findLastByChatIds(anyCollection());
+        verify(messageRepository, times(1)).countUnreadByChatIds(eq(alice), anyCollection());
+        verify(mentionRepository, times(1)).countUnreadMentionsByChatIds(eq(alice), anyCollection());
+        verify(chatRepository, never()).findParticipants(any());
+        verify(messageRepository, never()).findLastByChatId(any());
+        verify(messageRepository, never()).countUnread(any(), any(), any());
+        verify(mentionRepository, never()).countUnreadMentions(any(), any(), any());
+    }
+
     private User user(UUID id) {
         return new User(id, "u" + id.toString().substring(0, 6), "Name", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, Instant.now(), Instant.now());
     }

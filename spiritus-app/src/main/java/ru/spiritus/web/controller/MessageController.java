@@ -97,7 +97,7 @@ public class MessageController {
                                                       @RequestParam(defaultValue = "50") int limit) {
         var filter = parseFilter(type);
         var messages = messageService.getHistory(principal.userId(), chatId, before, after, limit, filter);
-        return new MessageWebDtos.MessagePageResponse(messages.stream().map(mapper::toMessageResponse).toList(), null);
+        return new MessageWebDtos.MessagePageResponse(mapper.toMessageResponses(messages), null);
     }
 
     @GetMapping("/{messageId}/read-receipts")
@@ -166,8 +166,7 @@ public class MessageController {
     }
 
     private MessageWebDtos.MessagePageResponse toPage(MessageService.CursorPage page) {
-        return new MessageWebDtos.MessagePageResponse(
-                page.items().stream().map(mapper::toMessageResponse).toList(), page.nextCursor());
+        return new MessageWebDtos.MessagePageResponse(mapper.toMessageResponses(page.items()), page.nextCursor());
     }
 
     private MessageRepository.Filter parseFilter(String type) {

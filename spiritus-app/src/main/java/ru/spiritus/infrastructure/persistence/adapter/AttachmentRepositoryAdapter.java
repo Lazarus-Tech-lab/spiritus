@@ -26,6 +26,11 @@ public class AttachmentRepositoryAdapter implements AttachmentRepository {
         return jpa.findByMessageIdOrderByCreatedAtAsc(messageId).stream()
                 .map(AttachmentRepositoryAdapter::toDomain).toList();
     }
+    @Override public List<Attachment> findByMessageIds(java.util.Collection<UUID> messageIds) {
+        if (messageIds == null || messageIds.isEmpty()) return List.of();
+        return jpa.findByMessageIdInOrderByCreatedAtAsc(messageIds).stream()
+                .map(AttachmentRepositoryAdapter::toDomain).toList();
+    }
     @Override public void delete(Attachment attachment) {
         jpa.deleteById(attachment.getId());
     }
