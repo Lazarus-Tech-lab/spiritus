@@ -701,11 +701,14 @@ fun ChatScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(16.dp))
-                            Button(onClick = {
-                                textState.setTextAndPlaceCursorAtEnd(context.getString(R.string.greet_text))
-                            }) {
-                                Text(stringResource(R.string.chat_greet_button))
+                            // #44: в «Избранном» и каналах приветствие не предлагаем
+                            if (chatInfo?.type != "SELF" && chatInfo?.type != "CHANNEL") {
+                                Spacer(Modifier.height(16.dp))
+                                Button(onClick = {
+                                    textState.setTextAndPlaceCursorAtEnd(context.getString(R.string.greet_text))
+                                }) {
+                                    Text(stringResource(R.string.chat_greet_button))
+                                }
                             }
                         }
                     }
