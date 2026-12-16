@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +54,6 @@ internal fun ReactionUsersSheet(
     var users by remember(msg.id) { mutableStateOf<List<ReactionUserResponse>?>(null) }
     var errorText by remember(msg.id) { mutableStateOf<String?>(null) }
     var selectedEmoji by remember(msg.id, initialEmoji) { mutableStateOf(initialEmoji) }
-    var tabIndex by remember(msg.id, initialEmoji) { mutableIntStateOf(0) }
 
     LaunchedEffect(msg.id) {
         try {
@@ -75,6 +73,8 @@ internal fun ReactionUsersSheet(
         else -> (list ?: emptyList()).filter { it.emoji == selectedEmoji }
     }
     val tabs = listOf<String?>(null) + emojis
+    // Вкладка следует за выбранным эмодзи: долгое нажатие на «👍» открывает сразу вкладку «👍».
+    val tabIndex = tabs.indexOf(selectedEmoji).coerceAtLeast(0)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
@@ -97,16 +97,13 @@ internal fun ReactionUsersSheet(
                 else -> {
                     if (emojis.isNotEmpty()) {
                         ScrollableTabRow(
-                            selectedTabIndex = tabIndex.coerceIn(0, tabs.lastIndex),
+                            selectedTabIndex = tabIndex,
                             edgePadding = 16.dp
                         ) {
                             tabs.forEachIndexed { index, emoji ->
                                 Tab(
                                     selected = tabIndex == index,
-                                    onClick = {
-                                        tabIndex = index
-                                        selectedEmoji = emoji
-                                    },
+                                    onClick = { selectedEmoji = emoji },
                                     text = {
                                         Text(
                                             emoji ?: stringResource(R.string.reactions_all_tab, total),

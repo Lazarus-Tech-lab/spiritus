@@ -91,9 +91,10 @@ public class ReactionService {
         chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         chatRepository.findParticipant(chatId, viewerId)
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
-        messageRepository.findById(messageId)
+        Message message = messageRepository.findById(messageId)
                 .filter(m -> m.getChatId().equals(chatId))
                 .orElseThrow(() -> ApiException.notFound("message"));
+        if (message.isDeleted()) return List.of(); // как сводка в MessageResponse: у удалённого реакций нет
         List<MessageReaction> reactions = reactionRepository.findByMessageId(messageId);
         if (reactions.isEmpty()) return List.of();
         Map<UUID, User> users = userRepository

@@ -85,11 +85,13 @@ internal fun ReactionChips(
                 border = if (r.mine) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .clickable { onToggle(r.emoji) }
-                    .then(if (onShowUsers != null) Modifier.combinedClickable(
-                        onClick = { onToggle(r.emoji) },
-                        onLongClick = { onShowUsers(r.emoji) }
-                    ) else Modifier)
+                    .then(
+                        // Один обработчик: два clickable подряд могли бы переключить реакцию дважды.
+                        if (onShowUsers != null) Modifier.combinedClickable(
+                            onClick = { onToggle(r.emoji) },
+                            onLongClick = { onShowUsers(r.emoji) }
+                        ) else Modifier.clickable { onToggle(r.emoji) }
+                    )
             ) {
                 Row(
                     Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

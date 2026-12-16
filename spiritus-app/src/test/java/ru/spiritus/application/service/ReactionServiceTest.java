@@ -177,6 +177,17 @@ class ReactionServiceTest {
     }
 
     @Test
+    void reactedUsersOfDeletedMessageIsEmpty() {
+        aliceInChat();
+        message.softDelete(Instant.now());
+
+        var out = service.reactedUsers(alice, chatId, message.getId());
+
+        assertEquals(0, out.size());
+        verify(reactionRepository, never()).findByMessageId(any());
+    }
+
+    @Test
     void reactedUsersNonParticipantIsForbidden() {
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(
                 new Chat(chatId, ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now())));
