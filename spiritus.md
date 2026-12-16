@@ -197,6 +197,12 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
 | ChatController | PATCH | /api/chats/{chatId}/folder | Поместить чат в папку текущего пользователя (folderId или null) |
+| ChatController | PATCH | /api/chats/{chatId}/notifications | Настройки уведомлений чата: muted/mutedUntil (null — навсегда), preview, sound, vibrate (#7/#85) |
+| ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка) |
+| ChatController | DELETE | /api/chats/{chatId}/pin | Открепить чат |
+| ChatController | PUT | /api/chats/{chatId}/pinned-messages/{messageId} | Закрепить сообщение в шапке чата (одно на чат; GROUP/CHANNEL — OWNER/ADMIN) |
+| ChatController | DELETE | /api/chats/{chatId}/pinned-messages | Снять закрепление сообщения |
+| ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; для SECRET — шифротекст и nonce) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
@@ -400,6 +406,22 @@ _Сценариев нет._
 | chat_folder_id | uuid |  | chat_folders.id |
 | joined_at | timestamptz | NOT NULL |  |
 | last_read_at | timestamptz |  |  |
+| muted_until | timestamptz |  |  |
+| pinned_at | timestamptz |  |  |
+| notify_preview | boolean | NOT NULL |  |
+| notify_sound | boolean | NOT NULL |  |
+| notify_vibrate | boolean | NOT NULL |  |
+
+#### Таблица: pinned_messages
+
+Одно закреплённое сообщение на чат (#7): показывается в шапке чата.
+
+| Колонка | Тип | Ограничения | Внешний ключ |
+| --- | --- | --- | --- |
+| chat_id | uuid | PK, NOT NULL | chats.id |
+| message_id | uuid | NOT NULL | messages.id |
+| pinned_by | uuid | NOT NULL | users.id |
+| pinned_at | timestamptz | NOT NULL |  |
 
 #### Таблица: messages
 
@@ -529,6 +551,9 @@ _Сценариев нет._
 | notifications | chats | chat_id -> chats.id |
 | notifications | messages | message_id -> messages.id (nullable) |
 | chat_participants | chat_folders | chat_folder_id -> chat_folders.id (nullable) |
+| pinned_messages | chats | chat_id -> chats.id |
+| pinned_messages | messages | message_id -> messages.id |
+| pinned_messages | users | pinned_by -> users.id |
 | chat_folders | users | user_id -> users.id |
 | system_settings | users | updated_by -> users.id |
 | messages | messages | parent_message_id -> messages.id (комментарий) |

@@ -427,6 +427,49 @@ class ApiClient(
         ).requireSuccess("/api/chats/$chatId/folder").close()
     }
 
+    // ---------------- #7/#85: настройки чата, закрепление, очистка истории ----------------
+
+    /** Уведомления чата: null-поля не меняются; muted=false снимает mute, mutedUntil=null при muted=true — навсегда. */
+    suspend fun updateNotificationSettings(
+        chatId: String,
+        muted: Boolean? = null,
+        mutedUntil: String? = null,
+        preview: Boolean? = null,
+        sound: Boolean? = null,
+        vibrate: Boolean? = null
+    ): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/notifications")
+                .patch(jsonBody(ChatNotificationSettingsRequest(muted, mutedUntil, preview, sound, vibrate))).build(),
+            "/api/chats/$chatId/notifications"
+        )
+
+    suspend fun pinChat(chatId: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/pin").put(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/$chatId/pin"
+        )
+
+    suspend fun unpinChat(chatId: String): ChatResponse =
+        requestJson(builder("/api/chats/$chatId/pin").delete().build(), "/api/chats/$chatId/pin")
+
+    suspend fun pinMessage(chatId: String, messageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/pinned-messages/$messageId").put(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/$chatId/pinned-messages/$messageId"
+        )
+
+    suspend fun unpinMessage(chatId: String) {
+        runCatching {
+            execute(builder("/api/chats/$chatId/pinned-messages").delete().build()).close()
+        }
+    }
+
+    suspend fun clearHistory(chatId: String) {
+        execute(builder("/api/chats/$chatId/messages").delete().build())
+            .requireSuccess("/api/chats/$chatId/messages").close()
+    }
+
     // ---------------- messages ----------------
 
     suspend fun sendMessage(

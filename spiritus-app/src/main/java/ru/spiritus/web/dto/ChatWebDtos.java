@@ -61,7 +61,19 @@ public final class ChatWebDtos {
             long unreadCount,
             long mentionUnreadCount,
             String role,
-            UUID chatFolderId) {}
+            UUID chatFolderId,
+            /** #7/#85: мои настройки этого чата (null mutedUntil — уведомления включены). */
+            Instant mutedUntil,
+            Instant pinnedAt,
+            boolean notifyPreview,
+            boolean notifySound,
+            boolean notifyVibrate,
+            /** #7: закреплённое сообщение в шапке чата (одно на чат). */
+            MessageWebDtos.MessageResponse pinnedMessage) {}
+
+    /** #85: null-поля не меняются; muted=false снимает mute, muted=true ставит до mutedUntil (null — навсегда). */
+    public record ChatNotificationSettingsRequest(Boolean muted, Instant mutedUntil,
+                                                  Boolean preview, Boolean sound, Boolean vibrate) {}
 
     public record ChatPageResponse(List<ChatResponse> items, String nextCursor) {}
 }

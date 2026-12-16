@@ -34,6 +34,10 @@ public class ChatParticipantJpaEntity {
     @Column(name = "last_read_at")
     private Instant lastReadAt;
 
+    /** #7/#85: до какого момента уведомления чата выключены (null — включены). */
+    @Column(name = "muted_until")
+    private Instant mutedUntil;
+
     protected ChatParticipantJpaEntity() {}
     public UUID getId() { return id; }
     public UUID getChatId() { return chatId; }
@@ -41,4 +45,5 @@ public class ChatParticipantJpaEntity {
     public ParticipantRole getRole() { return role; }
     public Instant getJoinedAt() { return joinedAt; }
     public Instant getLastReadAt() { return lastReadAt; }
+    public Instant getMutedUntil() { return mutedUntil; }
 }

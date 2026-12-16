@@ -59,15 +59,22 @@ public class NotificationService {
                 log.debug("duplicate notification skipped for message {} recipient {}", event.id(), recipientId);
             }
         }
-        created.forEach(this::dispatch);
+        java.util.Map<UUID, Instant> mutedByUser = participantReader.mutedUntilByUserId(event.chatId());
+        created.forEach(n -> dispatch(n, mutedByUser));
         return created;
     }
 
     /** Опубликовать notification в SSE для онлайн-получателей; офлайн получат снимок непрочитанных при подписке. */
     public void dispatch(Notification notification) {
+        dispatch(notification, java.util.Map.of());
+    }
+
+    private void dispatch(Notification notification, java.util.Map<UUID, Instant> mutedByUser) {
         boolean mentioned = mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId());
+        Instant mutedUntil = mutedByUser.get(notification.getRecipientId());
+        boolean muted = mutedUntil != null && mutedUntil.isAfter(Instant.now());
         eventStreamService.publish(notification.getRecipientId(), "notification.created",
-                NotificationResponse.from(notification, mentioned));
+                NotificationResponse.from(notification, mentioned, muted));
     }
 
     /** #25: упомянут ли получатель в уведомлении (для SSE-снапшота в EventController). */

@@ -24,11 +24,14 @@ public class MessageRepositoryAdapter implements MessageRepository {
 
     private final JpaMessageRepository jpa;
     private final ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications;
+    private final ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned;
 
     public MessageRepositoryAdapter(JpaMessageRepository jpa,
-                                    ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications) {
+                                    ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications,
+                                    ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned) {
         this.jpa = jpa;
         this.notifications = notifications;
+        this.pinned = pinned;
     }
 
     @Override public Message save(Message message) {
@@ -121,6 +124,46 @@ public class MessageRepositoryAdapter implements MessageRepository {
     @Override @org.springframework.transaction.annotation.Transactional
     public int markNotificationsRead(UUID recipientId, UUID chatId, Instant upTo) {
         return notifications.markReadUpTo(recipientId, chatId, upTo);
+    }
+
+    // ---- #7: закреплённое сообщение чата ----
+
+    @Override public Optional<Message> findPinnedMessage(UUID chatId) {
+        return pinned.findById(chatId).flatMap(p -> jpa.findById(p.getMessageId())).map(MessageRepositoryAdapter::toDomain);
+    }
+
+    @Override public Map<UUID, Message> findPinnedMessagesByChatIds(Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        List<ru.spiritus.infrastructure.persistence.entity.PinnedMessageJpaEntity> rows = pinned.findByChatIdIn(chatIds);
+        if (rows.isEmpty()) return Map.of();
+        Map<UUID, ru.spiritus.infrastructure.persistence.entity.PinnedMessageJpaEntity> byChat = rows.stream()
+                .collect(java.util.stream.Collectors.toMap(r -> r.getChatId(), r -> r));
+        Map<UUID, Message> out = new HashMap<>();
+        jpa.findAllById(byChat.values().stream().map(r -> r.getMessageId()).toList())
+                .forEach(m -> out.put(m.getChatId(), toDomain(m)));
+        return out;
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public void pinMessage(UUID chatId, UUID messageId, UUID pinnedBy, Instant at) {
+        pinned.deleteById(chatId);
+        pinned.save(new ru.spiritus.infrastructure.persistence.entity.PinnedMessageJpaEntity(chatId, messageId, pinnedBy, at));
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public void unpinMessage(UUID chatId) {
+        pinned.deleteById(chatId);
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public int softDeleteAllInChat(UUID chatId, Instant now) {
+        return jpa.softDeleteAllInChat(chatId, now);
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public int deleteNotificationsByChatId(UUID chatId) {
+        notifications.deleteByChatId(chatId);
+        return 0;
     }
 
     @Override public long countUnread(UUID chatId, UUID readerId, Instant lastReadAt) {
