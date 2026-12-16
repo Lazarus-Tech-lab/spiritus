@@ -165,6 +165,43 @@ class ChatServiceTest {
         verify(mentionRepository, never()).countUnreadMentions(any(), any(), any());
     }
 
+    @Test
+    void chatSettingsPinAndClearHistory() {
+        UUID chatId = UUID.randomUUID();
+        Chat chat = existingChat(chatId);
+        ChatParticipant me = new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(me));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(me));
+        when(chatRepository.saveParticipant(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.findPinnedMessage(chatId)).thenReturn(Optional.empty());
+
+        // #85: mute до времени + переключатели.
+        var view = service.updateNotificationSettings(alice, chatId, Instant.now().plusSeconds(3600), false, true, false, true);
+        assertNotNull(view.mine().getMutedUntil());
+        assertFalse(view.mine().isNotifyPreview());
+        assertFalse(view.mine().isNotifyVibrate());
+        // Прошедшее время mute — ошибка валидации.
+        ApiException past = assertThrows(ApiException.class, () -> service.updateNotificationSettings(
+                alice, chatId, Instant.now().minusSeconds(60), null, null, null, true));
+        assertEquals("err_validation", past.getCode());
+
+        // #7: закрепить чат.
+        service.setChatPinned(alice, chatId, true);
+        assertTrue(me.isPinned());
+
+        // #7: закрепить сообщение.
+        ru.spiritus.domain.Message msg = ru.spiritus.domain.Message.create(chatId, alice, "привет");
+        when(messageRepository.findById(msg.getId())).thenReturn(Optional.of(msg));
+        assertEquals(msg.getId(), service.pinMessage(alice, chatId, msg.getId()).getId());
+        verify(messageRepository).pinMessage(eq(chatId), eq(msg.getId()), eq(alice), any(Instant.class));
+
+        // #7: очистить историю.
+        service.clearHistory(alice, chatId);
+        verify(messageRepository).softDeleteAllInChat(eq(chatId), any(Instant.class));
+        verify(messageRepository).deleteNotificationsByChatId(chatId);
+    }
+
     private User user(UUID id) {
         return new User(id, "u" + id.toString().substring(0, 6), "Name", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, Instant.now(), Instant.now());
     }

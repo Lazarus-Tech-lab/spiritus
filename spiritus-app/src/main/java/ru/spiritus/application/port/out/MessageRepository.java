@@ -38,4 +38,15 @@ public interface MessageRepository {
     void deleteNotificationsByMessageId(UUID messageId);
     /** Пометить прочитанными уведомления получателя по чату, созданные не позже upTo. */
     int markNotificationsRead(UUID recipientId, UUID chatId, Instant upTo);
+
+    // ---- #7: закреплённое сообщение чата (одно на чат) ----
+    Optional<Message> findPinnedMessage(UUID chatId);
+    /** Батч для списка чатов: chatId → закреплённое сообщение. */
+    Map<UUID, Message> findPinnedMessagesByChatIds(Collection<UUID> chatIds);
+    void pinMessage(UUID chatId, UUID messageId, UUID pinnedBy, Instant at);
+    void unpinMessage(UUID chatId);
+    /** Очистить историю (#7): мягко удалить все сообщения чата; вернуть число удалённых. */
+    int softDeleteAllInChat(UUID chatId, Instant now);
+    /** Уведомления чата (после очистки истории счётчики непрочитанного не должны висеть). */
+    int deleteNotificationsByChatId(UUID chatId);
 }

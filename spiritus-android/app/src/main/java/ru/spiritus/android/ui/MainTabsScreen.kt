@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -596,6 +598,43 @@ fun ChatListScreen(
                         Icon(Icons.Filled.DoneAll, contentDescription = null)
                         Text(stringResource(R.string.action_mark_read), Modifier.padding(start = 12.dp))
                     }
+                    // #7: закрепить/открепить чат.
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            scope.launch {
+                                runCatching { if (chat.isPinned) vm.api.unpinChat(chat.id) else vm.api.pinChat(chat.id) }
+                                loadHead()
+                            }
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.PushPin, contentDescription = null)
+                        Text(
+                            stringResource(if (chat.isPinned) R.string.chat_unpin else R.string.chat_pin),
+                            Modifier.padding(start = 12.dp)
+                        )
+                    }
+                    // #7/#85: быстрый mute/включение уведомлений (навсегда).
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            scope.launch {
+                                runCatching { vm.api.updateNotificationSettings(chat.id, muted = !chat.isMuted()) }
+                                loadHead()
+                            }
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (chat.isMuted()) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                            contentDescription = null
+                        )
+                        Text(
+                            stringResource(if (chat.isMuted()) R.string.chat_mute_off else R.string.chat_mute_forever),
+                            Modifier.padding(start = 12.dp)
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -666,6 +705,13 @@ private fun ChatListItem(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (chat.isPinned) {
+                    Icon(
+                        Icons.Filled.PushPin, contentDescription = null,
+                        modifier = Modifier.size(16.dp).padding(start = 4.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         supportingContent = {
@@ -717,6 +763,15 @@ private fun ChatListItem(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.isMuted()) {
+                        Icon(
+                            Icons.Filled.NotificationsOff,
+                            contentDescription = stringResource(R.string.chat_muted),
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.size(4.dp))
+                    }
                     if (folderColor != null) {
                         Box(
                             Modifier.size(10.dp).clip(CircleShape)

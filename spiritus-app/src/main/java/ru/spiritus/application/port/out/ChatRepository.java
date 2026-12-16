@@ -16,6 +16,8 @@ public interface ChatRepository {
     Optional<UUID> findDirectChatIdByPair(UUID userA, UUID userB);
     Optional<UUID> findSelfChatIdByUserId(UUID userId);
     Optional<UUID> findSecretChatIdByPair(UUID userA, UUID userB);
+    /** #7: закреплённые чаты пользователя (сверху первой страницы списка). */
+    List<Chat> findPinnedChatsByUserId(UUID userId);
     List<ChatParticipant> findParticipants(UUID chatId);
     /** Батч: участники сразу для нескольких чатов (устранение N+1 в списке чатов). */
     List<ChatParticipant> findParticipantsByChatIds(java.util.Collection<UUID> chatIds);

@@ -274,6 +274,11 @@ public class ApiMapper {
                 last = withoutBody(last);
             }
         }
+        MessageWebDtos.MessageResponse pinned = view.pinnedMessage() == null ? null : toMessageResponse(view.pinnedMessage());
+        if (pinned != null && view.chat().isSecret()) {
+            pinned = withoutBody(pinned);
+        }
+        var mine = view.mine();
         return new ChatWebDtos.ChatResponse(
                 view.chat().getId(), view.chat().getType(), view.chat().getTitle(), view.chat().isAllowComments(),
                 view.chat().getCreatedAt(), view.chat().getUpdatedAt(),
@@ -282,6 +287,12 @@ public class ApiMapper {
                 view.unreadCount(),
                 view.mentionUnreadCount(),
                 view.myRole() == null ? null : view.myRole().name(),
-                view.myFolderId());
+                view.myFolderId(),
+                mine == null ? null : mine.getMutedUntil(),
+                mine == null ? null : mine.getPinnedAt(),
+                mine == null || mine.isNotifyPreview(),
+                mine == null || mine.isNotifySound(),
+                mine == null || mine.isNotifyVibrate(),
+                pinned);
     }
 }

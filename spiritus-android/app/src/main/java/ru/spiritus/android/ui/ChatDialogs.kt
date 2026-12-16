@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -59,6 +60,9 @@ internal fun MessageActionsDialog(
     onShowReactions: (() -> Unit)? = null,
     /** Мультивыбор (#10): войти в режим выбора с этого сообщения. */
     onSelect: (() -> Unit)? = null,
+    /** #7: закрепить/открепить сообщение в шапке чата ([pinned] — уже закреплено). */
+    onPin: (() -> Unit)? = null,
+    pinned: Boolean = false,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -87,6 +91,13 @@ internal fun MessageActionsDialog(
                 }
                 if (onSelect != null && !msg.deleted) {
                     DialogRow(Icons.Filled.Check, stringResource(R.string.chat_select), onSelect)
+                }
+                if (onPin != null && !msg.deleted) {
+                    DialogRow(
+                        Icons.Filled.PushPin,
+                        stringResource(if (pinned) R.string.chat_unpin_message else R.string.chat_pin_message),
+                        onPin
+                    )
                 }
                 if (isOwn && !msg.deleted && chatType != "SELF") {
                     DialogRow(Icons.Filled.DoneAll, stringResource(R.string.read_receipts_title), onReceipts)
