@@ -1029,6 +1029,33 @@ export default function App() {
     setEditingId(null);
   }, []);
 
+  // --- Presence (#93): online, только пока вкладка видима; фоновый SSE его не держит ---
+  useEffect(() => {
+    if (!user || !accessToken) return undefined;
+    let timer = null;
+    const ping = () => api.presenceOn().catch(() => {});
+    const off = () => api.presenceOff().catch(() => {});
+    const sync = () => {
+      if (document.visibilityState === 'visible') {
+        ping();
+        if (!timer) timer = setInterval(ping, 60000);
+      } else {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+        off();
+      }
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      if (timer) clearInterval(timer);
+      off();
+    };
+  }, [user, accessToken]);
+
   // --- SSE: подписка на notification-процессе (прокси /api/events/stream -> :8081) ---
   useEffect(() => {
     if (!user || !accessToken) return undefined;

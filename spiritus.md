@@ -47,7 +47,7 @@
 | arch_repo_stickerpack | Репозиторий | StickerPackRepository | Порт + JPA: паки (каталог, soft-delete), стикеры пака, установленные паки (UserStickerPack, лимит 120 стикеров в паке проверяет сервис). |
 | arch_auth | Авторизация | Авторизация (Spring Security, JWT) | Stateless: фильтр проверяет access JWT (claims: sub, sid=sessionId, role) на защищённых эндпоинтах, без токена — 401; административные endpoint-ы требуют role=ADMIN (403). BCrypt для паролей. |
 | arch_db | База данных | PostgreSQL | Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений. |
-| arch_cache | Кэш | Redis (кэш и статусы) | Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. |
+| arch_cache | Кэш | Redis (кэш и статусы) | Дешёвый presence: ключ presence:{userId} с TTL ~150 с = online; ставит и продлевает клиент на переднем плане (POST /api/users/me/presence), снимает при уходе в фон (DELETE); кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. |
 | arch_queue | Очередь | RabbitMQ (очередь уведомлений) | Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления. |
 | arch_fs | Файловая система | Файловое хранилище | Адаптер FileStorage: put/get/delete по storageKey; вложения — attachments/{uuid}, аватарки — avatars/{uuid}.{ext} с публичной отдачей по userId, стикеры — stickers/{uuid}.webm; в БД — только метаданные. |
 | arch_queue_media | Очередь | RabbitMQ (очередь медиа-обработки) | Durable очередь media-processing с приоритетами: IMAGE — high/сразу, AUDIO — normal, VIDEO — low с задержкой; DLQ после ретраев. Если воркер выключен, задачи просто копятся. |
@@ -135,8 +135,7 @@
 | — | NotificationService | EventStreamService (SSE-хаб) | Зависимость | публикует notification.created в SSE |
 | — | AttachmentService | Файловое хранилище | Зависимость | порт FileStorage: put/get |
 | — | UserService | Файловое хранилище | Зависимость | порт FileStorage: аватарки avatars/{uuid}, публичная отдача |
-| — | EventStreamService (SSE-хаб) | Redis (кэш и статусы) | Зависимость | presence:userId TTL ~90 с, heartbeat ~30 с |
-| — | UserService | Redis (кэш и статусы) | Зависимость | presence: online с TTL |
+| — | UserService | Redis (кэш и статусы) | Зависимость | presence: online с TTL (ставят/снимают /api/users/me/presence) |
 | — | ChatService | Redis (кэш и статусы) | Зависимость | инвалидация кэша списка чатов |
 | — | AttachmentService | RabbitMQ (очередь медиа-обработки) | Зависимость | задачи: IMAGE high/сразу, AUDIO normal, VIDEO low/delayed |
 | — | RabbitMQ (очередь медиа-обработки) | MediaProcessingWorker (ffmpeg) | Зависимость | доставляет задачи воркеру (если включён) |
@@ -181,6 +180,8 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | PATCH | /api/users/me | Обновить displayName и statusText (до 255 символов, без разметки и управляющих символов; пустая строка очищает статус) |
 | UserController | POST | /api/users/me/avatar | Установить аватарку (multipart; JPEG/PNG/WebP; до 10 МБ) |
 | UserController | DELETE | /api/users/me/avatar | Удалить аватарку |
+| UserController | POST | /api/users/me/presence | Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93) |
+| UserController | DELETE | /api/users/me/presence | Я ушёл в фон: снять online и записать lastSeenAt (#93) |
 | UserController | GET | /api/public/avatars/{userId} | Публичная отдача текущей аватарки (permitAll; 404, если аватарки нет) |
 | UserController | GET | /api/users/search | Поиск по @nickname: префикс username без учёта регистра, min 1 символ, limit 20, без себя |
 | UserController | GET | /api/users/me/chat-folders | Мои папки чатов (максимум 10 на пользователя) |
@@ -261,7 +262,7 @@ _Ошибок не описано._
 | AdminSettingsService | Системные настройки платформы (только ADMIN): максимальный размер загружаемого контента в МБ (по умолчанию 10). |
 | StickerPackService | Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebM, каталог, установка пака в профиль и снапшоты отправленных стикеров. |
 | NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку; payload notification.created несёт флаг mentioned (#25 — получатель упомянут в сообщении). Лёгкие события (#48): message.created рассылает только автору, chat.updated — участникам чата, user.updated — пользователю и его собеседникам по общим чатам. |
-| EventStreamService (SSE-хаб) | Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам; заодно держит дешёвый presence: при подписке ставит presence:{userId} в Redis (TTL ~90 с) и продлевает heartbeat'ом, при disconnect удаляет ключ и пишет User.lastSeenAt. In-memory для минимальной реализации, без SSE-пушей о смене онлайна. |
+| EventStreamService (SSE-хаб) | Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам. Presence не держит (#93): online ставит только клиент на переднем плане через /api/users/me/presence. При отключении последней подписки пишет User.lastSeenAt (страховка, если приложение убили). In-memory для минимальной реализации, без SSE-пушей о смене онлайна. |
 
 **Методы сервисов:**
 | Сервис | Метод | Представление | Описание / шаги |
@@ -281,7 +282,7 @@ _Ошибок не описано._
 | UserService | searchByNickname | текст | Поиск по @nickname = username: срезать ведущий '@', префиксное совпадение без учёта регистра (lower(username) LIKE nick%, спецсимволы экранируются), min 1 символ, limit 20, текущего пользователя исключить; ответ — профили с аватаркой, статусом и онлайном. |
 | UserService | manageChatFolders | текст | Папки чатов текущего пользователя (серверные, видны на всех устройствах): создать/переименовать/перекрасить/пересортировать; жёсткий лимит — максимум 10 папок на пользователя (11-я — 400). При удалении папки чаты не трогаем, только снимаем назначение. |
 | UserService | assignChatToFolder | текст | Поместить свой чат в папку или убрать из неё: PATCH /api/chats/{chatId}/folder {folderId\|null}; чат должен быть у текущего пользователя, папка — его собственная; пишем в ChatParticipant.chatFolderId (у одного чата одна папка у пользователя). |
-| UserService | touchPresence | текст | Дешёвый online: ключ presence:{userId} в Redis с TTL 90 с продлевается heartbeat'ом SSE раз в ~30 с; при отключении SSE ключ удаляется и в БД пишется lastSeenAt=now. |
+| UserService | touchPresence | текст | Дешёвый online: ключ presence:{userId} в Redis с TTL ~150 с; продлевает клиент на переднем плане (POST /api/users/me/presence) раз в ~60 с. clearPresence (#93): DELETE /api/users/me/presence — снять ключ и записать lastSeenAt=now в БД; фоновый SSE-демон presence не держит. |
 | ChatService | createSelfChat | текст | Вызывается при регистрации: создать ровно один SELF-чат пользователя («Избранное», диалог с самим собой); удалить/покинуть/добавить участников в него нельзя. |
 | ChatService | createDirectChat | текст | Найти DIRECT-чат по отсортированной паре userId; если нет — создать и добавить двух участников (OWNER/MEMBER). |
 | ChatService | createGroupChat | текст | Создать GROUP-чат: title, создатель + участники, все с ролью MEMBER, создатель — OWNER. |
@@ -317,9 +318,9 @@ _Ошибок не описано._
 | StickerPackService | getStickerContent | текст | Отдать WebM: публичный пак — любому авторизованному, приватный — владельцу и тем, у кого установлен. |
 | NotificationService | onMessageCreated | текст | Получатели: участники чата минус senderId; создать Notification(isRead=false) на каждого. |
 | NotificationService | dispatch | текст | Опубликовать notification в EventStreamService для онлайн-получателей; офлайн получат при следующем заходе. |
-| EventStreamService (SSE-хаб) | subscribe | текст | Открыть SseEmitter по GET /api/events/stream для текущего пользователя; поставить presence-ключ в Redis; сразу отправить heartbeat/снимок непрочитанных. |
+| EventStreamService (SSE-хаб) | subscribe | текст | Открыть SseEmitter по GET /api/events/stream для текущего пользователя; сразу отправить heartbeat/снимок непрочитанных. Presence не трогает (#93). |
 | EventStreamService (SSE-хаб) | publish | текст | Разослать событие всем подпискам userId; недоступные emitter'ы удалить. |
-| EventStreamService (SSE-хаб) | touchPresenceOnHeartbeat | текст | Каждые ~30 с продлевать presence:{userId} (TTL 90 с), пока подписка жива; на disconnect/complete/error удалить ключ и записать lastSeenAt=now в БД. |
+| EventStreamService (SSE-хаб) | heartbeat | текст | Каждые ~60 с слать SSE-комментарий, чтобы соединение не рвалось. Presence больше не продлевает (#93) — это делает клиент на переднем плане; на disconnect последней подписки пишет lastSeenAt=now в БД как страховку. |
 
 Блок-схема метода «sendMessage» (сервис «MessageService»):
 
