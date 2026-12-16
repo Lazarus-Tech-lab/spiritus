@@ -171,7 +171,7 @@ class SettingsStore(context: Context) {
  * Secrets per server (access token, refresh cookie, cached user JSON),
  * encrypted with the Android Keystore before touching SharedPreferences.
  */
-class SessionStore(context: Context) {
+class SessionStore(context: Context) : SecretKeyStore {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("spiritus_secure", Context.MODE_PRIVATE)
 
@@ -224,31 +224,31 @@ class SessionStore(context: Context) {
 
     // --- SECRET (E2EE) key material, encrypted like the tokens above ---
     @Synchronized
-    fun secretIdentityPriv(serverId: String): String? =
+    override fun secretIdentityPriv(serverId: String): String? =
         prefs.getString(key(serverId, "secret_priv"), null)?.let { KeystoreCrypto.decrypt(it) }
 
     @Synchronized
-    fun saveSecretIdentityPriv(serverId: String, b64: String?) {
+    override fun saveSecretIdentityPriv(serverId: String, b64: String?) {
         val k = key(serverId, "secret_priv")
         if (b64.isNullOrBlank()) prefs.edit().remove(k).apply()
         else prefs.edit().putString(k, KeystoreCrypto.encrypt(b64)).apply()
     }
 
     @Synchronized
-    fun secretPeerPub(serverId: String, chatId: String): String? =
+    override fun secretPeerPub(serverId: String, chatId: String): String? =
         prefs.getString(key(serverId, "secret_peer_$chatId"), null)?.let { KeystoreCrypto.decrypt(it) }
 
     @Synchronized
-    fun saveSecretPeerPub(serverId: String, chatId: String, b64: String) {
+    override fun saveSecretPeerPub(serverId: String, chatId: String, b64: String) {
         prefs.edit().putString(key(serverId, "secret_peer_$chatId"), KeystoreCrypto.encrypt(b64)).apply()
     }
 
     @Synchronized
-    fun secretHelloSent(serverId: String, chatId: String): Boolean =
+    override fun secretHelloSent(serverId: String, chatId: String): Boolean =
         prefs.getBoolean(key(serverId, "secret_hello_$chatId"), false)
 
     @Synchronized
-    fun markSecretHelloSent(serverId: String, chatId: String) {
+    override fun markSecretHelloSent(serverId: String, chatId: String) {
         prefs.edit().putBoolean(key(serverId, "secret_hello_$chatId"), true).apply()
     }
 }

@@ -9882,7 +9882,13 @@
       "text": "Android 1.11.0 (#50): тематическая иконка Android 13+ — слой monochrome в ic_launcher/ic_launcher_round (monochrome-вектор пузыря с вырезанными строками), тест ThemedIconTest."
     },
     {
-      "id": "changelog_70_settings_back",
+      "id": "changelog_58_secret_decrypt",
+      "at": "2026-12-16 18:00:00",
+      "kind": "fix",
+      "text": "Android 1.11.1 (#58): в SECRET-чате текст сообщений не расшифровывался — собственный hello попадал в learnFromMessages и сохранялся как ключ собеседника, после чего сессия считалась по DH(свой priv, свой pub) и не расшифровывала чужие сообщения. Теперь свой ключ отбрасывается, заведомо испорченное сохранённое значение игнорируется, а настоящий hello собеседника перезаписывает его; SessionStore реализует SecretKeyStore, тест SecretSessionTest. Бэкенд не менялся."
+    },
+    {
+     "id": "changelog_70_settings_back",
       "at": "2026-12-16 15:30:00",
       "kind": "fix",
       "text": "Android (#70): возврат из подраздела настроек на экран настроек, а не на список чатов — вкладка и стек Dest вынесены в ui/MainNav.kt (MainNavState: push/pop/replaceRoot/selectTab/clearToMain/handleBack с BackResult), MainTabsScreen получает tab/onTabChange, глобальный BackHandler в AppRoot сбрасывает вкладку на корне и сворачивает приложение только на AT_ROOT; юнит-тест MainNavTest."
