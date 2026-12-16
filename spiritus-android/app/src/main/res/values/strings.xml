@@ -352,10 +352,6 @@
     <string name="search_chats_section">Chats and contacts</string>
     <string name="search_contacts_section">Contacts</string>
     <string name="search_no_results_global">Nothing found</string>
-    <string name="filter_all_chats">All</string>
-    <string name="filter_dm">Personal</string>
-    <string name="filter_groups">Groups</string>
-    <string name="filter_channels">Channels</string>
     <string name="action_mark_read">Mark as read</string>
     <string name="action_to_folder">Move to folder…</string>
     <string name="appearance_title">Appearance</string>

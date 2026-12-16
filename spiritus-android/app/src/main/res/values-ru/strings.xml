@@ -352,10 +352,6 @@
     <string name="search_chats_section">Чаты и контакты</string>
     <string name="search_contacts_section">Контакты</string>
     <string name="search_no_results_global">Ничего не найдено</string>
-    <string name="filter_all_chats">Все</string>
-    <string name="filter_dm">Личные</string>
-    <string name="filter_groups">Группы</string>
-    <string name="filter_channels">Каналы</string>
     <string name="action_mark_read">Отметить прочитанным</string>
     <string name="action_to_folder">В папку…</string>
     <string name="appearance_title">Оформление</string>
