@@ -800,19 +800,30 @@ fun UserProfileScreen(
     LaunchedEffect(mediaTab, userId) {
         mediaLoading = true
         try {
-            val cid = directChatId ?: vm.api.createChat(
-                ru.spiritus.android.data.CreateChatRequest(type = "DIRECT", participantIds = listOf(userId))
-            ).id.also { directChatId = it }
-            val type = when (mediaTab) {
-                "MEDIA" -> "MEDIA"
-                "DOCUMENTS" -> "DOCUMENTS"
-                "LINKS" -> "LINKS"
-                else -> null
+            // Найти существующий DIRECT с этим пользователем без создания (#57)
+            val existingCid = directChatId ?: run {
+                try {
+                    val chatsPage = vm.api.chats(cursor = null, limit = 200)
+                    chatsPage.items.firstOrNull { chat ->
+                        chat.type == "DIRECT" && chat.participants.any { it.userId == userId }
+                    }?.id
+                } catch (e: Exception) { null }
             }
-            val hist = vm.api.history(cid, type = type, limit = 100)
-            mediaMessages = if (mediaTab == "VOICE") {
-                hist.filter { m -> m.attachments.any { it.isAudio } }
-            } else hist
+            if (existingCid != null) {
+                directChatId = existingCid
+                val type = when (mediaTab) {
+                    "MEDIA" -> "MEDIA"
+                    "DOCUMENTS" -> "DOCUMENTS"
+                    "LINKS" -> "LINKS"
+                    else -> null
+                }
+                val hist = vm.api.history(existingCid, type = type, limit = 100)
+                mediaMessages = if (mediaTab == "VOICE") {
+                    hist.filter { m -> m.attachments.any { it.isAudio } }
+                } else hist
+            } else {
+                mediaMessages = emptyList()
+            }
         } catch (e: Exception) {
             mediaMessages = emptyList()
         } finally {

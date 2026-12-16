@@ -319,4 +319,54 @@ class SpiritusFlowIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("err_not_found"));
     }
+
+    @Test
+    void emptyDirectChatHiddenFromList() throws Exception {
+        // (#57) пустой DIRECT-чат не появляется в списке, пока не отправлено первое сообщение
+        String aliceToken = register("empty_alice", "Empty Alice");
+        String bobToken = register("empty_bob", "Empty Bob");
+        String bobId = json(mockMvc.perform(get("/api/users/me").header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk()).andReturn()).get("id").asText();
+
+        // при регистрации создаётся SELF-чат — в списке он уже есть (1 элемент)
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+
+        // создать DIRECT — DIRECT-чат не должен появиться в списке
+        MvcResult created = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(aliceToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + bobId + "\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String chatId = json(created).get("id").asText();
+
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+
+        // открыть пустой чат по id — можно
+        mockMvc.perform(get("/api/chats/{chatId}", chatId).header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk());
+
+        // отправить сообщение — DIRECT-чат появляется в списке у обоих
+        mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(aliceToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"hi bob\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2));
+
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2));
+    }
 }
