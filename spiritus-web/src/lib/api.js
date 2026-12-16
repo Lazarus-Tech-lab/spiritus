@@ -183,6 +183,13 @@ class ApiClient {
     return this.request(path, { method: 'DELETE' });
   }
 
+  // --- Реакции (#59) ---
+
+  /** Кто поставил реакцию: [{ userId, displayName, username, avatarUrl, emoji, createdAt }], свежие сверху. */
+  reactionUsers(chatId, messageId) {
+    return this.get(`/api/chats/${chatId}/messages/${messageId}/reactions`);
+  }
+
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
 
   async register({ username, displayName, password }) {

@@ -447,6 +447,22 @@
       }
     },
     {
+      "name": "Reaction users (#59)",
+      "request": {
+        "name": "Reaction users (#59)",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages/{{messageId}}/reactions"
+        }
+      }
+    },
+    {
       "name": "Message history (before/after+limit)",
       "request": {
         "name": "Message history (before/after+limit)",
