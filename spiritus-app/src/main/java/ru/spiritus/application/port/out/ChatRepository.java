@@ -24,4 +24,6 @@ public interface ChatRepository {
     Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId);
     ChatParticipant saveParticipant(ChatParticipant participant);
     void deleteParticipant(UUID chatId, UUID userId);
+    /** #72: удалить сам чат (после очистки сообщений и участников). */
+    void deleteChat(UUID chatId);
 }

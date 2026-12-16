@@ -162,4 +162,18 @@ public class ChatController {
         chatService.clearHistory(principal.userId(), chatId);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/{chatId}/leave")
+    @Operation(summary = "Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат)")
+    public ResponseEntity<Void> leave(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        chatService.leaveChat(principal.userId(), chatId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{chatId}")
+    @Operation(summary = "Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники")
+    public ResponseEntity<Void> deleteChat(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId) {
+        chatService.deleteChat(principal.userId(), chatId);
+        return ResponseEntity.noContent().build();
+    }
 }

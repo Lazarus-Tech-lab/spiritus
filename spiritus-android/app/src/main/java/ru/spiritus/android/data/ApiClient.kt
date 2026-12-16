@@ -470,6 +470,18 @@ class ApiClient(
             .requireSuccess("/api/chats/$chatId/messages").close()
     }
 
+    /** #72: выйти из группы/канала. */
+    suspend fun leaveChat(chatId: String) {
+        execute(builder("/api/chats/$chatId/leave").post(ByteArray(0).toRequestBody(null)).build())
+            .requireSuccess("/api/chats/$chatId/leave").close()
+    }
+
+    /** #72: удалить группу/канал (только OWNER). */
+    suspend fun deleteChat(chatId: String) {
+        execute(builder("/api/chats/$chatId").delete().build())
+            .requireSuccess("/api/chats/$chatId").close()
+    }
+
     // ---------------- messages ----------------
 
     suspend fun sendMessage(

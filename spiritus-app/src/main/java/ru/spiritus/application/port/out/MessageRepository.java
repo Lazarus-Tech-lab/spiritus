@@ -49,4 +49,6 @@ public interface MessageRepository {
     int softDeleteAllInChat(UUID chatId, Instant now);
     /** Уведомления чата (после очистки истории счётчики непрочитанного не должны висеть). */
     int deleteNotificationsByChatId(UUID chatId);
+    /** #72: все сообщения чата (включая мягко удалённые) для физического удаления при удалении чата. */
+    List<Message> findAllInChat(UUID chatId, int limit);
 }

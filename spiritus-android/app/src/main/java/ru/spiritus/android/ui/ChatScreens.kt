@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,6 +84,7 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
+import ru.spiritus.android.ui.components.ConfirmDialog
 import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.ui.components.formatDateOnly
 import ru.spiritus.android.ui.components.formatDuration
@@ -189,6 +192,9 @@ fun ChatScreen(
     // #7/#85: настройки уведомлений чата и подтверждение очистки истории.
     var notificationsOpen by remember { mutableStateOf(false) }
     var clearHistoryConfirm by remember { mutableStateOf(false) }
+    // #72: выход из группы/канала и удаление чата.
+    var leaveChatConfirm by remember { mutableStateOf(false) }
+    var deleteChatConfirm by remember { mutableStateOf(false) }
     // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
     var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
     var deleteSelectionConfirm by remember { mutableStateOf(false) }
@@ -747,6 +753,26 @@ fun ChatScreen(
                                 leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
                                 onClick = { headerMenuOpen = false; clearHistoryConfirm = true }
                             )
+                            // #72: выход из группы/канала или удаление чата владельцем.
+                            if (chatInfo?.type == "GROUP" || chatInfo?.type == "CHANNEL") {
+                                if (chatInfo?.role == "OWNER") {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_delete_chat)) },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                        onClick = { headerMenuOpen = false; deleteChatConfirm = true }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(stringResource(
+                                                if (chatInfo?.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group
+                                            ))
+                                        },
+                                        leadingIcon = { Icon(Icons.Filled.ExitToApp, contentDescription = null) },
+                                        onClick = { headerMenuOpen = false; leaveChatConfirm = true }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1315,6 +1341,48 @@ fun ChatScreen(
                 onToggleVibrate = { applyNotificationSettings(vibrate = it) }
             )
         }
+    }
+
+    // #72: выход из группы/канала.
+    if (leaveChatConfirm) {
+        ConfirmDialog(
+            title = stringResource(if (chatInfo?.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group),
+            text = stringResource(R.string.chat_leave_confirm),
+            confirmText = stringResource(R.string.chat_leave_action),
+            onDismiss = { leaveChatConfirm = false },
+            onConfirm = {
+                leaveChatConfirm = false
+                scope.launch {
+                    try {
+                        vm.api.leaveChat(chatId)
+                        onBack()
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+            }
+        )
+    }
+
+    // #72: удаление группы/канала владельцем.
+    if (deleteChatConfirm) {
+        ConfirmDialog(
+            title = stringResource(R.string.chat_delete_chat),
+            text = stringResource(R.string.chat_delete_chat_confirm),
+            confirmText = stringResource(R.string.common_delete),
+            onDismiss = { deleteChatConfirm = false },
+            onConfirm = {
+                deleteChatConfirm = false
+                scope.launch {
+                    try {
+                        vm.api.deleteChat(chatId)
+                        onBack()
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+            }
+        )
     }
 
     // #7: очистка истории чата.

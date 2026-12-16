@@ -181,6 +181,12 @@
     <string name="chat_pinned_message">Закреплённое сообщение</string>
     <string name="chat_clear_history">Очистить историю</string>
     <string name="chat_clear_history_confirm">Очистить всю историю чата?</string>
+    <string name="chat_leave_group">Покинуть группу</string>
+    <string name="chat_leave_channel">Покинуть канал</string>
+    <string name="chat_leave_confirm">Покинуть чат? Его сообщения больше не будут приходить.</string>
+    <string name="chat_leave_action">Покинуть</string>
+    <string name="chat_delete_chat">Удалить чат</string>
+    <string name="chat_delete_chat_confirm">Удалить чат для всех участников? Сообщения и файлы будут удалены.</string>
     <string name="chat_copy">Копировать</string>
     <string name="chat_copied">Скопировано</string>
     <string name="chat_edit_hint">Изменить сообщение…</string>
