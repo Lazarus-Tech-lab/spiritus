@@ -9882,6 +9882,12 @@
       "text": "Android 1.11.0 (#50): тематическая иконка Android 13+ — слой monochrome в ic_launcher/ic_launcher_round (monochrome-вектор пузыря с вырезанными строками), тест ThemedIconTest."
     },
     {
+      "id": "changelog_46_camera_unbind",
+      "at": "2026-12-16 17:00:00",
+      "kind": "fix",
+      "text": "Android 1.11.1 (#46): камера оставалась занятой после съёмки аватарки/выхода с экрана записи кружка — ChatRecorders.kt теперь отвязывает ProcessCameraProvider при idle/preview и в release (unbindAll, capture = null); бэкенд не менялся."
+    },
+    {
       "id": "changelog_58_secret_decrypt",
       "at": "2026-12-16 18:00:00",
       "kind": "fix",
