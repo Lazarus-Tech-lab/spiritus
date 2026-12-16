@@ -64,7 +64,7 @@ sealed interface Dest {
     data object Permissions : Dest
     data object ServerManage : Dest
     data class SearchInChat(val chatId: String) : Dest
-    data class ForwardPicker(val sourceChatId: String, val sourceMessageId: String) : Dest
+    data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
     data object Stickers : Dest
     data object GlobalSearch : Dest
     data object Notifications : Dest
@@ -230,7 +230,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     onOpenComments = { postId, preview -> push(Dest.Comments(dest.chatId, postId, preview)) },
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onSearchInChat = { push(Dest.SearchInChat(dest.chatId)) },
-                    onForward = { msgId -> push(Dest.ForwardPicker(dest.chatId, msgId)) },
+                    onForward = { msgIds -> push(Dest.ForwardPicker(dest.chatId, msgIds)) },
                     onOpenStickerPack = { push(Dest.StickerPack(it)) },
                     initialShare = shareTarget?.takeIf { it.first == dest.chatId }?.second,
                     onShareConsumed = { shareTarget = null }
@@ -322,7 +322,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                 is Dest.DataStorage -> DataStorageScreen(vm = vm, onBack = { pop() })
                 is Dest.EditProfile -> EditProfileScreen(vm = vm, onBack = { pop() })
                 is Dest.ForwardPicker -> ForwardPickerScreen(
-                    vm = vm, sourceMessageId = dest.sourceMessageId,
+                    vm = vm, sourceMessageIds = dest.sourceMessageIds,
                     onBack = { pop() },
                     onForwarded = { targetChatId ->
                         pop()

@@ -154,6 +154,11 @@
     <string name="chat_forward">Переслать</string>
     <string name="chat_forward_to">Переслать в…</string>
     <string name="chat_forwarded">Сообщение переслано</string>
+    <string name="chat_forward_unavailable">Нечего пересылать</string>
+    <string name="chat_select">Выбрать</string>
+    <string name="chat_selected_count">Выбрано: %1$d</string>
+    <string name="chat_delete_selected_confirm">Удалить выбранные сообщения (%1$d)?</string>
+    <string name="chat_delete_own_only">Удалить можно только свои сообщения</string>
     <string name="chat_copy">Копировать</string>
     <string name="chat_copied">Скопировано</string>
     <string name="chat_edit_hint">Изменить сообщение…</string>

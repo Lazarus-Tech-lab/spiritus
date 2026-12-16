@@ -111,7 +111,7 @@ fun ChatScreen(
     onOpenComments: (postId: String, preview: String?) -> Unit,
     onOpenUser: (String) -> Unit,
     onSearchInChat: () -> Unit,
-    onForward: (messageId: String) -> Unit,
+    onForward: (messageIds: List<String>) -> Unit,
     onOpenStickerPack: (String) -> Unit = {},
     initialShare: SharePayload? = null,
     onShareConsumed: () -> Unit = {}
@@ -182,6 +182,12 @@ fun ChatScreen(
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
+    // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
+    var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
+    var deleteSelectionConfirm by remember { mutableStateOf(false) }
+    val selectionMode = selectedIds.isNotEmpty()
+    val selectedMessages = timeline.displayMessages.filter { it.id in selectedIds }
+    val deletableSelected = selectedMessages.filter { it.senderId == selfId && !it.deleted }
     // Кто поставил реакцию (#59): сообщение + выбранный эмодзи (null — вкладка «Все»).
     var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
@@ -368,6 +374,9 @@ fun ChatScreen(
     }
     androidx.activity.compose.BackHandler(enabled = video.state == "locked") {
         video.discard()
+    }
+    androidx.activity.compose.BackHandler(enabled = selectionMode) {
+        selectedIds = emptySet()
     }
 
     val listState = rememberLazyListState()
@@ -615,7 +624,24 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selectionMode) {
+                SelectionTopBar(
+                    count = selectedIds.size,
+                    canForward = chatInfo?.type != "SECRET",
+                    canDelete = deletableSelected.isNotEmpty(),
+                    onClose = { selectedIds = emptySet() },
+                    onForward = {
+                        val forwardable = selectedMessages.filter { !it.deleted && it.nonce == null }
+                        if (forwardable.isEmpty()) {
+                            scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_forward_unavailable)) }
+                        } else {
+                            selectedIds = emptySet()
+                            onForward(forwardable.map { it.id })
+                        }
+                    },
+                    onDelete = { deleteSelectionConfirm = true }
+                )
+            } else TopAppBar(
                 title = {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
@@ -765,7 +791,7 @@ fun ChatScreen(
                                     }
                                 }
                                 SwipeToReply(
-                                    enabled = canPost && !message.deleted && voice.state == "idle",
+                                    enabled = canPost && !message.deleted && voice.state == "idle" && !selectionMode,
                                     onReply = { replyTo = message }
                                 ) {
                                 MessageBubble(
@@ -775,6 +801,8 @@ fun ChatScreen(
                                     selfId = selfId,
                                     secretKey = if (timeline.isSecretChat) timeline.secretKey else null,
                                     highlighted = highlightedMessageId == message.id,
+                                    selected = message.id in selectedIds,
+                                    onClick = { if (selectionMode) selectedIds = selectedIds.toggle(message.id) },
                                     autoPlayVoiceId = autoPlayVoiceId,
                                     onVoiceFinished = { finishedId ->
                                         val idx = voiceOrder.indexOf(finishedId)
@@ -784,7 +812,10 @@ fun ChatScreen(
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
                                     onOpenStickerPack = onOpenStickerPack,
-                                    onLongClick = { menuFor = message },
+                                    onLongClick = {
+                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
+                                        else menuFor = message
+                                    },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
                                     onReplyClick = { jumpTo = it },
@@ -896,7 +927,7 @@ fun ChatScreen(
                 VoiceLockedPanel(voice, sending, onAskDiscard = { confirmDiscardVoice = true })
             } else if (voice.state == "preview") {
                 VoicePreviewPanel(voice, sending)
-            } else {
+            } else if (!selectionMode) {
                 if (voice.state == "holding") {
                     VoiceHoldingBanner(voice, holdCancelled)
                 }
@@ -1092,13 +1123,14 @@ fun ChatScreen(
             onDismiss = { menuFor = null },
             onEdit = { menuFor = null; editingFor = msg },
             onDelete = { menuFor = null; deleteFor = msg },
-            onForward = { menuFor = null; onForward(msg.id) },
+            onForward = { menuFor = null; onForward(listOf(msg.id)) },
             onReceipts = { menuFor = null; receiptsFor = msg },
             onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
             onReact = { emoji -> menuFor = null; react(msg, emoji) },
             onShowReactions = if (!msg.deleted && msg.reactions.isNotEmpty()) {
                 { menuFor = null; reactionUsersFor = msg to null }
             } else null,
+            onSelect = { menuFor = null; selectedIds = setOf(msg.id) },
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1132,6 +1164,30 @@ fun ChatScreen(
                 }
             }
             deleteFor = null
+        }
+    }
+
+    // Удаление выбранных (#10): сервер разрешает удалять только свои сообщения.
+    if (deleteSelectionConfirm) {
+        ConfirmDeleteDialog(
+            text = stringResource(R.string.chat_delete_selected_confirm, deletableSelected.size),
+            onDismiss = { deleteSelectionConfirm = false }
+        ) {
+            deleteSelectionConfirm = false
+            val targets = deletableSelected
+            val skipped = selectedIds.size - targets.size
+            selectedIds = emptySet()
+            scope.launch {
+                for (m in targets) {
+                    try {
+                        val updated = vm.api.deleteMessage(chatId, m.id)
+                        timeline.messages = timeline.messages.map { if (it.id == m.id) updated else it }
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+                if (skipped > 0) snackbar.showSnackbar(context.getString(R.string.chat_delete_own_only))
+            }
         }
     }
 

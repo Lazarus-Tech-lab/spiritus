@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
@@ -56,6 +57,8 @@ internal fun MessageActionsDialog(
     onReact: ((String) -> Unit)? = null,
     /** Кто поставил реакцию (#59): строка «Реакции: N» в меню. */
     onShowReactions: (() -> Unit)? = null,
+    /** Мультивыбор (#10): войти в режим выбора с этого сообщения. */
+    onSelect: (() -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -81,6 +84,9 @@ internal fun MessageActionsDialog(
                 }
                 if (!msg.deleted && chatType != "SECRET" && msg.nonce == null) {
                     DialogRow(Icons.Filled.Forward, stringResource(R.string.chat_forward), onForward)
+                }
+                if (onSelect != null && !msg.deleted) {
+                    DialogRow(Icons.Filled.Check, stringResource(R.string.chat_select), onSelect)
                 }
                 if (isOwn && !msg.deleted && chatType != "SELF") {
                     DialogRow(Icons.Filled.DoneAll, stringResource(R.string.read_receipts_title), onReceipts)
