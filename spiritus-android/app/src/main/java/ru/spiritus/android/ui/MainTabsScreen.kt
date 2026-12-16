@@ -91,7 +91,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -296,7 +295,6 @@ fun ChatListScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var filterText by remember { mutableStateOf("") }
     var selectedFolder by remember { mutableStateOf<String?>(null) } // null=all, "none", else id
-    var typeFilter by rememberSaveable { mutableStateOf("ALL") }
     var menuForChat by remember { mutableStateOf<ChatResponse?>(null) }
     var folderDialogFor by remember { mutableStateOf<ChatResponse?>(null) }
     // #60: «Имя печатает…» в строке чата: chatId → userId → момент, до которого показываем.
@@ -403,13 +401,7 @@ fun ChatListScreen(
         }
         val q = filterText.trim()
         val titleOk = q.isEmpty() || chat.displayTitle(selfId).contains(q, ignoreCase = true)
-        val typeOk = when (typeFilter) {
-            "DM" -> chat.type == "DIRECT" || chat.type == "SECRET"
-            "GROUP" -> chat.type == "GROUP"
-            "CHANNEL" -> chat.type == "CHANNEL"
-            else -> true
-        }
-        folderOk && titleOk && typeOk
+        folderOk && titleOk
     }
 
     Scaffold(
@@ -444,46 +436,19 @@ fun ChatListScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     singleLine = true
                 )
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "ALL",
-                            onClick = { typeFilter = "ALL" },
-                            label = { Text(stringResource(R.string.filter_all_chats)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "DM",
-                            onClick = { typeFilter = "DM" },
-                            label = { Text(stringResource(R.string.filter_dm)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "GROUP",
-                            onClick = { typeFilter = "GROUP" },
-                            label = { Text(stringResource(R.string.filter_groups)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "CHANNEL",
-                            onClick = { typeFilter = "CHANNEL" },
-                            label = { Text(stringResource(R.string.filter_channels)) }
-                        )
-                    }
-                    items(folders, key = { it.id }) { folder ->
-                        FilterChip(
-                            selected = selectedFolder == folder.id,
-                            onClick = { selectedFolder = if (selectedFolder == folder.id) null else folder.id },
-                            label = { Text(folder.title) }
-                        )
-                    }
-                    if (folders.isNotEmpty()) {
+                // Папки показываем, только если пользователь их явно создал (#93-чистка).
+                if (folders.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(folders, key = { it.id }) { folder ->
+                            FilterChip(
+                                selected = selectedFolder == folder.id,
+                                onClick = { selectedFolder = if (selectedFolder == folder.id) null else folder.id },
+                                label = { Text(folder.title) }
+                            )
+                        }
                         item {
                             FilterChip(
                                 selected = selectedFolder == "none",
