@@ -207,6 +207,7 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение (SSE message.deleted) |
 | MessageController | PUT | /api/chats/{chatId}/messages/{messageId}/reaction | Поставить реакцию {emoji} — один эмодзи, заменяет прежнюю реакцию пользователя; любой участник (и подписчик канала); удалённое — 400; ответ — MessageResponse; SSE message.reactions (#9) |
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId}/reaction | Снять свою реакцию; SSE message.reactions (#9) |
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/reactions | Кто поставил реакцию (#59): [{userId, displayName, username, avatarUrl, emoji, createdAt}], свежие сверху; доступ как у чтения сообщений (участник, в канале — подписчик), чужое сообщение — 404 |
 | MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts; SSE chat.read) |
 | MessageController | POST | /api/chats/{chatId}/typing | «Печатает…»: ничего не хранит, SSE chat.typing остальным участникам; 204 |
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
@@ -622,7 +623,7 @@ _Сценариев нет._
 
 ### Сущность: MessageReaction (#9)
 
-Таблица `message_reactions` (V8): одна реакция на пользователя на сообщение (UNIQUE message_id + user_id), каскадно удаляется вместе с сообщением. В `MessageResponse.reactions` — сводка `[{emoji, count, mine}]`, по убыванию count; у удалённого сообщения пусто.
+Таблица `message_reactions` (V8): одна реакция на пользователя на сообщение (UNIQUE message_id + user_id), каскадно удаляется вместе с сообщением. В `MessageResponse.reactions` — сводка `[{emoji, count, mine}]`, по убыванию count; у удалённого сообщения пусто. Кто поставил (#59): `GET …/messages/{messageId}/reactions` — `ReactionUserResponse {userId, displayName, username, avatarUrl, emoji, createdAt}`, свежие сверху; удалённых пользователей пропускает.
 
 **Поля:**
 | Поле | Тип |

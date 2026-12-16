@@ -7,8 +7,10 @@ import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.MessageReactionRepository;
 import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Message;
 import ru.spiritus.domain.MessageReaction;
+import ru.spiritus.domain.User;
 import ru.spiritus.application.exception.ApiException;
 
 import java.time.Instant;
@@ -18,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -30,13 +33,16 @@ public class ReactionService {
     private final MessageRepository messageRepository;
     private final ChatRepository chatRepository;
     private final MessageReactionRepository reactionRepository;
+    private final UserRepository userRepository;
     private final MessageEventPublisher eventPublisher;
 
     public ReactionService(MessageRepository messageRepository, ChatRepository chatRepository,
-                           MessageReactionRepository reactionRepository, MessageEventPublisher eventPublisher) {
+                           MessageReactionRepository reactionRepository, UserRepository userRepository,
+                           MessageEventPublisher eventPublisher) {
         this.messageRepository = messageRepository;
         this.chatRepository = chatRepository;
         this.reactionRepository = reactionRepository;
+        this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
     }
 
@@ -73,6 +79,41 @@ public class ReactionService {
 
     public List<ReactionSummary> summary(UUID messageId, UUID viewerId) {
         return summarize(reactionRepository.findByMessageId(messageId), viewerId);
+    }
+
+    /** Строка «кто поставил реакцию» (#59): пользователь + его эмодзи, свежие сверху. */
+    public record ReactedUser(UUID userId, String displayName, String username, String avatarUrl,
+                              String emoji, Instant createdAt) {}
+
+    /** Доступ — как у чтения сообщений: участник чата (в канале — подписчик); чужое сообщение → 404. */
+    @Transactional(readOnly = true)
+    public List<ReactedUser> reactedUsers(UUID viewerId, UUID chatId, UUID messageId) {
+        chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
+        chatRepository.findParticipant(chatId, viewerId)
+                .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(chatId))
+                .orElseThrow(() -> ApiException.notFound("message"));
+        if (message.isDeleted()) return List.of(); // как сводка в MessageResponse: у удалённого реакций нет
+        List<MessageReaction> reactions = reactionRepository.findByMessageId(messageId);
+        if (reactions.isEmpty()) return List.of();
+        Map<UUID, User> users = userRepository
+                .findAllById(reactions.stream().map(MessageReaction::getUserId).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(User::getId, Function.identity()));
+        return reactions.stream()
+                .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+                .map(r -> {
+                    User u = users.get(r.getUserId());
+                    if (u == null) return null; // пользователь удалён — строку пропускаем
+                    return new ReactedUser(u.getId(), u.getDisplayName(), u.getUsername(),
+                            avatarUrl(u), r.getEmoji(), r.getCreatedAt());
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    private String avatarUrl(User user) {
+        return user.getAvatarStorageKey() == null ? null : "/api/public/avatars/" + user.getId();
     }
 
     /** Сводки сразу для страницы ленты. */

@@ -3,6 +3,7 @@ package ru.spiritus.application.port.out;
 import ru.spiritus.domain.ChatFolder;
 import ru.spiritus.domain.User;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,8 @@ public interface UserRepository {
     /** Поиск без учёта регистра (#25: разбор @ник обращается к сохранённому логину как есть). */
     Optional<User> findByUsernameIgnoreCase(String username);
     boolean existsByUsername(String username);
+    /** Пачкой по идентификаторам (#59: список поставивших реакцию — без N+1). */
+    List<User> findAllById(Collection<UUID> ids);
     /** normalizedLowerPrefix уже приведён сервисом к нижнему регистру и очищен от '@'. */
     List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit);
 

@@ -517,6 +517,13 @@ class ApiClient(
             "/api/chats/$chatId/messages/$messageId/reaction"
         )
 
+    /** Кто поставил реакцию (#59): пользователи с эмодзи, свежие сверху. */
+    suspend fun reactionUsers(chatId: String, messageId: String): List<ReactionUserResponse> =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId/reactions").get().build(),
+            "/api/chats/$chatId/messages/$messageId/reactions"
+        )
+
     /** Одно сообщение — подтянуть после SSE-события message.updated/deleted (#4). */
     suspend fun message(chatId: String, messageId: String): MessageResponse =
         requestJson(

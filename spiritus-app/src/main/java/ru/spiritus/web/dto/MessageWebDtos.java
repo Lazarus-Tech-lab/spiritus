@@ -39,6 +39,10 @@ public final class MessageWebDtos {
     /** Реакция в ответе: эмодзи, сколько поставили, есть ли среди них я. */
     public record ReactionResponse(String emoji, long count, boolean mine) {}
 
+    /** Кто поставил реакцию (#59): пользователь + его эмодзи; avatarUrl — как в UserResponse. */
+    public record ReactionUserResponse(UUID userId, String displayName, String username, String avatarUrl,
+                                       String emoji, Instant createdAt) {}
+
     public record ForwardMessageRequest(@NotNull UUID sourceMessageId) {}
 
     public record EditMessageRequest(@NotBlank String body) {}

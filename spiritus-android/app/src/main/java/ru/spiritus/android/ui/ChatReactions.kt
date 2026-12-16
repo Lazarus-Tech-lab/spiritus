@@ -1,6 +1,8 @@
 package ru.spiritus.android.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,13 +63,14 @@ internal fun MessageResponse.withMyReaction(emoji: String?): MessageResponse {
     return copy(reactions = list)
 }
 
-/** Чипы реакций под пузырём: «👍 2»; моя — с рамкой цвета темы. Тап — поставить/снять. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Чипы реакций под пузырём: «👍 2»; моя — с рамкой цвета темы. Тап — поставить/снять, долгое — кто поставил (#59). */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ReactionChips(
     reactions: List<ReactionCount>,
     alignEnd: Boolean,
-    onToggle: (String) -> Unit
+    onToggle: (String) -> Unit,
+    onShowUsers: ((String) -> Unit)? = null
 ) {
     if (reactions.isEmpty()) return
     FlowRow(
@@ -80,7 +83,15 @@ internal fun ReactionChips(
                 shape = RoundedCornerShape(50),
                 color = if (r.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 border = if (r.mine) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onToggle(r.emoji) }
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .then(
+                        // Один обработчик: два clickable подряд могли бы переключить реакцию дважды.
+                        if (onShowUsers != null) Modifier.combinedClickable(
+                            onClick = { onToggle(r.emoji) },
+                            onLongClick = { onShowUsers(r.emoji) }
+                        ) else Modifier.clickable { onToggle(r.emoji) }
+                    )
             ) {
                 Row(
                     Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

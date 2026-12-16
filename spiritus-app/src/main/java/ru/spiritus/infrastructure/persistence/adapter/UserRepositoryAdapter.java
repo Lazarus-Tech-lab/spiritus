@@ -44,6 +44,10 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override public boolean existsByUsername(String username) {
         return jpa.existsByUsername(username);
     }
+    @Override public List<User> findAllById(java.util.Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        return jpa.findAllById(ids).stream().map(UserRepositoryAdapter::toDomain).toList();
+    }
     @Override public List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit) {
         String pattern = escapeLike(normalizedLowerPrefix) + "%";
         return jpa.searchByPrefix(pattern, excludeUserId, PageRequest.of(0, Math.max(1, limit)))

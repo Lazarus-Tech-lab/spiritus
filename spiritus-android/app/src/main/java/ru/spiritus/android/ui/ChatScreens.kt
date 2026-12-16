@@ -179,6 +179,8 @@ fun ChatScreen(
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
+    // Кто поставил реакцию (#59): сообщение + выбранный эмодзи (null — вкладка «Все»).
+    var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
     var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
@@ -784,6 +786,7 @@ fun ChatScreen(
                                     onComments = { onOpenComments(message.id, message.body) },
                                     onReplyClick = { jumpTo = it },
                                     onReact = { emoji -> react(message, emoji) },
+                                    onShowReactionUsers = { emoji -> reactionUsersFor = message to emoji },
                                     onOpenUser = onOpenUser
                                 )
                                 }
@@ -1090,6 +1093,9 @@ fun ChatScreen(
             onReceipts = { menuFor = null; receiptsFor = msg },
             onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
             onReact = { emoji -> menuFor = null; react(msg, emoji) },
+            onShowReactions = if (!msg.deleted && msg.reactions.isNotEmpty()) {
+                { menuFor = null; reactionUsersFor = msg to null }
+            } else null,
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1135,6 +1141,18 @@ fun ChatScreen(
 
     receiptsFor?.let { msg ->
         ReadReceiptsDialog(vm, chatId, msg, onDismiss = { receiptsFor = null })
+    }
+
+    // Кто поставил реакцию (#59) — ReactionUsersSheet.kt.
+    reactionUsersFor?.let { (msg, emoji) ->
+        ReactionUsersSheet(
+            vm = vm,
+            chatId = chatId,
+            msg = msg,
+            initialEmoji = emoji,
+            onDismiss = { reactionUsersFor = null },
+            onOpenProfile = onOpenUser
+        )
     }
 
     previewImage?.let { att ->

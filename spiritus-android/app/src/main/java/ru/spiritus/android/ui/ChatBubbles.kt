@@ -105,6 +105,8 @@ internal fun MessageBubble(
     onReplyClick: (String) -> Unit = {},
     /** Реакция (#9): выбран эмодзи (чип или двойной тап); что делать — решает экран. */
     onReact: ((String) -> Unit)? = null,
+    /** Долгое нажатие на чип реакции (#59): показать, кто поставил. */
+    onShowReactionUsers: ((String) -> Unit)? = null,
     /** Упоминание (#27): тап по @ник открывает профиль участника. */
     onOpenUser: (String) -> Unit = {}
 ) {
@@ -253,7 +255,12 @@ internal fun MessageBubble(
                     }
                 }
                 if (!message.deleted && message.reactions.isNotEmpty()) {
-                    ReactionChips(message.reactions, alignEnd = isOwn, onToggle = { onReact?.invoke(it) })
+                    ReactionChips(
+                        message.reactions,
+                        alignEnd = isOwn,
+                        onToggle = { onReact?.invoke(it) },
+                        onShowUsers = onShowReactionUsers
+                    )
                 }
                 // time + edited marker + read ticks live UNDER the bubble
                 Row(
