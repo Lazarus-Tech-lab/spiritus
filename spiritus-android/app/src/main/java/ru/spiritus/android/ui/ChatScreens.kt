@@ -427,18 +427,19 @@ fun ChatScreen(
         }
     }
 
-    // scroll to bottom on initial load and on new own timeline.messages
-    var lastMessageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(timeline.displayMessages.size) {
-        if (timeline.displayMessages.isNotEmpty() && timeline.displayMessages.size != lastMessageCount) {
-            val grew = timeline.displayMessages.size > lastMessageCount
-            lastMessageCount = timeline.displayMessages.size
-            val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
-            val ownLast = timeline.displayMessages.lastOrNull()?.senderId == selfId
-            if (grew && (ownLast || nearBottom || lastMessageCount <= 50)) {
-                listState.scrollToItem(timeline.displayMessages.lastIndex)
-            }
+    // Прокрутка вниз при первой загрузке и при новых сообщениях. Ключ — id последнего
+    // сообщения, а не размер: подгрузка старых сверху не должна уводить к концу (#98).
+    var lastMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(timeline.displayMessages.lastOrNull()?.id) {
+        val last = timeline.displayMessages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id == lastMessageId) return@LaunchedEffect
+        val firstLoad = lastMessageId == null
+        lastMessageId = last.id
+        val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
+        val ownLast = last.senderId == selfId
+        if (firstLoad || ownLast || nearBottom) {
+            listState.scrollToItem(timeline.displayMessages.lastIndex)
         }
     }
 
