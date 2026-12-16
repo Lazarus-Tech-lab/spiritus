@@ -5,7 +5,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,7 +72,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.data.MessageResponse
@@ -141,18 +138,7 @@ fun ChatScreen(
     val timeline = rememberChatTimeline(vm, chatId)
 
     // #69: в SECRET-чате запрещаем скриншоты/запись экрана и скрываем превью в «Недавних».
-    val activity = context as? MainActivity
-    DisposableEffect(activity, timeline.isSecretChat) {
-        val window = activity?.window
-        if (timeline.isSecretChat) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        } else {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (timeline.isSecretChat) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-    }
+    SecureWindowEffect(timeline.isSecretChat)
 
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     /** Ответ на сообщение (#8): что цитируем в следующей отправке. */
