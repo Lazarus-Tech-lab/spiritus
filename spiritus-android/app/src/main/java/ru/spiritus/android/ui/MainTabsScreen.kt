@@ -546,7 +546,7 @@ fun ChatListScreen(
                                     typingUntil.value[chat.id].orEmpty().keys.toList(),
                                     chat.participants,
                                 )
-                                val typingText = typingLabel(typingNames, chat.type == "DIRECT", typingStrings)
+                                val typingText = typingLabel(typingNames, chat.type == "DIRECT" || chat.type == "SECRET", typingStrings)
                                 ChatListItem(
                                     vm = vm, chat = chat, selfId = selfId, typingText = typingText,
                                     onClick = { onOpenChat(chat.id) },
