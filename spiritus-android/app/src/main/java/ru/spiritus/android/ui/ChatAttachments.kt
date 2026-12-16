@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -394,4 +396,47 @@ internal fun readUriParts(context: Context, uri: Uri): Triple<ByteArray, String,
     }
     val bytes = context.contentResolver.openInputStream(uri)?.readBytes() ?: ByteArray(0)
     return Triple(bytes, fileName, mime)
+}
+
+/** #73: оптимистичное превью отправляемого изображения с прогрессом загрузки и отменой. */
+@Composable
+internal fun PendingImageBubble(uri: Uri, progress: Float?, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, uri) {
+        value = withContext(Dispatchers.IO) {
+            decodeSampled({ context.contentResolver.openInputStream(uri) }, 1600)
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth(),
+                contentScale = ContentScale.Fit
+            )
+        }
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.3f)))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (progress != null) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth(0.6f)
+                )
+                Text("${(progress * 100).toInt()}%", color = Color.White)
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
+        IconButton(onClick = onCancel, modifier = Modifier.align(Alignment.TopEnd)) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.common_cancel), tint = Color.White)
+        }
+    }
 }

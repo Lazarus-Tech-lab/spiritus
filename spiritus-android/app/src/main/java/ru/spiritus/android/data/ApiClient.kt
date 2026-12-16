@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -121,8 +123,13 @@ class ApiClient(
      * (Large file downloads use the streaming path in downloadAttachmentTo.)
      */
     private suspend fun execute(request: Request): Response = withContext(Dispatchers.IO) {
+        val call = baseClient.newCall(request)
+        // #73: отмена корутины (кнопка Cancel) должна прерывать и сам запрос.
+        coroutineContext.job.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException) call.cancel()
+        }
         try {
-            baseClient.newCall(request).execute().use { resp ->
+            call.execute().use { resp ->
                 val contentType = resp.body?.contentType()
                 val bytes = resp.body?.bytes()
                 Response.Builder()
@@ -135,6 +142,7 @@ class ApiClient(
                     .build()
             }
         } catch (e: IOException) {
+            coroutineContext.ensureActive()
             throw ApiException(0, "err_network", e.message ?: "Network error")
         }
     }
@@ -611,9 +619,14 @@ class ApiClient(
 
     // ---------------- attachments ----------------
 
-    suspend fun uploadAttachment(uri: Uri, kind: String? = null, durationSec: Int? = null): AttachmentResponse {
+    suspend fun uploadAttachment(
+        uri: Uri,
+        kind: String? = null,
+        durationSec: Int? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
+    ): AttachmentResponse {
         val (bytes, fileName, mime) = readUri(uri)
-        return uploadBytes(bytes, fileName, mime, kind, durationSec)
+        return uploadBytes(bytes, fileName, mime, kind, durationSec, onProgress = onProgress)
     }
 
     suspend fun uploadFile(
@@ -642,11 +655,15 @@ class ApiClient(
         mime: String,
         kind: String?,
         durationSec: Int?,
-        waveform: String? = null
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
+        val mediaType = mime.toMediaType()
+        val body = if (onProgress == null) bytes.toRequestBody(mediaType)
+                   else ProgressRequestBody(bytes, mediaType, onProgress)
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("file", fileName, body)
         if (!kind.isNullOrBlank()) multipart.addFormDataPart("kind", kind)
         if (durationSec != null) multipart.addFormDataPart("durationSec", durationSec.toString())
         if (!waveform.isNullOrBlank()) multipart.addFormDataPart("waveform", waveform)
@@ -888,6 +905,27 @@ class ApiClient(
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
             cookies.filter { it.matches(url) }
+        }
+    }
+}
+
+/** #73: тело запроса с отчётом о прогрессе загрузки в UI (файл уже в памяти). */
+private class ProgressRequestBody(
+    private val bytes: ByteArray,
+    private val mediaType: okhttp3.MediaType?,
+    private val onProgress: (written: Long, total: Long) -> Unit
+) : okhttp3.RequestBody() {
+    override fun contentType() = mediaType
+    override fun contentLength() = bytes.size.toLong()
+    override fun writeTo(sink: okio.BufferedSink) {
+        val total = bytes.size.toLong()
+        var offset = 0
+        val chunk = 16 * 1024
+        while (offset < bytes.size) {
+            val len = minOf(chunk, bytes.size - offset)
+            sink.write(bytes, offset, len)
+            offset += len
+            onProgress(offset.toLong(), total)
         }
     }
 }
