@@ -294,6 +294,7 @@ class SseDaemonService : Service() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(MessageNotificationGroup.GROUP_KEY)
             .setStyle(style)
         avatarBitmap?.let { builder.setLargeIcon(it) }
         // Title line for launchers that show contentTitle instead of the style head.
@@ -310,6 +311,8 @@ class SseDaemonService : Service() {
         try {
             NotificationManagerCompat.from(this).notify(chatId, chatId.hashCode(), builder.build())
             payload.id?.let { markShown(it) }
+            // #49: перестроить сводное «N чатов» поверх группы.
+            MessageNotificationGroup.refreshSummary(this)
         } catch (e: SecurityException) {
             // POST_NOTIFICATIONS not granted: notification is silently dropped by the OS.
         }
