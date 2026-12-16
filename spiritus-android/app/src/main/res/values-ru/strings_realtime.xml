@@ -9,4 +9,13 @@
         <item quantity="many">%d печатают…</item>
         <item quantity="other">%d печатают…</item>
     </plurals>
+    <!-- #60: «Имя печатает…» в группах и списке чатов -->
+    <string name="chat_typing_two">%1$s и %2$s печатают…</string>
+    <plurals name="chat_typing_and_more">
+        <item quantity="one">%1$s и ещё %2$d печатает…</item>
+        <item quantity="few">%1$s и ещё %2$d печатают…</item>
+        <item quantity="many">%1$s и ещё %2$d печатают…</item>
+        <item quantity="other">%1$s и ещё %2$d печатают…</item>
+    </plurals>
+    <string name="chat_typing_someone">Кто-то печатает…</string>
 </resources>
