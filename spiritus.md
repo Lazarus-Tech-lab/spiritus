@@ -189,7 +189,7 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
-| ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25) |
+| ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
 | ChatController | GET | /api/chats/{chatId} | Чат и участники (аватарка, статус, online; для канала — роли и allowComments) |
 | ChatController | POST | /api/chats/{chatId}/participants | Добавить участника в беседу/канал (для канала — с ролью SUBSCRIBER/POSTER/ADMIN) |
 | ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/POSTER/SUBSCRIBER; группа: OWNER/MEMBER) |

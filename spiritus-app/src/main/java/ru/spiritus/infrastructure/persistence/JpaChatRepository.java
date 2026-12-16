@@ -14,9 +14,12 @@ public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
     // Два запроса вместо «:cursorUpdatedAt is null or ...»: PostgreSQL не может
     // определить тип параметра, который сравнивается только с null
     // (SQLState 42P18 -> 500 на GET /api/chats). Курсорные параметры здесь non-null.
+    // Пустые DIRECT-чаты скрыты из списка (#57): личный чат появляется только после первого сообщения
     @Query("""
             select c from ChatJpaEntity c
             where c.id in (select p.chatId from ChatParticipantJpaEntity p where p.userId = :userId)
+              and (c.type <> ru.spiritus.domain.ChatType.DIRECT
+                   or exists (select 1 from MessageJpaEntity m where m.chatId = c.id))
             order by c.updatedAt desc, c.id desc
             """)
     List<ChatJpaEntity> findChatsByUserId(
@@ -26,6 +29,8 @@ public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
     @Query("""
             select c from ChatJpaEntity c
             where c.id in (select p.chatId from ChatParticipantJpaEntity p where p.userId = :userId)
+              and (c.type <> ru.spiritus.domain.ChatType.DIRECT
+                   or exists (select 1 from MessageJpaEntity m where m.chatId = c.id))
               and (c.updatedAt < :cursorUpdatedAt
                    or (c.updatedAt = :cursorUpdatedAt and c.id < :cursorId))
             order by c.updatedAt desc, c.id desc
