@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -158,22 +157,17 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
         return
     }
 
-    val backstack = remember { mutableStateListOf<Dest>(Dest.Main) }
-    fun push(dest: Dest) { backstack.add(dest) }
-    fun pop() { if (backstack.size > 1) backstack.removeAt(backstack.lastIndex) }
-    fun replaceRoot(dest: Dest) {
-        backstack.clear()
-        backstack.add(Dest.Main)
-        if (dest != Dest.Main) backstack.add(dest)
-    }
+    val nav = remember { MainNavState() }
+    val backstack = nav.backstack
+    fun push(dest: Dest) { nav.push(dest) }
+    fun pop() { nav.pop() }
+    fun replaceRoot(dest: Dest) { nav.replaceRoot(dest) }
 
     // System back unwinds one step at a time (inner handlers for drawer,
     // emoji panel, recording run first, LIFO); only at the clean root
     // (chat list tab) it backgrounds the app instead of finishing it.
     BackHandler(enabled = true) {
-        if (backstack.size > 1) {
-            pop()
-        } else {
+        if (nav.handleBack() == BackResult.AT_ROOT) {
             activity?.moveTaskToBack(true) ?: activity?.finish()
         }
     }
@@ -206,6 +200,8 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
             when (val dest = currentDest) {
                 is Dest.Main -> MainTabsScreen(
                     vm = vm,
+                    tab = nav.tab,
+                    onTabChange = { nav.selectTab(it) },
                     onOpenChat = { push(Dest.Chat(it)) },
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onNewChat = { push(Dest.NewChat) },
@@ -285,7 +281,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                 )
                 is Dest.Folders -> FoldersScreen(vm = vm, onBack = { pop() })
                 is Dest.Sessions -> SessionsScreen(vm = vm, onBack = { pop() }, onLoggedOut = {
-                    backstack.clear(); backstack.add(Dest.Main)
+                    nav.clearToMain()
                 })
                 is Dest.Admin -> AdminScreen(vm = vm, onBack = { pop() })
                 is Dest.ThemePicker -> ThemePickerScreen(vm = vm, onBack = { pop() })
@@ -295,7 +291,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     vm = vm, onBack = { pop() },
                     onCertDetails = { showCertDetails = true },
                     onServerSwitched = {
-                        backstack.clear(); backstack.add(Dest.Main)
+                        nav.clearToMain()
                     }
                 )
                 is Dest.SearchInChat -> SearchInChatScreen(
