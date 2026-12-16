@@ -154,6 +154,17 @@ public class MessageController {
         return mapper.toMessageResponse(reactionService.unreact(principal.userId(), chatId, messageId));
     }
 
+    @GetMapping("/{messageId}/reactions")
+    @Operation(summary = "Кто поставил реакцию (#59): пользователи с эмодзи, свежие сверху")
+    public List<MessageWebDtos.ReactionUserResponse> reactedUsers(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                  @PathVariable UUID chatId,
+                                                                  @PathVariable UUID messageId) {
+        return reactionService.reactedUsers(principal.userId(), chatId, messageId).stream()
+                .map(r -> new MessageWebDtos.ReactionUserResponse(
+                        r.userId(), r.displayName(), r.username(), r.avatarUrl(), r.emoji(), r.createdAt()))
+                .toList();
+    }
+
     private MessageWebDtos.MessagePageResponse toPage(MessageService.CursorPage page) {
         return new MessageWebDtos.MessagePageResponse(
                 page.items().stream().map(mapper::toMessageResponse).toList(), page.nextCursor());
