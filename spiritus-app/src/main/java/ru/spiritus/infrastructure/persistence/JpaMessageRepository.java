@@ -8,6 +8,7 @@ import ru.spiritus.domain.AttachmentKind;
 import ru.spiritus.infrastructure.persistence.entity.MessageJpaEntity;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -102,6 +103,30 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
                                                    Pageable pageable);
 
     Optional<MessageJpaEntity> findFirstByChatIdOrderByCreatedAtDescIdDesc(UUID chatId);
+
+    /** Кандидаты на последнее сообщение по чатам (берём max createdAt; tie по id добираем в Java). */
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId in :chatIds and m.createdAt = (
+                select max(m2.createdAt) from MessageJpaEntity m2 where m2.chatId = m.chatId
+            )
+            """)
+    List<MessageJpaEntity> findLastCandidatesByChatIds(@Param("chatIds") Collection<UUID> chatIds);
+
+    /** Батч непрочитанных: один запрос на все чаты (lastReadAt берётся из участника). */
+    @Query("""
+            select m.chatId, count(m) from MessageJpaEntity m, ChatParticipantJpaEntity p
+            where p.chatId = m.chatId and p.userId = :userId and m.chatId in :chatIds
+              and m.senderId <> :userId and m.deletedAt is null
+              and (p.lastReadAt is null or m.createdAt > p.lastReadAt)
+            group by m.chatId
+            """)
+    List<Object[]> countUnreadByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
+
+    /** Батч числа комментариев к постам. */
+    @Query("select m.parentMessageId, count(m) from MessageJpaEntity m where m.parentMessageId in :postIds group by m.parentMessageId")
+    List<Object[]> countCommentsByPostIds(@Param("postIds") Collection<UUID> postIds);
+
     List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now);
     long countByParentMessageId(UUID parentMessageId);
     long countByChatIdAndSenderIdNotAndDeletedAtIsNullAndCreatedAtAfter(UUID chatId, UUID readerId, Instant after);

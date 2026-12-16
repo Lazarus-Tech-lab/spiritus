@@ -6,12 +6,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.spiritus.infrastructure.persistence.entity.ChatParticipantJpaEntity;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface JpaChatParticipantRepository extends JpaRepository<ChatParticipantJpaEntity, UUID> {
     List<ChatParticipantJpaEntity> findByChatId(UUID chatId);
+    List<ChatParticipantJpaEntity> findByChatIdIn(Collection<UUID> chatIds);
     Optional<ChatParticipantJpaEntity> findByChatIdAndUserId(UUID chatId, UUID userId);
     List<ChatParticipantJpaEntity> findByUserId(UUID userId);
     void deleteByChatIdAndUserId(UUID chatId, UUID userId);

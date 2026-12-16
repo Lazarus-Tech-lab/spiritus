@@ -220,10 +220,20 @@ public class MessageService {
         return messageRepository.countComments(postId);
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, Long> countCommentsByPostIds(java.util.Collection<UUID> postIds) {
+        return messageRepository.countCommentsByPostIds(postIds);
+    }
+
     /** Read-поля по lastReadAt участников: прочитал тот, у кого lastReadAt >= createdAt сообщения. */
     @Transactional(readOnly = true)
     public ReadStats readStats(UUID chatId, UUID currentUserId, Message message) {
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
+        return readStats(message, participants, currentUserId);
+    }
+
+    /** То же, но с уже загруженными участниками (для батч-маппинга ленты без N+1, #12). */
+    public ReadStats readStats(Message message, List<ChatParticipant> participants, UUID currentUserId) {
         ChatParticipant mine = participants.stream()
                 .filter(p -> p.getUserId().equals(currentUserId)).findFirst().orElse(null);
         boolean readByMe = message.getSenderId().equals(currentUserId)
@@ -235,6 +245,12 @@ public class MessageService {
                 .count();
         boolean isReadByAll = others.isEmpty() || readCount == others.size();
         return new ReadStats(readByMe, readCount, isReadByAll);
+    }
+
+    /** Участники чата (для батч-маппинга ленты, #12). */
+    @Transactional(readOnly = true)
+    public List<ChatParticipant> getParticipants(UUID chatId) {
+        return chatRepository.findParticipants(chatId);
     }
 
     /** Кто прочитал сообщение — виден отправителю. */

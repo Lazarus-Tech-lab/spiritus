@@ -54,8 +54,7 @@ public class ChatController {
                                              @RequestParam(required = false) String cursor,
                                              @RequestParam(defaultValue = "50") int limit) {
         var page = chatService.listMyChats(principal.userId(), cursor, limit);
-        return new ChatWebDtos.ChatPageResponse(
-                page.items().stream().map(mapper::toChatResponse).toList(), page.nextCursor());
+        return new ChatWebDtos.ChatPageResponse(mapper.toChatResponses(page.items()), page.nextCursor());
     }
 
     @GetMapping("/{chatId}")

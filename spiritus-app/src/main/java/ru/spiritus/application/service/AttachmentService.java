@@ -160,6 +160,12 @@ public class AttachmentService {
     }
 
     @Transactional(readOnly = true)
+    public List<Attachment> forMessages(java.util.Collection<UUID> messageIds) {
+        if (messageIds == null || messageIds.isEmpty()) return List.of();
+        return attachmentRepository.findByMessageIds(messageIds);
+    }
+
+    @Transactional(readOnly = true)
     public Attachment getById(UUID attachmentId) {
         return attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> ApiException.notFound("attachment"));

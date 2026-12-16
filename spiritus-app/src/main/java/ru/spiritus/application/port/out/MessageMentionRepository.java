@@ -16,4 +16,6 @@ public interface MessageMentionRepository {
 
     /** Непрочитанные упоминания пользователя в чате: сообщения после lastReadAt (null — все), не удалённые. */
     long countUnreadMentions(UUID chatId, UUID userId, Instant lastReadAt);
+    /** Батч непрочитанных упоминаний по чатам (lastReadAt берётся из участника). */
+    java.util.Map<UUID, Long> countUnreadMentionsByChatIds(UUID userId, java.util.Collection<UUID> chatIds);
 }
