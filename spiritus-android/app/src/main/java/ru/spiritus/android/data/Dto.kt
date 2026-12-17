@@ -316,6 +316,22 @@ data class EditMessageRequest(val body: String)
 @Serializable
 data class MarkReadRequest(val upTo: String? = null)
 
+/** UnifiedPush (#11): endpoint дистрибьютора, который он выдал при регистрации. */
+@Serializable
+data class PushRegistrationRequest(
+    val endpoint: String,
+    val distributor: String? = null
+)
+
+/** Единый формат DTO между Android и spiritus-app — см. web/dto/UserWebDtos.java. */
+@Serializable
+data class PushRegistrationResponse(
+    val id: String,
+    val endpoint: String,
+    val distributor: String? = null,
+    val createdAt: String? = null
+)
+
 @Serializable
 data class AdminSettingsResponse(
     val key: String? = null,

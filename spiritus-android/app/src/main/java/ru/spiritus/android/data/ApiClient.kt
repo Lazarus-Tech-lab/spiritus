@@ -607,6 +607,27 @@ class ApiClient(
         }
     }
 
+    // ---------------- UnifiedPush (#11) ----------------
+
+    /** Регистрация endpoint'а дистрибьютора (идемпотентна: тот же (user, endpoint) — без дублей). */
+    suspend fun registerPushEndpoint(endpoint: String, distributor: String?): PushRegistrationResponse =
+        requestJson(
+            builder("/api/users/me/push-registrations")
+                .post(jsonBody(PushRegistrationRequest(endpoint, distributor?.trim()?.takeIf { it.isNotEmpty() })))
+                .build(),
+            "/api/users/me/push-registrations"
+        )
+
+    suspend fun listPushRegistrations(): List<PushRegistrationResponse> =
+        requestJson(builder("/api/users/me/push-registrations").get().build(), "/api/users/me/push-registrations")
+
+    /** Удаление регистрации при logout/выключении пуша: best-effort, ошибки не показываем. */
+    suspend fun deletePushRegistration(id: String) {
+        runCatching {
+            execute(builder("/api/users/me/push-registrations/$id").delete().build()).close()
+        }
+    }
+
     suspend fun markRead(chatId: String, upTo: String? = null) {
         try {
             execute(
