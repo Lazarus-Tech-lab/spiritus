@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -234,25 +238,30 @@ fun RemoteImage(
     val context = LocalContext.current
     val api = remember(context) { (context.applicationContext as SpiritusApp).container.api }
     var bitmap by remember(path) { mutableStateOf(path?.let { BitmapCache.get(it) }) }
+    // #73: без явного статуса загрузки медиа-бабл в чате выглядел пустым и плоским.
+    var failed by remember(path) { mutableStateOf(false) }
+    var loading by remember(path) { mutableStateOf(false) }
     val useDiskCache = transformBytes == null
     LaunchedEffect(path) {
         if (path.isNullOrBlank() || bitmap != null) return@LaunchedEffect
+        loading = true
         val cachedBytes = if (useDiskCache) {
             withContext(Dispatchers.IO) { runCatching { DiskImageCache.read(context, path) }.getOrNull() }
         } else null
         var bytes = cachedBytes
             ?: runCatching { api.downloadBytes(path, authenticated) }.getOrNull()
-            ?: return@LaunchedEffect
+            ?: run { failed = true; loading = false; return@LaunchedEffect }
         if (cachedBytes == null && useDiskCache) {
             withContext(Dispatchers.IO) { runCatching { DiskImageCache.write(context, path, bytes) } }
         }
         if (transformBytes != null) {
             bytes = withContext(Dispatchers.IO) { runCatching { transformBytes(bytes) }.getOrNull() }
-                ?: return@LaunchedEffect
+                ?: run { failed = true; loading = false; return@LaunchedEffect }
         }
         val decoded = withContext(Dispatchers.IO) {
             runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-        } ?: return@LaunchedEffect
+        } ?: run { failed = true; loading = false; return@LaunchedEffect }
+        loading = false
         BitmapCache.put(path, decoded)
         AttachmentAspectStore.put(context, AttachmentAspectStore.attachmentIdFromPath(path), decoded.width, decoded.height)
         bitmap = decoded
@@ -276,14 +285,29 @@ fun RemoteImage(
         val reservedAspect = if (fitWidth) {
             AttachmentAspectStore.get(context, AttachmentAspectStore.attachmentIdFromPath(path))
         } else null
+        // #73: неизвестные пропорции резервируем как 4:3, чтобы бабл не был плоским,
+        // и показываем загрузку/ошибку вместо пустоты.
+        val aspect = reservedAspect?.takeIf { it > 0f } ?: if (fitWidth) 4f / 3f else null
         Box(
-            modifier = if (reservedAspect != null && reservedAspect > 0f) {
-                modifier.fillMaxWidth().aspectRatio(reservedAspect)
+            modifier = if (aspect != null) {
+                modifier.fillMaxWidth().aspectRatio(aspect)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             } else {
                 modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            if (fitWidth) {
+                if (failed) {
+                    Icon(
+                        Icons.Filled.BrokenImage, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp)
+                    )
+                } else if (loading) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                }
             }
-        )
+        }
     } else {
         Box(modifier = modifier)
     }

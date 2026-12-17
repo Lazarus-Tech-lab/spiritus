@@ -8,7 +8,6 @@ import android.content.Context
 import android.media.MediaPlayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +94,7 @@ internal fun MessageBubble(
     selfId: String?,
     secretKey: ByteArray? = null,
     highlighted: Boolean = false,
-    /** Мультивыбор (#10): сообщение выбрано — рамка как у подсвеченного. */
+    /** Мультивыбор (#10): сообщение выбрано — подсветка всей строки как у подсвеченного (#43). */
     selected: Boolean = false,
     /** Тап по пузырю (в режиме выбора — переключить выбор). */
     onClick: () -> Unit = {},
@@ -130,7 +129,18 @@ internal fun MessageBubble(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
-            Modifier.fillMaxWidth(),
+            // #43: зона нажатия и подсветка — вся строка чата, а не только пузырь.
+            // Внутренние кнопки (play, стикер, чипы) имеют приоритет над этим модификатором.
+            Modifier.fillMaxWidth()
+                .background(
+                    if (highlighted || selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    else Color.Transparent
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
+                ),
             contentAlignment = if (isOwn) Alignment.CenterEnd else Alignment.CenterStart
         ) {
             Column(
@@ -177,13 +187,7 @@ internal fun MessageBubble(
                             bottomStart = if (isOwn) 16.dp else 4.dp,
                             bottomEnd = if (isOwn) 4.dp else 16.dp
                         ),
-                        color = bubbleColor,
-                        border = if (highlighted || selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.combinedClickable(
-                            onClick = onClick,
-                            onLongClick = onLongClick,
-                            onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
-                        )
+                        color = bubbleColor
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             if (!message.forwardedFromNickname.isNullOrBlank()) {

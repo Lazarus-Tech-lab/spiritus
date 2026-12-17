@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #11 UnifiedPush: push через дистрибьютора (демон SSE остаётся страховкой) -->
+    <string name="push_settings_title">Push notifications (UnifiedPush)</string>
+    <string name="push_settings_desc">Message notifications without the SSE daemon running. The notification is drawn by the distributor app; only chat and message ids are sent, never message text.</string>
+    <string name="push_distributor_none">No UnifiedPush distributor found. Install one (e.g. ntfy) and come back.</string>
+    <string name="push_distributor_select">Choose a distributor:</string>
+    <string name="push_status_none">Not registered yet</string>
+    <string name="push_status_pending">Waiting for the distributor to issue an endpoint…</string>
+    <string name="push_status_registered">Registered</string>
+    <string name="push_register_failed">Could not open the distributor app</string>
+</resources>
