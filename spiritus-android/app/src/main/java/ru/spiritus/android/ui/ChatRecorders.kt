@@ -544,7 +544,11 @@ internal fun rememberVideoNoteRecorder(snackbar: SnackbarHostState): VideoNoteRe
             runCatching { video.provider = future.get() }
         }, ContextCompat.getMainExecutor(context))
     }
-    LaunchedEffect(video.provider, video.lensFacing, video.cameraGranted, video.state) {
+    // Камеру биндим только на входе в сессию записи и на выходе из неё, а не на каждую
+    // смену состояния: иначе переход holding → locked пересоздавал VideoCapture,
+    // unbindAll обрывал активную запись и «замок» кружка не работал.
+    val cameraNeeded = video.state == "holding" || video.state == "locked"
+    LaunchedEffect(video.provider, video.lensFacing, video.cameraGranted, cameraNeeded) {
         video.bindCamera(lifecycleOwner)
     }
     LaunchedEffect(video.capture) {
