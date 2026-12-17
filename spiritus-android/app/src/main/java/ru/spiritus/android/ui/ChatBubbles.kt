@@ -161,25 +161,13 @@ internal fun MessageBubble(
                         val stickerAtt = message.attachments.firstOrNull { it.isSticker }
                         val videoAtt = message.attachments.firstOrNull { it.kind == "VIDEO_MESSAGE" }
                         if (videoAtt != null && stickerAtt == null) {
-                            Box {
-                                VideoBubble(vm = vm, att = videoAtt, secretKey = secretKey, onLongClick = onLongClick)
-                                AttachmentActionsMenu(
-                                    vm = vm, att = videoAtt, secretKey = secretKey,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                )
-                            }
+                            VideoBubble(vm = vm, att = videoAtt, secretKey = secretKey, onLongClick = onLongClick)
                         } else if (stickerAtt != null) {
-                            Box {
-                                StickerBubble(
-                                    vm = vm, att = stickerAtt,
-                                    onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) },
-                                    onLongClick = onLongClick
-                                )
-                                AttachmentActionsMenu(
-                                    vm = vm, att = stickerAtt, secretKey = secretKey,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                )
-                            }
+                            StickerBubble(
+                                vm = vm, att = stickerAtt,
+                                onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) },
+                                onLongClick = onLongClick
+                            )
                         }
                     }
                 } else {
@@ -334,10 +322,13 @@ fun AttachmentView(
             autoPlay = autoPlay, onVoiceFinished = onVoiceFinished,
             onVoiceUserPlay = onVoiceUserPlay, onImageClick = onImageClick
         )
-        AttachmentActionsMenu(
-            vm = vm, att = att, secretKey = secretKey,
-            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-        )
+        // #42: у медиа ⋮ нет — действия в меню сообщения по долгому нажатию.
+        if (!(att.isImage || att.isVideo || att.isAudio || att.isSticker)) {
+            AttachmentActionsMenu(
+                vm = vm, att = att, secretKey = secretKey,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+            )
+        }
     }
 }
 
@@ -499,6 +490,11 @@ fun VoiceBubble(
         if (autoPlay && !playing && !loading) startPlayback()
     }
 
+    // #42: начало новой записи останавливает все плееры.
+    LaunchedEffect(VoicePlayback.stopTick) {
+        if (VoicePlayback.stopTick > 0) pausePlayback()
+    }
+
     LaunchedEffect(playing) {
         if (playing) {
             while (playing) {
@@ -562,6 +558,14 @@ fun VoiceBubble(
             }
         }
     }
+}
+
+/** #42: общий сигнал «остановить все голосовые плееры» — запись нового голосового гасит старые. */
+internal object VoicePlayback {
+    var stopTick by mutableIntStateOf(0)
+        private set
+
+    fun stopAll() { stopTick++ }
 }
 
 internal object VoicePlayedStore {

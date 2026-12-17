@@ -122,6 +122,12 @@
     <string name="chat_deleted_message">Message deleted</string>
     <string name="chat_forwarded_from">Forwarded from @%1$s</string>
     <string name="chat_attachment">Attachment</string>
+    <string name="chat_preview_voice">🎤 Voice message %1$s</string>
+    <string name="chat_preview_video_note">📹 Video message</string>
+    <string name="chat_preview_photo">🖼 Photo</string>
+    <string name="chat_preview_video">📹 Video</string>
+    <string name="chat_preview_sticker">Sticker</string>
+    <string name="chat_preview_file">📎 %1$s</string>
     <string name="chat_message_hint">Message…</string>
     <string name="chat_attach">Attach file</string>
     <string name="chat_record_voice">Record voice message</string>

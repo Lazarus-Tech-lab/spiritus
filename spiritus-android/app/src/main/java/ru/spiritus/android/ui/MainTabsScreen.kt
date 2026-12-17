@@ -108,6 +108,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.EmptyPlaceholder
@@ -116,6 +117,7 @@ import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatChatListTime
 import ru.spiritus.android.ui.components.rememberLocale
+import ru.spiritus.android.ui.components.formatDuration
 import ru.spiritus.android.ui.theme.ThemeIds
 import ru.spiritus.android.ui.theme.ThemeMode
 import ru.spiritus.android.ui.theme.VimThemes
@@ -611,6 +613,20 @@ fun ChatListScreen(
     }
 }
 
+/** #42: превью последнего сообщения по типу медиа, а не имя файла вложения. */
+@Composable
+private fun mediaPreview(last: MessageResponse): String {
+    val att = last.attachments.firstOrNull() ?: return stringResource(R.string.chat_attachment)
+    return when {
+        last.attachments.any { it.isSticker } -> stringResource(R.string.chat_preview_sticker)
+        att.kind == "VIDEO_MESSAGE" -> stringResource(R.string.chat_preview_video_note)
+        att.kind == "VOICE" || att.isAudio -> stringResource(R.string.chat_preview_voice, formatDuration(att.durationSec))
+        att.isImage -> stringResource(R.string.chat_preview_photo)
+        att.isVideo -> stringResource(R.string.chat_preview_video)
+        else -> stringResource(R.string.chat_preview_file, att.fileName)
+    }
+}
+
 @Composable
 private fun ChatListItem(
     vm: MainViewModel,
@@ -637,7 +653,7 @@ private fun ChatListItem(
             prefix + last.body
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> stringResource(R.string.stickers_title)
-        last.attachments.isNotEmpty() -> last.attachments.first().fileName
+        last.attachments.isNotEmpty() -> mediaPreview(last)
         else -> stringResource(R.string.chat_attachment)
     }
     val unread = chat.unreadCount
