@@ -596,7 +596,15 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrlApp}}/api/attachments/{attachmentId}/content"
+          "raw": "{{baseUrlApp}}/api/attachments/{attachmentId}/content",
+          "query": [
+            {
+              "key": "variant",
+              "value": "thumb",
+              "description": "thumb | preview | original (#84, изображения); выключено по умолчанию",
+              "disabled": true
+            }
+          ]
         }
       }
     },

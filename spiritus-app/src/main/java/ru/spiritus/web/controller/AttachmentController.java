@@ -65,10 +65,11 @@ public class AttachmentController {
     }
 
     @GetMapping("/{attachmentId}/content")
-    @Operation(summary = "Скачать файл (проверка прав на чат)")
+    @Operation(summary = "Скачать файл (проверка прав на чат); variant=thumb|preview|original для изображений")
     public ResponseEntity<InputStreamResource> content(@AuthenticationPrincipal AuthenticatedUser principal,
-                                                       @PathVariable UUID attachmentId) {
-        var content = attachmentService.getContent(principal.userId(), attachmentId);
+                                                       @PathVariable UUID attachmentId,
+                                                       @RequestParam(required = false) String variant) {
+        var content = attachmentService.getContent(principal.userId(), attachmentId, variant);
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(content.fileName(), StandardCharsets.UTF_8)
                 .build();

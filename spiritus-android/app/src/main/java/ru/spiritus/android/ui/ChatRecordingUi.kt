@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,129 +54,126 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import ru.spiritus.android.R
 
-/** Полноэкранный оверлей кружка: превью камеры, таймер, замок, предпросмотр с обрезкой. */
+/** Оверлей кружка (#14): затемнение чата, круглое превью над полем ввода, таймер-обод, замок. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Boolean, sending: Boolean) {
-    Column(
-        Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Row(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val previewing = video.state == "preview"
             Text(
-                when (video.state) {
-                    "preview" -> formatDurationRecording(video.sec)
-                    else -> "● ${formatDurationRecording(video.sec)} / 3:00"
-                },
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f)
+                if (previewing) formatDurationRecording(video.sec) else "● ${formatDurationRecording(video.sec)} / 3:00",
+                color = if (previewing) Color.White else Color.Red,
+                style = MaterialTheme.typography.titleMedium
             )
-            if (video.state == "locked") {
-                IconButton(onClick = {
-                    video.lensFacing = if (video.lensFacing == CameraSelector.LENS_FACING_FRONT) {
-                        CameraSelector.LENS_FACING_BACK
-                    } else {
-                        CameraSelector.LENS_FACING_FRONT
-                    }
-                }) {
-                    Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            if (video.state == "preview") {
-                val file = video.file
-                if (file != null) {
-                    var previewFailed by remember(file.absolutePath) { mutableStateOf(false) }
-                    if (previewFailed) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Filled.Error, contentDescription = null,
-                                tint = Color.White, modifier = Modifier.size(48.dp)
-                            )
-                            Text(
-                                stringResource(R.string.video_play_error),
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodyMedium
+            Spacer(Modifier.size(8.dp))
+            Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+                if (previewing) {
+                    val file = video.file
+                    if (file != null) {
+                        var previewFailed by remember(file.absolutePath) { mutableStateOf(false) }
+                        if (previewFailed) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    Icons.Filled.Error, contentDescription = null,
+                                    tint = Color.White, modifier = Modifier.size(48.dp)
+                                )
+                                Text(
+                                    stringResource(R.string.video_play_error),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        } else {
+                            AndroidView(
+                                factory = { ctx ->
+                                    android.widget.VideoView(ctx).apply {
+                                        setVideoPath(file.absolutePath)
+                                        setOnPreparedListener { it.isLooping = true; it.start() }
+                                        setOnErrorListener { _, _, _ -> previewFailed = true; true }
+                                    }
+                                },
+                                modifier = Modifier.size(180.dp).clip(CircleShape)
                             )
                         }
-                    } else {
-                        AndroidView(
-                            factory = { ctx ->
-                                android.widget.VideoView(ctx).apply {
-                                    setVideoPath(file.absolutePath)
-                                    setOnPreparedListener { it.start() }
-                                    setOnCompletionListener { seekTo(0); start() }
-                                    setOnErrorListener { _, _, _ -> previewFailed = true; true }
-                                }
-                            },
-                            modifier = Modifier.size(300.dp).clip(CircleShape)
-                        )
                     }
+                } else {
+                    AndroidView(
+                        factory = { video.previewView },
+                        modifier = Modifier.size(180.dp).clip(CircleShape).background(Color.DarkGray)
+                    )
+                    // Таймер-обод вокруг круга: заполняется к лимиту 3 минуты.
+                    CircularProgressIndicator(
+                        progress = { (video.sec / 180f).coerceIn(0f, 1f) },
+                        modifier = Modifier.size(200.dp),
+                        color = Color.Red,
+                        strokeWidth = 4.dp
+                    )
                 }
-            } else {
-                AndroidView(
-                    factory = { video.previewView },
-                    modifier = Modifier.size(300.dp).clip(CircleShape).background(Color.DarkGray)
+            }
+            if (video.state == "holding") {
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    stringResource(if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock),
+                    color = if (holdCancelled) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
-        }
-        if (video.state == "holding") {
-            Text(
-                stringResource(if (holdCancelled) R.string.record_swipe_cancel else R.string.record_swipe_lock),
-                color = if (holdCancelled) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (video.state == "preview") {
-            RangeSlider(
-                value = video.trimStart..video.trimEnd,
-                onValueChange = { range ->
-                    video.trimStart = range.start
-                    video.trimEnd = range.endInclusive
-                },
-                valueRange = 0f..1f,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(onClick = { video.discard() }) {
-                    Text(stringResource(R.string.video_reshoot))
-                }
-                Button(onClick = { video.sendPreview() }, enabled = !sending) {
-                    if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
-                    else {
-                        Icon(Icons.Filled.Send, contentDescription = null)
-                        Text(" " + stringResource(R.string.common_send))
+            if (previewing) {
+                RangeSlider(
+                    value = video.trimStart..video.trimEnd,
+                    onValueChange = { range ->
+                        video.trimStart = range.start
+                        video.trimEnd = range.endInclusive
+                    },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = { video.discard() }) {
+                        Text(stringResource(R.string.video_reshoot))
+                    }
+                    Button(onClick = { video.sendPreview() }, enabled = !sending) {
+                        if (sending) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White)
+                        else {
+                            Icon(Icons.Filled.Send, contentDescription = null)
+                            Text(" " + stringResource(R.string.common_send))
+                        }
                     }
                 }
             }
-        }
-        if (video.state == "locked") {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { video.discard() }) {
-                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice), tint = Color.White)
-                }
-                Button(onClick = { video.enterPreview() }) {
-                    Icon(Icons.Filled.Stop, contentDescription = null)
-                    Text(" " + stringResource(R.string.video_record_stop))
-                }
-                IconButton(onClick = {
-                    video.lensFacing = if (video.lensFacing == CameraSelector.LENS_FACING_FRONT) {
-                        CameraSelector.LENS_FACING_BACK
-                    } else {
-                        CameraSelector.LENS_FACING_FRONT
+            if (video.state == "locked") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { video.discard() }) {
+                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_cancel_voice), tint = Color.White)
                     }
-                }) {
-                    Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                    Button(onClick = { video.enterPreview() }) {
+                        Icon(Icons.Filled.Stop, contentDescription = null)
+                        Text(" " + stringResource(R.string.video_record_stop))
+                    }
+                    IconButton(onClick = {
+                        video.lensFacing = if (video.lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                            CameraSelector.LENS_FACING_BACK
+                        } else {
+                            CameraSelector.LENS_FACING_FRONT
+                        }
+                    }) {
+                        Icon(Icons.Filled.Cameraswitch, contentDescription = stringResource(R.string.video_switch_camera), tint = Color.White)
+                    }
                 }
             }
         }

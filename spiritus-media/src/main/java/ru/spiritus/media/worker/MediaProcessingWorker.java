@@ -127,6 +127,19 @@ public class MediaProcessingWorker {
         attachment.setProcessedStorageKey(processedKey);
         attachment.setProcessedContentType(processed.contentType());
         attachment.setProcessedSizeBytes((long) processed.data().length);
+        if (kind == AttachmentKind.IMAGE) {
+            // #84: отдельная миниатюра для превью в ленте; сбой миниатюры не валит весь медиа-таск.
+            try {
+                FfmpegMediaPort.Processed thumb = ffmpeg.processImageThumb(original);
+                String thumbKey = "attachments/" + UUID.randomUUID() + "-thumb." + thumb.extension();
+                fileStorage.put(thumbKey, new ByteArrayInputStream(thumb.data()), thumb.data().length);
+                attachment.setThumbStorageKey(thumbKey);
+                attachment.setThumbContentType(thumb.contentType());
+                attachment.setThumbSizeBytes((long) thumb.data().length);
+            } catch (RuntimeException e) {
+                log.warn("thumb generation failed for attachment {}: {}", attachment.getId(), e.getMessage());
+            }
+        }
         attachment.setProcessingStatus(STATUS_DONE);
         attachments.save(attachment);
         log.info("media processed attachment {} kind={} {} -> {} ({} bytes)",

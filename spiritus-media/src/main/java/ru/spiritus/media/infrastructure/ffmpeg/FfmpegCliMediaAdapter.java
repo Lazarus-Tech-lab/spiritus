@@ -23,7 +23,13 @@ public class FfmpegCliMediaAdapter implements FfmpegMediaPort {
 
     @Override
     public Processed processImage(byte[] input) {
-        return run(input, "jpg", "image/jpeg", List.of("-q:v", "3"));
+        // #84: preview ограничен 1280 px, оригинал остаётся отдельным файлом.
+        return run(input, "jpg", "image/jpeg", List.of("-vf", "scale='min(1280,iw)':-2", "-q:v", "3"));
+    }
+
+    @Override
+    public Processed processImageThumb(byte[] input) {
+        return run(input, "jpg", "image/jpeg", List.of("-vf", "scale='min(320,iw)':-2", "-q:v", "5"));
     }
 
     @Override

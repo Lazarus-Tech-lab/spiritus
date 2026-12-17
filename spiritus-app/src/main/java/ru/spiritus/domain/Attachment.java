@@ -29,6 +29,10 @@ public class Attachment {
     private String processedStorageKey;
     private String processedContentType;
     private Long processedSizeBytes;
+    /** #84: миниатюра изображения (~320 px); preview лежит в processed-полях. */
+    private String thumbStorageKey;
+    private String thumbContentType;
+    private Long thumbSizeBytes;
     private String storageKey;
     private Instant createdAt;
     /** Форма волны голосового: base64 от ≤100 байт (0..255 — громкость), рисуется в пузыре. */
@@ -140,6 +144,13 @@ public class Attachment {
     public String getProcessedStorageKey() { return processedStorageKey; }
     public String getProcessedContentType() { return processedContentType; }
     public Long getProcessedSizeBytes() { return processedSizeBytes; }
+    public String getThumbStorageKey() { return thumbStorageKey; }
+    public void setThumbStorageKey(String thumbStorageKey) { this.thumbStorageKey = thumbStorageKey; }
+    public String getThumbContentType() { return thumbContentType; }
+    public void setThumbContentType(String thumbContentType) { this.thumbContentType = thumbContentType; }
+    public Long getThumbSizeBytes() { return thumbSizeBytes; }
+    public void setThumbSizeBytes(Long thumbSizeBytes) { this.thumbSizeBytes = thumbSizeBytes; }
+    public boolean hasThumb() { return thumbStorageKey != null; }
     public String getStorageKey() { return storageKey; }
     public Instant getCreatedAt() { return createdAt; }
 }

@@ -90,7 +90,7 @@ fun MediaViewer(
                 key = { list[it].id }
             ) { page ->
                 ZoomableImage(
-                    path = "/api/attachments/${list[page].id}/content",
+                    path = "/api/attachments/${list[page].id}/content?variant=original",
                     secretKey = secretKey,
                     onZoomChanged = { if (page == pager.currentPage) zoomed = it },
                     onTap = { chromeVisible = !chromeVisible }
