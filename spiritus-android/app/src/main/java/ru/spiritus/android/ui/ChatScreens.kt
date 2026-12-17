@@ -536,28 +536,32 @@ fun ChatScreen(
             return false
         }
         return try {
-            val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
+            // #73/#84-коммент: превью с прогрессом появляется сразу, ещё до сжатия и загрузки.
+            val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            val pendings = if (job == null) emptyList() else rawUris.mapIndexed { index, uri ->
+                PendingSend("pending-${System.currentTimeMillis()}-$index-${uri.hashCode()}", uri, null, job)
+            }
+            pendingSends = pendingSends + pendings
             val ids = mutableListOf<String>()
-            for (uri in uris) {
-                // #73: локальное превью с прогрессом; отмена гасит всю отправку.
-                val pendingId = "pending-${System.currentTimeMillis()}-${uri.hashCode()}"
-                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-                if (job != null) pendingSends = pendingSends + PendingSend(pendingId, uri, null, job)
-                try {
+            try {
+                val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
+                for ((index, uri) in uris.withIndex()) {
+                    val pendingId = pendings.getOrNull(index)?.id
                     val att = if (secret && key != null) {
                         val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
                         vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
                     } else {
                         vm.api.uploadAttachment(uri) { done, total ->
-                            pendingSends = pendingSends.map {
+                            if (pendingId != null) pendingSends = pendingSends.map {
                                 if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
                             }
                         }
                     }
                     ids += att.id
-                } finally {
-                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                 }
+            } finally {
+                val pendingIds = pendings.map { it.id }.toSet()
+                pendingSends = pendingSends.filterNot { it.id in pendingIds }
             }
             val (sendBody, nonce) = when {
                 secret && key != null && bodyText.isNotEmpty() -> {
@@ -1286,13 +1290,24 @@ fun ChatScreen(
             onSend = {
                 val toSend = uris
                 val captionText = previewCaption.text.trim()
+                // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
+                previewUris = null
                 sending = true
                 scope.launch {
-                    val ok = sendNow(captionText, toSend, compressImages)
-                    sending = false
-                    if (shouldClearInputAfterAttachSend(ok)) {
-                        previewUris = null
-                        textState.clearText()
+                    try {
+                        val ok = sendNow(captionText, toSend, compressImages)
+                        if (shouldClearInputAfterAttachSend(ok)) {
+                            textState.clearText()
+                        } else {
+                            failedSends = failedSends + FailedSend(
+                                id = "failed-${System.currentTimeMillis()}",
+                                body = captionText.ifEmpty { null },
+                                uris = toSend,
+                                stickerId = null
+                            )
+                        }
+                    } finally {
+                        sending = false
                     }
                 }
             }
