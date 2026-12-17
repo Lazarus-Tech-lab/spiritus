@@ -7,6 +7,7 @@ package ru.spiritus.android.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.R
 import java.io.File
@@ -67,6 +69,9 @@ internal class VoiceRecorderState(
     /** Загрузка и отправка готового файла; возвращает успех. Задаётся экраном. */
     var onSend: suspend (file: File, durationSec: Int, levels: List<Float>) -> Boolean = { _, _, _ -> false }
     var setSending: (Boolean) -> Unit = {}
+
+    // #75: аудиофокус запрашивается только в момент реального предпрослушивания записи.
+    private val audioFocus by lazy { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_SPEECH) { runCatching { previewPlayer?.pause() }; previewPlaying = false } }
 
     val isRecording: Boolean get() = state == "holding" || state == "locked"
 
@@ -107,6 +112,7 @@ internal class VoiceRecorderState(
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
+        audioFocus.abandon()
         runCatching { previewPlayer?.release() }
         previewPlayer = null
         previewPlaying = false
@@ -193,15 +199,18 @@ internal class VoiceRecorderState(
     fun togglePreviewPlay() {
         val f = file ?: return
         val player = previewPlayer ?: MediaPlayer().apply {
+            setAudioAttributes(audioFocus.audioAttributes())
             setDataSource(f.absolutePath)
             prepare()
             setOnCompletionListener {
+                audioFocus.abandon()
                 previewPlaying = false
                 previewPosMs = 0
             }
         }.also { previewPlayer = it }
         if (previewPlaying) {
             player.pause()
+            audioFocus.abandon()
             previewPlaying = false
         } else {
             val totalMs = (sec * 1000).coerceAtLeast(1)
@@ -210,6 +219,8 @@ internal class VoiceRecorderState(
             if (player.currentPosition < startMs || player.currentPosition >= endBound) {
                 player.seekTo(startMs)
             }
+            // #75: фокус запрашиваем только перед реальным стартом предпрослушивания.
+            if (!audioFocus.request()) return
             player.start()
             previewPlaying = true
         }
@@ -253,6 +264,7 @@ internal class VoiceRecorderState(
             previewPosMs = player.currentPosition
             if (player.currentPosition >= endBound) {
                 player.pause()
+                audioFocus.abandon() // #75: дошли до конца вырезки — воспроизведение закончилось, фокус освобождаем
                 player.seekTo((trimStart * totalMs).toInt())
                 previewPlaying = false
             }
@@ -260,6 +272,7 @@ internal class VoiceRecorderState(
     }
 
     internal fun release() {
+        audioFocus.abandon()
         try { recorder?.release() } catch (e: Exception) { }
         try { previewPlayer?.release() } catch (e: Exception) { }
     }
