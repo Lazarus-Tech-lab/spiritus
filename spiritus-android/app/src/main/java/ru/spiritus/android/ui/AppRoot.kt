@@ -175,7 +175,8 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
         return
     }
 
-    val nav = remember { MainNavState() }
+    // #41: rememberSaveable + Saver — стек навигации и вкладка переживают поворот экрана.
+    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = MainNavStateSaver) { MainNavState() }
     val backstack = nav.backstack
     fun push(dest: Dest) { nav.push(dest) }
     fun pop() { nav.pop() }
