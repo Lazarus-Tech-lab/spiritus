@@ -99,6 +99,14 @@ internal data class FailedSend(
     val stickerId: String?
 )
 
+/** Оптимистично показанная отправка медиа (#73): локальное превью, прогресс загрузки и отмена. */
+internal data class PendingSend(
+    val id: String,
+    val uri: Uri,
+    val progress: Float?,
+    val job: kotlinx.coroutines.Job
+)
+
 // ---------------- Chat screen ----------------
 
 internal fun dayKeyOf(iso: String?): LocalDate? =
@@ -200,6 +208,8 @@ fun ChatScreen(
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
     var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
+    // #73: отправляемые медиа показываются сразу с локальным превью и прогрессом.
+    var pendingSends by remember(chatId) { mutableStateOf<List<PendingSend>>(emptyList()) }
     var autoPlayVoiceId by remember { mutableStateOf<String?>(null) }
     // Последний запуск записи упёрся в запрос разрешения: короткий тап не должен менять режим.
     var lastStartAskedPermission by remember { mutableStateOf(false) }
@@ -244,6 +254,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -328,6 +340,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -522,13 +536,25 @@ fun ChatScreen(
             val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
             val ids = mutableListOf<String>()
             for (uri in uris) {
-                val att = if (secret && key != null) {
-                    val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
-                    vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
-                } else {
-                    vm.api.uploadAttachment(uri)
+                // #73: локальное превью с прогрессом; отмена гасит всю отправку.
+                val pendingId = "pending-${System.currentTimeMillis()}-${uri.hashCode()}"
+                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                if (job != null) pendingSends = pendingSends + PendingSend(pendingId, uri, null, job)
+                try {
+                    val att = if (secret && key != null) {
+                        val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
+                        vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
+                    } else {
+                        vm.api.uploadAttachment(uri) { done, total ->
+                            pendingSends = pendingSends.map {
+                                if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
+                            }
+                        }
+                    }
+                    ids += att.id
+                } finally {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                 }
-                ids += att.id
             }
             val (sendBody, nonce) = when {
                 secret && key != null && bodyText.isNotEmpty() -> {
@@ -543,6 +569,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -555,19 +583,22 @@ fun ChatScreen(
         sending = true
         val toSend = pendingUris
         scope.launch {
-            val ok = sendNow(body, toSend)
-            if (ok) {
-                textState.clearText()
-                pendingUris = emptyList()
-            } else {
-                failedSends = failedSends + FailedSend(
-                    id = "failed-${System.currentTimeMillis()}",
-                    body = body.ifEmpty { null },
-                    uris = toSend,
-                    stickerId = null
-                )
+            try {
+                val ok = sendNow(body, toSend)
+                if (ok) {
+                    textState.clearText()
+                    pendingUris = emptyList()
+                } else {
+                    failedSends = failedSends + FailedSend(
+                        id = "failed-${System.currentTimeMillis()}",
+                        body = body.ifEmpty { null },
+                        uris = toSend,
+                        stickerId = null
+                    )
+                }
+            } finally {
+                sending = false
             }
-            sending = false
         }
     }
 
@@ -879,6 +910,16 @@ fun ChatScreen(
                                     onOpenUser = onOpenUser
                                 )
                                 }
+                            }
+                            items(pendingSends, key = { it.id }) { pending ->
+                                PendingImageBubble(
+                                    uri = pending.uri,
+                                    progress = pending.progress,
+                                    onCancel = {
+                                        pendingSends = pendingSends.filterNot { it.id == pending.id }
+                                        pending.job.cancel()
+                                    }
+                                )
                             }
                             items(failedSends, key = { it.id }) { failed ->
                                 Column(
