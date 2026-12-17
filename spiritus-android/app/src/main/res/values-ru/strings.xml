@@ -155,7 +155,7 @@
     <string name="chat_filter_all">Все</string>
     <string name="chat_filter_media">Медиа</string>
     <string name="chat_filter_links">Ссылки</string>
-    <string name="chat_filter_documents">Документы</string>
+    <string name="chat_filter_documents">Файлы</string>
     <string name="chat_forward">Переслать</string>
     <string name="chat_forward_to">Переслать в…</string>
     <string name="chat_forwarded">Сообщение переслано</string>
