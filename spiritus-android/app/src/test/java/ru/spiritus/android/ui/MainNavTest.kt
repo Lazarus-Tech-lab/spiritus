@@ -17,6 +17,16 @@ class MainNavTest {
     }
 
     @Test
+    fun backFromEditProfileKeepsProfileTab() {
+        val nav = MainNavState()
+        nav.selectTab(2)
+        nav.push(Dest.EditProfile)
+        assertEquals(BackResult.POPPED, nav.handleBack())
+        assertEquals(2, nav.tab)
+        assertEquals(Dest.Main, nav.current)
+    }
+
+    @Test
     fun backOnRootResetsTabThenBackgrounds() {
         val nav = MainNavState()
         nav.selectTab(3)
