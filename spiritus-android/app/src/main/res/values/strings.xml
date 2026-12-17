@@ -155,7 +155,7 @@
     <string name="chat_filter_all">All</string>
     <string name="chat_filter_media">Media</string>
     <string name="chat_filter_links">Links</string>
-    <string name="chat_filter_documents">Documents</string>
+    <string name="chat_filter_documents">Docs</string>
     <string name="chat_forward">Forward</string>
     <string name="chat_forward_to">Forward to…</string>
     <string name="chat_forwarded">Message forwarded</string>
