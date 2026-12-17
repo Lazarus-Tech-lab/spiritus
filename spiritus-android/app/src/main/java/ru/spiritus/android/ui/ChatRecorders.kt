@@ -14,6 +14,9 @@ import android.os.Build
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -357,15 +360,18 @@ internal class VideoNoteRecorderState(
                             "send" -> {
                                 val f = file
                                 val d = sendDuration
+                                // Состояние сбрасываем ДО загрузки: иначе зависшая отправка
+                                // держит оверлей и таймер, и новый жест не может начаться.
+                                file = null
+                                resetIdle()
                                 if (f != null) {
+                                    setSending(true)
                                     scope.launch {
-                                        onSend(f, d)
+                                        val ok = onSend(f, d)
                                         f.delete()
-                                        resetIdle()
                                         setSending(false)
                                     }
                                 } else {
-                                    state = "idle"
                                     setSending(false)
                                 }
                             }
@@ -388,6 +394,9 @@ internal class VideoNoteRecorderState(
 
     /** Старт удержания; разрешение на камеру проверяет вызывающий. */
     fun startHold(): Boolean {
+        // Второй DOWN поверх активной записи (потерянный UP, авто-повтор) не должен
+        // перезаписывать recording и осиротевший MediaRecorder (#14).
+        if (state != "idle") return false
         // Show the overlay first (its PreviewView provides the surface), bind
         // the camera, and start recording once the capture use-case is ready.
         state = "holding"
@@ -484,7 +493,13 @@ internal class VideoNoteRecorderState(
         }
         runCatching {
             p.unbindAll()
-            val recorder = Recorder.Builder().build()
+            // Кружок не должен весить десятки мегабайт: ограничиваем качество (SD),
+            // иначе 12 с уходят в 28 МБ и сервер режет загрузку по лимиту.
+            val recorder = Recorder.Builder()
+                .setQualitySelector(
+                    QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+                )
+                .build()
             val cap = VideoCapture.withOutput(recorder)
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider

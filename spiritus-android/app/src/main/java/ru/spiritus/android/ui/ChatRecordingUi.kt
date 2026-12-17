@@ -338,24 +338,29 @@ internal fun RecordButton(
                         val started = onStartState.value(modeAtStart)
                         var cancelled = false
                         var locked = false
-                        var up = false
-                        while (!up) {
-                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            val change = ev.changes.firstOrNull { it.id == down.id } ?: continue
-                            if (!change.pressed) {
-                                up = true
-                                break
+                        var released = false
+                        try {
+                            while (!released) {
+                                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val change = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                                if (!change.pressed) {
+                                    released = true
+                                    break
+                                }
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+                                cancelled = dx < -100.dp.toPx()
+                                locked = dy < -100.dp.toPx() && !cancelled
+                                onHoldZonesState.value(cancelled, locked)
+                                change.consume()
                             }
-                            val dx = change.position.x - startPos.x
-                            val dy = change.position.y - startPos.y
-                            cancelled = dx < -100.dp.toPx()
-                            locked = dy < -100.dp.toPx() && !cancelled
-                            onHoldZonesState.value(cancelled, locked)
-                            change.consume()
+                        } finally {
+                            // Гарантированное завершение жеста (в т.ч. при отмене корутины):
+                            // иначе запись остаётся висеть. Потерянный жест считаем отменой.
+                            val heldMs = System.currentTimeMillis() - downTime
+                            onHoldZonesState.value(false, false)
+                            onEndState.value(modeAtStart, started, cancelled || !released, locked, heldMs)
                         }
-                        val heldMs = System.currentTimeMillis() - downTime
-                        onHoldZonesState.value(false, false)
-                        onEndState.value(modeAtStart, started, cancelled, locked, heldMs)
                     }
                 }
             },
