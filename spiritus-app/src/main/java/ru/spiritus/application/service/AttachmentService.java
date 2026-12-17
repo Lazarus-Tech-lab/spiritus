@@ -117,6 +117,14 @@ public class AttachmentService {
 
     @Transactional(readOnly = true)
     public AttachmentContent getContent(UUID currentUserId, UUID attachmentId) {
+        return getContent(currentUserId, attachmentId, null);
+    }
+
+    /**
+     * #84: variant = thumb | preview | original (null — preview, если готов, иначе оригинал).
+     * thumb при отсутствии отдаёт preview/оригинал, чтобы старые вложения не ломались.
+     */
+    public AttachmentContent getContent(UUID currentUserId, UUID attachmentId, String variant) {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> ApiException.notFound("attachment"));
         if (attachment.getMessageId() != null) {
@@ -131,8 +139,12 @@ public class AttachmentService {
         } else if (!attachment.getUploaderId().equals(currentUserId)) {
             throw ApiException.forbidden("attachment is not attached to any message");
         }
-        if (attachment.hasProcessedVariant()) {
-            // После DONE медиа-воркера отдаётся оптимизированный вариант, оригинал — fallback.
+        if ("thumb".equals(variant) && attachment.hasThumb()) {
+            return new AttachmentContent(fileStorage.get(attachment.getThumbStorageKey()),
+                    attachment.getFileName(), attachment.getThumbContentType(), attachment.getThumbSizeBytes());
+        }
+        if (!"original".equals(variant) && attachment.hasProcessedVariant()) {
+            // После DONE медиа-воркера отдаётся оптимизированный вариант (preview), оригинал — fallback.
             return new AttachmentContent(fileStorage.get(attachment.getProcessedStorageKey()),
                     attachment.getFileName(), attachment.getProcessedContentType(), attachment.getProcessedSizeBytes());
         }

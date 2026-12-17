@@ -359,7 +359,7 @@ internal fun AttachmentViewInner(
                     .clickable { onImageClick(att) }
             ) {
                 RemoteImage(
-                    path = "/api/attachments/${att.id}/content",
+                    path = "/api/attachments/${att.id}/content?variant=thumb",
                     modifier = Modifier,
                     authenticated = true,
                     transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } },
@@ -660,6 +660,8 @@ internal fun VideoBubble(
     }
 
     var lastToggleAtMs by remember(att.id) { mutableStateOf(0L) }
+    // #14: кружок в ленте играет без звука; тап по играющему включает звук, следующий тап — пауза.
+    var muted by remember(att.id) { mutableStateOf(true) }
     fun togglePlay() {
         val now = System.currentTimeMillis()
         if (now - lastToggleAtMs < 350) return
@@ -669,15 +671,27 @@ internal fun VideoBubble(
             isPlayingUi = !isPlayingUi
             return
         }
-        if (mp.isPlaying) {
-            mp.pause()
-            audioFocus.abandon()
-            isPlayingUi = false
-        } else {
-            // #75: возобновляем только если фокус granted.
-            if (audioFocus.request()) {
-                mp.start()
-                isPlayingUi = true
+        when {
+            mp.isPlaying && muted -> {
+                // #75: звук включаем только если фокус granted.
+                if (audioFocus.request()) {
+                    muted = false
+                    mp.setVolume(1f, 1f)
+                    isPlayingUi = true
+                }
+            }
+            mp.isPlaying -> {
+                mp.pause()
+                audioFocus.abandon()
+                isPlayingUi = false
+            }
+            else -> {
+                if (audioFocus.request()) {
+                    muted = false
+                    mp.setVolume(1f, 1f)
+                    mp.start()
+                    isPlayingUi = true
+                }
             }
         }
     }
@@ -685,7 +699,7 @@ internal fun VideoBubble(
     Column {
         Box(
             modifier = if (isRound) {
-                Modifier.size(190.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.size(190.dp).clip(CircleShape)
             } else if (videoRatio != null) {
                 Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.8f).dp)
                     .heightIn(max = 420.dp)
@@ -764,11 +778,20 @@ internal fun VideoBubble(
                                         playerRef = media
                                         media.setOnCompletionListener {
                                             audioFocus.abandon()
-                                            isPlayingUi = false
-                                            runCatching { it.seekTo(0) }
+                                            if (isRound && muted && !isPlayingUi) {
+                                                // #14: кружок крутится без звука по кругу.
+                                                runCatching { it.seekTo(0); it.start() }
+                                            } else {
+                                                isPlayingUi = false
+                                                runCatching { it.seekTo(0) }
+                                            }
                                         }
                                         media.setOnErrorListener { _, _, _ -> playFailed = true; true }
                                         if (isPlayingUi) {
+                                            media.start()
+                                        } else if (isRound) {
+                                            // #14: автоплей кружка без звука, звук включает тап.
+                                            media.setVolume(0f, 0f)
                                             media.start()
                                         } else {
                                             // Render the first frame as a poster while paused.
