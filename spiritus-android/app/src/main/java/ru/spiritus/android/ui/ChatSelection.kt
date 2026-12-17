@@ -107,13 +107,14 @@ internal fun SelectionActionBar(
     msg: MessageResponse,
     context: MessageActionContext,
     onAction: (MessageAction) -> Unit,
-    onReact: (String) -> Unit
+    onReact: (String) -> Unit,
+    reactionRecents: List<String> = emptyList()
 ) {
     val actions = availableMessageActions(msg, context)
     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (!msg.deleted) {
-                QuickReactionsRow(mine = msg.myReaction, onPick = onReact)
+                QuickReactionsRow(mine = msg.myReaction, recents = reactionRecents, onPick = onReact)
             }
             if (actions.isNotEmpty()) {
                 Row(

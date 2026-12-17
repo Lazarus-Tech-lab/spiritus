@@ -57,6 +57,7 @@ class SettingsStore(context: Context) {
     private val notifChannelKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_channel")
     private val notifShowTextKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_show_text")
     private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
+    private val reactionRecentsKey = stringPreferencesKey("reaction_recents")
     private val stickerRecentsKey = stringPreferencesKey("sticker_recents")
     private val stickerFavoritesKey = stringPreferencesKey("sticker_favorites")
     // UnifiedPush (#11)
@@ -196,6 +197,14 @@ class SettingsStore(context: Context) {
         val current = emojiRecents.first()
         val updated = (listOf(emoji) + current.filter { it != emoji }).take(24)
         ds.edit { it[emojiRecentsKey] = updated.joinToString("|") }
+    }
+
+    /** Недавние реакции (#77): новые первыми, для быстрой панели выбранного сообщения. */
+    val reactionRecents: Flow<List<String>> = ds.data.map { splitIds(it[reactionRecentsKey]) }
+    suspend fun pushReactionRecent(emoji: String) {
+        val current = reactionRecents.first()
+        val updated = (listOf(emoji) + current.filter { it != emoji }).take(24)
+        ds.edit { it[reactionRecentsKey] = updated.joinToString("|") }
     }
 
     /** Sticker recents/favorites as "packId:stickerId" pairs joined by '|'. */

@@ -3,6 +3,8 @@ package ru.spiritus.android.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +36,13 @@ import ru.spiritus.android.data.ReactionCount
  */
 
 /** Быстрые реакции в меню сообщения; первая — та, что ставится двойным тапом. */
-internal val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🔥", "👎", "🎉")
+internal val QUICK_REACTIONS = listOf("👍", "❤️", "🔥", "🥰", "👏", "😁", "😂", "😮", "😢", "👎", "🎉", "🤩", "🤔", "🤯")
+
+/** Недавние [recents] первыми, затем остальные из [base] без дублей. */
+internal fun sortedQuickReactions(recents: List<String>, base: List<String> = QUICK_REACTIONS): List<String> {
+    val rec = recents.filter { it in base }.distinct()
+    return rec + base.filter { it !in recents }
+}
 
 /** Что сделать по выбору [emoji]: null — снять мою реакцию, иначе поставить. */
 internal fun MessageResponse.reactionAfterPick(emoji: String): String? =
@@ -111,14 +119,14 @@ internal fun ReactionChips(
     }
 }
 
-/** Ряд быстрых реакций в меню сообщения; моя подсвечена. */
+/** Ряд быстрых реакций в меню сообщения; моя подсвечена, недавние — первыми. */
 @Composable
-internal fun QuickReactionsRow(mine: String?, onPick: (String) -> Unit) {
+internal fun QuickReactionsRow(mine: String?, recents: List<String> = emptyList(), onPick: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        for (emoji in QUICK_REACTIONS) {
+        for (emoji in sortedQuickReactions(recents)) {
             Box(
                 Modifier.size(34.dp).clip(CircleShape)
                     .clickable { onPick(emoji) }
