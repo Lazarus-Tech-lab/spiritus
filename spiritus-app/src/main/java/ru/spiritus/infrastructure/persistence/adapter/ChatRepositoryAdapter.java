@@ -102,6 +102,9 @@ public class ChatRepositoryAdapter implements ChatRepository {
     public void deleteParticipant(UUID chatId, UUID userId) {
         participants.deleteByChatIdAndUserId(chatId, userId);
     }
+    @Override public void deleteChat(UUID chatId) {
+        chats.deleteById(chatId);
+    }
 
     static ChatJpaEntity toEntity(Chat c) {
         return new ChatJpaEntity(c.getId(), c.getType(), c.getTitle(), c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());

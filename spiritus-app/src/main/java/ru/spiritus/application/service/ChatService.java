@@ -31,6 +31,7 @@ import java.util.UUID;
 /** ChatService: DIRECT (идемпотентно), GROUP, CHANNEL, SELF («Избранное»); участники, роли, настройки канала. */
 @Service
 public class ChatService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ChatService.class);
     public record ChatView(Chat chat, List<ChatParticipant> participants, Message lastMessage, long unreadCount,
                            ParticipantRole myRole, UUID myFolderId, long mentionUnreadCount,
                            ChatParticipant mine, Message pinnedMessage) {}
@@ -42,16 +43,22 @@ public class ChatService {
     private final ChatCachePort chatCachePort;
     private final MessageEventPublisher eventPublisher;
     private final MessageMentionRepository mentionRepository;
+    private final ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
+    private final ru.spiritus.application.port.out.FileStorage fileStorage;
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
                        MessageRepository messageRepository, ChatCachePort chatCachePort,
-                       MessageEventPublisher eventPublisher, MessageMentionRepository mentionRepository) {
+                       MessageEventPublisher eventPublisher, MessageMentionRepository mentionRepository,
+                       ru.spiritus.application.port.out.AttachmentRepository attachmentRepository,
+                       ru.spiritus.application.port.out.FileStorage fileStorage) {
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
         this.chatCachePort = chatCachePort;
         this.eventPublisher = eventPublisher;
         this.mentionRepository = mentionRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.fileStorage = fileStorage;
     }
 
     /** #48: лёгкое chat.updated после коммита — участникам перечитать список/чат; в БД не пишется. */
@@ -457,6 +464,68 @@ public class ChatService {
         chatRepository.saveChat(chat);
         chatCachePort.invalidateChatLists(chatRepository.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList());
         publishChatUpdated(chatId, currentUserId);
+    }
+
+    /** #72: выйти из группы/канала; владелец должен сначала передать владение или удалить чат. */
+    @Transactional
+    public void leaveChat(UUID currentUserId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        if (!chat.isGroup() && !chat.isChannel()) {
+            throw ApiException.validation("leaving is supported only for GROUP and CHANNEL chats");
+        }
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        if (me.isOwner() && countOwners(chatId) <= 1) {
+            throw ApiException.validation("owner must transfer ownership or delete the chat");
+        }
+        chatRepository.deleteParticipant(chatId, currentUserId);
+        chat.touch(Instant.now());
+        chatRepository.saveChat(chat);
+        chatCachePort.invalidateChatList(currentUserId);
+        publishChatUpdated(chatId, currentUserId);
+    }
+
+    /** #72: удалить группу/канал (только OWNER) вместе с сообщениями, файлами и уведомлениями. */
+    @Transactional
+    public void deleteChat(UUID currentUserId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        if (!chat.isGroup() && !chat.isChannel()) {
+            throw ApiException.validation("deleting is supported only for GROUP and CHANNEL chats");
+        }
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        if (!me.isOwner()) {
+            throw ApiException.forbidden("only the chat owner can delete the chat");
+        }
+        List<UUID> memberIds = chatRepository.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList();
+        List<Message> page;
+        do {
+            page = messageRepository.findAllInChat(chatId, 200);
+            for (Message message : page) {
+                for (ru.spiritus.domain.Attachment attachment : attachmentRepository.findByMessageId(message.getId())) {
+                    deleteFileQuietly(attachment.getStorageKey());
+                    if (attachment.getProcessedStorageKey() != null) deleteFileQuietly(attachment.getProcessedStorageKey());
+                    attachmentRepository.delete(attachment);
+                }
+                messageRepository.deleteNotificationsByMessageId(message.getId());
+                messageRepository.delete(message);
+            }
+        } while (!page.isEmpty());
+        messageRepository.deleteNotificationsByChatId(chatId);
+        messageRepository.unpinMessage(chatId);
+        for (UUID memberId : memberIds) {
+            chatRepository.deleteParticipant(chatId, memberId);
+        }
+        chatRepository.deleteChat(chatId);
+        chatCachePort.invalidateChatLists(memberIds);
+        // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
+        publishChatUpdated(chatId, currentUserId);
+    }
+
+    private void deleteFileQuietly(String storageKey) {
+        try {
+            fileStorage.delete(storageKey);
+        } catch (RuntimeException e) {
+            log.warn("failed to delete file {}: {}", storageKey, e.getMessage());
+        }
     }
 
     private long countOwners(UUID chatId) {

@@ -34,6 +34,8 @@ class ChatServiceTest {
     @Mock ChatCachePort chatCachePort;
     @Mock MessageEventPublisher eventPublisher;
     @Mock ru.spiritus.application.port.out.MessageMentionRepository mentionRepository;
+    @Mock ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
+    @Mock ru.spiritus.application.port.out.FileStorage fileStorage;
 
     ChatService service;
     UUID alice = UUID.randomUUID();
@@ -41,7 +43,7 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher, mentionRepository);
+        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher, mentionRepository, attachmentRepository, fileStorage);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }
@@ -200,6 +202,32 @@ class ChatServiceTest {
         service.clearHistory(alice, chatId);
         verify(messageRepository).softDeleteAllInChat(eq(chatId), any(Instant.class));
         verify(messageRepository).deleteNotificationsByChatId(chatId);
+    }
+
+    @Test
+    void leaveAndDeleteChatRules() {
+        UUID chatId = UUID.randomUUID();
+        Chat group = new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "g", false, alice, Instant.now(), Instant.now());
+        ChatParticipant owner = new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        ChatParticipant member = new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null);
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(group));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(owner));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(member));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(owner, member));
+
+        // Единственный владелец не может просто выйти.
+        ApiException ownerLeave = assertThrows(ApiException.class, () -> service.leaveChat(alice, chatId));
+        assertEquals("err_validation", ownerLeave.getCode());
+
+        service.leaveChat(bob, chatId);
+        verify(chatRepository).deleteParticipant(chatId, bob);
+
+        // Удалять чат может только владелец.
+        ApiException forbidden = assertThrows(ApiException.class, () -> service.deleteChat(bob, chatId));
+        assertEquals("err_forbidden", forbidden.getCode());
+
+        service.deleteChat(alice, chatId);
+        verify(chatRepository).deleteChat(chatId);
     }
 
     private User user(UUID id) {

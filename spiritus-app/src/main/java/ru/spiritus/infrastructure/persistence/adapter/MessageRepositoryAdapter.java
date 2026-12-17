@@ -160,6 +160,11 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return jpa.softDeleteAllInChat(chatId, now);
     }
 
+    @Override public List<Message> findAllInChat(UUID chatId, int limit) {
+        return jpa.findAllInChat(chatId, org.springframework.data.domain.PageRequest.of(0, limit)).stream()
+                .map(MessageRepositoryAdapter::toDomain).toList();
+    }
+
     @Override @org.springframework.transaction.annotation.Transactional
     public int deleteNotificationsByChatId(UUID chatId) {
         notifications.deleteByChatId(chatId);

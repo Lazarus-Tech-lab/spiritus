@@ -206,6 +206,8 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | PUT | /api/chats/{chatId}/pinned-messages/{messageId} | Закрепить сообщение в шапке чата (одно на чат; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | DELETE | /api/chats/{chatId}/pinned-messages | Снять закрепление сообщения |
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
+| ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
+| ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
 | MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; для SECRET — шифротекст и nonce) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |

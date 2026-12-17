@@ -130,6 +130,10 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
 
     List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now);
 
+    /** #72: все сообщения чата (включая мягко удалённые) для физического удаления. */
+    @Query("select m from MessageJpaEntity m where m.chatId = :chatId order by m.createdAt asc, m.id asc")
+    List<MessageJpaEntity> findAllInChat(@Param("chatId") UUID chatId, Pageable pageable);
+
     /** #7 «Очистить историю»: мягко удалить все живые сообщения чата одним UPDATE. */
     @Modifying
     @Query("update MessageJpaEntity m set m.deletedAt = :now where m.chatId = :chatId and m.deletedAt is null")

@@ -181,6 +181,12 @@
     <string name="chat_pinned_message">Pinned message</string>
     <string name="chat_clear_history">Clear history</string>
     <string name="chat_clear_history_confirm">Clear the whole chat history?</string>
+    <string name="chat_leave_group">Leave group</string>
+    <string name="chat_leave_channel">Leave channel</string>
+    <string name="chat_leave_confirm">Leave this chat? You will stop receiving its messages.</string>
+    <string name="chat_leave_action">Leave</string>
+    <string name="chat_delete_chat">Delete chat</string>
+    <string name="chat_delete_chat_confirm">Delete the chat for everyone? Messages and files will be deleted.</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_edit_hint">Edit message…</string>
