@@ -25,6 +25,13 @@ public class ChatJpaEntity {
     @Column(length = 255)
     private String title;
 
+    /** #82: описание и аватарка GROUP/CHANNEL (в остальных типах null). */
+    @Column(length = 255)
+    private String description;
+
+    @Column(name = "avatar_storage_key", length = 500)
+    private String avatarStorageKey;
+
     @Column(name = "allow_comments", nullable = false)
     private boolean allowComments;
 
@@ -40,12 +47,21 @@ public class ChatJpaEntity {
     protected ChatJpaEntity() {}
 
     public ChatJpaEntity(UUID id, ChatType type, String title, boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
-        this.id = id; this.type = type; this.title = title; this.allowComments = allowComments;
+        this(id, type, title, null, null, allowComments, createdBy, createdAt, updatedAt);
+    }
+
+    public ChatJpaEntity(UUID id, ChatType type, String title, String description, String avatarStorageKey,
+                         boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this.id = id; this.type = type; this.title = title;
+        this.description = description; this.avatarStorageKey = avatarStorageKey;
+        this.allowComments = allowComments;
         this.createdBy = createdBy; this.createdAt = createdAt; this.updatedAt = updatedAt;
     }
     public UUID getId() { return id; }
     public ChatType getType() { return type; }
     public String getTitle() { return title; }
+    public String getDescription() { return description; }
+    public String getAvatarStorageKey() { return avatarStorageKey; }
     public boolean isAllowComments() { return allowComments; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }

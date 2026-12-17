@@ -701,7 +701,13 @@ fun ChatScreen(
                                         size = 40.dp, authenticated = false,
                                         version = other?.updatedAt
                                     )
-                                    else -> AvatarCircle(displayName = title, avatarUrl = null, size = 40.dp)
+                                    else -> AvatarCircle(
+                                        displayName = title,
+                                        // #82: аватарка GROUP/CHANNEL в шапке.
+                                        avatarUrl = chatInfo.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                                        size = 40.dp, authenticated = false,
+                                        version = chatInfo.updatedAt
+                                    )
                                 }
                             }
                             Column {

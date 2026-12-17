@@ -40,6 +40,11 @@ public class ApiMapper {
         return user.getAvatarStorageKey() == null ? null : "/api/public/avatars/" + user.getId();
     }
 
+    /** #82: публичный URL аватарки чата (GROUP/CHANNEL), отдаётся без токена. */
+    public String chatAvatarUrl(ru.spiritus.domain.Chat chat) {
+        return chat.getAvatarStorageKey() == null ? null : "/api/public/chats/" + chat.getId() + "/avatar";
+    }
+
     public UserWebDtos.UserResponse toUserResponse(UserService.ProfileView view) {
         User user = view.user();
         return new UserWebDtos.UserResponse(
@@ -287,7 +292,9 @@ public class ApiMapper {
         }
         var mine = view.mine();
         return new ChatWebDtos.ChatResponse(
-                view.chat().getId(), view.chat().getType(), view.chat().getTitle(), view.chat().isAllowComments(),
+                view.chat().getId(), view.chat().getType(), view.chat().getTitle(),
+                view.chat().getDescription(), chatAvatarUrl(view.chat()),
+                view.chat().isAllowComments(),
                 view.chat().getCreatedAt(), view.chat().getUpdatedAt(),
                 view.participants().stream().map(this::toParticipantResponse).toList(),
                 last,

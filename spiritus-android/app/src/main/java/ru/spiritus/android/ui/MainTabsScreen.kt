@@ -718,7 +718,10 @@ private fun ChatListItem(
                     )
                     else -> AvatarCircle(
                         displayName = title,
-                        avatarUrl = null
+                        // #82: аватарка GROUP/CHANNEL (null — цветной кружок с инициалом).
+                        avatarUrl = chat.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                        authenticated = false,
+                        version = chat.updatedAt
                     )
                 }
                 if ((chat.type == "DIRECT" || chat.type == "SECRET") && other != null) {

@@ -32,6 +32,9 @@ public final class ChatWebDtos {
 
     public record ChannelSettingsRequest(@NotNull Boolean allowComments) {}
 
+    /** #82: описание чата (пустая строка очищает; null — тоже очищение, см. ChatService). */
+    public record ChatProfileRequest(@Size(max = 255) String description) {}
+
     /** folderId — своя папка или null (убрать чат из папки). */
     public record AssignChatFolderRequest(UUID folderId) {}
 
@@ -53,6 +56,9 @@ public final class ChatWebDtos {
             UUID id,
             ChatType type,
             String title,
+            /** #82: описание и аватарка GROUP/CHANNEL (в остальных типах null). */
+            String description,
+            String avatarUrl,
             boolean allowComments,
             Instant createdAt,
             Instant updatedAt,

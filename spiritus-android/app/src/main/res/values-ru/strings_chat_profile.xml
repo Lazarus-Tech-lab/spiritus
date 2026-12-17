@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #82: описание и аватарка групповых чатов и каналов -->
+    <string name="chat_profile_description">Описание</string>
+    <string name="chat_profile_description_hint">О чём этот чат…</string>
+    <string name="chat_profile_edit">Изменить описание</string>
+    <string name="chat_profile_no_description">Описания пока нет</string>
+    <string name="chat_profile_change_avatar">Сменить аватарку</string>
+    <string name="chat_profile_saved">Сохранено</string>
+</resources>
