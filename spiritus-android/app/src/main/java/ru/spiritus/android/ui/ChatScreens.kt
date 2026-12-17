@@ -203,7 +203,6 @@ fun ChatScreen(
         )
     }
 
-    var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
     // #7/#85: настройки уведомлений чата и подтверждение очистки истории.
@@ -924,7 +923,7 @@ fun ChatScreen(
                                     onOpenStickerPack = onOpenStickerPack,
                                     onLongClick = {
                                         if (selectionMode) selectedIds = selectedIds.toggle(message.id)
-                                        else menuFor = message
+                                        else selectedIds = setOf(message.id)
                                     },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
@@ -1034,7 +1033,72 @@ fun ChatScreen(
                 }
             }
 
-            if (!canPost) {
+            if (selectionMode) {
+                selectedMessages.singleOrNull()?.let { msg ->
+                    SelectionActionBar(
+                        msg = msg,
+                        context = MessageActionContext(
+                            isOwn = msg.senderId == selfId,
+                            chatType = chatInfo?.type,
+                            canPost = canPost,
+                            pinned = chatInfo?.pinnedMessage?.id == msg.id,
+                            singleAttachment = msg.attachments.size == 1
+                        ),
+                        onReact = { emoji ->
+                            selectedIds = emptySet()
+                            react(msg, emoji)
+                        },
+                        onAction = { action ->
+                            selectedIds = emptySet()
+                            when (action) {
+                                MessageAction.REPLY -> replyTo = msg
+                                MessageAction.EDIT -> editingFor = msg
+                                MessageAction.COPY -> {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", msg.body))
+                                    scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_copied)) }
+                                }
+                                MessageAction.PIN -> scope.launch {
+                                    try {
+                                        if (chatInfo?.pinnedMessage?.id == msg.id) vm.api.unpinMessage(chatId)
+                                        else vm.api.pinMessage(chatId, msg.id)
+                                        timeline.refreshChatInfo()
+                                    } catch (e: Exception) {
+                                        snackbar.showSnackbar(apiErrorText(context, e))
+                                    }
+                                }
+                                MessageAction.RECEIPTS -> receiptsFor = msg
+                                MessageAction.REACTIONS -> reactionUsersFor = msg to null
+                                MessageAction.SAVE_MEDIA -> scope.launch {
+                                    var ok = true
+                                    for (att in msg.attachments) {
+                                        ok = saveAttachmentToDevice(
+                                            context, vm, att,
+                                            if (timeline.isSecretChat) timeline.secretKey else null
+                                        ) && ok
+                                    }
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                MessageAction.OPEN_MEDIA -> msg.attachments.firstOrNull()?.let { att ->
+                                    scope.launch {
+                                        runCatching {
+                                            val f = downloadPossiblyDecrypted(
+                                                context, vm, att.id, att.fileName.ifBlank { att.id },
+                                                if (timeline.isSecretChat) timeline.secretKey else null
+                                            )
+                                            openFile(context, f, att.contentType)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+            } else if (!canPost) {
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                     Text(
                         stringResource(R.string.chat_readonly_channel),
@@ -1238,75 +1302,6 @@ fun ChatScreen(
 
 
     // Диалоги сообщения — ChatDialogs.kt.
-    menuFor?.let { msg ->
-        MessageActionsDialog(
-            msg = msg,
-            isOwn = msg.senderId == selfId,
-            chatType = chatInfo?.type,
-            onDismiss = { menuFor = null },
-            onEdit = { menuFor = null; editingFor = msg },
-            onDelete = { menuFor = null; deleteFor = msg },
-            onForward = { menuFor = null; onForward(listOf(msg.id)) },
-            onReceipts = { menuFor = null; receiptsFor = msg },
-            onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
-            onReact = { emoji -> menuFor = null; react(msg, emoji) },
-            onShowReactions = if (!msg.deleted && msg.reactions.isNotEmpty()) {
-                { menuFor = null; reactionUsersFor = msg to null }
-            } else null,
-            onSelect = { menuFor = null; selectedIds = setOf(msg.id) },
-            pinned = chatInfo?.pinnedMessage?.id == msg.id,
-            onPin = if (canPost) ({
-                menuFor = null
-                scope.launch {
-                    try {
-                        if (chatInfo?.pinnedMessage?.id == msg.id) vm.api.unpinMessage(chatId)
-                        else vm.api.pinMessage(chatId, msg.id)
-                        timeline.refreshChatInfo()
-                    } catch (e: Exception) {
-                        snackbar.showSnackbar(apiErrorText(context, e))
-                    }
-                }
-            }) else null,
-            // #42: действия с медиа живут в меню сообщения, а не в ⋮ на вложении.
-            onSaveMedia = if (msg.attachments.isNotEmpty() && !msg.deleted) ({
-                menuFor = null
-                scope.launch {
-                    var ok = true
-                    for (att in msg.attachments) {
-                        ok = saveAttachmentToDevice(
-                            context, vm, att,
-                            if (timeline.isSecretChat) timeline.secretKey else null
-                        ) && ok
-                    }
-                    android.widget.Toast.makeText(
-                        context,
-                        context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }) else null,
-            onOpenMedia = if (msg.attachments.size == 1 && !msg.deleted) ({
-                menuFor = null
-                val att = msg.attachments.first()
-                scope.launch {
-                    runCatching {
-                        val f = downloadPossiblyDecrypted(
-                            context, vm, att.id, att.fileName.ifBlank { att.id },
-                            if (timeline.isSecretChat) timeline.secretKey else null
-                        )
-                        openFile(context, f, att.contentType)
-                    }
-                }
-            }) else null,
-            onCopy = {
-                menuFor = null
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", msg.body))
-                scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_copied)) }
-            }
-        )
-    }
-
     editingFor?.let { msg ->
         EditMessageDialog(msg, onDismiss = { editingFor = null }) { newBody ->
             scope.launch {
