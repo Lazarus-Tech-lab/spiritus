@@ -91,15 +91,63 @@ internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Bool
                                 )
                             }
                         } else {
+                            // TextureView (а не VideoView/SurfaceView): SurfaceView не режется
+                            // Compose-клипом, и превью кружка превращалось в овал.
                             AndroidView(
                                 factory = { ctx ->
-                                    android.widget.VideoView(ctx).apply {
-                                        setVideoPath(file.absolutePath)
-                                        setOnPreparedListener { it.isLooping = true; it.start() }
-                                        setOnErrorListener { _, _, _ -> previewFailed = true; true }
+                                    android.view.TextureView(ctx).apply {
+                                        isOpaque = false
+                                        outlineProvider = object : android.view.ViewOutlineProvider() {
+                                            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                                                outline.setOval(0, 0, view.width, view.height)
+                                            }
+                                        }
+                                        clipToOutline = true
+                                        surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                            private var mp: android.media.MediaPlayer? = null
+                                            override fun onSurfaceTextureAvailable(
+                                                st: android.graphics.SurfaceTexture, w: Int, h: Int
+                                            ) {
+                                                val player = android.media.MediaPlayer()
+                                                mp = player
+                                                runCatching {
+                                                    player.setDataSource(file.absolutePath)
+                                                    player.setSurface(android.view.Surface(st))
+                                                    player.isLooping = true
+                                                    player.prepare()
+                                                    if (player.videoWidth > 0 && player.videoHeight > 0) {
+                                                        applyVideoTransform(
+                                                            this@apply, player.videoWidth, player.videoHeight,
+                                                            w, h, centerCrop = true
+                                                        )
+                                                    }
+                                                    player.start()
+                                                }.onFailure { previewFailed = true }
+                                            }
+                                            override fun onSurfaceTextureSizeChanged(
+                                                st: android.graphics.SurfaceTexture, w: Int, h: Int
+                                            ) {
+                                                mp?.let { player ->
+                                                    if (player.videoWidth > 0) {
+                                                        applyVideoTransform(
+                                                            this@apply, player.videoWidth, player.videoHeight,
+                                                            w, h, centerCrop = true
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            override fun onSurfaceTextureDestroyed(
+                                                st: android.graphics.SurfaceTexture
+                                            ): Boolean {
+                                                runCatching { mp?.release() }
+                                                mp = null
+                                                return true
+                                            }
+                                            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+                                        }
                                     }
                                 },
-                                modifier = Modifier.size(180.dp).clip(CircleShape)
+                                modifier = Modifier.size(180.dp)
                             )
                         }
                     }
