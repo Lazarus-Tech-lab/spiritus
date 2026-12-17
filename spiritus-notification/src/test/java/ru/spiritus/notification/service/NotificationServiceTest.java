@@ -22,6 +22,7 @@ class NotificationServiceTest {
     @Mock ChatParticipantReader participantReader;
     @Mock EventStreamService eventStreamService;
     @Mock ru.spiritus.notification.port.out.MentionReader mentionReader;
+    @Mock PushDispatcher pushDispatcher;
 
     NotificationService service;
     UUID sender = UUID.randomUUID();
@@ -32,7 +33,7 @@ class NotificationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new NotificationService(notificationRepository, participantReader, eventStreamService, mentionReader);
+        service = new NotificationService(notificationRepository, participantReader, eventStreamService, mentionReader, pushDispatcher);
     }
 
     private MessageCreatedEvent event() {
@@ -64,6 +65,38 @@ class NotificationServiceTest {
         verify(eventStreamService).publish(eq(r1), eq("notification.created"), payload.capture());
         org.junit.jupiter.api.Assertions.assertTrue(
                 ((ru.spiritus.notification.web.dto.NotificationResponse) payload.getValue()).mentioned());
+    }
+
+    @Test
+    void pushPingSentToAllUnmutedRecipients() {
+        // #11: пуш-.ping {chatId, messageId} уходит всем получателям без mute; SSE-публикация не меняется.
+        when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
+        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(false);
+        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r2)).thenReturn(false);
+        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.onMessageCreated(event());
+
+        verify(pushDispatcher).sendToUser(r1, chatId, messageId);
+        verify(pushDispatcher).sendToUser(r2, chatId, messageId);
+        verify(pushDispatcher, times(2)).sendToUser(any(), any(), any());
+    }
+
+    @Test
+    void pushPingSuppressedForMutedRecipient() {
+        // #11: mute чата (#7/#85) подавляет пуш; SSE-событие при этом всё равно уходит.
+        when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
+        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(false);
+        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r2)).thenReturn(false);
+        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(participantReader.mutedUntilByUserId(chatId))
+                .thenReturn(java.util.Map.of(r1, Instant.now().plusSeconds(3600)));
+
+        service.onMessageCreated(event());
+
+        verify(pushDispatcher, never()).sendToUser(eq(r1), any(), any());
+        verify(pushDispatcher).sendToUser(r2, chatId, messageId);
+        verify(eventStreamService, times(2)).publish(any(), eq("notification.created"), any());
     }
 
     @Test
