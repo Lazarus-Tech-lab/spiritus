@@ -669,8 +669,7 @@ internal fun VideoBubble(
     }
 
     var lastToggleAtMs by remember(att.id) { mutableStateOf(0L) }
-    // #14: кружок в ленте играет без звука; тап по играющему включает звук, следующий тап — пауза.
-    var muted by remember(att.id) { mutableStateOf(true) }
+    // Кружки не автозапускаются: тап — воспроизведение со звуком и раскрытие, тап ещё раз — пауза.
     fun togglePlay() {
         val now = System.currentTimeMillis()
         if (now - lastToggleAtMs < 350) return
@@ -680,29 +679,17 @@ internal fun VideoBubble(
             isPlayingUi = !isPlayingUi
             return
         }
-        when {
-            mp.isPlaying && muted -> {
-                // #75: звук включаем только если фокус granted.
-                if (audioFocus.request()) {
-                    muted = false
-                    mp.setVolume(1f, 1f)
-                    isPlayingUi = true
-                    if (isRound) expanded = true
-                }
-            }
-            mp.isPlaying -> {
-                mp.pause()
-                audioFocus.abandon()
-                isPlayingUi = false
-            }
-            else -> {
-                if (audioFocus.request()) {
-                    muted = false
-                    mp.setVolume(1f, 1f)
-                    mp.start()
-                    isPlayingUi = true
-                    if (isRound) expanded = true
-                }
+        if (mp.isPlaying) {
+            mp.pause()
+            audioFocus.abandon()
+            isPlayingUi = false
+        } else {
+            // #75: звук включаем только если фокус granted.
+            if (audioFocus.request()) {
+                mp.setVolume(1f, 1f)
+                mp.start()
+                isPlayingUi = true
+                if (isRound) expanded = true
             }
         }
     }
@@ -814,28 +801,20 @@ internal fun VideoBubble(
                                         }
                                         media.setOnCompletionListener {
                                             audioFocus.abandon()
-                                            if (isRound && muted && !isPlayingUi) {
-                                                // #14: кружок крутится без звука по кругу.
-                                                runCatching { it.seekTo(0); it.start() }
-                                            } else {
-                                                isPlayingUi = false
-                                                runCatching { it.seekTo(0) }
-                                                positionMs = 0L
-                                                if (isRound) expanded = false
-                                            }
+                                            isPlayingUi = false
+                                            runCatching { it.seekTo(0) }
+                                            positionMs = 0L
+                                            if (isRound) expanded = false
                                         }
                                         media.setOnErrorListener { _, _, _ -> playFailed = true; true }
                                         if (isPlayingUi) {
-                                            media.start()
-                                        } else if (isRound) {
-                                            // #14: автоплей кружка без звука, звук включает тап.
-                                            media.setVolume(0f, 0f)
+                                            media.setVolume(1f, 1f)
                                             media.start()
                                         } else {
-                                            // Render the first frame as a poster while paused.
-                                            // #75: постер — не воспроизведение, аудиофокус не запрашиваем
-                                            media.start()
-                                            media.pause()
+                                            // #14: кружки не должны проигрываться сами при входе в чат —
+                                            // статичный первый кадр рисует постер под TextureView,
+                                            // MediaPlayer не запускаем до тапа пользователя.
+                                            media.setVolume(0f, 0f)
                                         }
                                     }
                                 }

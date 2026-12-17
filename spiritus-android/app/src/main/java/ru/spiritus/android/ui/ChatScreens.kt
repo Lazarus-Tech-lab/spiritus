@@ -284,6 +284,8 @@ fun ChatScreen(
             return false
         }
         lastStartAskedPermission = false
+        panelOpen = false
+        keyboardController?.hide()
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         return video.startHold()
     }
@@ -411,7 +413,7 @@ fun ChatScreen(
     androidx.activity.compose.BackHandler(enabled = voice.state == "locked" || voice.state == "preview") {
         voice.discard()
     }
-    androidx.activity.compose.BackHandler(enabled = video.state == "locked") {
+    androidx.activity.compose.BackHandler(enabled = video.state == "holding" || video.state == "locked") {
         video.discard()
     }
     androidx.activity.compose.BackHandler(enabled = selectionMode) {
@@ -671,6 +673,7 @@ fun ChatScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             if (selectionMode) {
@@ -1001,10 +1004,6 @@ fun ChatScreen(
                         }
                     }
                 }
-    if (video.state == "holding" || video.state == "locked" || video.state == "preview") {
-            VideoNoteOverlay(video, holdCancelled, sending)
-    }
-
             }
 
             if (pendingUris.isNotEmpty()) {
@@ -1253,6 +1252,11 @@ fun ChatScreen(
             }
 
         }
+    }
+    // Оверлей кружка — поверх всего экрана (включая шапку и поле ввода): фон недоступен.
+    if (video.state == "holding" || video.state == "locked" || video.state == "preview") {
+        VideoNoteOverlay(video, holdCancelled, sending)
+    }
     }
 
     if (showAttachSheet) {
