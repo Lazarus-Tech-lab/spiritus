@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -65,7 +64,6 @@ import kotlinx.coroutines.delay
 import ru.spiritus.android.R
 
 /** Оверлей кружка (#14): затемнение чата, круглое превью над полем ввода, таймер-обод, замок. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Boolean, sending: Boolean) {
     val previewing = video.state == "preview"
@@ -269,29 +267,6 @@ internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Bool
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (previewing) {
-                RangeSlider(
-                    value = video.trimStart..video.trimEnd,
-                    onValueChange = { range ->
-                        val oldStart = video.trimStart
-                        val oldEnd = video.trimEnd
-                        video.trimStart = range.start
-                        video.trimEnd = range.endInclusive
-                        val p = previewPlayer
-                        if (p != null) {
-                            val total = previewDurationMs.coerceAtLeast(1L)
-                            if (range.start != oldStart) p.seekTo((range.start * total).toInt())
-                            else if (range.endInclusive != oldEnd) p.seekTo((range.endInclusive * total).toInt())
-                        }
-                    },
-                    valueRange = 0f..1f,
-                    // Белая гамма вместо цвета темы: на тёмном оверлее жёлтая полоска выглядела инородно.
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-                )
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
