@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -121,8 +123,13 @@ class ApiClient(
      * (Large file downloads use the streaming path in downloadAttachmentTo.)
      */
     private suspend fun execute(request: Request): Response = withContext(Dispatchers.IO) {
+        val call = baseClient.newCall(request)
+        // #73: отмена корутины (кнопка Cancel) должна прерывать и сам запрос.
+        coroutineContext.job.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException) call.cancel()
+        }
         try {
-            baseClient.newCall(request).execute().use { resp ->
+            call.execute().use { resp ->
                 val contentType = resp.body?.contentType()
                 val bytes = resp.body?.bytes()
                 Response.Builder()
@@ -135,6 +142,7 @@ class ApiClient(
                     .build()
             }
         } catch (e: IOException) {
+            coroutineContext.ensureActive()
             throw ApiException(0, "err_network", e.message ?: "Network error")
         }
     }
@@ -427,6 +435,49 @@ class ApiClient(
         ).requireSuccess("/api/chats/$chatId/folder").close()
     }
 
+    // ---------------- #7/#85: настройки чата, закрепление, очистка истории ----------------
+
+    /** Уведомления чата: null-поля не меняются; muted=false снимает mute, mutedUntil=null при muted=true — навсегда. */
+    suspend fun updateNotificationSettings(
+        chatId: String,
+        muted: Boolean? = null,
+        mutedUntil: String? = null,
+        preview: Boolean? = null,
+        sound: Boolean? = null,
+        vibrate: Boolean? = null
+    ): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/notifications")
+                .patch(jsonBody(ChatNotificationSettingsRequest(muted, mutedUntil, preview, sound, vibrate))).build(),
+            "/api/chats/$chatId/notifications"
+        )
+
+    suspend fun pinChat(chatId: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/pin").put(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/$chatId/pin"
+        )
+
+    suspend fun unpinChat(chatId: String): ChatResponse =
+        requestJson(builder("/api/chats/$chatId/pin").delete().build(), "/api/chats/$chatId/pin")
+
+    suspend fun pinMessage(chatId: String, messageId: String): MessageResponse =
+        requestJson(
+            builder("/api/chats/$chatId/pinned-messages/$messageId").put(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/$chatId/pinned-messages/$messageId"
+        )
+
+    suspend fun unpinMessage(chatId: String) {
+        runCatching {
+            execute(builder("/api/chats/$chatId/pinned-messages").delete().build()).close()
+        }
+    }
+
+    suspend fun clearHistory(chatId: String) {
+        execute(builder("/api/chats/$chatId/messages").delete().build())
+            .requireSuccess("/api/chats/$chatId/messages").close()
+    }
+
     // ---------------- messages ----------------
 
     suspend fun sendMessage(
@@ -540,6 +591,43 @@ class ApiClient(
         }
     }
 
+    // ---------------- presence (#93) ----------------
+
+    /** Я на переднем плане: продлевает online (TTL на сервере ~150 с, шлём раз в ~60 с). */
+    suspend fun touchPresence() {
+        runCatching {
+            execute(builder("/api/users/me/presence").post(ByteArray(0).toRequestBody(null)).build()).close()
+        }
+    }
+
+    /** Ушёл в фон: снимает online, сервер записывает lastSeenAt. Демон SSE при этом продолжает слушать. */
+    suspend fun clearPresence() {
+        runCatching {
+            execute(builder("/api/users/me/presence").delete().build()).close()
+        }
+    }
+
+    // ---------------- UnifiedPush (#11) ----------------
+
+    /** Регистрация endpoint'а дистрибьютора (идемпотентна: тот же (user, endpoint) — без дублей). */
+    suspend fun registerPushEndpoint(endpoint: String, distributor: String?): PushRegistrationResponse =
+        requestJson(
+            builder("/api/users/me/push-registrations")
+                .post(jsonBody(PushRegistrationRequest(endpoint, distributor?.trim()?.takeIf { it.isNotEmpty() })))
+                .build(),
+            "/api/users/me/push-registrations"
+        )
+
+    suspend fun listPushRegistrations(): List<PushRegistrationResponse> =
+        requestJson(builder("/api/users/me/push-registrations").get().build(), "/api/users/me/push-registrations")
+
+    /** Удаление регистрации при logout/выключении пуша: best-effort, ошибки не показываем. */
+    suspend fun deletePushRegistration(id: String) {
+        runCatching {
+            execute(builder("/api/users/me/push-registrations/$id").delete().build()).close()
+        }
+    }
+
     suspend fun markRead(chatId: String, upTo: String? = null) {
         try {
             execute(
@@ -552,9 +640,14 @@ class ApiClient(
 
     // ---------------- attachments ----------------
 
-    suspend fun uploadAttachment(uri: Uri, kind: String? = null, durationSec: Int? = null): AttachmentResponse {
+    suspend fun uploadAttachment(
+        uri: Uri,
+        kind: String? = null,
+        durationSec: Int? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
+    ): AttachmentResponse {
         val (bytes, fileName, mime) = readUri(uri)
-        return uploadBytes(bytes, fileName, mime, kind, durationSec)
+        return uploadBytes(bytes, fileName, mime, kind, durationSec, onProgress = onProgress)
     }
 
     suspend fun uploadFile(
@@ -583,11 +676,15 @@ class ApiClient(
         mime: String,
         kind: String?,
         durationSec: Int?,
-        waveform: String? = null
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
+        val mediaType = mime.toMediaType()
+        val body = if (onProgress == null) bytes.toRequestBody(mediaType)
+                   else ProgressRequestBody(bytes, mediaType, onProgress)
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("file", fileName, body)
         if (!kind.isNullOrBlank()) multipart.addFormDataPart("kind", kind)
         if (durationSec != null) multipart.addFormDataPart("durationSec", durationSec.toString())
         if (!waveform.isNullOrBlank()) multipart.addFormDataPart("waveform", waveform)
@@ -829,6 +926,27 @@ class ApiClient(
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
             cookies.filter { it.matches(url) }
+        }
+    }
+}
+
+/** #73: тело запроса с отчётом о прогрессе загрузки в UI (файл уже в памяти). */
+private class ProgressRequestBody(
+    private val bytes: ByteArray,
+    private val mediaType: okhttp3.MediaType?,
+    private val onProgress: (written: Long, total: Long) -> Unit
+) : okhttp3.RequestBody() {
+    override fun contentType() = mediaType
+    override fun contentLength() = bytes.size.toLong()
+    override fun writeTo(sink: okio.BufferedSink) {
+        val total = bytes.size.toLong()
+        var offset = 0
+        val chunk = 16 * 1024
+        while (offset < bytes.size) {
+            val len = minOf(chunk, bytes.size - offset)
+            sink.write(bytes, offset, len)
+            offset += len
+            onProgress(offset.toLong(), total)
         }
     }
 }

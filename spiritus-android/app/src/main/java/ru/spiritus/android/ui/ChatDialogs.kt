@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -56,6 +60,14 @@ internal fun MessageActionsDialog(
     onReact: ((String) -> Unit)? = null,
     /** Кто поставил реакцию (#59): строка «Реакции: N» в меню. */
     onShowReactions: (() -> Unit)? = null,
+    /** Мультивыбор (#10): войти в режим выбора с этого сообщения. */
+    onSelect: (() -> Unit)? = null,
+    /** #7: закрепить/открепить сообщение в шапке чата ([pinned] — уже закреплено). */
+    onPin: (() -> Unit)? = null,
+    pinned: Boolean = false,
+    /** #42: действия с медиа переехали сюда из ⋮ на вложениях. */
+    onSaveMedia: (() -> Unit)? = null,
+    onOpenMedia: (() -> Unit)? = null,
 ) {
     val locale = rememberLocale()
     AlertDialog(
@@ -82,8 +94,24 @@ internal fun MessageActionsDialog(
                 if (!msg.deleted && chatType != "SECRET" && msg.nonce == null) {
                     DialogRow(Icons.Filled.Forward, stringResource(R.string.chat_forward), onForward)
                 }
+                if (onSelect != null && !msg.deleted) {
+                    DialogRow(Icons.Filled.Check, stringResource(R.string.chat_select), onSelect)
+                }
+                if (onPin != null && !msg.deleted) {
+                    DialogRow(
+                        Icons.Filled.PushPin,
+                        stringResource(if (pinned) R.string.chat_unpin_message else R.string.chat_pin_message),
+                        onPin
+                    )
+                }
                 if (isOwn && !msg.deleted && chatType != "SELF") {
                     DialogRow(Icons.Filled.DoneAll, stringResource(R.string.read_receipts_title), onReceipts)
+                }
+                if (onSaveMedia != null && !msg.deleted && msg.attachments.isNotEmpty()) {
+                    DialogRow(Icons.Filled.Download, stringResource(R.string.action_download), onSaveMedia)
+                }
+                if (onOpenMedia != null && !msg.deleted && msg.attachments.size == 1) {
+                    DialogRow(Icons.Filled.OpenInNew, stringResource(R.string.chat_open_file), onOpenMedia)
                 }
                 if (!msg.body.isNullOrBlank()) {
                     DialogRow(Icons.Filled.Send, stringResource(R.string.chat_copy), onCopy)

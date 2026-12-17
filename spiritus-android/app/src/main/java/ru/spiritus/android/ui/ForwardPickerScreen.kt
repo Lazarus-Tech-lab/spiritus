@@ -51,7 +51,7 @@ import ru.spiritus.android.ui.components.apiErrorText
 @Composable
 fun ForwardPickerScreen(
     vm: MainViewModel,
-    sourceMessageId: String,
+    sourceMessageIds: List<String>,
     onBack: () -> Unit,
     onForwarded: (targetChatId: String) -> Unit
 ) {
@@ -80,14 +80,17 @@ fun ForwardPickerScreen(
     fun forwardTo(chatId: String) {
         forwardingTo = chatId
         scope.launch {
-            try {
-                vm.api.forwardMessage(chatId, sourceMessageId)
-                forwardingTo = null
-                onForwarded(chatId)
-            } catch (e: Exception) {
-                forwardingTo = null
-                errorText = apiErrorText(context, e)
+            var firstError: Exception? = null
+            for (id in sourceMessageIds) {
+                try {
+                    vm.api.forwardMessage(chatId, id)
+                } catch (e: Exception) {
+                    if (firstError == null) firstError = e
+                }
             }
+            forwardingTo = null
+            if (firstError == null) onForwarded(chatId)
+            else errorText = apiErrorText(context, firstError!!)
         }
     }
 

@@ -257,9 +257,19 @@ public class UserService {
                 ChatEvent.USER_UPDATED, null, userId, null, Instant.now()));
     }
 
-    /** Дешёвый online при активности REST: ключ presence:{userId} в Redis с TTL 90 с (продлевает SSE heartbeat). */
+    /** Дешёвый online: ключ presence:{userId} в Redis с TTL ~150 с; продлевает клиент на переднем плане (#93). */
     public void touchPresence(UUID userId) {
         presencePort.touch(userId);
+    }
+
+    /** #93: приложение ушло в фон — снять online и записать lastSeenAt (демон SSE продолжает слушать сообщения). */
+    @Transactional
+    public void clearPresence(UUID userId) {
+        presencePort.delete(userId);
+        userRepository.findById(userId).ifPresent(user -> {
+            user.markSeen(Instant.now());
+            userRepository.save(user);
+        });
     }
 
     private void deleteFileAfterCommit(String storageKey) {

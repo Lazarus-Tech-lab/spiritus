@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +37,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
@@ -65,7 +68,7 @@ sealed interface Dest {
     data object Permissions : Dest
     data object ServerManage : Dest
     data class SearchInChat(val chatId: String) : Dest
-    data class ForwardPicker(val sourceChatId: String, val sourceMessageId: String) : Dest
+    data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
     data object Stickers : Dest
     data object GlobalSearch : Dest
     data object Notifications : Dest
@@ -77,6 +80,20 @@ sealed interface Dest {
 @Composable
 fun AppRoot() {
     val vm: MainViewModel = viewModel()
+    // Presence (#93): «в сети» только пока экран на переднем плане. Фоновый SSE-демон
+    // продолжает слушать сообщения, но больше не держит online.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> vm.onAppForeground()
+                Lifecycle.Event.ON_STOP -> vm.onAppBackground()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val themePalette by vm.themePalette.collectAsState()
     val themeMode by vm.themeMode.collectAsState()
     val nightSchedule by vm.nightSchedule.collectAsState()
@@ -158,22 +175,18 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
         return
     }
 
-    val backstack = remember { mutableStateListOf<Dest>(Dest.Main) }
-    fun push(dest: Dest) { backstack.add(dest) }
-    fun pop() { if (backstack.size > 1) backstack.removeAt(backstack.lastIndex) }
-    fun replaceRoot(dest: Dest) {
-        backstack.clear()
-        backstack.add(Dest.Main)
-        if (dest != Dest.Main) backstack.add(dest)
-    }
+    // #41: rememberSaveable + Saver — стек навигации и вкладка переживают поворот экрана.
+    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = MainNavStateSaver) { MainNavState() }
+    val backstack = nav.backstack
+    fun push(dest: Dest) { nav.push(dest) }
+    fun pop() { nav.pop() }
+    fun replaceRoot(dest: Dest) { nav.replaceRoot(dest) }
 
     // System back unwinds one step at a time (inner handlers for drawer,
     // emoji panel, recording run first, LIFO); only at the clean root
     // (chat list tab) it backgrounds the app instead of finishing it.
     BackHandler(enabled = true) {
-        if (backstack.size > 1) {
-            pop()
-        } else {
+        if (nav.handleBack() == BackResult.AT_ROOT) {
             activity?.moveTaskToBack(true) ?: activity?.finish()
         }
     }
@@ -206,6 +219,8 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
             when (val dest = currentDest) {
                 is Dest.Main -> MainTabsScreen(
                     vm = vm,
+                    tab = nav.tab,
+                    onTabChange = { nav.selectTab(it) },
                     onOpenChat = { push(Dest.Chat(it)) },
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onNewChat = { push(Dest.NewChat) },
@@ -234,7 +249,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     onOpenComments = { postId, preview -> push(Dest.Comments(dest.chatId, postId, preview)) },
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onSearchInChat = { push(Dest.SearchInChat(dest.chatId)) },
-                    onForward = { msgId -> push(Dest.ForwardPicker(dest.chatId, msgId)) },
+                    onForward = { msgIds -> push(Dest.ForwardPicker(dest.chatId, msgIds)) },
                     onOpenStickerPack = { push(Dest.StickerPack(it)) },
                     initialShare = shareTarget?.takeIf { it.first == dest.chatId }?.second,
                     onShareConsumed = { shareTarget = null }
@@ -285,7 +300,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                 )
                 is Dest.Folders -> FoldersScreen(vm = vm, onBack = { pop() })
                 is Dest.Sessions -> SessionsScreen(vm = vm, onBack = { pop() }, onLoggedOut = {
-                    backstack.clear(); backstack.add(Dest.Main)
+                    nav.clearToMain()
                 })
                 is Dest.Admin -> AdminScreen(vm = vm, onBack = { pop() })
                 is Dest.ThemePicker -> ThemePickerScreen(vm = vm, onBack = { pop() })
@@ -295,7 +310,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     vm = vm, onBack = { pop() },
                     onCertDetails = { showCertDetails = true },
                     onServerSwitched = {
-                        backstack.clear(); backstack.add(Dest.Main)
+                        nav.clearToMain()
                     }
                 )
                 is Dest.SearchInChat -> SearchInChatScreen(
@@ -326,7 +341,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                 is Dest.DataStorage -> DataStorageScreen(vm = vm, onBack = { pop() })
                 is Dest.EditProfile -> EditProfileScreen(vm = vm, onBack = { pop() })
                 is Dest.ForwardPicker -> ForwardPickerScreen(
-                    vm = vm, sourceMessageId = dest.sourceMessageId,
+                    vm = vm, sourceMessageIds = dest.sourceMessageIds,
                     onBack = { pop() },
                     onForwarded = { targetChatId ->
                         pop()

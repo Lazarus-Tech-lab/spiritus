@@ -80,6 +80,10 @@ fun SearchInChatScreen(vm: MainViewModel, chatId: String, onBack: () -> Unit, on
         chat = runCatching { vm.api.chat(chatId) }.getOrNull()
     }
 
+    // #69: поиск показывает открытый текст SECRET-сообщений — держим FLAG_SECURE, пока экран открыт.
+    // Тип чата грузится асинхронно: флаг включится, как только придёт chat.type == "SECRET".
+    SecureWindowEffect(requiresSecureFlag(chat?.type))
+
     var useFallback by remember { mutableStateOf(false) }
     val currentServerForSearch by vm.currentServer.collectAsState()
     val secretSessionSearch = remember(chatId, currentServerForSearch?.id, chat?.type) {

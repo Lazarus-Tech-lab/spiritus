@@ -32,7 +32,8 @@ import java.util.UUID;
 @Service
 public class ChatService {
     public record ChatView(Chat chat, List<ChatParticipant> participants, Message lastMessage, long unreadCount,
-                           ParticipantRole myRole, UUID myFolderId, long mentionUnreadCount) {}
+                           ParticipantRole myRole, UUID myFolderId, long mentionUnreadCount,
+                           ChatParticipant mine, Message pinnedMessage) {}
     public record ChatPage(List<ChatView> items, String nextCursor) {}
 
     private final ChatRepository chatRepository;
@@ -315,18 +316,29 @@ public class ChatService {
         boolean hasMore = chats.size() > lim;
         if (hasMore) chats = chats.subList(0, lim);
 
+        // #7: закреплённые чаты всегда сверху первой страницы; пагинация дальше идёт как раньше.
+        List<Chat> pinnedChats = List.of();
+        if (cursorUpdatedAt == null) {
+            pinnedChats = chatRepository.findPinnedChatsByUserId(userId);
+            Set<UUID> pinnedIds = pinnedChats.stream().map(Chat::getId).collect(java.util.stream.Collectors.toSet());
+            chats = chats.stream().filter(c -> !pinnedIds.contains(c.getId())).toList();
+        }
+        List<Chat> allChats = new ArrayList<>(pinnedChats);
+        allChats.addAll(chats);
+
         // Батч-загрузка вместо N+1 на каждый чат (#12).
-        List<UUID> chatIds = chats.stream().map(Chat::getId).toList();
+        List<UUID> chatIds = allChats.stream().map(Chat::getId).toList();
         Map<UUID, List<ChatParticipant>> participantsByChat = chatRepository.findParticipantsByChatIds(chatIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(ChatParticipant::getChatId));
         Map<UUID, Message> lastByChat = messageRepository.findLastByChatIds(chatIds);
         Map<UUID, Long> unreadByChat = messageRepository.countUnreadByChatIds(userId, chatIds);
-        List<UUID> mentionChatIds = chats.stream()
+        Map<UUID, Message> pinnedByChat = messageRepository.findPinnedMessagesByChatIds(chatIds);
+        List<UUID> mentionChatIds = allChats.stream()
                 .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
         Map<UUID, Long> mentionsByChat = mentionChatIds.isEmpty()
                 ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId, mentionChatIds);
 
-        List<ChatView> items = chats.stream().map(c -> {
+        List<ChatView> items = allChats.stream().map(c -> {
             List<ChatParticipant> participants = participantsByChat.getOrDefault(c.getId(), List.of());
             Message last = lastByChat.get(c.getId());
             ChatParticipant mine = participants.stream()
@@ -334,7 +346,8 @@ public class ChatService {
             long unread = unreadByChat.getOrDefault(c.getId(), 0L);
             long mentions = mentionsByChat.getOrDefault(c.getId(), 0L);
             return new ChatView(c, participants, last, unread,
-                    mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions);
+                    mine == null ? null : mine.getRole(), mine == null ? null : mine.getChatFolderId(), mentions,
+                    mine, pinnedByChat.get(c.getId()));
         }).toList();
 
         String nextCursor = null;
@@ -361,7 +374,89 @@ public class ChatService {
         // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
         long mentions = (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
-        return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions);
+        Message pinned = messageRepository.findPinnedMessage(chatId).orElse(null);
+        return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions, mine, pinned);
+    }
+
+    // ---- #7/#85: настройки чата на пользователя, закрепление, очистка истории ----
+
+    private ChatParticipant requireParticipant(UUID chatId, UUID userId) {
+        return chatRepository.findParticipant(chatId, userId)
+                .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+    }
+
+    /** В GROUP/CHANNEL модерируют OWNER/ADMIN; в DIRECT/SECRET/SELF — любой участник. */
+    private void requireCanModerate(Chat chat, ChatParticipant me) {
+        if (chat.isGroup() || chat.isChannel()) {
+            if (!me.isOwner() && !me.isAdmin()) {
+                throw ApiException.forbidden("only the chat owner or admin can do that");
+            }
+        }
+    }
+
+    /** #85: уведомления чата (mutedUntil=null при muteChange снимает mute) и превью/звук/вибрация. */
+    @Transactional
+    public ChatView updateNotificationSettings(UUID currentUserId, UUID chatId, Instant mutedUntil,
+                                               Boolean preview, Boolean sound, Boolean vibrate, boolean muteChange) {
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        if (muteChange && mutedUntil != null && !mutedUntil.isAfter(Instant.now())) {
+            throw ApiException.validation("mutedUntil must be in the future");
+        }
+        me.updateNotificationSettings(mutedUntil, preview, sound, vibrate, muteChange);
+        chatRepository.saveParticipant(me);
+        publishChatUpdated(chatId, currentUserId);
+        return getChatView(currentUserId, chatId);
+    }
+
+    /** #7: закрепить/открепить чат у пользователя (порядок списка — закреплённые сверху). */
+    @Transactional
+    public ChatView setChatPinned(UUID currentUserId, UUID chatId, boolean pinned) {
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        me.setPinnedAt(pinned ? Instant.now() : null);
+        chatRepository.saveParticipant(me);
+        publishChatUpdated(chatId, currentUserId);
+        return getChatView(currentUserId, chatId);
+    }
+
+    /** #7: закрепить сообщение в шапке чата (одно на чат). */
+    @Transactional
+    public Message pinMessage(UUID currentUserId, UUID chatId, UUID messageId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(chatId))
+                .orElseThrow(() -> ApiException.notFound("message"));
+        if (message.isDeleted()) throw ApiException.validation("cannot pin a deleted message");
+        messageRepository.pinMessage(chatId, messageId, currentUserId, Instant.now());
+        publishChatUpdated(chatId, currentUserId);
+        return message;
+    }
+
+    /** #7: снять закрепление сообщения (если его уже нет — просто no-op). */
+    @Transactional
+    public void unpinMessage(UUID currentUserId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        messageRepository.unpinMessage(chatId);
+        publishChatUpdated(chatId, currentUserId);
+    }
+
+    /** #7 «Очистить историю»: мягко удалить все сообщения чата и его уведомления. */
+    @Transactional
+    public void clearHistory(UUID currentUserId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        Instant now = Instant.now();
+        messageRepository.softDeleteAllInChat(chatId, now);
+        messageRepository.deleteNotificationsByChatId(chatId);
+        messageRepository.unpinMessage(chatId);
+        chat.touch(now);
+        chatRepository.saveChat(chat);
+        chatCachePort.invalidateChatLists(chatRepository.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList());
+        publishChatUpdated(chatId, currentUserId);
     }
 
     private long countOwners(UUID chatId) {

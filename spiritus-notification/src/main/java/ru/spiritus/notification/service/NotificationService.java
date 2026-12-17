@@ -27,15 +27,18 @@ public class NotificationService {
     private final ChatParticipantReader participantReader;
     private final EventStreamService eventStreamService;
     private final MentionReader mentionReader;
+    private final PushDispatcher pushDispatcher;
 
     public NotificationService(NotificationRepository notificationRepository,
                                ChatParticipantReader participantReader,
                                EventStreamService eventStreamService,
-                               MentionReader mentionReader) {
+                               MentionReader mentionReader,
+                               PushDispatcher pushDispatcher) {
         this.notificationRepository = notificationRepository;
         this.participantReader = participantReader;
         this.eventStreamService = eventStreamService;
         this.mentionReader = mentionReader;
+        this.pushDispatcher = pushDispatcher;
     }
 
     /** Получатели: участники чата минус senderId; Notification(isRead=false) на каждого. Идемпотентно по (messageId+recipientId). */
@@ -59,15 +62,26 @@ public class NotificationService {
                 log.debug("duplicate notification skipped for message {} recipient {}", event.id(), recipientId);
             }
         }
-        created.forEach(this::dispatch);
+        java.util.Map<UUID, Instant> mutedByUser = participantReader.mutedUntilByUserId(event.chatId());
+        created.forEach(n -> dispatch(n, mutedByUser));
         return created;
     }
 
     /** Опубликовать notification в SSE для онлайн-получателей; офлайн получат снимок непрочитанных при подписке. */
     public void dispatch(Notification notification) {
+        dispatch(notification, java.util.Map.of());
+    }
+
+    /** SSE + push-.ping всем endpoint'ам дистрибьюторов получателя (#11); mute подавляет только пуш, SSE не трогаем. */
+    private void dispatch(Notification notification, java.util.Map<UUID, Instant> mutedByUser) {
         boolean mentioned = mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId());
+        Instant mutedUntil = mutedByUser.get(notification.getRecipientId());
+        boolean muted = mutedUntil != null && mutedUntil.isAfter(Instant.now());
         eventStreamService.publish(notification.getRecipientId(), "notification.created",
-                NotificationResponse.from(notification, mentioned));
+                NotificationResponse.from(notification, mentioned, muted));
+        if (!muted && notification.getChatId() != null && notification.getMessageId() != null) {
+            pushDispatcher.sendToUser(notification.getRecipientId(), notification.getChatId(), notification.getMessageId());
+        }
     }
 
     /** #25: упомянут ли получатель в уведомлении (для SSE-снапшота в EventController). */

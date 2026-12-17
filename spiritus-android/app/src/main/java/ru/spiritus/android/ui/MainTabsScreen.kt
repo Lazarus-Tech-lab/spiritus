@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -91,7 +93,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +108,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.EmptyPlaceholder
@@ -115,6 +117,7 @@ import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatChatListTime
 import ru.spiritus.android.ui.components.rememberLocale
+import ru.spiritus.android.ui.components.formatDuration
 import ru.spiritus.android.ui.theme.ThemeIds
 import ru.spiritus.android.ui.theme.ThemeMode
 import ru.spiritus.android.ui.theme.VimThemes
@@ -126,6 +129,8 @@ private const val TYPING_SHOW_MS = 6_000L
 @Composable
 fun MainTabsScreen(
     vm: MainViewModel,
+    tab: Int,
+    onTabChange: (Int) -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     onNewChat: () -> Unit,
@@ -145,14 +150,10 @@ fun MainTabsScreen(
     onOpenData: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {}
 ) {
-    var tab by rememberSaveable { mutableStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
         drawerScope.launch { drawerState.close() }
-    }
-    androidx.activity.compose.BackHandler(enabled = tab != 0) {
-        tab = 0
     }
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -162,7 +163,7 @@ fun MainTabsScreen(
                 onClose = { drawerScope.launch { drawerState.close() } },
                 onSelectTab = { index ->
                     drawerScope.launch { drawerState.close() }
-                    tab = index
+                    onTabChange(index)
                 },
                 onCreateGroup = {
                     drawerScope.launch { drawerState.close() }
@@ -188,22 +189,22 @@ fun MainTabsScreen(
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
+                    selected = tab == 0, onClick = { onTabChange(0) },
                     icon = { Icon(Icons.Filled.ChatBubble, contentDescription = stringResource(R.string.nav_chats)) },
                     label = { Text(stringResource(R.string.nav_chats)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
+                    selected = tab == 1, onClick = { onTabChange(1) },
                     icon = { Icon(Icons.Filled.PersonSearch, contentDescription = stringResource(R.string.nav_contacts)) },
                     label = { Text(stringResource(R.string.nav_contacts)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 2, onClick = { tab = 2 },
+                    selected = tab == 2, onClick = { onTabChange(2) },
                     icon = { Icon(Icons.Filled.AccountCircle, contentDescription = stringResource(R.string.nav_profile)) },
                     label = { Text(stringResource(R.string.nav_profile)) }
                 )
                 NavigationBarItem(
-                    selected = tab == 3, onClick = { tab = 3 },
+                    selected = tab == 3, onClick = { onTabChange(3) },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings)) },
                     label = { Text(stringResource(R.string.nav_settings)) }
                 )
@@ -233,7 +234,7 @@ fun MainTabsScreen(
                     vm = vm,
                     onOpenEdit = onOpenEditProfile,
                     onOpenSessions = onOpenSessions,
-                    onOpenSettings = { tab = 3 },
+                    onOpenSettings = { onTabChange(3) },
                     onOpenSaved = {
                         drawerScope.launch {
                             var found: String? = null
@@ -264,7 +265,7 @@ fun MainTabsScreen(
                     onOpenStickers = onOpenStickers,
                     onOpenNotifications = onOpenNotifications,
                     onOpenData = onOpenData,
-                    onOpenProfile = { tab = 2 }
+                    onOpenProfile = { onTabChange(2) }
                 )
             }
         }
@@ -296,9 +297,7 @@ fun ChatListScreen(
     var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var filterText by remember { mutableStateOf("") }
     var selectedFolder by remember { mutableStateOf<String?>(null) } // null=all, "none", else id
-    var typeFilter by rememberSaveable { mutableStateOf("ALL") }
     var menuForChat by remember { mutableStateOf<ChatResponse?>(null) }
     var folderDialogFor by remember { mutableStateOf<ChatResponse?>(null) }
     // #60: «Имя печатает…» в строке чата: chatId → userId → момент, до которого показываем.
@@ -403,15 +402,7 @@ fun ChatListScreen(
             "none" -> chat.chatFolderId == null
             else -> chat.chatFolderId == selectedFolder
         }
-        val q = filterText.trim()
-        val titleOk = q.isEmpty() || chat.displayTitle(selfId).contains(q, ignoreCase = true)
-        val typeOk = when (typeFilter) {
-            "DM" -> chat.type == "DIRECT" || chat.type == "SECRET"
-            "GROUP" -> chat.type == "GROUP"
-            "CHANNEL" -> chat.type == "CHANNEL"
-            else -> true
-        }
-        folderOk && titleOk && typeOk
+        folderOk
     }
 
     Scaffold(
@@ -440,52 +431,19 @@ fun ChatListScreen(
             modifier = Modifier.padding(padding).fillMaxSize()
         ) {
             Column(Modifier.fillMaxSize()) {
-                OutlinedTextField(
-                    value = filterText, onValueChange = { filterText = it },
-                    placeholder = { Text(stringResource(R.string.chats_filter_hint)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    singleLine = true
-                )
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "ALL",
-                            onClick = { typeFilter = "ALL" },
-                            label = { Text(stringResource(R.string.filter_all_chats)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "DM",
-                            onClick = { typeFilter = "DM" },
-                            label = { Text(stringResource(R.string.filter_dm)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "GROUP",
-                            onClick = { typeFilter = "GROUP" },
-                            label = { Text(stringResource(R.string.filter_groups)) }
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = typeFilter == "CHANNEL",
-                            onClick = { typeFilter = "CHANNEL" },
-                            label = { Text(stringResource(R.string.filter_channels)) }
-                        )
-                    }
-                    items(folders, key = { it.id }) { folder ->
-                        FilterChip(
-                            selected = selectedFolder == folder.id,
-                            onClick = { selectedFolder = if (selectedFolder == folder.id) null else folder.id },
-                            label = { Text(folder.title) }
-                        )
-                    }
-                    if (folders.isNotEmpty()) {
+                // Папки показываем, только если пользователь их явно создал (#93-чистка).
+                if (folders.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(folders, key = { it.id }) { folder ->
+                            FilterChip(
+                                selected = selectedFolder == folder.id,
+                                onClick = { selectedFolder = if (selectedFolder == folder.id) null else folder.id },
+                                label = { Text(folder.title) }
+                            )
+                        }
                         item {
                             FilterChip(
                                 selected = selectedFolder == "none",
@@ -598,6 +556,43 @@ fun ChatListScreen(
                         Icon(Icons.Filled.DoneAll, contentDescription = null)
                         Text(stringResource(R.string.action_mark_read), Modifier.padding(start = 12.dp))
                     }
+                    // #7: закрепить/открепить чат.
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            scope.launch {
+                                runCatching { if (chat.isPinned) vm.api.unpinChat(chat.id) else vm.api.pinChat(chat.id) }
+                                loadHead()
+                            }
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.PushPin, contentDescription = null)
+                        Text(
+                            stringResource(if (chat.isPinned) R.string.chat_unpin else R.string.chat_pin),
+                            Modifier.padding(start = 12.dp)
+                        )
+                    }
+                    // #7/#85: быстрый mute/включение уведомлений (навсегда).
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickable(onClick = {
+                            menuForChat = null
+                            scope.launch {
+                                runCatching { vm.api.updateNotificationSettings(chat.id, muted = !chat.isMuted()) }
+                                loadHead()
+                            }
+                        }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (chat.isMuted()) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                            contentDescription = null
+                        )
+                        Text(
+                            stringResource(if (chat.isMuted()) R.string.chat_mute_off else R.string.chat_mute_forever),
+                            Modifier.padding(start = 12.dp)
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -615,6 +610,20 @@ fun ChatListScreen(
                 scope.launch { loadHead() }
             }
         )
+    }
+}
+
+/** #42: превью последнего сообщения по типу медиа, а не имя файла вложения. */
+@Composable
+private fun mediaPreview(last: MessageResponse): String {
+    val att = last.attachments.firstOrNull() ?: return stringResource(R.string.chat_attachment)
+    return when {
+        last.attachments.any { it.isSticker } -> stringResource(R.string.chat_preview_sticker)
+        att.kind == "VIDEO_MESSAGE" -> stringResource(R.string.chat_preview_video_note)
+        att.kind == "VOICE" || att.isAudio -> stringResource(R.string.chat_preview_voice, formatDuration(att.durationSec))
+        att.isImage -> stringResource(R.string.chat_preview_photo)
+        att.isVideo -> stringResource(R.string.chat_preview_video)
+        else -> stringResource(R.string.chat_preview_file, att.fileName)
     }
 }
 
@@ -644,7 +653,7 @@ private fun ChatListItem(
             prefix + last.body
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> stringResource(R.string.stickers_title)
-        last.attachments.isNotEmpty() -> last.attachments.first().fileName
+        last.attachments.isNotEmpty() -> mediaPreview(last)
         else -> stringResource(R.string.chat_attachment)
     }
     val unread = chat.unreadCount
@@ -664,6 +673,13 @@ private fun ChatListItem(
                 if (chat.type == "CHANNEL") {
                     Icon(
                         Icons.Filled.Campaign, contentDescription = null,
+                        modifier = Modifier.size(16.dp).padding(start = 4.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (chat.isPinned) {
+                    Icon(
+                        Icons.Filled.PushPin, contentDescription = null,
                         modifier = Modifier.size(16.dp).padding(start = 4.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -719,6 +735,15 @@ private fun ChatListItem(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.isMuted()) {
+                        Icon(
+                            Icons.Filled.NotificationsOff,
+                            contentDescription = stringResource(R.string.chat_muted),
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.size(4.dp))
+                    }
                     if (folderColor != null) {
                         Box(
                             Modifier.size(10.dp).clip(CircleShape)

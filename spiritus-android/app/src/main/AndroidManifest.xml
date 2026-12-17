@@ -28,6 +28,13 @@
     <!-- Самообновление из GitHub Releases (AppUpdater): установка скачанного APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- UnifiedPush (#11): на Android 11+ дистрибьюторы видны только при объявленном запросе -->
+    <queries>
+        <intent>
+            <action android:name="on.unifiedpush.action.REGISTER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".SpiritusApp"
         android:allowBackup="false"
@@ -79,6 +86,20 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- UnifiedPush (#11): дистрибьютор шлёт REGISTER_RESULT и MESSAGE.
+             Литералы action должны совпадать с константами в push/UnifiedPush.kt. -->
+        <receiver
+            android:name=".push.UpReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="on.unifiedpush.action.REGISTER_RESULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="on.unifiedpush.action.MESSAGE" />
             </intent-filter>
         </receiver>
 

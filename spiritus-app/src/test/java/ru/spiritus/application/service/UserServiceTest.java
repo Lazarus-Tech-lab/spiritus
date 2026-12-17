@@ -135,6 +135,15 @@ class UserServiceTest {
     }
 
     @Test
+    void clearPresenceDeletesKeyAndWritesLastSeen() {
+        assertNull(alice.getLastSeenAt());
+        service.clearPresence(aliceId);
+        verify(presencePort).delete(aliceId);
+        verify(userRepository).save(alice);
+        assertNotNull(alice.getLastSeenAt());
+    }
+
+    @Test
     void searchStripsAtSignExcludesSelfAndRequiresOneChar() {
         User other = new User(UUID.randomUUID(), "alina", "Alina", "hash", ru.spiritus.domain.SystemRole.USER, null, "online now", null,
                 alice.getCreatedAt(), alice.getUpdatedAt());

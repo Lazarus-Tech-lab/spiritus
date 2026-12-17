@@ -12,6 +12,9 @@ import java.util.UUID;
 public interface JpaNotificationRepository extends JpaRepository<NotificationJpaEntity, UUID> {
     void deleteByMessageId(UUID messageId);
 
+    /** #7: очистка истории чата убирает и его уведомления (иначе висит непрочитанное). */
+    void deleteByChatId(UUID chatId);
+
     /** Прочтение чата закрывает его уведомления (иначе SSE-снапшот непрочитанных растёт бесконечно). */
     @Modifying
     @Query(value = """

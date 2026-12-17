@@ -8,6 +8,7 @@ import ru.spiritus.application.service.UserService;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.ChatParticipant;
 import ru.spiritus.domain.Message;
+import ru.spiritus.domain.PushRegistration;
 import ru.spiritus.domain.User;
 import ru.spiritus.web.dto.AttachmentWebDtos;
 import ru.spiritus.web.dto.ChatWebDtos;
@@ -183,6 +184,12 @@ public class ApiMapper {
                 folder.getSortOrder(), folder.getCreatedAt(), folder.getUpdatedAt(), view.chatCount());
     }
 
+    /** #11: UnifiedPush-регистрация пользователя. */
+    public UserWebDtos.PushRegistrationResponse toPushRegistrationResponse(PushRegistration registration) {
+        return new UserWebDtos.PushRegistrationResponse(
+                registration.getId(), registration.getEndpoint(), registration.getDistributor(), registration.getCreatedAt());
+    }
+
     private MessageService.ReadStats readStats(Message message) {
         var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !(auth.getPrincipal() instanceof ru.spiritus.infrastructure.security.AuthenticatedUser principal)) {
@@ -274,6 +281,11 @@ public class ApiMapper {
                 last = withoutBody(last);
             }
         }
+        MessageWebDtos.MessageResponse pinned = view.pinnedMessage() == null ? null : toMessageResponse(view.pinnedMessage());
+        if (pinned != null && view.chat().isSecret()) {
+            pinned = withoutBody(pinned);
+        }
+        var mine = view.mine();
         return new ChatWebDtos.ChatResponse(
                 view.chat().getId(), view.chat().getType(), view.chat().getTitle(), view.chat().isAllowComments(),
                 view.chat().getCreatedAt(), view.chat().getUpdatedAt(),
@@ -282,6 +294,12 @@ public class ApiMapper {
                 view.unreadCount(),
                 view.mentionUnreadCount(),
                 view.myRole() == null ? null : view.myRole().name(),
-                view.myFolderId());
+                view.myFolderId(),
+                mine == null ? null : mine.getMutedUntil(),
+                mine == null ? null : mine.getPinnedAt(),
+                mine == null || mine.isNotifyPreview(),
+                mine == null || mine.isNotifySound(),
+                mine == null || mine.isNotifyVibrate(),
+                pinned);
     }
 }

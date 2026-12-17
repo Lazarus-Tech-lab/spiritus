@@ -34,6 +34,10 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,6 +99,14 @@ internal data class FailedSend(
     val stickerId: String?
 )
 
+/** Оптимистично показанная отправка медиа (#73): локальное превью, прогресс загрузки и отмена. */
+internal data class PendingSend(
+    val id: String,
+    val uri: Uri,
+    val progress: Float?,
+    val job: kotlinx.coroutines.Job
+)
+
 // ---------------- Chat screen ----------------
 
 internal fun dayKeyOf(iso: String?): LocalDate? =
@@ -111,7 +123,7 @@ fun ChatScreen(
     onOpenComments: (postId: String, preview: String?) -> Unit,
     onOpenUser: (String) -> Unit,
     onSearchInChat: () -> Unit,
-    onForward: (messageId: String) -> Unit,
+    onForward: (messageIds: List<String>) -> Unit,
     onOpenStickerPack: (String) -> Unit = {},
     initialShare: SharePayload? = null,
     onShareConsumed: () -> Unit = {}
@@ -136,6 +148,9 @@ fun ChatScreen(
     val snackbar = remember { SnackbarHostState() }
     // История, пагинация, SSE и секретная сессия — ChatTimeline.kt.
     val timeline = rememberChatTimeline(vm, chatId)
+
+    // #69: в SECRET-чате запрещаем скриншоты/запись экрана и скрываем превью в «Недавних».
+    SecureWindowEffect(timeline.isSecretChat)
 
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
     /** Ответ на сообщение (#8): что цитируем в следующей отправке. */
@@ -188,11 +203,22 @@ fun ChatScreen(
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
+    // #7/#85: настройки уведомлений чата и подтверждение очистки истории.
+    var notificationsOpen by remember { mutableStateOf(false) }
+    var clearHistoryConfirm by remember { mutableStateOf(false) }
+    // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
+    var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
+    var deleteSelectionConfirm by remember { mutableStateOf(false) }
+    val selectionMode = selectedIds.isNotEmpty()
+    val selectedMessages = timeline.displayMessages.filter { it.id in selectedIds }
+    val deletableSelected = selectedMessages.filter { it.senderId == selfId && !it.deleted }
     // Кто поставил реакцию (#59): сообщение + выбранный эмодзи (null — вкладка «Все»).
     var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
     var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
+    // #73: отправляемые медиа показываются сразу с локальным превью и прогрессом.
+    var pendingSends by remember(chatId) { mutableStateOf<List<PendingSend>>(emptyList()) }
     var autoPlayVoiceId by remember { mutableStateOf<String?>(null) }
     // Последний запуск записи упёрся в запрос разрешения: короткий тап не должен менять режим.
     var lastStartAskedPermission by remember { mutableStateOf(false) }
@@ -237,6 +263,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -289,6 +317,9 @@ fun ChatScreen(
             return false
         }
         lastStartAskedPermission = false
+        // #42: новая запись гасит плееры и авто-воспроизведение предыдущего голосового.
+        autoPlayVoiceId = null
+        VoicePlayback.stopAll()
         val ok = voice.start()
         if (ok) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         return ok
@@ -318,6 +349,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -375,6 +408,9 @@ fun ChatScreen(
     androidx.activity.compose.BackHandler(enabled = video.state == "locked") {
         video.discard()
     }
+    androidx.activity.compose.BackHandler(enabled = selectionMode) {
+        selectedIds = emptySet()
+    }
 
     val listState = rememberLazyListState()
 
@@ -414,18 +450,19 @@ fun ChatScreen(
         }
     }
 
-    // scroll to bottom on initial load and on new own timeline.messages
-    var lastMessageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(timeline.displayMessages.size) {
-        if (timeline.displayMessages.isNotEmpty() && timeline.displayMessages.size != lastMessageCount) {
-            val grew = timeline.displayMessages.size > lastMessageCount
-            lastMessageCount = timeline.displayMessages.size
-            val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
-            val ownLast = timeline.displayMessages.lastOrNull()?.senderId == selfId
-            if (grew && (ownLast || nearBottom || lastMessageCount <= 50)) {
-                listState.scrollToItem(timeline.displayMessages.lastIndex)
-            }
+    // Прокрутка вниз при первой загрузке и при новых сообщениях. Ключ — id последнего
+    // сообщения, а не размер: подгрузка старых сверху не должна уводить к концу (#98).
+    var lastMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(timeline.displayMessages.lastOrNull()?.id) {
+        val last = timeline.displayMessages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id == lastMessageId) return@LaunchedEffect
+        val firstLoad = lastMessageId == null
+        lastMessageId = last.id
+        val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
+        val ownLast = last.senderId == selfId
+        if (firstLoad || ownLast || nearBottom) {
+            listState.scrollToItem(timeline.displayMessages.lastIndex)
         }
     }
 
@@ -497,13 +534,25 @@ fun ChatScreen(
             val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
             val ids = mutableListOf<String>()
             for (uri in uris) {
-                val att = if (secret && key != null) {
-                    val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
-                    vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
-                } else {
-                    vm.api.uploadAttachment(uri)
+                // #73: локальное превью с прогрессом; отмена гасит всю отправку.
+                val pendingId = "pending-${System.currentTimeMillis()}-${uri.hashCode()}"
+                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                if (job != null) pendingSends = pendingSends + PendingSend(pendingId, uri, null, job)
+                try {
+                    val att = if (secret && key != null) {
+                        val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
+                        vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
+                    } else {
+                        vm.api.uploadAttachment(uri) { done, total ->
+                            pendingSends = pendingSends.map {
+                                if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
+                            }
+                        }
+                    }
+                    ids += att.id
+                } finally {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                 }
-                ids += att.id
             }
             val (sendBody, nonce) = when {
                 secret && key != null && bodyText.isNotEmpty() -> {
@@ -518,6 +567,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -530,19 +581,22 @@ fun ChatScreen(
         sending = true
         val toSend = pendingUris
         scope.launch {
-            val ok = sendNow(body, toSend)
-            if (ok) {
-                textState.clearText()
-                pendingUris = emptyList()
-            } else {
-                failedSends = failedSends + FailedSend(
-                    id = "failed-${System.currentTimeMillis()}",
-                    body = body.ifEmpty { null },
-                    uris = toSend,
-                    stickerId = null
-                )
+            try {
+                val ok = sendNow(body, toSend)
+                if (ok) {
+                    textState.clearText()
+                    pendingUris = emptyList()
+                } else {
+                    failedSends = failedSends + FailedSend(
+                        id = "failed-${System.currentTimeMillis()}",
+                        body = body.ifEmpty { null },
+                        uris = toSend,
+                        stickerId = null
+                    )
+                }
+            } finally {
+                sending = false
             }
-            sending = false
         }
     }
 
@@ -609,7 +663,24 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selectionMode) {
+                SelectionTopBar(
+                    count = selectedIds.size,
+                    canForward = chatInfo?.type != "SECRET",
+                    canDelete = deletableSelected.isNotEmpty(),
+                    onClose = { selectedIds = emptySet() },
+                    onForward = {
+                        val forwardable = selectedMessages.filter { !it.deleted && it.nonce == null }
+                        if (forwardable.isEmpty()) {
+                            scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_forward_unavailable)) }
+                        } else {
+                            selectedIds = emptySet()
+                            onForward(forwardable.map { it.id })
+                        }
+                    },
+                    onDelete = { deleteSelectionConfirm = true }
+                )
+            } else TopAppBar(
                 title = {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
@@ -674,6 +745,37 @@ fun ChatScreen(
                                     onClick = { headerMenuOpen = false; openHeader() }
                                 )
                             }
+                            // #7: закрепить/открепить чат.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (chatInfo?.isPinned == true) R.string.chat_unpin else R.string.chat_pin)) },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    scope.launch {
+                                        runCatching {
+                                            if (chatInfo?.isPinned == true) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId)
+                                        }.onSuccess { timeline.chat = it }
+                                            .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+                                    }
+                                }
+                            )
+                            // #85: уведомления этого чата.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_notifications)) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (chatInfo?.isMuted() == true) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = { headerMenuOpen = false; notificationsOpen = true }
+                            )
+                            // #7: очистить историю.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_clear_history)) },
+                                leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                                onClick = { headerMenuOpen = false; clearHistoryConfirm = true }
+                            )
                         }
                     }
                 }
@@ -681,6 +783,21 @@ fun ChatScreen(
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+
+            // #7: закреплённое сообщение над лентой.
+            chatInfo?.pinnedMessage?.let { pinned ->
+                PinnedMessageBar(
+                    message = pinned,
+                    onClick = { jumpTo = pinned.id },
+                    onUnpin = {
+                        scope.launch {
+                            runCatching { vm.api.unpinMessage(chatId) }
+                                .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+                            timeline.refreshChatInfo()
+                        }
+                    }
+                )
+            }
 
             Box(Modifier.weight(1f)) {
                 when {
@@ -759,7 +876,7 @@ fun ChatScreen(
                                     }
                                 }
                                 SwipeToReply(
-                                    enabled = canPost && !message.deleted && voice.state == "idle",
+                                    enabled = canPost && !message.deleted && voice.state == "idle" && !selectionMode,
                                     onReply = { replyTo = message }
                                 ) {
                                 MessageBubble(
@@ -769,16 +886,20 @@ fun ChatScreen(
                                     selfId = selfId,
                                     secretKey = if (timeline.isSecretChat) timeline.secretKey else null,
                                     highlighted = highlightedMessageId == message.id,
+                                    selected = message.id in selectedIds,
+                                    onClick = { if (selectionMode) selectedIds = selectedIds.toggle(message.id) },
                                     autoPlayVoiceId = autoPlayVoiceId,
                                     onVoiceFinished = { finishedId ->
                                         val idx = voiceOrder.indexOf(finishedId)
-                                        if (idx >= 0 && idx < voiceOrder.lastIndex) {
-                                            autoPlayVoiceId = voiceOrder[idx + 1]
-                                        }
+                                        // #42: последнее голосовое не остаётся в режиме автозапуска.
+                                        autoPlayVoiceId = if (idx >= 0 && idx < voiceOrder.lastIndex) voiceOrder[idx + 1] else null
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
                                     onOpenStickerPack = onOpenStickerPack,
-                                    onLongClick = { menuFor = message },
+                                    onLongClick = {
+                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
+                                        else menuFor = message
+                                    },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
                                     onReplyClick = { jumpTo = it },
@@ -787,6 +908,16 @@ fun ChatScreen(
                                     onOpenUser = onOpenUser
                                 )
                                 }
+                            }
+                            items(pendingSends, key = { it.id }) { pending ->
+                                PendingImageBubble(
+                                    uri = pending.uri,
+                                    progress = pending.progress,
+                                    onCancel = {
+                                        pendingSends = pendingSends.filterNot { it.id == pending.id }
+                                        pending.job.cancel()
+                                    }
+                                )
                             }
                             items(failedSends, key = { it.id }) { failed ->
                                 Column(
@@ -890,7 +1021,7 @@ fun ChatScreen(
                 VoiceLockedPanel(voice, sending, onAskDiscard = { confirmDiscardVoice = true })
             } else if (voice.state == "preview") {
                 VoicePreviewPanel(voice, sending)
-            } else {
+            } else if (!selectionMode) {
                 if (voice.state == "holding") {
                     VoiceHoldingBanner(voice, holdCancelled)
                 }
@@ -1089,13 +1220,58 @@ fun ChatScreen(
             onDismiss = { menuFor = null },
             onEdit = { menuFor = null; editingFor = msg },
             onDelete = { menuFor = null; deleteFor = msg },
-            onForward = { menuFor = null; onForward(msg.id) },
+            onForward = { menuFor = null; onForward(listOf(msg.id)) },
             onReceipts = { menuFor = null; receiptsFor = msg },
             onReply = if (canPost) ({ menuFor = null; replyTo = msg }) else null,
             onReact = { emoji -> menuFor = null; react(msg, emoji) },
             onShowReactions = if (!msg.deleted && msg.reactions.isNotEmpty()) {
                 { menuFor = null; reactionUsersFor = msg to null }
             } else null,
+            onSelect = { menuFor = null; selectedIds = setOf(msg.id) },
+            pinned = chatInfo?.pinnedMessage?.id == msg.id,
+            onPin = if (canPost) ({
+                menuFor = null
+                scope.launch {
+                    try {
+                        if (chatInfo?.pinnedMessage?.id == msg.id) vm.api.unpinMessage(chatId)
+                        else vm.api.pinMessage(chatId, msg.id)
+                        timeline.refreshChatInfo()
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+            }) else null,
+            // #42: действия с медиа живут в меню сообщения, а не в ⋮ на вложении.
+            onSaveMedia = if (msg.attachments.isNotEmpty() && !msg.deleted) ({
+                menuFor = null
+                scope.launch {
+                    var ok = true
+                    for (att in msg.attachments) {
+                        ok = saveAttachmentToDevice(
+                            context, vm, att,
+                            if (timeline.isSecretChat) timeline.secretKey else null
+                        ) && ok
+                    }
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }) else null,
+            onOpenMedia = if (msg.attachments.size == 1 && !msg.deleted) ({
+                menuFor = null
+                val att = msg.attachments.first()
+                scope.launch {
+                    runCatching {
+                        val f = downloadPossiblyDecrypted(
+                            context, vm, att.id, att.fileName.ifBlank { att.id },
+                            if (timeline.isSecretChat) timeline.secretKey else null
+                        )
+                        openFile(context, f, att.contentType)
+                    }
+                }
+            }) else null,
             onCopy = {
                 menuFor = null
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1129,6 +1305,75 @@ fun ChatScreen(
                 }
             }
             deleteFor = null
+        }
+    }
+
+    // Удаление выбранных (#10): сервер разрешает удалять только свои сообщения.
+    if (deleteSelectionConfirm) {
+        ConfirmDeleteDialog(
+            text = stringResource(R.string.chat_delete_selected_confirm, deletableSelected.size),
+            onDismiss = { deleteSelectionConfirm = false }
+        ) {
+            deleteSelectionConfirm = false
+            val targets = deletableSelected
+            val skipped = selectedIds.size - targets.size
+            selectedIds = emptySet()
+            scope.launch {
+                for (m in targets) {
+                    try {
+                        val updated = vm.api.deleteMessage(chatId, m.id)
+                        timeline.messages = timeline.messages.map { if (it.id == m.id) updated else it }
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(apiErrorText(context, e))
+                    }
+                }
+                if (skipped > 0) snackbar.showSnackbar(context.getString(R.string.chat_delete_own_only))
+            }
+        }
+    }
+
+    // #85: настройки уведомлений чата применяются сразу.
+    fun applyNotificationSettings(
+        muted: Boolean? = null, mutedUntil: String? = null,
+        preview: Boolean? = null, sound: Boolean? = null, vibrate: Boolean? = null
+    ) {
+        scope.launch {
+            runCatching { vm.api.updateNotificationSettings(chatId, muted, mutedUntil, preview, sound, vibrate) }
+                .onSuccess { timeline.chat = it }
+                .onFailure { snackbar.showSnackbar(apiErrorText(context, it)) }
+        }
+    }
+
+    if (notificationsOpen) {
+        timeline.chat?.let { chat ->
+            ChatNotificationDialog(
+                chat = chat,
+                onDismiss = { notificationsOpen = false },
+                onMute = { muted, until ->
+                    applyNotificationSettings(muted = muted, mutedUntil = if (muted) until else null)
+                },
+                onTogglePreview = { applyNotificationSettings(preview = it) },
+                onToggleSound = { applyNotificationSettings(sound = it) },
+                onToggleVibrate = { applyNotificationSettings(vibrate = it) }
+            )
+        }
+    }
+
+    // #7: очистка истории чата.
+    if (clearHistoryConfirm) {
+        ConfirmDeleteDialog(
+            text = stringResource(R.string.chat_clear_history_confirm),
+            onDismiss = { clearHistoryConfirm = false }
+        ) {
+            clearHistoryConfirm = false
+            scope.launch {
+                try {
+                    vm.api.clearHistory(chatId)
+                    timeline.loadInitial()
+                } catch (e: Exception) {
+                    snackbar.showSnackbar(apiErrorText(context, e))
+                }
+            }
         }
     }
 

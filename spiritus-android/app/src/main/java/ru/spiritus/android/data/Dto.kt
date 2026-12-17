@@ -166,6 +166,16 @@ data class MessageResponse(
     val isSecret: Boolean get() = nonce != null
 }
 
+/** #85: null-поля не отправляются (encodeDefaults=false) — сервер их не меняет; muted=false снимает mute. */
+@Serializable
+data class ChatNotificationSettingsRequest(
+    val muted: Boolean? = null,
+    val mutedUntil: String? = null,
+    val preview: Boolean? = null,
+    val sound: Boolean? = null,
+    val vibrate: Boolean? = null
+)
+
 @Serializable
 data class ReactionCount(
     val emoji: String,
@@ -219,8 +229,20 @@ data class ChatResponse(
     /** Непрочитанные упоминания меня в чате (#25): отдельный бейдж «@N» в списке. */
     val mentionUnreadCount: Long = 0,
     val role: String? = null,
-    val chatFolderId: String? = null
+    val chatFolderId: String? = null,
+    // ---- #7/#85: мои настройки чата ----
+    val mutedUntil: String? = null,
+    val pinnedAt: String? = null,
+    val notifyPreview: Boolean = true,
+    val notifySound: Boolean = true,
+    val notifyVibrate: Boolean = true,
+    /** #7: закреплённое сообщение в шапке (одно на чат). */
+    val pinnedMessage: MessageResponse? = null
 ) {
+    fun isMuted(now: java.time.Instant = java.time.Instant.now()): Boolean =
+        mutedUntil?.let { runCatching { java.time.Instant.parse(it) }.getOrNull()?.isAfter(now) } == true
+
+    val isPinned: Boolean get() = pinnedAt != null
     /** Display title: DIRECT/SELF chats derive it from the other participant. */
     fun displayTitle(selfId: String?): String = when (type) {
         "SELF" -> title?.takeIf { it.isNotBlank() } ?: ""
@@ -294,6 +316,22 @@ data class EditMessageRequest(val body: String)
 @Serializable
 data class MarkReadRequest(val upTo: String? = null)
 
+/** UnifiedPush (#11): endpoint дистрибьютора, который он выдал при регистрации. */
+@Serializable
+data class PushRegistrationRequest(
+    val endpoint: String,
+    val distributor: String? = null
+)
+
+/** Единый формат DTO между Android и spiritus-app — см. web/dto/UserWebDtos.java. */
+@Serializable
+data class PushRegistrationResponse(
+    val id: String,
+    val endpoint: String,
+    val distributor: String? = null,
+    val createdAt: String? = null
+)
+
 @Serializable
 data class AdminSettingsResponse(
     val key: String? = null,
@@ -346,8 +384,10 @@ data class NotificationPayload(
     val type: String? = null,
     @SerialName("isRead") val read: Boolean = false,
     val createdAt: String? = null,
-    /** #25: меня упомянули в этом сообщении — системное уведомление даже мимо настроек типа (предвестник mute B7). */
-    val mentioned: Boolean = false
+    /** #25: меня упомянули в этом сообщении — системное уведомление даже мимо настроек типа. */
+    val mentioned: Boolean = false,
+    /** #7/#85: чат замьючен у меня — системное уведомление не показываем (непрочитанное в списке остаётся). */
+    val muted: Boolean = false
 )
 
 

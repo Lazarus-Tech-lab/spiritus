@@ -19,6 +19,9 @@ public interface JpaChatParticipantRepository extends JpaRepository<ChatParticip
     void deleteByChatIdAndUserId(UUID chatId, UUID userId);
     long countByUserIdAndChatFolderId(UUID userId, UUID chatFolderId);
 
+    /** #7: закреплённые чаты пользователя, свежие закрепления первыми. */
+    List<ChatParticipantJpaEntity> findByUserIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(UUID userId);
+
     @Modifying
     @Query("update ChatParticipantJpaEntity p set p.chatFolderId = null where p.chatFolderId = :folderId")
     int clearFolderAssignments(@Param("folderId") UUID folderId);
