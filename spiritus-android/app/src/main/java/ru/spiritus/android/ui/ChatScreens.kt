@@ -191,6 +191,15 @@ fun ChatScreen(
     var previewIndex by remember { mutableStateOf(0) }
     var previewCaption by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
 
+    /** Предпросмотр вложений с переносом набранного текста поля ввода в подпись (#74). */
+    fun openPreviewFromInput(uris: List<Uri>) {
+        previewUris = uris
+        previewIndex = 0
+        previewCaption = androidx.compose.ui.text.input.TextFieldValue(
+            previewCaptionFromInput(textState.text.toString())
+        )
+    }
+
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
@@ -460,30 +469,18 @@ fun ChatScreen(
     val photoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
-        if (uris.isNotEmpty()) {
-            previewUris = uris
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (uris.isNotEmpty()) openPreviewFromInput(uris)
     }
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
-            previewUris = uris
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (uris.isNotEmpty()) openPreviewFromInput(uris)
     }
     // Камера — первая ячейка галереи вложений: снимок в cache/camera через FileProvider.
     var cameraShotUri by remember { mutableStateOf<Uri?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val shot = cameraShotUri
-        if (ok && shot != null) {
-            previewUris = listOf(shot)
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (ok && shot != null) openPreviewFromInput(listOf(shot))
     }
     fun launchCamera() {
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -1053,7 +1050,9 @@ fun ChatScreen(
                         keyboardController?.hide()
                         showAttachSheet = true
                     },
-                    onMediaReceived = { received -> openPreviewFor(received) },
+                    onMediaReceived = { received ->
+                        openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                    },
                     canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),
                     sending = sending,
                     onSend = { sendText() },
@@ -1178,9 +1177,7 @@ fun ChatScreen(
             },
             onConfirm = { uris ->
                 showAttachSheet = false
-                previewUris = uris
-                previewIndex = 0
-                previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
+                openPreviewFromInput(uris)
             }
         )
     }
@@ -1203,7 +1200,10 @@ fun ChatScreen(
                 scope.launch {
                     val ok = sendNow(captionText, toSend, compressImages)
                     sending = false
-                    if (ok) previewUris = null
+                    if (shouldClearInputAfterAttachSend(ok)) {
+                        previewUris = null
+                        textState.clearText()
+                    }
                 }
             }
         )
