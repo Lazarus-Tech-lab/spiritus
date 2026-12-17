@@ -41,7 +41,7 @@ object UnifiedPush {
         context.packageManager
             .queryIntentActivities(Intent(ACTION_REGISTER), 0)
             .asSequence()
-            .map { it.loadLabel(context.packageManager).toString() to it.packageName }
+            .map { it.loadLabel(context.packageManager).toString() to (it.activityInfo?.packageName ?: "") }
             .distinctBy { it.second }
             .filterNot { it.second == context.packageName }
             .sortedBy { it.first.lowercase() }
