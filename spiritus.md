@@ -182,6 +182,9 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | DELETE | /api/users/me/avatar | Удалить аватарку |
 | UserController | POST | /api/users/me/presence | Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93) |
 | UserController | DELETE | /api/users/me/presence | Я ушёл в фон: снять online и записать lastSeenAt (#93) |
+| UserController | GET | /api/users/me/push-registrations | Мои UnifiedPush-регистрации: endpoint'ы дистрибьюторов (#11) |
+| UserController | POST | /api/users/me/push-registrations | Зарегистрировать endpoint дистрибьютора (http/https, до 500 символов; максимум 10 на пользователя; идемпотентно по (user, endpoint)) (#11) |
+| UserController | DELETE | /api/users/me/push-registrations/{id} | Удалить свою регистрацию (204) (#11) |
 | UserController | GET | /api/public/avatars/{userId} | Публичная отдача текущей аватарки (permitAll; 404, если аватарки нет) |
 | UserController | GET | /api/users/search | Поиск по @nickname: префикс username без учёта регистра, min 1 символ, limit 20, без себя |
 | UserController | GET | /api/users/me/chat-folders | Мои папки чатов (максимум 10 на пользователя) |

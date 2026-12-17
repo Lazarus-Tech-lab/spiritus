@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +69,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -173,6 +180,29 @@ fun ProfileScreen(
     var logoutConfirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    // #47: правка «О себе» по тапу — диалог статуса.
+    var statusDialogOpen by remember { mutableStateOf(false) }
+    var dialogStatus by remember { mutableStateOf("") }
+    var dialogBusy by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+
+    fun saveStatus() {
+        if (dialogBusy) return
+        dialogBusy = true
+        scope.launch {
+            try {
+                val updated = vm.api.updateMe(null, dialogStatus)
+                vm.onProfileUpdated(updated)
+                dialogBusy = false
+                statusDialogOpen = false
+                Toast.makeText(context, context.getString(R.string.profile_saved), Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                dialogBusy = false
+                dialogError = apiErrorText(context, e)
+            }
+        }
+    }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
@@ -318,7 +348,12 @@ fun ProfileScreen(
                         )
                         ProfileInfoRow(
                             value = user.statusText?.takeIf { it.isNotBlank() } ?: "—",
-                            caption = stringResource(R.string.profile_about_caption)
+                            caption = stringResource(R.string.profile_about_caption),
+                            onClick = {
+                                dialogStatus = user?.statusText ?: ""
+                                dialogError = null
+                                statusDialogOpen = true
+                            }
                         )
                     }
                 }
@@ -434,11 +469,60 @@ fun ProfileScreen(
             onDismiss = { logoutConfirm = false }
         )
     }
+
+    // #47: тап по «О себе» — правка статуса без перехода на экран правки.
+    if (statusDialogOpen) {
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        AlertDialog(
+            onDismissRequest = { statusDialogOpen = false },
+            title = { Text(stringResource(R.string.profile_status_text)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = dialogStatus,
+                        onValueChange = { if (it.length <= 255) dialogStatus = it },
+                        label = { Text(stringResource(R.string.profile_status_text)) },
+                        placeholder = { Text(stringResource(R.string.profile_status_hint)) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { saveStatus() })
+                    )
+                    if (dialogError != null) {
+                        Text(
+                            dialogError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { saveStatus() }, enabled = !dialogBusy) {
+                    if (dialogBusy) {
+                        CircularProgressIndicator(Modifier.size(16.dp))
+                    } else {
+                        Text(stringResource(R.string.common_save))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { statusDialogOpen = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun ProfileInfoRow(value: String, caption: String) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+private fun ProfileInfoRow(value: String, caption: String, onClick: (() -> Unit)? = null) {
+    Column(
+        Modifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
         Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Text(
             caption,
@@ -471,6 +555,7 @@ private fun ProfileLinkRow(
 fun EditProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     val self by vm.selfUser.collectAsState()
     val user = self
 
@@ -579,7 +664,9 @@ fun EditProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
             OutlinedTextField(
                 value = displayName, onValueChange = { displayName = it; errorText = null },
                 label = { Text(stringResource(R.string.profile_name_field)) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); save() })
             )
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(

@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.9.0",
+    "version": "1.12.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -784,6 +784,95 @@
             }
           ]
         }
+      }
+    },
+    {
+      "name": "List push registrations (#11)",
+      "request": {
+        "name": "List push registrations (#11)",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/push-registrations"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "UnifiedPush: мои endpoint'ы дистрибьюторов (максимум 10)."
+      }
+    },
+    {
+      "name": "Register push endpoint (#11)",
+      "request": {
+        "name": "Register push endpoint (#11)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"endpoint\": \"https://ntfy.sh/spiritus-endpoint\",\n  \"distributor\": \"rest.ntfy.android\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/push-registrations"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Идемпотентно по (user, endpoint). http/https, до 500 символов; distributor — необязателен, до 128."
+      }
+    },
+    {
+      "name": "Delete push registration (#11)",
+      "request": {
+        "name": "Delete push registration (#11)",
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/push-registrations/{registrationId}"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Удалить свою регистрацию; 204."
       }
     },
     {

@@ -5,10 +5,10 @@ package ru.spiritus.android.ui
 // Вынесено из ChatScreens.kt (задача #3), поведение не менялось.
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +76,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AttachmentAspectStore
 import ru.spiritus.android.ui.components.AttachmentCache
@@ -95,7 +96,7 @@ internal fun MessageBubble(
     selfId: String?,
     secretKey: ByteArray? = null,
     highlighted: Boolean = false,
-    /** Мультивыбор (#10): сообщение выбрано — рамка как у подсвеченного. */
+    /** Мультивыбор (#10): сообщение выбрано — подсветка всей строки как у подсвеченного (#43). */
     selected: Boolean = false,
     /** Тап по пузырю (в режиме выбора — переключить выбор). */
     onClick: () -> Unit = {},
@@ -130,7 +131,18 @@ internal fun MessageBubble(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
-            Modifier.fillMaxWidth(),
+            // #43: зона нажатия и подсветка — вся строка чата, а не только пузырь.
+            // Внутренние кнопки (play, стикер, чипы) имеют приоритет над этим модификатором.
+            Modifier.fillMaxWidth()
+                .background(
+                    if (highlighted || selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    else Color.Transparent
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
+                ),
             contentAlignment = if (isOwn) Alignment.CenterEnd else Alignment.CenterStart
         ) {
             Column(
@@ -177,13 +189,7 @@ internal fun MessageBubble(
                             bottomStart = if (isOwn) 16.dp else 4.dp,
                             bottomEnd = if (isOwn) 4.dp else 16.dp
                         ),
-                        color = bubbleColor,
-                        border = if (highlighted || selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.combinedClickable(
-                            onClick = onClick,
-                            onLongClick = onLongClick,
-                            onDoubleClick = if (onReact != null && !message.deleted) ({ onReact(QUICK_REACTIONS.first()) }) else null
-                        )
+                        color = bubbleColor
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             if (!message.forwardedFromNickname.isNullOrBlank()) {
@@ -423,9 +429,12 @@ fun VoiceBubble(
     var played by remember(att.id) { mutableStateOf(VoicePlayedStore.isPlayed(context, att.id)) }
     var speed by remember(att.id) { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
+    // #75: аудиофокус запрашивается только в момент реального воспроизведения.
+    val audioFocus = remember(att.id) { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_SPEECH) { runCatching { player?.pause() }; playing = false } }
 
     DisposableEffect(att.id) {
         onDispose {
+            audioFocus.abandon()
             runCatching { player?.release() }
             player = null
         }
@@ -439,6 +448,8 @@ fun VoiceBubble(
     }
 
     fun startPlayback() {
+        // #75: фокус запрашиваем ПЕРЕД реальным стартом — покрывает и resume, и ветку нового плеера.
+        if (!audioFocus.request()) return
         val existing = player
         if (existing != null) {
             runCatching { existing.playbackParams = android.media.PlaybackParams().setSpeed(speed) }
@@ -456,12 +467,14 @@ fun VoiceBubble(
                 }
                 val p = withContext(Dispatchers.IO) {
                     MediaPlayer().apply {
+                        setAudioAttributes(audioFocus.audioAttributes())
                         setDataSource(file.absolutePath)
                         prepare()
                     }
                 }
                 durationMs = p.duration
                 p.setOnCompletionListener {
+                    audioFocus.abandon()
                     playing = false
                     positionMs = 0
                     runCatching { it.seekTo(0) }
@@ -475,6 +488,7 @@ fun VoiceBubble(
                 onUserPlay(att.id)
             } catch (e: Exception) {
                 // playback failed; keep UI quiet
+                audioFocus.abandon() // #75: скачивание/prepare не удалось — фокус освобождаем
             } finally {
                 loading = false
             }
@@ -483,6 +497,7 @@ fun VoiceBubble(
 
     fun pausePlayback() {
         runCatching { player?.pause() }
+        audioFocus.abandon()
         playing = false
     }
 
@@ -598,6 +613,8 @@ internal fun VideoBubble(
     var videoRatio by remember(att.id) {
         mutableStateOf(AttachmentAspectStore.get(context, att.id))
     }
+    // #75: аудиофокус запрашивается только в момент реального воспроизведения.
+    val audioFocus = remember(att.id) { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_MOVIE) { runCatching { playerRef?.pause() }; isPlayingUi = false } }
 
     LaunchedEffect(att.id) {
         val file = runCatching {
@@ -636,6 +653,7 @@ internal fun VideoBubble(
 
     DisposableEffect(att.id) {
         onDispose {
+            audioFocus.abandon()
             runCatching { playerRef?.release() }
             playerRef = null
         }
@@ -653,10 +671,14 @@ internal fun VideoBubble(
         }
         if (mp.isPlaying) {
             mp.pause()
+            audioFocus.abandon()
             isPlayingUi = false
         } else {
-            mp.start()
-            isPlayingUi = true
+            // #75: возобновляем только если фокус granted.
+            if (audioFocus.request()) {
+                mp.start()
+                isPlayingUi = true
+            }
         }
     }
 
@@ -727,6 +749,7 @@ internal fun VideoBubble(
                             surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                                 override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
                                     val mp = MediaPlayer()
+                                    mp.setAudioAttributes(audioFocus.audioAttributes())
                                     runCatching {
                                         mp.setDataSource(path)
                                         mp.setSurface(android.view.Surface(st))
@@ -740,6 +763,7 @@ internal fun VideoBubble(
                                         }
                                         playerRef = media
                                         media.setOnCompletionListener {
+                                            audioFocus.abandon()
                                             isPlayingUi = false
                                             runCatching { it.seekTo(0) }
                                         }
@@ -748,6 +772,7 @@ internal fun VideoBubble(
                                             media.start()
                                         } else {
                                             // Render the first frame as a poster while paused.
+                                            // #75: постер — не воспроизведение, аудиофокус не запрашиваем
                                             media.start()
                                             media.pause()
                                         }
@@ -763,6 +788,7 @@ internal fun VideoBubble(
                                 }
 
                                 override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                    audioFocus.abandon()
                                     runCatching { playerRef?.release() }
                                     playerRef = null
                                     return true

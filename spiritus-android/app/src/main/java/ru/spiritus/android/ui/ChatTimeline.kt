@@ -104,28 +104,36 @@ internal class ChatTimelineState(
         scope.launch { loadInitial() }
     }
 
-    /** Догрузка страницы истории вверх с сохранением позиции прокрутки. */
+    /** Догрузка страницы истории вверх с сохранением позиции прокрутки (#98). */
     fun loadOlder(listState: LazyListState) {
         if (loadingOlder || reachedStart || messages.isEmpty()) return
         val firstIso = messages.first().createdAt
-        val anchorIndex = listState.firstVisibleItemIndex
+        // Якорь по id сообщения: индексы сдвигаются от вставки старых, скрытых hello и элемента загрузки.
+        val anchorId = displayMessages.getOrNull(listState.firstVisibleItemIndex)?.id
         val anchorOffset = listState.firstVisibleItemScrollOffset
         loadingOlder = true
         scope.launch {
+            var added = false
             try {
                 val raw = vm.api.history(chatId, before = firstIso, limit = PAGE)
-                val older = raw.filter { it.parentMessageId == null }
+                val known = messages.map { it.id }.toSet()
+                val older = raw.filter { it.parentMessageId == null && it.id !in known }
                 if (raw.isEmpty() || older.isEmpty()) {
                     reachedStart = true
                 } else {
-                    messages = older.filter { it.id !in messages.map { m -> m.id }.toSet() } + messages
+                    messages = older + messages
+                    added = true
                     if (raw.size < PAGE) reachedStart = true
-                    listState.scrollToItem(anchorIndex + older.size, anchorOffset)
                 }
             } catch (e: Exception) {
                 errorText = apiErrorText(context, e)
             } finally {
                 loadingOlder = false
+            }
+            // Прокручиваем после снятия индикатора загрузки, иначе его элемент смещает индексы.
+            if (added && anchorId != null) {
+                val newIndex = displayMessages.indexOfFirst { it.id == anchorId }
+                if (newIndex >= 0) listState.scrollToItem(newIndex, anchorOffset)
             }
         }
     }

@@ -102,6 +102,14 @@ internal data class FailedSend(
     val stickerId: String?
 )
 
+/** Оптимистично показанная отправка медиа (#73): локальное превью, прогресс загрузки и отмена. */
+internal data class PendingSend(
+    val id: String,
+    val uri: Uri,
+    val progress: Float?,
+    val job: kotlinx.coroutines.Job
+)
+
 // ---------------- Chat screen ----------------
 
 internal fun dayKeyOf(iso: String?): LocalDate? =
@@ -186,6 +194,15 @@ fun ChatScreen(
     var previewIndex by remember { mutableStateOf(0) }
     var previewCaption by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
 
+    /** Предпросмотр вложений с переносом набранного текста поля ввода в подпись (#74). */
+    fun openPreviewFromInput(uris: List<Uri>) {
+        previewUris = uris
+        previewIndex = 0
+        previewCaption = androidx.compose.ui.text.input.TextFieldValue(
+            previewCaptionFromInput(textState.text.toString())
+        )
+    }
+
     var menuFor by remember { mutableStateOf<MessageResponse?>(null) }
     var editingFor by remember { mutableStateOf<MessageResponse?>(null) }
     var deleteFor by remember { mutableStateOf<MessageResponse?>(null) }
@@ -206,6 +223,8 @@ fun ChatScreen(
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
     var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
+    // #73: отправляемые медиа показываются сразу с локальным превью и прогрессом.
+    var pendingSends by remember(chatId) { mutableStateOf<List<PendingSend>>(emptyList()) }
     var autoPlayVoiceId by remember { mutableStateOf<String?>(null) }
     // Последний запуск записи упёрся в запрос разрешения: короткий тап не должен менять режим.
     var lastStartAskedPermission by remember { mutableStateOf(false) }
@@ -250,6 +269,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -334,6 +355,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -433,48 +456,37 @@ fun ChatScreen(
         }
     }
 
-    // scroll to bottom on initial load and on new own timeline.messages
-    var lastMessageCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(timeline.displayMessages.size) {
-        if (timeline.displayMessages.isNotEmpty() && timeline.displayMessages.size != lastMessageCount) {
-            val grew = timeline.displayMessages.size > lastMessageCount
-            lastMessageCount = timeline.displayMessages.size
-            val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
-            val ownLast = timeline.displayMessages.lastOrNull()?.senderId == selfId
-            if (grew && (ownLast || nearBottom || lastMessageCount <= 50)) {
-                listState.scrollToItem(timeline.displayMessages.lastIndex)
-            }
+    // Прокрутка вниз при первой загрузке и при новых сообщениях. Ключ — id последнего
+    // сообщения, а не размер: подгрузка старых сверху не должна уводить к концу (#98).
+    var lastMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(timeline.displayMessages.lastOrNull()?.id) {
+        val last = timeline.displayMessages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id == lastMessageId) return@LaunchedEffect
+        val firstLoad = lastMessageId == null
+        lastMessageId = last.id
+        val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
+        val ownLast = last.senderId == selfId
+        if (firstLoad || ownLast || nearBottom) {
+            listState.scrollToItem(timeline.displayMessages.lastIndex)
         }
     }
 
     val photoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
-        if (uris.isNotEmpty()) {
-            previewUris = uris
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (uris.isNotEmpty()) openPreviewFromInput(uris)
     }
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
-            previewUris = uris
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (uris.isNotEmpty()) openPreviewFromInput(uris)
     }
     // Камера — первая ячейка галереи вложений: снимок в cache/camera через FileProvider.
     var cameraShotUri by remember { mutableStateOf<Uri?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val shot = cameraShotUri
-        if (ok && shot != null) {
-            previewUris = listOf(shot)
-            previewIndex = 0
-            previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
-        }
+        if (ok && shot != null) openPreviewFromInput(listOf(shot))
     }
     fun launchCamera() {
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -528,13 +540,25 @@ fun ChatScreen(
             val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
             val ids = mutableListOf<String>()
             for (uri in uris) {
-                val att = if (secret && key != null) {
-                    val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
-                    vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
-                } else {
-                    vm.api.uploadAttachment(uri)
+                // #73: локальное превью с прогрессом; отмена гасит всю отправку.
+                val pendingId = "pending-${System.currentTimeMillis()}-${uri.hashCode()}"
+                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                if (job != null) pendingSends = pendingSends + PendingSend(pendingId, uri, null, job)
+                try {
+                    val att = if (secret && key != null) {
+                        val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
+                        vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
+                    } else {
+                        vm.api.uploadAttachment(uri) { done, total ->
+                            pendingSends = pendingSends.map {
+                                if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
+                            }
+                        }
+                    }
+                    ids += att.id
+                } finally {
+                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                 }
-                ids += att.id
             }
             val (sendBody, nonce) = when {
                 secret && key != null && bodyText.isNotEmpty() -> {
@@ -549,6 +573,8 @@ fun ChatScreen(
             replyTo = null
             timeline.markReadUpTo(msg.createdAt)
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             snackbar.showSnackbar(apiErrorText(context, e))
             false
@@ -561,19 +587,22 @@ fun ChatScreen(
         sending = true
         val toSend = pendingUris
         scope.launch {
-            val ok = sendNow(body, toSend)
-            if (ok) {
-                textState.clearText()
-                pendingUris = emptyList()
-            } else {
-                failedSends = failedSends + FailedSend(
-                    id = "failed-${System.currentTimeMillis()}",
-                    body = body.ifEmpty { null },
-                    uris = toSend,
-                    stickerId = null
-                )
+            try {
+                val ok = sendNow(body, toSend)
+                if (ok) {
+                    textState.clearText()
+                    pendingUris = emptyList()
+                } else {
+                    failedSends = failedSends + FailedSend(
+                        id = "failed-${System.currentTimeMillis()}",
+                        body = body.ifEmpty { null },
+                        uris = toSend,
+                        stickerId = null
+                    )
+                }
+            } finally {
+                sending = false
             }
-            sending = false
         }
     }
 
@@ -906,6 +935,16 @@ fun ChatScreen(
                                 )
                                 }
                             }
+                            items(pendingSends, key = { it.id }) { pending ->
+                                PendingImageBubble(
+                                    uri = pending.uri,
+                                    progress = pending.progress,
+                                    onCancel = {
+                                        pendingSends = pendingSends.filterNot { it.id == pending.id }
+                                        pending.job.cancel()
+                                    }
+                                )
+                            }
                             items(failedSends, key = { it.id }) { failed ->
                                 Column(
                                     Modifier.fillMaxWidth(),
@@ -1037,7 +1076,9 @@ fun ChatScreen(
                         keyboardController?.hide()
                         showAttachSheet = true
                     },
-                    onMediaReceived = { received -> openPreviewFor(received) },
+                    onMediaReceived = { received ->
+                        openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                    },
                     canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),
                     sending = sending,
                     onSend = { sendText() },
@@ -1162,9 +1203,7 @@ fun ChatScreen(
             },
             onConfirm = { uris ->
                 showAttachSheet = false
-                previewUris = uris
-                previewIndex = 0
-                previewCaption = androidx.compose.ui.text.input.TextFieldValue("")
+                openPreviewFromInput(uris)
             }
         )
     }
@@ -1187,7 +1226,10 @@ fun ChatScreen(
                 scope.launch {
                     val ok = sendNow(captionText, toSend, compressImages)
                     sending = false
-                    if (ok) previewUris = null
+                    if (shouldClearInputAfterAttachSend(ok)) {
+                        previewUris = null
+                        textState.clearText()
+                    }
                 }
             }
         )

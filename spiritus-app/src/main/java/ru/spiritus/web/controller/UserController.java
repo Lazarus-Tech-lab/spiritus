@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import ru.spiritus.application.exception.ApiException;
+import ru.spiritus.application.service.PushService;
 import ru.spiritus.application.service.UserService;
 import ru.spiritus.domain.User;
 import ru.spiritus.infrastructure.security.AuthenticatedUser;
@@ -35,10 +36,12 @@ import java.util.UUID;
 @SecurityRequirement(name = "bearerAuth")
 public class UserController {
     private final UserService userService;
+    private final PushService pushService;
     private final ApiMapper mapper;
 
-    public UserController(UserService userService, ApiMapper mapper) {
+    public UserController(UserService userService, PushService pushService, ApiMapper mapper) {
         this.userService = userService;
+        this.pushService = pushService;
         this.mapper = mapper;
     }
 
@@ -60,6 +63,30 @@ public class UserController {
     @Operation(summary = "Я ушёл в фон: снять online и записать lastSeenAt (#93)")
     public ResponseEntity<Void> presenceOff(@AuthenticationPrincipal AuthenticatedUser principal) {
         userService.clearPresence(principal.userId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me/push-registrations")
+    @Operation(summary = "Мои push-регистрации UnifiedPush (максимум 10 на пользователя) (#11)")
+    public List<UserWebDtos.PushRegistrationResponse> pushRegistrations(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return pushService.list(principal.userId()).stream()
+                .map(mapper::toPushRegistrationResponse)
+                .toList();
+    }
+
+    @PostMapping("/me/push-registrations")
+    @Operation(summary = "Зарегистрировать push-endpoint дистрибьютора (идемпотентный upsert по endpoint) (#11)")
+    public ResponseEntity<UserWebDtos.PushRegistrationResponse> registerPush(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                             @Valid @RequestBody UserWebDtos.PushRegistrationRequest request) {
+        var registration = pushService.register(principal.userId(), request.endpoint(), request.distributor());
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toPushRegistrationResponse(registration));
+    }
+
+    @DeleteMapping("/me/push-registrations/{id}")
+    @Operation(summary = "Удалить push-регистрацию (#11)")
+    public ResponseEntity<Void> deletePushRegistration(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                       @PathVariable UUID id) {
+        pushService.delete(principal.userId(), id);
         return ResponseEntity.noContent().build();
     }
 

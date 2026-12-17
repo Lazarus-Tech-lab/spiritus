@@ -120,6 +120,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { api.me() }.onSuccess { _selfUser.value = it }
                 .onFailure { if (it is ApiException && it.isUnauthorized) _loggedIn.value = false }
         }
+        if (hasToken) syncPush()
+    }
+
+    /** #11 (UnifiedPush): перевешиваем известный endpoint на сервере (после переустановки/смены токена). */
+    suspend fun syncPush() {
+        runCatching {
+            if (!_loggedIn.value) return
+            if (!settings.pushEnabled.first()) return
+            val endpoint = settings.pushEndpointUrl.first() ?: return
+            val distributor = settings.pushDistributor.first()
+            val reg = api.registerPushEndpoint(endpoint, distributor)
+            settings.setPushRegistrationId(reg.id)
+        }
+    }
+
+    /** #11: гасим регистрацию пуша на сервере при logout (best-effort; endpoint пере-регистрируется при входе). */
+    private suspend fun deletePushRegistrationQuietly() {
+        runCatching {
+            settings.pushRegistrationId.first()?.let { api.deletePushRegistration(it) }
+        }
     }
 
     fun maybeStartDaemon() {
@@ -218,6 +238,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _selfUser.value = me
             maybeStartDaemon()
+            syncPush()
             Result.success(me)
         } catch (e: ApiException) {
             Result.failure(e)
@@ -240,6 +261,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun logout() {
+        // #11: сначала гасим пуш-регистрацию (после logout токен уже невалиден).
+        deletePushRegistrationQuietly()
         runCatching { api.logout() }
         _selfUser.value = null
         _loggedIn.value = false
@@ -247,6 +270,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun logoutAll() {
+        // #11: logoutAll гасит сессию везде — регистрацию пуша тоже.
+        deletePushRegistrationQuietly()
         runCatching { api.logoutAll() }
         _selfUser.value = null
         _loggedIn.value = false
