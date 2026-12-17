@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 44,
+      "spec_version": 45,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 43,
+        "expected_version": 44,
         "expected_files": []
       },
       "arch_nginx": {
@@ -49,7 +49,7 @@
       "arch_ctrl_attachment": {
         "element_id": "arch_ctrl_attachment",
         "kind": "controller",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_ctrl_events": {
@@ -97,7 +97,7 @@
       "arch_svc_attachment": {
         "element_id": "arch_svc_attachment",
         "kind": "service",
-        "expected_version": 5,
+        "expected_version": 6,
         "expected_files": []
       },
       "arch_svc_settings": {
@@ -163,7 +163,7 @@
       "arch_repo_attachment": {
         "element_id": "arch_repo_attachment",
         "kind": "repository",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_repo_notification": {
@@ -667,6 +667,12 @@
       "dto_push_registration_response": {
         "element_id": "dto_push_registration_response",
         "kind": "component:dto",
+        "expected_version": 1,
+        "expected_files": []
+      },
+      "table_upload_sessions": {
+        "element_id": "table_upload_sessions",
+        "kind": "db_table",
         "expected_version": 1,
         "expected_files": []
       }

@@ -258,7 +258,8 @@ fun ChatScreen(
                     kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180)
                 )
             } else {
-                vm.api.uploadFile(file, kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180))
+                // #84: кружок грузим из кэша частями, не целиком в память и не одним запросом.
+                vm.api.uploadFileChunked(file, kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180))
             }
             val nonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
                 SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
