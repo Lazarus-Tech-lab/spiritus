@@ -223,6 +223,11 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts; SSE chat.read) |
 | MessageController | POST | /api/chats/{chatId}/typing | «Печатает…»: ничего не хранит, SSE chat.typing остальным участникам; 204 |
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 10 МБ) |
+| AttachmentController | POST | /api/attachments/uploads | Старт resumable-загрузки (#84): метаданные файла → `{ uploadId, receivedSize, totalSize, status }` |
+| AttachmentController | GET | /api/attachments/uploads/{uploadId} | Состояние дозагрузки: с какого смещения продолжать после обрыва |
+| AttachmentController | PUT | /api/attachments/uploads/{uploadId}?offset=N | Отправить чанк (`application/octet-stream`) со смещением = receivedSize |
+| AttachmentController | POST | /api/attachments/uploads/{uploadId}/complete | Завершить дозагрузку: собрать файл и создать вложение |
+| AttachmentController | DELETE | /api/attachments/uploads/{uploadId} | Отменить дозагрузку |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат); `?variant=thumb\|preview\|original` для изображений (#84): thumb — миниатюра ~320 px, preview (по умолчанию) — оптимизированный вариант, original — исходный файл; отсутствующий вариант откатывается к следующему |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
 | EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
@@ -470,6 +475,26 @@ _Сценариев нет._
 | storage_key | text | NOT NULL |  |
 | created_at | timestamptz | NOT NULL |  |
 
+#### Таблица: upload_sessions
+
+Сессии resumable-загрузки (#84): чанки копятся во временном файле на сервере, при complete файл уходит в хранилище.
+
+| Колонка | Тип | Ограничения | Внешний ключ |
+| --- | --- | --- | --- |
+| id | uuid | PK, NOT NULL |  |
+| user_id | uuid | NOT NULL | users.id |
+| file_name | varchar(255) | NOT NULL |  |
+| content_type | varchar(128) | NOT NULL |  |
+| kind | varchar(24) |  |  |
+| duration_sec | integer |  |  |
+| waveform | varchar(255) |  |  |
+| total_size | bigint | NOT NULL |  |
+| received_size | bigint | NOT NULL |  |
+| temp_file | varchar(512) | NOT NULL |  |
+| status | varchar(16) | NOT NULL |  |
+| created_at | timestamptz | NOT NULL |  |
+| updated_at | timestamptz | NOT NULL |  |
+
 #### Таблица: chat_folders
 
 | Колонка | Тип | Ограничения | Внешний ключ |
@@ -559,6 +584,7 @@ _Сценариев нет._
 | notifications | chats | chat_id -> chats.id |
 | notifications | messages | message_id -> messages.id (nullable) |
 | chat_participants | chat_folders | chat_folder_id -> chat_folders.id (nullable) |
+| upload_sessions | users | user_id -> users.id |
 | pinned_messages | chats | chat_id -> chats.id |
 | pinned_messages | messages | message_id -> messages.id |
 | pinned_messages | users | pinned_by -> users.id |
