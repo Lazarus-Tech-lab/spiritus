@@ -284,6 +284,12 @@ internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Bool
                         }
                     },
                     valueRange = 0f..1f,
+                    // Белая гамма вместо цвета темы: на тёмном оверлее жёлтая полоска выглядела инородно.
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
+                    ),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
                 )
                 Row(
