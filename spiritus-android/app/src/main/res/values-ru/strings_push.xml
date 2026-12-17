@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #11 UnifiedPush: пуш через дистрибьютора (демон SSE остаётся страховкой) -->
+    <string name="push_settings_title">Пуш-уведомления (UnifiedPush)</string>
+    <string name="push_settings_desc">Уведомления о сообщениях без работающего SSE-демона. Уведомление рисует приложение-дистрибьютор; передаются только id чата и сообщения, без текста.</string>
+    <string name="push_distributor_none">Дистрибьюторы UnifiedPush не найдены. Установите дистрибьютор (например, ntfy) и вернитесь сюда.</string>
+    <string name="push_distributor_select">Выберите дистрибьютора:</string>
+    <string name="push_status_none">Ещё не зарегистрирован</string>
+    <string name="push_status_pending">Ждём endpoint от дистрибьютора…</string>
+    <string name="push_status_registered">Зарегистрирован</string>
+    <string name="push_register_failed">Не удалось открыть приложение-дистрибьютор</string>
+</resources>

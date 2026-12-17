@@ -31,6 +31,17 @@ public final class UserWebDtos {
             @Size(max = 16) String color,
             Integer sortOrder) {}
 
+    /** POST /api/users/me/push-registrations (#11: UnifiedPush; endpoint — абсолютный http(s)-URL). */
+    public record PushRegistrationRequest(
+            @NotBlank @Size(max = 500) String endpoint,
+            @Size(max = 128) String distributor) {}
+
+    public record PushRegistrationResponse(
+            UUID id,
+            String endpoint,
+            String distributor,
+            Instant createdAt) {}
+
     public record ChatFolderResponse(
             UUID id,
             UUID userId,
