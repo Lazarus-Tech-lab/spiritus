@@ -168,6 +168,26 @@ data class MessageResponse(
     val isSecret: Boolean get() = nonce != null
 }
 
+/** #84: состояние дозагрузки файла частями. */
+@Serializable
+data class UploadStatusResponse(
+    val uploadId: String,
+    val receivedSize: Long = 0,
+    val totalSize: Long = 0,
+    val status: String? = null
+)
+
+/** #84: старт дозагрузки (те же метаданные, что у multipart-загрузки). */
+@Serializable
+data class StartUploadRequest(
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val kind: String? = null,
+    val durationSec: Int? = null,
+    val waveform: String? = null
+)
+
 /** #85: null-поля не отправляются (encodeDefaults=false) — сервер их не меняет; muted=false снимает mute. */
 @Serializable
 data class ChatNotificationSettingsRequest(

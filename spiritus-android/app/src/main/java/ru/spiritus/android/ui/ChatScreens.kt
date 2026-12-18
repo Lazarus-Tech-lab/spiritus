@@ -258,7 +258,8 @@ fun ChatScreen(
                     kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180)
                 )
             } else {
-                vm.api.uploadFile(file, kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180))
+                // #84: кружок грузим из кэша частями, не целиком в память и не одним запросом.
+                vm.api.uploadFileChunked(file, kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180))
             }
             val nonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
                 SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
@@ -283,6 +284,8 @@ fun ChatScreen(
             return false
         }
         lastStartAskedPermission = false
+        panelOpen = false
+        keyboardController?.hide()
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         return video.startHold()
     }
@@ -410,7 +413,7 @@ fun ChatScreen(
     androidx.activity.compose.BackHandler(enabled = voice.state == "locked" || voice.state == "preview") {
         voice.discard()
     }
-    androidx.activity.compose.BackHandler(enabled = video.state == "locked") {
+    androidx.activity.compose.BackHandler(enabled = video.state == "holding" || video.state == "locked") {
         video.discard()
     }
     androidx.activity.compose.BackHandler(enabled = selectionMode) {
@@ -536,28 +539,32 @@ fun ChatScreen(
             return false
         }
         return try {
-            val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
+            // #73/#84-коммент: превью с прогрессом появляется сразу, ещё до сжатия и загрузки.
+            val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            val pendings = if (job == null) emptyList() else rawUris.mapIndexed { index, uri ->
+                PendingSend("pending-${System.currentTimeMillis()}-$index-${uri.hashCode()}", uri, null, job)
+            }
+            pendingSends = pendingSends + pendings
             val ids = mutableListOf<String>()
-            for (uri in uris) {
-                // #73: локальное превью с прогрессом; отмена гасит всю отправку.
-                val pendingId = "pending-${System.currentTimeMillis()}-${uri.hashCode()}"
-                val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-                if (job != null) pendingSends = pendingSends + PendingSend(pendingId, uri, null, job)
-                try {
+            try {
+                val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
+                for ((index, uri) in uris.withIndex()) {
+                    val pendingId = pendings.getOrNull(index)?.id
                     val att = if (secret && key != null) {
                         val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
                         vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
                     } else {
                         vm.api.uploadAttachment(uri) { done, total ->
-                            pendingSends = pendingSends.map {
+                            if (pendingId != null) pendingSends = pendingSends.map {
                                 if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
                             }
                         }
                     }
                     ids += att.id
-                } finally {
-                    pendingSends = pendingSends.filterNot { it.id == pendingId }
                 }
+            } finally {
+                val pendingIds = pendings.map { it.id }.toSet()
+                pendingSends = pendingSends.filterNot { it.id in pendingIds }
             }
             val (sendBody, nonce) = when {
                 secret && key != null && bodyText.isNotEmpty() -> {
@@ -666,6 +673,7 @@ fun ChatScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             if (selectionMode) {
@@ -996,10 +1004,6 @@ fun ChatScreen(
                         }
                     }
                 }
-    if (video.state == "holding" || video.state == "locked" || video.state == "preview") {
-            VideoNoteOverlay(video, holdCancelled, sending)
-    }
-
             }
 
             if (pendingUris.isNotEmpty()) {
@@ -1249,6 +1253,11 @@ fun ChatScreen(
 
         }
     }
+    // Оверлей кружка — поверх всего экрана (включая шапку и поле ввода): фон недоступен.
+    if (video.state == "holding" || video.state == "locked" || video.state == "preview") {
+        VideoNoteOverlay(video, holdCancelled, sending)
+    }
+    }
 
     if (showAttachSheet) {
         AttachGallerySheet(
@@ -1286,13 +1295,24 @@ fun ChatScreen(
             onSend = {
                 val toSend = uris
                 val captionText = previewCaption.text.trim()
+                // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
+                previewUris = null
                 sending = true
                 scope.launch {
-                    val ok = sendNow(captionText, toSend, compressImages)
-                    sending = false
-                    if (shouldClearInputAfterAttachSend(ok)) {
-                        previewUris = null
-                        textState.clearText()
+                    try {
+                        val ok = sendNow(captionText, toSend, compressImages)
+                        if (shouldClearInputAfterAttachSend(ok)) {
+                            textState.clearText()
+                        } else {
+                            failedSends = failedSends + FailedSend(
+                                id = "failed-${System.currentTimeMillis()}",
+                                body = captionText.ifEmpty { null },
+                                uris = toSend,
+                                stickerId = null
+                            )
+                        }
+                    } finally {
+                        sending = false
                     }
                 }
             }

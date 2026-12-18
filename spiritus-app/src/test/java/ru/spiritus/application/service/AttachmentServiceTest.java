@@ -35,9 +35,12 @@ class AttachmentServiceTest {
     UUID alice = UUID.randomUUID();
     UUID bob = UUID.randomUUID();
 
+    @org.mockito.Mock ru.spiritus.application.port.out.UploadSessionRepository uploadSessionRepository;
+
     @BeforeEach
     void setUp() {
-        service = new AttachmentService(attachmentRepository, fileStorage, chatRepository, messageRepository, settingsRepository, mediaEventPublisher);
+        service = new AttachmentService(attachmentRepository, fileStorage, chatRepository, messageRepository, settingsRepository, mediaEventPublisher,
+                uploadSessionRepository, System.getProperty("java.io.tmpdir") + "/spiritus-test-uploads");
     }
 
     @Test
@@ -65,5 +68,24 @@ class AttachmentServiceTest {
                 () -> service.claimForMessage(alice, UUID.randomUUID(), java.util.List.of(attachment.getId())));
         assertEquals("err_forbidden", ex.getCode());
         verify(attachmentRepository, never()).save(any());
+    }
+
+    @Test
+    void chunkedUploadAssemblesFileAndCreatesAttachment() {
+        UUID uploader = UUID.randomUUID();
+        org.mockito.Mockito.lenient().when(settingsRepository.findByKey(any())).thenReturn(java.util.Optional.empty());
+        when(uploadSessionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(attachmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var session = service.startUpload(uploader, "big.mp4", "video/mp4", 8, "VIDEO_MESSAGE", 3, null);
+        when(uploadSessionRepository.findById(session.getId())).thenReturn(java.util.Optional.of(session));
+
+        service.appendChunk(uploader, session.getId(), 0, new byte[]{1, 2, 3});
+        service.appendChunk(uploader, session.getId(), 3, new byte[]{4, 5, 6, 7, 8});
+        var att = service.completeUpload(uploader, session.getId());
+
+        assertEquals(8L, att.getSizeBytes());
+        verify(fileStorage).put(startsWith("attachments/"), any(), eq(8L));
+        verify(mediaEventPublisher).enqueueProcessing(att);
     }
 }

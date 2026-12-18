@@ -7,6 +7,7 @@ package ru.spiritus.android.ui
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -365,7 +369,7 @@ internal fun AttachmentViewInner(
                     .clickable { onImageClick(att) }
             ) {
                 RemoteImage(
-                    path = "/api/attachments/${att.id}/content",
+                    path = "/api/attachments/${att.id}/content?variant=thumb",
                     modifier = Modifier,
                     authenticated = true,
                     transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } },
@@ -615,6 +619,11 @@ internal fun VideoBubble(
     var filePath by remember(att.id) { mutableStateOf<String?>(null) }
     var playFailed by remember(att.id) { mutableStateOf(false) }
     var isPlayingUi by remember(att.id) { mutableStateOf(false) }
+    // Кружок (#14): при запуске пользователем раскрывается и показывает перемотку.
+    var expanded by remember(att.id) { mutableStateOf(false) }
+    var positionMs by remember(att.id) { mutableLongStateOf(0L) }
+    var durationMs by remember(att.id) { mutableLongStateOf(((att.durationSec ?: 0) * 1000).toLong()) }
+    var scrubbing by remember(att.id) { mutableStateOf(false) }
     var playerRef by remember(att.id) { mutableStateOf<MediaPlayer?>(null) }
     var videoRatio by remember(att.id) {
         mutableStateOf(AttachmentAspectStore.get(context, att.id))
@@ -666,6 +675,7 @@ internal fun VideoBubble(
     }
 
     var lastToggleAtMs by remember(att.id) { mutableStateOf(0L) }
+    // Кружки не автозапускаются: тап — воспроизведение со звуком и раскрытие, тап ещё раз — пауза.
     fun togglePlay() {
         val now = System.currentTimeMillis()
         if (now - lastToggleAtMs < 350) return
@@ -680,18 +690,42 @@ internal fun VideoBubble(
             audioFocus.abandon()
             isPlayingUi = false
         } else {
-            // #75: возобновляем только если фокус granted.
+            // #75: звук включаем только если фокус granted.
             if (audioFocus.request()) {
+                mp.setVolume(1f, 1f)
                 mp.start()
                 isPlayingUi = true
+                if (isRound) expanded = true
             }
         }
     }
 
+    // Перемотка раскрытого кружка: позиция обновляется, пока он раскрыт.
+    LaunchedEffect(att.id, expanded) {
+        while (expanded) {
+            val mp = playerRef
+            if (mp != null && !scrubbing) {
+                runCatching {
+                    positionMs = mp.currentPosition.toLong()
+                    val d = mp.duration
+                    if (d > 0) durationMs = d.toLong()
+                }
+            }
+            delay(100)
+        }
+    }
+
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val expandedSize = minOf(280.dp, (screenWidthDp * 0.78f).dp)
+    val circleSize by animateDpAsState(
+        targetValue = if (isRound && expanded) expandedSize else 190.dp,
+        label = "video-note-size"
+    )
+
     Column {
         Box(
             modifier = if (isRound) {
-                Modifier.size(190.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.size(circleSize).clip(CircleShape)
             } else if (videoRatio != null) {
                 Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.8f).dp)
                     .heightIn(max = 420.dp)
@@ -768,19 +802,25 @@ internal fun VideoBubble(
                                             applyVideoTransform(this@apply, media.videoWidth, media.videoHeight, w, h, isRound)
                                         }
                                         playerRef = media
+                                        runCatching { media.duration }.getOrNull()?.let { d ->
+                                            if (d > 0) durationMs = d.toLong()
+                                        }
                                         media.setOnCompletionListener {
                                             audioFocus.abandon()
                                             isPlayingUi = false
                                             runCatching { it.seekTo(0) }
+                                            positionMs = 0L
+                                            if (isRound) expanded = false
                                         }
                                         media.setOnErrorListener { _, _, _ -> playFailed = true; true }
                                         if (isPlayingUi) {
+                                            media.setVolume(1f, 1f)
                                             media.start()
                                         } else {
-                                            // Render the first frame as a poster while paused.
-                                            // #75: постер — не воспроизведение, аудиофокус не запрашиваем
-                                            media.start()
-                                            media.pause()
+                                            // #14: кружки не должны проигрываться сами при входе в чат —
+                                            // статичный первый кадр рисует постер под TextureView,
+                                            // MediaPlayer не запускаем до тапа пользователя.
+                                            media.setVolume(0f, 0f)
                                         }
                                     }
                                 }
@@ -822,10 +862,37 @@ internal fun VideoBubble(
             } else {
                 CircularProgressIndicator(color = Color.White)
             }
+            if (isRound && expanded) {
+                // Перемотка внутри круга, чтобы не уезжала за нижний край ленты.
+                val totalMs = durationMs.coerceAtLeast(1L)
+                Slider(
+                    value = positionMs.coerceIn(0L, totalMs).toFloat(),
+                    onValueChange = { v ->
+                        scrubbing = true
+                        positionMs = v.toLong()
+                        runCatching { playerRef?.seekTo(v.toInt()) }
+                    },
+                    onValueChangeFinished = { scrubbing = false },
+                    valueRange = 0f..totalMs.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.7f)
+                        .padding(bottom = 40.dp)
+                )
+            }
         }
-        if (att.durationSec != null) {
+        val durationLabel = if (isRound && expanded) {
+            "${formatDuration((positionMs / 1000).toInt())} / ${formatDuration((durationMs / 1000).toInt())}"
+        } else {
+            att.durationSec?.let { formatDuration(it) }
+        }
+        if (durationLabel != null) {
             Text(
-                formatDuration(att.durationSec),
+                durationLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp)
