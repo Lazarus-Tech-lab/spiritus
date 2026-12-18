@@ -431,7 +431,11 @@ fun ChatScreen(
     // Видимость клавиатуры (#71): при открытии/закрытии IME приходят инсеты, поэтому
     // recomposition читает актуальное значение. Используется для автоскролла к
     // последнему сообщению и закрытия панели эмодзи при тапе в поле ввода.
-    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Ключ для скролла — сам imeBottom (не boolean): IME открывается анимацией, и при
+    // переходе false->true высота ещё почти полная — скролл «слишком рано», а затем
+    // вьюпорт продолжает сжиматься и последнее сообщение снова уходит под клавиатуру.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    val isImeVisible = imeBottom > 0
 
     val voiceOrder = remember(timeline.displayMessages) {
         timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isAudio }.map { it.id } }
@@ -486,11 +490,29 @@ fun ChatScreen(
     }
 
     // #71: при открытии клавиатуры вьюпорт LazyColumn сжимается, но позиция скролла
-    // сохраняется — последние сообщения уходят под клавиатуру. Ресайз окна обеспечивает
-    // imePadding(), здесь — автоскролл к последнему сообщению при появлении IME.
-    LaunchedEffect(isImeVisible) {
-        if (isImeVisible && timeline.displayMessages.isNotEmpty()) {
-            listState.scrollToItem(timeline.displayMessages.lastIndex)
+    // сохраняется — последние сообщения уходят под клавиатуру.
+    // Детектим появление клавиатуры через сжатие вьюпорта (надежнее WindowInsets.ime,
+    // который может быть 0 при adjustResize в манифесте).
+    // Используем snapshotFlowcontinuous collection + LaunchedEffect с ключом viewportHeight,
+    // эффект перезапускается при изменении высоты, и каждый раз проверяем/скроллим.
+    // #71: при открытии клавиатуры вьюпортLazyColumn сжимается, но позиция скролла
+    // сохраняется — последние сообщения уходят под клавиатуру.
+    // Детектим появление клавиатуры через сжатие вьюпорта (надежнее WindowInsets.ime,
+    // который может быть 0 при adjustResize в манифесте).
+    // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
+    // каждый раз, когда система сжимает окно под клавиатуру.
+    LaunchedEffect(listState.layoutInfo.viewportSize.height) {
+        val h = listState.layoutInfo.viewportSize.height
+        android.util.Log.d("ChatScroll71", "LaunchedEffect h=$h msgs=${timeline.displayMessages.size}")
+        if (h > 0 && timeline.displayMessages.isNotEmpty()) {
+            val fullSize = context.resources.displayMetrics.heightPixels
+            val keyboardOpenDp = 200
+            val keyboardOpenPx = keyboardOpenDp * context.resources.displayMetrics.density.toInt()
+            val maxPx = fullSize - keyboardOpenPx
+            if (h < maxPx) {
+                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h < max=$maxPx)")
+                listState.scrollToItem(timeline.displayMessages.lastIndex)
+            }
         }
     }
 
