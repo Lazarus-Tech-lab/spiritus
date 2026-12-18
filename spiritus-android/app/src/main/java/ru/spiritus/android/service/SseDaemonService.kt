@@ -252,7 +252,22 @@ class SseDaemonService : Service() {
             message.deleted -> getString(R.string.chat_deleted_message)
             !message.body.isNullOrBlank() && showTextPref -> message.body
             !message.body.isNullOrBlank() -> getString(R.string.notif_new_message)
-            message.attachments.isNotEmpty() -> message.attachments.first().fileName
+            message.attachments.isNotEmpty() -> {
+                val att = message.attachments.first()
+                // #42/K00: превью медиа в уведомлении — как в ленте чата
+                when {
+                    att.isSticker -> getString(R.string.chat_preview_sticker)
+                    att.kind == "VIDEO_MESSAGE" -> getString(R.string.chat_preview_video_note)
+                    att.kind == "VOICE" || att.isAudio -> {
+                        val dur = att.durationSec?.let { formatDuration(it) }
+                        if (dur != null && dur.length > 0) getString(R.string.chat_preview_voice, dur)
+                        else getString(R.string.chat_preview_voice)
+                    }
+                    att.isImage -> getString(R.string.chat_preview_photo)
+                    att.isVideo -> getString(R.string.chat_preview_video)
+                    else -> getString(R.string.chat_preview_file, att.fileName)
+                }
+            }
             else -> getString(R.string.chat_attachment)
         }
         val whenMs = message?.createdAt?.let {
@@ -321,6 +336,14 @@ class SseDaemonService : Service() {
         } catch (e: SecurityException) {
             // POST_NOTIFICATIONS not granted: notification is silently dropped by the OS.
         }
+    }
+
+    /** Форматирует секунды в формат «мин:сек» (например, «1:30»). */
+    private fun formatDuration(sec: Int): String {
+        if (sec <= 0) return "0:00"
+        val m = sec / 60
+        val s = sec % 60
+        return "$m:${if (s < 10) "0" else ""}$s"
     }
 
     companion object {
