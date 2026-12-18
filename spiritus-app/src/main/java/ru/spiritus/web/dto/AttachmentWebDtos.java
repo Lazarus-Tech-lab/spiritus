@@ -23,4 +23,20 @@ public final class AttachmentWebDtos {
             Long processedSizeBytes,
             Instant createdAt,
             String waveform) {}
+
+    /** #84: старт resumable-загрузки (те же поля, что у multipart-загрузки). */
+    public record StartUploadRequest(
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            String kind,
+            Integer durationSec,
+            String waveform) {}
+
+    /** #84: состояние дозагрузки; receivedSize — смещение, с которого продолжать. */
+    public record UploadStatusResponse(
+            UUID uploadId,
+            long receivedSize,
+            long totalSize,
+            String status) {}
 }

@@ -9,9 +9,11 @@ import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.MediaEventPublisher;
 import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.SystemSettingRepository;
+import ru.spiritus.application.port.out.UploadSessionRepository;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.AttachmentKind;
 import ru.spiritus.domain.SystemSetting;
+import ru.spiritus.domain.UploadSession;
 
 import java.io.InputStream;
 import java.util.Collection;
@@ -30,16 +32,144 @@ public class AttachmentService {
     private final MessageRepository messageRepository;
     private final SystemSettingRepository settingsRepository;
     private final MediaEventPublisher mediaEventPublisher;
+    private final UploadSessionRepository uploadSessionRepository;
+    private final java.nio.file.Path uploadTmpDir;
 
     public AttachmentService(AttachmentRepository attachmentRepository, FileStorage fileStorage,
                              ChatRepository chatRepository, MessageRepository messageRepository,
-                             SystemSettingRepository settingsRepository, MediaEventPublisher mediaEventPublisher) {
+                             SystemSettingRepository settingsRepository, MediaEventPublisher mediaEventPublisher,
+                             UploadSessionRepository uploadSessionRepository,
+                             @org.springframework.beans.factory.annotation.Value("${spiritus.upload.tmp-dir:${java.io.tmpdir}/spiritus-uploads}") String uploadTmpDir) {
         this.attachmentRepository = attachmentRepository;
         this.fileStorage = fileStorage;
         this.chatRepository = chatRepository;
         this.messageRepository = messageRepository;
         this.settingsRepository = settingsRepository;
         this.mediaEventPublisher = mediaEventPublisher;
+        this.uploadSessionRepository = uploadSessionRepository;
+        this.uploadTmpDir = java.nio.file.Path.of(uploadTmpDir).toAbsolutePath().normalize();
+    }
+
+    private int maxUploadMb() {
+        return settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
+                .map(SystemSetting::getMaxUploadSizeMb)
+                .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
+    }
+
+    // ---- #84 (этап 3): resumable-загрузка частями; чанки копятся во временном файле ----
+
+    /** Старт дозагрузки: метаданные проверяются сразу, файл собирается до [completeUpload]. */
+    @Transactional
+    public UploadSession startUpload(UUID uploaderId, String fileName, String contentType, long totalSize,
+                                     String kindParam, Integer durationSec, String waveform) {
+        if (totalSize <= 0) throw ApiException.validation("sizeBytes must be positive");
+        int limitMb = maxUploadMb();
+        if (totalSize > limitMb * 1024L * 1024L) {
+            throw ApiException.payloadTooLarge("file exceeds max upload size of " + limitMb + "MB");
+        }
+        String normalizedType = contentType == null || contentType.isBlank()
+                ? "application/octet-stream" : contentType.toLowerCase(Locale.ROOT);
+        AttachmentKind kind = resolveKind(kindParam, normalizedType);
+        if (kind == AttachmentKind.STICKER) {
+            throw ApiException.validation("stickers are sent via sticker packs, not attachment upload");
+        }
+        Integer duration = null;
+        if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
+            if (durationSec == null || durationSec < 1 || durationSec > 180) {
+                throw ApiException.validation("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            }
+            duration = durationSec;
+        }
+        Attachment probe = Attachment.createUnattached(uploaderId, kind, "probe", normalizedType, 0, duration, "probe");
+        try {
+            probe.setWaveform(waveform);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        String tempFile = uploaderId + "-" + UUID.randomUUID() + ".part";
+        try {
+            java.nio.file.Files.createDirectories(uploadTmpDir);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("failed to prepare upload dir", e);
+        }
+        return uploadSessionRepository.save(UploadSession.create(
+                uploaderId, sanitizeFileName(fileName), normalizedType,
+                kindParam == null ? null : kindParam.trim(), duration, probe.getWaveform(), totalSize, tempFile));
+    }
+
+    /** Принять чанк по смещению receivedSize (клиент докачивает с этого места после обрыва). */
+    @Transactional
+    public UploadSession appendChunk(UUID uploaderId, UUID uploadId, long offset, byte[] chunk) {
+        UploadSession session = requireUploadSession(uploaderId, uploadId);
+        if (chunk == null || chunk.length == 0) throw ApiException.validation("chunk is empty");
+        if (offset != session.getReceivedSize()) {
+            throw ApiException.conflict("offset must be " + session.getReceivedSize());
+        }
+        try {
+            java.nio.file.Files.createDirectories(uploadTmpDir);
+            try (var out = java.nio.file.Files.newOutputStream(uploadTmpDir.resolve(session.getTempFile()),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
+                out.write(chunk);
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("failed to append chunk", e);
+        }
+        session.addChunk(offset, chunk.length);
+        return uploadSessionRepository.save(session);
+    }
+
+    /** Завершить дозагрузку: временный файл уходит в FileStorage и становится обычным вложением. */
+    @Transactional
+    public Attachment completeUpload(UUID uploaderId, UUID uploadId) {
+        UploadSession session = requireUploadSession(uploaderId, uploadId);
+        if (!session.isComplete()) {
+            throw ApiException.validation("upload is incomplete: " + session.getReceivedSize() + "/" + session.getTotalSize());
+        }
+        int limitMb = maxUploadMb();
+        long size = session.getTotalSize();
+        if (size > limitMb * 1024L * 1024L) {
+            throw ApiException.payloadTooLarge("file exceeds max upload size of " + limitMb + "MB");
+        }
+        AttachmentKind kind = resolveKind(session.getKind(), session.getContentType());
+        String storageKey = "attachments/" + UUID.randomUUID() + extensionOf(session.getFileName());
+        java.nio.file.Path temp = uploadTmpDir.resolve(session.getTempFile());
+        try (var in = java.nio.file.Files.newInputStream(temp)) {
+            fileStorage.put(storageKey, in, size);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("failed to read upload temp file", e);
+        }
+        Attachment created = Attachment.createUnattached(
+                uploaderId, kind, session.getFileName(), session.getContentType(), size,
+                session.getDurationSec(), storageKey);
+        created.setWaveform(session.getWaveform());
+        Attachment saved = attachmentRepository.save(created);
+        mediaEventPublisher.enqueueProcessing(saved);
+        session.complete();
+        uploadSessionRepository.save(session);
+        try { java.nio.file.Files.deleteIfExists(temp); } catch (java.io.IOException ignored) {}
+        return saved;
+    }
+
+    /** Отменить дозагрузку и убрать временный файл. */
+    @Transactional
+    public void cancelUpload(UUID uploaderId, UUID uploadId) {
+        UploadSession session = requireUploadSession(uploaderId, uploadId);
+        uploadSessionRepository.delete(session);
+        try { java.nio.file.Files.deleteIfExists(uploadTmpDir.resolve(session.getTempFile())); } catch (java.io.IOException ignored) {}
+    }
+
+    @Transactional(readOnly = true)
+    public UploadSession getUpload(UUID uploaderId, UUID uploadId) {
+        return requireUploadSession(uploaderId, uploadId);
+    }
+
+    private UploadSession requireUploadSession(UUID uploaderId, UUID uploadId) {
+        UploadSession session = uploadSessionRepository.findById(uploadId)
+                .orElseThrow(() -> ApiException.notFound("upload"));
+        if (!session.getUserId().equals(uploaderId)) {
+            throw ApiException.forbidden("upload belongs to another user");
+        }
+        return session;
     }
 
     /**
@@ -117,6 +247,14 @@ public class AttachmentService {
 
     @Transactional(readOnly = true)
     public AttachmentContent getContent(UUID currentUserId, UUID attachmentId) {
+        return getContent(currentUserId, attachmentId, null);
+    }
+
+    /**
+     * #84: variant = thumb | preview | original (null — preview, если готов, иначе оригинал).
+     * thumb при отсутствии отдаёт preview/оригинал, чтобы старые вложения не ломались.
+     */
+    public AttachmentContent getContent(UUID currentUserId, UUID attachmentId, String variant) {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> ApiException.notFound("attachment"));
         if (attachment.getMessageId() != null) {
@@ -131,8 +269,12 @@ public class AttachmentService {
         } else if (!attachment.getUploaderId().equals(currentUserId)) {
             throw ApiException.forbidden("attachment is not attached to any message");
         }
-        if (attachment.hasProcessedVariant()) {
-            // После DONE медиа-воркера отдаётся оптимизированный вариант, оригинал — fallback.
+        if ("thumb".equals(variant) && attachment.hasThumb()) {
+            return new AttachmentContent(fileStorage.get(attachment.getThumbStorageKey()),
+                    attachment.getFileName(), attachment.getThumbContentType(), attachment.getThumbSizeBytes());
+        }
+        if (!"original".equals(variant) && attachment.hasProcessedVariant()) {
+            // После DONE медиа-воркера отдаётся оптимизированный вариант (preview), оригинал — fallback.
             return new AttachmentContent(fileStorage.get(attachment.getProcessedStorageKey()),
                     attachment.getFileName(), attachment.getProcessedContentType(), attachment.getProcessedSizeBytes());
         }

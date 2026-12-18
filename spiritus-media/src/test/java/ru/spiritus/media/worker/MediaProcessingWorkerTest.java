@@ -81,12 +81,16 @@ class MediaProcessingWorkerTest {
         when(fileStorage.get("attachments/x.bin"))
                 .thenReturn(new ByteArrayInputStream("pngbytes".getBytes(StandardCharsets.UTF_8)));
         when(ffmpeg.processImage(any())).thenReturn(new FfmpegMediaPort.Processed(new byte[]{1, 2, 3}, "image/jpeg", "jpg"));
+        when(ffmpeg.processImageThumb(any())).thenReturn(new FfmpegMediaPort.Processed(new byte[]{4, 5}, "image/jpeg", "jpg"));
 
         worker.processInTransaction(new MediaTaskEvent(att.getId(), "IMAGE", 0));
         assertEquals("DONE", att.getProcessingStatus());
         assertEquals("image/jpeg", att.getProcessedContentType());
         assertEquals(3L, att.getProcessedSizeBytes());
         verify(fileStorage).put(startsWith("attachments/"), any(), eq(3L));
+        assertEquals("image/jpeg", att.getThumbContentType());
+        assertEquals(2L, att.getThumbSizeBytes());
+        verify(fileStorage).put(startsWith("attachments/"), any(), eq(2L));
     }
 
     @Test
