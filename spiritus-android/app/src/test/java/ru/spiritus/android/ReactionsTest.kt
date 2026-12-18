@@ -5,7 +5,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.ReactionCount
+import ru.spiritus.android.ui.QUICK_REACTIONS
 import ru.spiritus.android.ui.reactionAfterPick
+import ru.spiritus.android.ui.sortedQuickReactions
 import ru.spiritus.android.ui.withMyReaction
 
 /** #9: оптимистичное применение реакции совпадает с тем, что вернёт сервер. */
@@ -44,5 +46,38 @@ class ReactionsTest {
         val m = msg(ReactionCount("👍", 1, true))
         assertNull(m.reactionAfterPick("👍"))
         assertEquals("😂", m.reactionAfterPick("😂"))
+    }
+
+    /** #77: расширенный набор и сортировка недавних. */
+    @Test
+    fun quickReactionsExpanded() {
+        assertEquals(14, QUICK_REACTIONS.size)
+        assertEquals("👍", QUICK_REACTIONS.first()) // двойной тап ставит именно первую
+    }
+
+    @Test
+    fun recentsGoFirst() {
+        val sorted = sortedQuickReactions(listOf("🔥"), QUICK_REACTIONS)
+        assertEquals("🔥", sorted.first())
+        assertEquals(QUICK_REACTIONS.size, sorted.size)
+        assertEquals(QUICK_REACTIONS.toSet(), sorted.toSet())
+    }
+
+    @Test
+    fun recentsDoNotDuplicate() {
+        val sorted = sortedQuickReactions(listOf("🔥", "🔥", "❤️"), QUICK_REACTIONS)
+        assertEquals(listOf("🔥", "❤️"), sorted.take(2))
+        assertEquals(QUICK_REACTIONS.size, sorted.size)
+    }
+
+    @Test
+    fun recentsOutsideBaseIgnored() {
+        val sorted = sortedQuickReactions(listOf("🚀"), QUICK_REACTIONS)
+        assertEquals(QUICK_REACTIONS, sorted)
+    }
+
+    @Test
+    fun emptyRecentsKeepsBaseOrder() {
+        assertEquals(QUICK_REACTIONS, sortedQuickReactions(emptyList(), QUICK_REACTIONS))
     }
 }

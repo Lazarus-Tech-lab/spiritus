@@ -174,7 +174,10 @@ fun ChatScreen(
             } catch (e: Exception) {
                 timeline.messages = timeline.messages.map { if (it.id == msg.id) before else it }
                 snackbar.showSnackbar(apiErrorText(context, e))
+                return@launch
             }
+            // #77: недавние реакции первыми в быстром ряду; снятие не запоминаем. Вне try — сбой DataStore не откатывает реакцию.
+            if (target != null) runCatching { vm.settings.pushReactionRecent(target) }
         }
     }
     /** Прокрутка к сообщению по тапу на цитату. */
@@ -235,6 +238,7 @@ fun ChatScreen(
     var holdLockedZone by remember { mutableStateOf(false) }
     var confirmDiscardVoice by remember { mutableStateOf(false) }
     val recordMode by vm.recordMode.collectAsState()
+    val reactionRecents by vm.settings.reactionRecents.collectAsState(initial = emptyList())
 
     val requestCameraForVideo = rememberPermissionRequest(
         permissions = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
@@ -1054,6 +1058,7 @@ fun ChatScreen(
                             pinned = chatInfo?.pinnedMessage?.id == msg.id,
                             singleAttachment = msg.attachments.size == 1
                         ),
+                        reactionRecents = reactionRecents,
                         onReact = { emoji ->
                             selectedIds = emptySet()
                             react(msg, emoji)
