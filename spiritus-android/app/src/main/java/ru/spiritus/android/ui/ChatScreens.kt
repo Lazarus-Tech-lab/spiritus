@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.padding
@@ -68,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -426,6 +428,11 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
 
+    // Видимость клавиатуры (#71): при открытии/закрытии IME приходят инсеты, поэтому
+    // recomposition читает актуальное значение. Используется для автоскролла к
+    // последнему сообщению и закрытия панели эмодзи при тапе в поле ввода.
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     val voiceOrder = remember(timeline.displayMessages) {
         timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isAudio }.map { it.id } }
     }
@@ -474,6 +481,15 @@ fun ChatScreen(
             ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
         val ownLast = last.senderId == selfId
         if (firstLoad || ownLast || nearBottom) {
+            listState.scrollToItem(timeline.displayMessages.lastIndex)
+        }
+    }
+
+    // #71: при открытии клавиатуры вьюпорт LazyColumn сжимается, но позиция скролла
+    // сохраняется — последние сообщения уходят под клавиатуру. Ресайз окна обеспечивает
+    // imePadding(), здесь — автоскролл к последнему сообщению при появлении IME.
+    LaunchedEffect(isImeVisible) {
+        if (isImeVisible && timeline.displayMessages.isNotEmpty()) {
             listState.scrollToItem(timeline.displayMessages.lastIndex)
         }
     }
@@ -1209,9 +1225,7 @@ fun ChatScreen(
                 }
             }
             // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
-            val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime
-                .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            LaunchedEffect(imeVisible) { if (imeVisible && panelOpen) panelOpen = false }
+            LaunchedEffect(isImeVisible) { if (isImeVisible && panelOpen) panelOpen = false }
             // Integrated emoji/sticker panel (spec section 10) + sticker suggestions (10.4)
             StickerSuggestionsRow(
                 vm = vm, text = textState.text.toString(), enabled = !timeline.isSecretChat, visible = !panelOpen,
