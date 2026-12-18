@@ -36,6 +36,18 @@ private const val PAGE = 50
 /** Сколько показывать «печатает…» после последнего события (клиент шлёт раз в 4 с). */
 private const val TYPING_SHOW_MS = 6_000L
 
+/**
+ * Вливает свежую первую страницу истории в уже открытую (и возможно пролистанную) ленту (#100):
+ * известные сообщения обновляются по id, новые добавляются в конец, а загруженные вверх
+ * старые страницы не выбрасываются. Пустая лента просто принимает страницу целиком.
+ */
+internal fun mergeTimeline(existing: List<MessageResponse>, fresh: List<MessageResponse>): List<MessageResponse> {
+    if (existing.isEmpty()) return fresh
+    val byId = fresh.associateBy { it.id }
+    val known = existing.map { it.id }.toSet()
+    return existing.map { byId[it.id] ?: it } + fresh.filter { it.id !in known }
+}
+
 @Stable
 internal class ChatTimelineState(
     private val vm: MainViewModel,
@@ -103,9 +115,12 @@ internal class ChatTimelineState(
             // Channel comments share the history stream server-side: keep the
             // main timeline to top-level posts only.
             val top = raw.filter { it.parentMessageId == null }
-            messages = top
-            reachedStart = raw.size < PAGE
-            ChatCache.saveMessages(context, chatId, top)
+            // #100: повторный loadInitial (SSE-событие, возврат в чат) не должен обнулять
+            // уже пролистанные старые страницы — свежую первую страницу вливаем в ленту.
+            messages = mergeTimeline(messages, top)
+            // Дошли до начала — больше не сбрасываем: иначе повторная загрузка снова откроет пагинацию.
+            if (raw.size < PAGE) reachedStart = true
+            ChatCache.saveMessages(context, chatId, messages)
             markReadUpTo(messages.lastOrNull()?.createdAt)
             errorText = null
         } catch (e: Exception) {
@@ -120,6 +135,15 @@ internal class ChatTimelineState(
     fun retry() {
         loading = true
         scope.launch { loadInitial() }
+    }
+
+    /**
+     * Сброс ленты перед повторной загрузкой с нуля — после «Очистить историю» (#7):
+     * mergeTimeline в loadInitial иначе оставил бы старые сообщения в ленте.
+     */
+    internal fun resetForReload() {
+        messages = emptyList()
+        reachedStart = false
     }
 
     /** Догрузка страницы истории вверх с сохранением позиции прокрутки (#98). */
@@ -157,11 +181,17 @@ internal class ChatTimelineState(
         }
     }
 
-    /** Новые сообщения после последнего известного; false — если догрузить не удалось. */
+    /**
+     * Новые сообщения после последнего известного.
+     * true — лента актуальна (новые пришли или новых просто нет — перезагрузка не нужна);
+     * false — нет точки отсчёта (лента пуста), вызывающий может перезагрузить её через loadInitial.
+     * Ошибка сети исключением летит наружу: обработчики оборачивают в runCatching
+     * и при неудаче зовут loadInitial (который вливает страницу, а не обнуляет ленту).
+     */
     internal suspend fun fetchNewer(): Boolean {
         val after = messages.lastOrNull()?.createdAt ?: return false
         val fresh = vm.api.history(chatId, after = after, limit = PAGE).filter { it.parentMessageId == null }
-        if (fresh.isEmpty()) return false
+        if (fresh.isEmpty()) return true
         val known = messages.map { it.id }.toSet()
         messages = messages + fresh.filter { it.id !in known }
         ChatCache.saveMessages(context, chatId, messages)

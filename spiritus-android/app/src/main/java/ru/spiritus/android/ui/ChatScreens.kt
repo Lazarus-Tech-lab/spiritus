@@ -1499,6 +1499,7 @@ fun ChatScreen(
             scope.launch {
                 try {
                     vm.api.clearHistory(chatId)
+                    timeline.resetForReload()
                     timeline.loadInitial()
                 } catch (e: Exception) {
                     snackbar.showSnackbar(apiErrorText(context, e))
