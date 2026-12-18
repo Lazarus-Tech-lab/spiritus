@@ -359,7 +359,13 @@ fun ChatListScreen(
             chats = merged.distinctBy { it.id }
                 .sortedByDescending { it.type == "SELF" }
             nextCursor = lastCursor
-            folders = runCatching { vm.api.chatFolders() }.getOrDefault(emptyList())
+            // Папки пользователя: при успехе обновляем список и кэш, при ошибке оставляем
+            // показанный (кэшированный) — тихо обновимся позже, экран не мигает пустотой.
+            runCatching { vm.api.chatFolders() }
+                .onSuccess { fresh ->
+                    folders = fresh
+                    ChatCache.saveFolders(context, fresh)
+                }
             // #100: успешную загрузку сразу кладём в кэш — следующий запуск покажет её без сети.
             ChatCache.saveChats(context, chats)
         } catch (e: Exception) {
@@ -375,6 +381,8 @@ fun ChatListScreen(
     // #100 cache-first: сначала кэш (мгновенно, без спиннера), затем сеть.
     LaunchedEffect(Unit) {
         val cached = ChatCache.loadChats(context)
+        // Папки тоже показываем из кэша сразу — сеть догонит их в loadHead.
+        folders = ChatCache.loadFolders(context)
         if (cached.isNotEmpty() && chats.isEmpty()) {
             chats = cached
             loading = false

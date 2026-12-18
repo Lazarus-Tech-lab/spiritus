@@ -3,6 +3,7 @@ package ru.spiritus.android.core.cache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 
@@ -79,5 +80,44 @@ class ChatCacheCodecTest {
             threw = true
         }
         assertTrue(threw)
+    }
+
+    @Test
+    fun folderRoundTrip() {
+        // Папки пользователя (#кэш папок): запись→чтение без потерь, включая цвет и sortOrder.
+        val raw = """[{"id":"f1","userId":"u1","title":"Работа","color":"#FF7043",
+            "sortOrder":2,"createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-10T10:00:00Z","chatCount":5}]"""
+        val folder = ChatCacheCodec.decodeFolders(raw).first()
+        val encoded = ChatCacheCodec.encodeFolders(listOf(folder))
+        val decoded = ChatCacheCodec.decodeFolders(encoded).first()
+
+        assertEquals("f1", decoded.id)
+        assertEquals("Работа", decoded.title)
+        assertEquals("#FF7043", decoded.color)
+        assertEquals(2, decoded.sortOrder)
+        assertEquals(5L, decoded.chatCount)
+        assertEquals(folder, decoded)
+    }
+
+    @Test
+    fun folderListRoundTripKeepsOrder() {
+        // Порядок из ответа сервера (sortOrder) должен пережить кэш.
+        val folders = listOf(
+            ChatFolderResponse(id = "f2", title = "Лента", color = "#42A5F5", sortOrder = 0, chatCount = 1),
+            ChatFolderResponse(id = "f1", title = "Работа", color = null, sortOrder = 1)
+        )
+        val decoded = ChatCacheCodec.decodeFolders(ChatCacheCodec.encodeFolders(folders))
+        assertEquals(listOf("f2", "f1"), decoded.map { it.id })
+        assertEquals(folders, decoded)
+    }
+
+    @Test
+    fun folderUnknownFieldsFromNewerAppAreIgnored() {
+        // Кэш, записанный более новой версией приложения, старая должна уметь читать.
+        val folders = ChatCacheCodec.decodeFolders(
+            """[{"id":"f1","title":"Чаты","futureField":{"a":1},"anotherFlag":true}]"""
+        )
+        assertEquals("f1", folders.first().id)
+        assertTrue(ChatCacheCodec.encodeFolders(folders).contains("\"id\":\"f1\""))
     }
 }

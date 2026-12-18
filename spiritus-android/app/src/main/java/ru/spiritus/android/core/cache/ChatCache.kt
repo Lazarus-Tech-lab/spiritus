@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 
@@ -40,6 +41,12 @@ internal object ChatCacheCodec {
 
     fun decodeChats(raw: String): List<ChatResponse> =
         json.decodeFromString(ListSerializer(ChatResponse.serializer()), raw)
+
+    fun encodeFolders(folders: List<ChatFolderResponse>): String =
+        json.encodeToString(ListSerializer(ChatFolderResponse.serializer()), folders)
+
+    fun decodeFolders(raw: String): List<ChatFolderResponse> =
+        json.decodeFromString(ListSerializer(ChatFolderResponse.serializer()), raw)
 }
 
 /**
@@ -108,6 +115,29 @@ object ChatCache {
         }
     }
 
+    suspend fun loadFolders(context: Context): List<ChatFolderResponse> = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().folders()
+                // В строке — JSON-список из одного папки; повреждённую строку пропускаем.
+                .mapNotNull { row -> runCatching { ChatCacheCodec.decodeFolders(row.raw).firstOrNull() }.getOrNull() }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun saveFolders(context: Context, folders: List<ChatFolderResponse>) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                val rows = folders.mapIndexed { index, folder ->
+                    CachedChatFolder(folder.id, folder.sortOrder ?: index, ChatCacheCodec.encodeFolders(listOf(folder)))
+                }
+                db.withTransaction {
+                    db.cacheDao().clearFolders()
+                    db.cacheDao().putFolders(rows)
+                }
+            }
+        }
+    }
+
     /** Полная очистка — кнопка «Очистить кэш» в настройках. */
     suspend fun clear(context: Context) {
         runCatching {
@@ -118,6 +148,7 @@ object ChatCache {
                     dao.clearChats()
                     dao.clearAllMessages()
                     dao.clearChatInfo()
+                    dao.clearFolders()
                 }
             }
         }

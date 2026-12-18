@@ -43,6 +43,15 @@ data class CachedChatInfo(
     val raw: String
 )
 
+@Entity(tableName = "chat_folders")
+data class CachedChatFolder(
+    @PrimaryKey val id: String,
+    /** Позиция в списке, как её отдал сервер (sortOrder). */
+    val sortIndex: Int,
+    /** ChatFolderResponse целиком (JSON) — формат может меняться, кодек с ignoreUnknownKeys. */
+    val raw: String
+)
+
 @Dao
 interface CacheDao {
     @Query("SELECT * FROM chats ORDER BY sortIndex")
@@ -72,13 +81,23 @@ interface CacheDao {
     @Query("DELETE FROM chat_info")
     suspend fun clearChatInfo()
 
+    @Query("SELECT * FROM chat_folders ORDER BY sortIndex")
+    suspend fun folders(): List<CachedChatFolder>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putFolders(rows: List<CachedChatFolder>)
+
+    @Query("DELETE FROM chat_folders")
+    suspend fun clearFolders()
+
     @Query("DELETE FROM messages")
     suspend fun clearAllMessages()
 }
 
 @Database(
-    entities = [CachedChat::class, CachedMessage::class, CachedChatInfo::class],
-    version = 1,
+    entities = [CachedChat::class, CachedMessage::class, CachedChatInfo::class, CachedChatFolder::class],
+    // 2: таблица chat_folders для кэша папок пользователя.
+    version = 2,
     exportSchema = false
 )
 abstract class CacheDatabase : RoomDatabase() {

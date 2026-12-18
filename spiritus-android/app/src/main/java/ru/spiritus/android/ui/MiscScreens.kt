@@ -97,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.ParticipantResponse
@@ -1422,16 +1423,25 @@ fun FoldersScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     suspend fun reload() {
         try {
-            folders = vm.api.chatFolders()
+            val fresh = vm.api.chatFolders()
+            folders = fresh
+            // Успешную загрузку кладём в кэш: экран «Чаты» и следующий запуск покажут её без сети.
+            ChatCache.saveFolders(context, fresh)
             errorText = null
         } catch (e: Exception) {
-            errorText = apiErrorText(context, e)
+            // При показанном (кэшированном) списке ошибку не выводим — тихо обновимся позже.
+            if (folders.isEmpty()) errorText = apiErrorText(context, e)
         } finally {
             loading = false
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    // cache-first: сначала папки из кэша (мгновенно, без спиннера), затем сеть.
+    LaunchedEffect(Unit) {
+        folders = ChatCache.loadFolders(context)
+        if (folders.isNotEmpty()) loading = false
+        reload()
+    }
 
     Scaffold(
         topBar = {
