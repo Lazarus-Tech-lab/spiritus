@@ -186,6 +186,7 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | POST | /api/users/me/push-registrations | Зарегистрировать endpoint дистрибьютора (http/https, до 500 символов; максимум 10 на пользователя; идемпотентно по (user, endpoint)) (#11) |
 | UserController | DELETE | /api/users/me/push-registrations/{id} | Удалить свою регистрацию (204) (#11) |
 | UserController | GET | /api/public/avatars/{userId} | Публичная отдача текущей аватарки (permitAll; 404, если аватарки нет) |
+| ChatController | GET | /api/public/chats/{chatId}/avatar | Публичная отдача аватарки группы/канала (#82; permitAll, 404 — нет аватарки или не GROUP/CHANNEL) |
 | UserController | GET | /api/users/search | Поиск по @nickname: префикс username без учёта регистра, min 1 символ, limit 20, без себя |
 | UserController | GET | /api/users/me/chat-folders | Мои папки чатов (максимум 10 на пользователя) |
 | UserController | POST | /api/users/me/chat-folders | Создать папку (title до 64 символов, color, sortOrder) |
@@ -199,6 +200,9 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/POSTER/SUBSCRIBER; группа: OWNER/MEMBER) |
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
+| ChatController | PATCH | /api/chats/{chatId}/profile | Описание группы/канала (#82): {description} до 255 символов, пустая строка очищает; GROUP/CHANNEL, OWNER/ADMIN; ответ — ChatResponse |
+| ChatController | POST | /api/chats/{chatId}/avatar | Аватарка группы/канала (#82): multipart file, JPEG/PNG/WebP до 10 МБ; GROUP/CHANNEL, OWNER/ADMIN; ответ — ChatResponse (avatarUrl) |
+| ChatController | DELETE | /api/chats/{chatId}/avatar | Удалить аватарку группы/канала (#82) |
 | ChatController | PATCH | /api/chats/{chatId}/folder | Поместить чат в папку текущего пользователя (folderId или null) |
 | ChatController | PATCH | /api/chats/{chatId}/notifications | Настройки уведомлений чата: muted/mutedUntil (null — навсегда), preview, sound, vibrate (#7/#85) |
 | ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка) |
