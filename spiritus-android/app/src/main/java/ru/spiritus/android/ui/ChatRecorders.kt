@@ -14,6 +14,9 @@ import android.os.Build
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -303,7 +306,8 @@ internal class VideoNoteRecorderState(
     var capture by mutableStateOf<VideoCapture<Recorder>?>(null); internal set
     var recording by mutableStateOf<Recording?>(null); private set
     var file by mutableStateOf<File?>(null); private set
-    private var pendingAction by mutableStateOf<String?>(null) // preview|send|discard, run on Finalize
+    private var pendingAction by mutableStateOf<String?>(null) // preview|send|discard|reshoot|switch, run on Finalize
+    private var pendingLens by mutableIntStateOf(CameraSelector.LENS_FACING_FRONT)
     internal var pendingStart by mutableStateOf(false)
     private var sendDuration by mutableIntStateOf(0)
     var sec by mutableIntStateOf(0); private set
@@ -342,7 +346,7 @@ internal class VideoNoteRecorderState(
                 if (event is VideoRecordEvent.Finalize) {
                     runCatching { recording?.close() }
                     recording = null
-                    if (event.hasError()) {
+                    if (event.hasError() && pendingAction != "switch") {
                         scope.launch { snackbar.showSnackbar(event.error.toString()) }
                         file?.delete()
                         resetIdle()
@@ -354,18 +358,45 @@ internal class VideoNoteRecorderState(
                                 file?.delete()
                                 resetIdle()
                             }
+                            "reshoot" -> {
+                                // «Пересъёмка»: старый файл удаляем и сразу пишем новый круг,
+                                // оверлей не закрываем.
+                                file?.delete()
+                                file = null
+                                sec = 0
+                                trimStart = 0f
+                                trimEnd = 1f
+                                state = "locked"
+                                pendingStart = true
+                            }
+                            "switch" -> {
+                                // Смена камеры во время записи: не закрываем оверлей и не
+                                // оставляем запись выключенной — сразу начинаем новый круг
+                                // на другой камере (ориентация сенсоров у камер разная,
+                                // поэтому сегменты не склеиваются — начинаем с 0:00).
+                                file?.delete()
+                                file = null
+                                sec = 0
+                                trimStart = 0f
+                                trimEnd = 1f
+                                lensFacing = pendingLens
+                                pendingStart = true
+                            }
                             "send" -> {
                                 val f = file
                                 val d = sendDuration
+                                // Состояние сбрасываем ДО загрузки: иначе зависшая отправка
+                                // держит оверлей и таймер, и новый жест не может начаться.
+                                file = null
+                                resetIdle()
                                 if (f != null) {
+                                    setSending(true)
                                     scope.launch {
                                         onSend(f, d)
                                         f.delete()
-                                        resetIdle()
                                         setSending(false)
                                     }
                                 } else {
-                                    state = "idle"
                                     setSending(false)
                                 }
                             }
@@ -388,6 +419,9 @@ internal class VideoNoteRecorderState(
 
     /** Старт удержания; разрешение на камеру проверяет вызывающий. */
     fun startHold(): Boolean {
+        // Второй DOWN поверх активной записи (потерянный UP, авто-повтор) не должен
+        // перезаписывать recording и осиротевший MediaRecorder (#14).
+        if (state != "idle") return false
         // Show the overlay first (its PreviewView provides the surface), bind
         // the camera, and start recording once the capture use-case is ready.
         state = "holding"
@@ -416,6 +450,36 @@ internal class VideoNoteRecorderState(
         } else {
             pendingAction = "discard"
             stopRecording()
+        }
+    }
+
+    /** Сменить камеру; во время записи — переключить её без остановки записи. */
+    fun switchCamera() {
+        val next = if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.LENS_FACING_BACK
+        else CameraSelector.LENS_FACING_FRONT
+        if ((state == "holding" || state == "locked") && recording != null) {
+            pendingLens = next
+            pendingAction = "switch"
+            stopRecording()
+        } else {
+            lensFacing = next
+        }
+    }
+
+    /** «Пересъёмка»: удалить записанное и сразу начать новую запись, не закрывая оверлей. */
+    fun reshoot() {
+        if (state != "preview") return
+        if (recording != null) {
+            pendingAction = "reshoot"
+            stopRecording()
+        } else {
+            file?.delete()
+            file = null
+            sec = 0
+            trimStart = 0f
+            trimEnd = 1f
+            state = "locked"
+            pendingStart = true
         }
     }
 
@@ -484,7 +548,13 @@ internal class VideoNoteRecorderState(
         }
         runCatching {
             p.unbindAll()
-            val recorder = Recorder.Builder().build()
+            // Кружок не должен весить десятки мегабайт: ограничиваем качество (SD),
+            // иначе 12 с уходят в 28 МБ и сервер режет загрузку по лимиту.
+            val recorder = Recorder.Builder()
+                .setQualitySelector(
+                    QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+                )
+                .build()
             val cap = VideoCapture.withOutput(recorder)
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider
@@ -529,11 +599,16 @@ internal fun rememberVideoNoteRecorder(snackbar: SnackbarHostState): VideoNoteRe
             runCatching { video.provider = future.get() }
         }, ContextCompat.getMainExecutor(context))
     }
-    LaunchedEffect(video.provider, video.lensFacing, video.cameraGranted, video.state) {
+    // Камеру биндим только на входе в сессию записи и на выходе из неё, а не на каждую
+    // смену состояния: иначе переход holding → locked пересоздавал VideoCapture,
+    // unbindAll обрывал активную запись и «замок» кружка не работал.
+    val cameraNeeded = video.state == "holding" || video.state == "locked"
+    LaunchedEffect(video.provider, video.lensFacing, video.cameraGranted, cameraNeeded) {
         video.bindCamera(lifecycleOwner)
     }
     LaunchedEffect(video.capture) {
-        if (video.pendingStart && video.capture != null && video.state == "holding") {
+        if (video.pendingStart && video.capture != null &&
+            (video.state == "holding" || video.state == "locked")) {
             video.pendingStart = false
             video.startRecordingInternal()
         }

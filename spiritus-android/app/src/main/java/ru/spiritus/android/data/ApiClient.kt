@@ -705,6 +705,90 @@ class ApiClient(
         waveform: String? = null
     ): AttachmentResponse = uploadBytes(bytes, fileName, mime, kind, durationSec, waveform)
 
+    // ---------------- #84: дозагрузка файла частями ----------------
+
+    /** Размер чанка дозагрузки: 512 КБ. */
+    companion object { private const val CHUNK_SIZE = 512 * 1024 }
+
+    private suspend fun startUpload(
+        fileName: String, mime: String, sizeBytes: Long,
+        kind: String?, durationSec: Int?, waveform: String?
+    ): UploadStatusResponse =
+        requestJson(
+            builder("/api/attachments/uploads")
+                .post(jsonBody(StartUploadRequest(fileName, mime, sizeBytes, kind, durationSec, waveform))).build(),
+            "/api/attachments/uploads"
+        )
+
+    /** Текущее состояние дозагрузки (смещение для продолжения после обрыва). */
+    suspend fun uploadStatus(uploadId: String): UploadStatusResponse =
+        requestJson(builder("/api/attachments/uploads/$uploadId").get().build(), "/api/attachments/uploads/$uploadId")
+
+    private suspend fun uploadChunk(uploadId: String, offset: Long, chunk: ByteArray): UploadStatusResponse =
+        requestJson(
+            builder("/api/attachments/uploads/$uploadId?offset=$offset")
+                .put(chunk.toRequestBody("application/octet-stream".toMediaType())).build(),
+            "/api/attachments/uploads/$uploadId"
+        )
+
+    private suspend fun completeUpload(uploadId: String): AttachmentResponse =
+        requestJson(
+            builder("/api/attachments/uploads/$uploadId/complete").post(ByteArray(0).toRequestBody(null)).build(),
+            "/api/attachments/uploads/$uploadId/complete"
+        )
+
+    suspend fun cancelUpload(uploadId: String) {
+        runCatching { execute(builder("/api/attachments/uploads/$uploadId").delete().build()).close() }
+    }
+
+    /**
+     * Загрузка файла частями из кэша: файл читается по 512 КБ (не целиком в память),
+     * чанк ретраится, при обрыве продолжает с серверного receivedSize.
+     */
+    suspend fun uploadFileChunked(
+        file: File,
+        kind: String? = null,
+        durationSec: Int? = null,
+        waveform: String? = null
+    ): AttachmentResponse {
+        val mime = context.contentResolver.getType(Uri.fromFile(file)) ?: guessMimeType(file.name)
+        val session = try {
+            startUpload(file.name, mime, file.length(), kind, durationSec, waveform)
+        } catch (e: ApiException) {
+            // Старый сервер без resumable-загрузки (404/405): грузим как раньше одним запросом.
+            if (e.status == 404 || e.status == 405) return uploadFile(file, kind, durationSec, waveform)
+            throw e
+        }
+        var offset = session.receivedSize
+        try {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val buf = ByteArray(CHUNK_SIZE)
+                while (offset < session.totalSize) {
+                    raf.seek(offset)
+                    val n = raf.read(buf, 0, minOf(CHUNK_SIZE.toLong(), session.totalSize - offset).toInt())
+                    if (n <= 0) throw ApiException(0, "err_upload", "unexpected end of file")
+                    var attempt = 0
+                    while (true) {
+                        try {
+                            offset = uploadChunk(session.uploadId, offset, buf.copyOf(n)).receivedSize
+                            break
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            if (++attempt >= 3) throw e
+                            kotlinx.coroutines.delay(500L * attempt)
+                            offset = runCatching { uploadStatus(session.uploadId).receivedSize }.getOrDefault(offset)
+                        }
+                    }
+                }
+            }
+            val att = completeUpload(session.uploadId)
+            return att
+        } catch (e: Exception) {
+            runCatching { cancelUpload(session.uploadId) }
+            throw e
+        }
+    }
+
     private suspend fun uploadBytes(
         bytes: ByteArray,
         fileName: String,

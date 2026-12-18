@@ -58,6 +58,15 @@ public class AttachmentJpaEntity {
     @Column(name = "processed_size_bytes")
     private Long processedSizeBytes;
 
+    @Column(name = "thumb_storage_key", columnDefinition = "TEXT")
+    private String thumbStorageKey;
+
+    @Column(name = "thumb_content_type", length = 128)
+    private String thumbContentType;
+
+    @Column(name = "thumb_size_bytes")
+    private Long thumbSizeBytes;
+
     @Column(name = "storage_key", nullable = false, columnDefinition = "TEXT")
     private String storageKey;
 
@@ -78,4 +87,10 @@ public class AttachmentJpaEntity {
     public Long getProcessedSizeBytes() { return processedSizeBytes; }
     public void setProcessedSizeBytes(Long v) { this.processedSizeBytes = v; }
     public String getStorageKey() { return storageKey; }
+    public String getThumbStorageKey() { return thumbStorageKey; }
+    public void setThumbStorageKey(String v) { this.thumbStorageKey = v; }
+    public String getThumbContentType() { return thumbContentType; }
+    public Long getThumbSizeBytes() { return thumbSizeBytes; }
+    public void setThumbContentType(String v) { this.thumbContentType = v; }
+    public void setThumbSizeBytes(Long v) { this.thumbSizeBytes = v; }
 }

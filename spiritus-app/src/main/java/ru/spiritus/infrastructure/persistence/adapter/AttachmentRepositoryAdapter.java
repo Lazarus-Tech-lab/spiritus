@@ -41,6 +41,9 @@ public class AttachmentRepositoryAdapter implements AttachmentRepository {
                 a.getProcessingStatus(), a.getProcessedStorageKey(), a.getProcessedContentType(), a.getProcessedSizeBytes(),
                 a.getStorageKey(), a.getCreatedAt());
         e.setWaveform(a.getWaveform());
+        e.setThumbStorageKey(a.getThumbStorageKey());
+        e.setThumbContentType(a.getThumbContentType());
+        e.setThumbSizeBytes(a.getThumbSizeBytes());
         return e;
     }
     static Attachment toDomain(AttachmentJpaEntity e) {
@@ -54,6 +57,9 @@ public class AttachmentRepositoryAdapter implements AttachmentRepository {
         } catch (IllegalArgumentException ignored) {
             // без волны
         }
+        a.setThumbStorageKey(e.getThumbStorageKey());
+        a.setThumbContentType(e.getThumbContentType());
+        a.setThumbSizeBytes(e.getThumbSizeBytes());
         return a;
     }
 }
