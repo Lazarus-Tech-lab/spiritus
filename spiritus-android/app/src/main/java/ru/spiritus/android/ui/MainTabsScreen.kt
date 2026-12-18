@@ -100,15 +100,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.SseConnectionState
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.EmptyPlaceholder
@@ -275,6 +281,24 @@ fun MainTabsScreen(
 
 // ---------------- Chats tab ----------------
 
+/** #100: индикатор подключения к серверу в шапке списка чатов (по SseHub.connectionState). */
+@Composable
+private fun ConnectionStatusDot(state: SseConnectionState) {
+    val (color, labelRes) = when (state) {
+        SseConnectionState.CONNECTED -> Color(0xFF43A047) to R.string.conn_status_connected
+        SseConnectionState.CONNECTING -> Color(0xFFFFA000) to R.string.conn_status_connecting
+        SseConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.error to R.string.conn_status_disconnected
+    }
+    val description = stringResource(labelRes)
+    Box(
+        Modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(color)
+            .semantics { contentDescription = description }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatListScreen(
@@ -289,6 +313,7 @@ fun ChatListScreen(
     val locale = rememberLocale()
     val selfUser by vm.selfUser.collectAsState()
     val selfId = selfUser?.id
+    val sseState by SseHub.connectionState.collectAsState()
 
     var chats by remember { mutableStateOf<List<ChatResponse>>(emptyList()) }
     var folders by remember { mutableStateOf<List<ChatFolderResponse>>(emptyList()) }
@@ -334,8 +359,11 @@ fun ChatListScreen(
                 .sortedByDescending { it.type == "SELF" }
             nextCursor = lastCursor
             folders = runCatching { vm.api.chatFolders() }.getOrDefault(emptyList())
+            // #100: успешную загрузку сразу кладём в кэш — следующий запуск покажет её без сети.
+            ChatCache.saveChats(context, chats)
         } catch (e: Exception) {
             android.util.Log.e("SpiritusChats", "loadHead failed", e)
+            // #100: при показанном кэше (chats не пуст) ошибка не выводится — тихо обновимся позже.
             errorText = apiErrorText(context, e)
         } finally {
             loading = false
@@ -343,7 +371,15 @@ fun ChatListScreen(
         }
     }
 
-    LaunchedEffect(Unit) { loadHead() }
+    // #100 cache-first: сначала кэш (мгновенно, без спиннера), затем сеть.
+    LaunchedEffect(Unit) {
+        val cached = ChatCache.loadChats(context)
+        if (cached.isNotEmpty() && chats.isEmpty()) {
+            chats = cached
+            loading = false
+        }
+        loadHead()
+    }
     LaunchedEffect(Unit) {
         SseHub.events.collect { event ->
             // «Печатает…» (#60) список не перечитывает — не дёргаем сервер на каждое нажатие клавиши (#4):
@@ -387,6 +423,7 @@ fun ChatListScreen(
                 val page = vm.api.chats(cursor, 50)
                 chats = (chats + page.items).distinctBy { it.id }
                 nextCursor = page.nextCursor
+                ChatCache.saveChats(context, chats)
             } catch (e: Exception) {
                 android.util.Log.e("SpiritusChats", "loadMore failed", e)
                 errorText = apiErrorText(context, e)
@@ -408,7 +445,16 @@ fun ChatListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.chats_title)) },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(stringResource(R.string.chats_title))
+                        // #100: статус подключения к серверу — точка рядом с заголовком.
+                        ConnectionStatusDot(sseState)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onMenu) {
                         Icon(Icons.Filled.Menu, contentDescription = null)
