@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -480,7 +481,10 @@ fun ChatListScreen(
                 }
             )
         }
-    ) { padding ->
+    // Вложенный Scaffold внутри MainTabsScreen: нижний inset системной панели уже учтён
+    // отступом под NavigationBar во внешнем Box — иначе получаем двойной отступ (полоса).
+    // Верх не трогаем: status bar учитывает сам TopAppBar.
+    , contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { refreshing = true; scope.launch { loadHead() } },
@@ -915,7 +919,8 @@ fun ContactsScreen(
         }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_contacts)) }) }) { padding ->
+    // contentWindowInsets: вложенный Scaffold, inset панели уже во внешнем Box (см. ChatListScreen).
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_contacts)) }) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1049,7 +1054,8 @@ fun MyProfileScreen(
         }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.profile_title)) }) }) { padding ->
+    // contentWindowInsets: вложенный Scaffold, inset панели уже во внешнем Box (см. ChatListScreen).
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.profile_title)) }) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1264,7 +1270,8 @@ fun SettingsScreen(
         return palette + " · " + context.getString(themeModeLabel(themeMode))
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }) { padding ->
+    // contentWindowInsets: вложенный Scaffold, inset панели уже во внешнем Box (см. ChatListScreen).
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
