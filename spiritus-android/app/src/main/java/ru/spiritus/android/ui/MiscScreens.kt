@@ -1818,7 +1818,7 @@ fun AdminScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Button(
                     onClick = {
                         val value = maxMb.toIntOrNull()
-                        if (value == null || value !in 1..100) {
+                        if (value == null || value !in 1..4096) {
                             errorText = context.getString(R.string.admin_max_upload_hint)
                             return@Button
                         }

@@ -21,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Response
@@ -29,7 +30,9 @@ import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.core.SessionStore
 import ru.spiritus.android.core.SettingsStore
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -701,28 +704,8 @@ class ApiClient(
         durationSec: Int? = null,
         onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
-        // #84: грузим частями — FileProvider-урны (content://…​.fileprovider…) тоже ведут
-        // в реальный файл в кэше, поэтому ищем его по имени, а не только по scheme == "file".
-        uriToFile(uri)?.let { file ->
-            return uploadFileChunked(file, kind, durationSec, onProgress = onProgress)
-        }
-        val (bytes, fileName, mime) = readUri(uri)
-        return uploadBytes(bytes, fileName, mime, kind, durationSec, onProgress = onProgress)
-    }
-
-    /** Реальный файл за [uri] (cacheDir или FileProvider-копия), если он есть на диске. */
-    private fun uriToFile(uri: Uri): File? {
-        if (uri.scheme == "file") {
-            return runCatching { uri.toFile() }.getOrNull()?.takeIf { it.exists() }
-        }
-        if (uri.scheme != "content") return null
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return null
-        for (dir in sequenceOf(File(context.cacheDir, "compressed"), File(context.cacheDir, "shared"))) {
-            val hit = dir.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name == name && it.length() > 0 }
-            if (hit != null) return hit
-        }
-        return null
+        // #84: всегда чанками и стримом из content:// — файл в память не читаем.
+        return uploadUriChunked(uri, kind, durationSec, null, onProgress)
     }
 
     suspend fun uploadFile(
@@ -730,10 +713,155 @@ class ApiClient(
         kind: String? = null,
         durationSec: Int? = null,
         waveform: String? = null
+    ): AttachmentResponse = uploadFileChunked(file, kind, durationSec, waveform)
+
+    /** Мультипарт целиком с диска (только для старых серверов без resumable): тело стримится, в память не читаем. */
+    private suspend fun uploadFileMultipart(
+        file: File,
+        kind: String? = null,
+        durationSec: Int? = null,
+        waveform: String? = null
     ): AttachmentResponse {
-        val mime = context.contentResolver.getType(Uri.fromFile(file))
-            ?: guessMimeType(file.name)
-        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec, waveform)
+        val mime = context.contentResolver.getType(Uri.fromFile(file)) ?: guessMimeType(file.name)
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+        if (!kind.isNullOrBlank()) multipart.addFormDataPart("kind", kind)
+        if (durationSec != null) multipart.addFormDataPart("durationSec", durationSec.toString())
+        if (!waveform.isNullOrBlank()) multipart.addFormDataPart("waveform", waveform)
+        return requestJson(builder("/api/attachments").post(multipart.build()).build(), "/api/attachments")
+    }
+
+    /** Метаданные content://-URI: имя, mime, размер (SIZE может быть -1 у некоторых провайдеров). */
+    private fun resolveUriMeta(uri: Uri): Triple<String, String, Long> {
+        val resolver = context.contentResolver
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        var size = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (ni >= 0) c.getString(ni)?.let { name = it }
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (si >= 0) size = c.getLong(si)
+            }
+        }
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        return Triple(name, mime, size)
+    }
+
+    /** Стрим content:// в кэш-файл (без памяти) — для провайдеров без известного SIZE / старого сервера. */
+    private fun spillUriToFile(uri: Uri): File {
+        val meta = resolveUriMeta(uri)
+        val dir = File(context.cacheDir, "uploads").apply { mkdirs() }
+        val safe = meta.first.replace('/', '_')
+        val ext = safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        val out = File(dir, "${safe.substringBeforeLast('.', safe)}_${System.currentTimeMillis()}$ext")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(out).use { output ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    output.write(buf, 0, n)
+                }
+            }
+        } ?: throw IOException("cannot open $uri")
+        return out
+    }
+
+    private fun readFullyOrNull(input: InputStream, want: Int): ByteArray? {
+        val data = ByteArray(want)
+        var read = 0
+        while (read < want) {
+            val n = input.read(data, read, want - read)
+            if (n < 0) {
+                if (read == 0) return null
+                break
+            }
+            read += n
+        }
+        return if (read == want) data else data.copyOf(read)
+    }
+
+    private fun skipFully(input: InputStream, n: Long) {
+        var remaining = n
+        val buf = ByteArray(8192)
+        while (remaining > 0) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+                continue
+            }
+            val r = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+            if (r < 0) break
+            remaining -= r
+        }
+    }
+
+    /**
+     #84: отправка content:// частями и стримом — файл не читается целиком в память.
+     Размер известен (SIZE) → resumable-загрузка с продолжением с серверного receivedSize.
+     Размер неизвестен (SIZE <= 0) или сервер старый (404/405) → сброс в кэш-файл и проверенный путь.
+     */
+    suspend fun uploadUriChunked(
+        uri: Uri,
+        kind: String? = null,
+        durationSec: Int? = null,
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
+    ): AttachmentResponse = withContext(Dispatchers.IO) {
+        val meta = resolveUriMeta(uri)
+        if (meta.third <= 0) {
+            val tmp = spillUriToFile(uri)
+            return@withContext (try {
+                uploadFileChunked(tmp, kind, durationSec, waveform, onProgress)
+            } finally {
+                tmp.delete()
+            })
+        }
+        val (name, mime, total) = meta
+        val session = try {
+            startUpload(name, mime, total, kind, durationSec, waveform)
+        } catch (e: ApiException) {
+            if (e.status == 404 || e.status == 405) {
+                val tmp = spillUriToFile(uri)
+                return@withContext (try {
+                    uploadFileMultipart(tmp, kind, durationSec, waveform)
+                } finally {
+                    tmp.delete()
+                })
+            }
+            throw e
+        }
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("cannot open $uri")
+        var offset = session.receivedSize
+        try {
+            if (offset > 0) skipFully(input, offset)
+            while (offset < total) {
+                val want = minOf(CHUNK_SIZE.toLong(), total - offset).toInt()
+                val data = readFullyOrNull(input, want) ?: break
+                var attempt = 0
+                while (true) {
+                    try {
+                        offset = uploadChunk(session.uploadId, offset, data).receivedSize
+                        onProgress?.invoke(offset, total)
+                        break
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        if (++attempt >= 3) throw e
+                        kotlinx.coroutines.delay(500L * attempt)
+                        val serverOffset = runCatching { uploadStatus(session.uploadId).receivedSize }.getOrDefault(offset)
+                        if (serverOffset > offset) offset = serverOffset
+                    }
+                }
+            }
+            completeUpload(session.uploadId)
+        } catch (e: Exception) {
+            runCatching { cancelUpload(session.uploadId) }
+            throw e
+        } finally {
+            input.close()
+        }
     }
 
     suspend fun uploadAttachmentBytes(
@@ -812,7 +940,7 @@ class ApiClient(
             startUpload(file.name, mime, file.length(), kind, durationSec, waveform)
         } catch (e: ApiException) {
             // Старый сервер без resumable-загрузки (404/405): грузим как раньше одним запросом.
-            if (e.status == 404 || e.status == 405) return uploadFile(file, kind, durationSec, waveform)
+            if (e.status == 404 || e.status == 405) return uploadFileMultipart(file, kind, durationSec, waveform)
             throw e
         }
         var offset = session.receivedSize

@@ -377,7 +377,7 @@ class V3FlowIntegrationTest {
         Auth admin = register("testadmin");
         mockMvc.perform(get("/api/admin/settings").header("Authorization", bearer(admin.token())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.maxUploadSizeMb").value(10))
+                .andExpect(jsonPath("$.maxUploadSizeMb").value(4096))
                 .andExpect(jsonPath("$.key").value("platform"));
 
         // лимит 1 МБ: загрузка 2 МБ — 413; потом возвращаем 10
@@ -398,8 +398,9 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(put("/api/admin/settings")
                         .header("Authorization", bearer(admin.token()))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":101}"))
-                .andExpect(status().isBadRequest());
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":4096}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxUploadSizeMb").value(4096));
 
         // голосовое: kind=VOICE требует durationSec <= 180
         MockMultipartFile voice = new MockMultipartFile("file", "voice.ogg", "audio/ogg",

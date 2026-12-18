@@ -18,5 +18,5 @@ public final class AdminWebDtos {
             Instant updatedAt) {}
 
     public record UpdateAdminSettingsRequest(
-            @NotNull @Min(1) @Max(100) Integer maxUploadSizeMb) {}
+            @NotNull @Min(1) @Max(4096) Integer maxUploadSizeMb) {}
 }

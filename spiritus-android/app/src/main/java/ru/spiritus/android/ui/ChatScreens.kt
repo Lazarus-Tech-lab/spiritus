@@ -615,7 +615,6 @@ fun ChatScreen(
                     javax.crypto.spec.GCMParameterSpec(128, iv)
                 )
                 if (offset == 0L) cipher.update(iv)
-                else cipher.skipOutput(offset.toInt()) // возобновление после обрыва: пропускаем уже отправленные байты шифра
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     val buf = ByteArray(ru.spiritus.android.data.ApiClient.CHUNK_SIZE)
                     while (true) {
