@@ -444,7 +444,7 @@ internal fun RecordButton(
     val onEndState = rememberUpdatedState(onEnd)
     val onHoldZonesState = rememberUpdatedState(onHoldZones)
     Box(
-        Modifier.size(48.dp)
+        Modifier.size(72.dp)
             .graphicsLayer(
                 scaleX = if (holding) 1.35f else 1f,
                 scaleY = if (holding) 1.35f else 1f

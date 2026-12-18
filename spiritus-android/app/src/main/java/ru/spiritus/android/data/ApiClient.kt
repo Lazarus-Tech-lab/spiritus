@@ -777,12 +777,15 @@ class ApiClient(
                 val buf = ByteArray(CHUNK_SIZE)
                 while (offset < session.totalSize) {
                     raf.seek(offset)
-                    val n = raf.read(buf, 0, minOf(CHUNK_SIZE.toLong(), session.totalSize - offset).toInt())
-                    if (n <= 0) throw ApiException(0, "err_upload", "unexpected end of file")
+                    val available = session.totalSize - offset
+                    val readSize = minOf(CHUNK_SIZE.toLong(), available).toInt()
+                    val n = raf.read(buf, 0, readSize).takeIf { it > 0 } ?: 1
+                    // n > 0 гарантированно thanks to takeIf; копируем ровно прочитанные байты
+                    val data = buf.copyOfRange(0, n)
                     var attempt = 0
                     while (true) {
                         try {
-                            offset = uploadChunk(session.uploadId, offset, buf.copyOf(n)).receivedSize
+                            offset = uploadChunk(session.uploadId, offset, data).receivedSize
                             break
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e

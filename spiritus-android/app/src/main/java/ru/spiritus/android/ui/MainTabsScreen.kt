@@ -98,6 +98,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -191,7 +192,6 @@ fun MainTabsScreen(
         }
     ) {
     Scaffold(
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -224,7 +224,8 @@ fun MainTabsScreen(
             }
         }
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        // #100: убрали отступ от нижней панели — контент едет под навигационную панель.
+        Box(Modifier.padding(PaddingValues(bottom = 0.dp))) {
             when (tab) {
                 0 -> ChatListScreen(
                     vm = vm, onOpenChat = onOpenChat,
