@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -44,6 +45,7 @@ SERVER_ENV = {"STRATA_RESIDENT_HEADROOM_GIB": "4", "PYTHONUNBUFFERED": "1"}
 # Бесплатные модели opencode по приоритету; переопределяются в ~/.spiritus-llm/models.json {"cloud": [...]}.
 CLOUD_MODELS = ["opencode/deepseek-v4.1-flash-free", "opencode/mimo-v2.6-flash-free", "opencode/hy4-flash-free",
                 "opencode/nemotron-3.5-lightning-free", "opencode/flint-v1.1-free", "opencode/muse-ember-1.1-free"]
+IDLE_MIN = 10  # облачная модель молчит дольше — обрываем и берём следующую (внутри шага бывает долгая сборка)
 COOLDOWN_MIN = 60  # модель, упёршаяся в лимит/ошибку, пропускается столько минут
 LIMIT_RE = re.compile(r"rate.?limit|429|quota|too many requests|insufficient|exceeded|overloaded|503", re.I)
 DENY_BASH = ["git push", "git checkout", "git switch", "git reset", "git rebase", "git merge",
@@ -52,6 +54,10 @@ READ_BASH = ["git diff", "git log", "git show", "git status"]
 TRANSLIT = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
                     ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r",
                      "s", "t", "u", "f", "h", "c", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya"]))
+
+
+class Silent(subprocess.TimeoutExpired):
+    """Процесс жив, но ничего не выводит дольше idle_timeout."""
 
 
 class Paused(Exception):
@@ -72,22 +78,53 @@ class Log:
                 f.write(line + "\n")
 
 
-def run(cmd, cwd=None, env=None, timeout=None, check=False, stdin=None) -> subprocess.CompletedProcess:
-    """Команда с захватом вывода (UTF-8). На таймауте убивает всё дерево процессов."""
+def run(cmd, cwd=None, env=None, timeout=None, check=False, stdin=None,
+        idle_timeout=None) -> subprocess.CompletedProcess:
+    """Команда с захватом вывода (UTF-8). На таймауте (общем или тишины) убивает всё дерево процессов."""
     cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
     p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                          text=True, encoding="utf-8", errors="replace")
     try:
-        out, _ = p.communicate(stdin, timeout=timeout)
-    except subprocess.TimeoutExpired:
+        if idle_timeout:
+            out = read_watched(p, timeout, idle_timeout)
+        else:
+            out, _ = p.communicate(stdin, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
         kill_tree(p.pid)
-        out, _ = p.communicate()
-        out = (out or "") + f"\n[pipeline] TIMEOUT {timeout} s — процесс остановлен"
+        if idle_timeout:
+            p.wait()
+            out = e.output
+        else:
+            out, _ = p.communicate()
+        what = "ТИШИНА: нет ни строки вывода" if isinstance(e, Silent) else "ОБЩИЙ ТАЙМАУТ"
+        out = (out or "") + f"\n[pipeline] {what} {e.timeout} s — процесс остановлен"
         return subprocess.CompletedProcess(cmd, 124, out, None)
     if check and p.returncode != 0:
         raise RuntimeError(f"Команда упала ({p.returncode}): {' '.join(map(str, cmd))[:300]}\n{out[-3000:]}")
     return subprocess.CompletedProcess(cmd, p.returncode, out, None)
+
+
+def read_watched(p: subprocess.Popen, timeout, idle_timeout) -> str:
+    """Читает вывод построчно; TimeoutExpired, если вышел общий срок или процесс молчит idle_timeout секунд."""
+    lines, last = [], [time.monotonic()]
+
+    def pump():
+        for line in p.stdout:
+            lines.append(line)
+            last[0] = time.monotonic()
+
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    start = time.monotonic()
+    while t.is_alive() or p.poll() is None:
+        t.join(1) if t.is_alive() else time.sleep(1)
+        now = time.monotonic()
+        if timeout and now - start > timeout:
+            raise subprocess.TimeoutExpired(p.args, timeout, output="".join(lines))
+        if idle_timeout and now - last[0] > idle_timeout:
+            raise Silent(p.args, idle_timeout, output="".join(lines))
+    return "".join(lines)
 
 
 def kill_tree(pid: int):
@@ -226,6 +263,68 @@ def note_model(model: str, ok: bool):
     save_json(STATS, stats)
 
 
+OPENCODE_LOG = HOME / ".local" / "share" / "opencode" / "log" / "opencode.log"
+_ERR_RE = re.compile(r'error(?:\.error)?="((?:[^"\\]|\\.)*)"')
+
+
+def opencode_reasons(model: str, since: float) -> str:
+    """Почему opencode молчит: ошибки провайдера из его собственного лога (в --format json их не видно)."""
+    try:
+        with OPENCODE_LOG.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 800_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return ""
+    found: dict[str, int] = {}
+    for line in lines:
+        if "level=ERROR" not in line or (f"modelID={model}" not in line and "models.dev" not in line):
+            continue
+        m = re.search(r"timestamp=(\S+)", line)
+        try:
+            ts = dt.datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).timestamp()
+        except (AttributeError, ValueError):
+            continue
+        if ts < since - 5:
+            continue
+        e = _ERR_RE.search(line)
+        text = (e.group(1) if e else line.split("message=", 1)[-1])[:170].replace("\\n", " ")
+        found[text] = found.get(text, 0) + 1
+    return "; ".join(f"{t}" + (f" (×{n})" if n > 1 else "") for t, n in list(found.items())[:3])
+
+
+def explain(r_out: str, returncode: int, backend: str, t0: float) -> str:
+    """Одной строкой: что именно пошло не так."""
+    out = r_out or ""
+    parts = []
+    if "[pipeline] ТИШИНА" in out:
+        parts.append("молчит (процесс жив, вывода нет)")
+    elif "[pipeline] ОБЩИЙ ТАЙМАУТ" in out:
+        parts.append("превышен общий срок шага")
+    elif returncode:
+        last = [l for l in out.strip().splitlines() if l.strip()][-1:]
+        parts.append(f"exit {returncode}" + (f": {last[0][:200]}" if last else ""))
+    else:
+        parts.append("завершился, но без результата")
+    if backend.startswith("opencode:"):
+        why = opencode_reasons(backend.split(":", 1)[1].removeprefix("opencode/"), t0)
+        parts.append(f"лог opencode: {why}" if why else "лог opencode: ошибок провайдера нет")
+    parts.append(f"получено {len(out.encode('utf-8'))} байт вывода")
+    return "; ".join(parts)
+
+
+def ping_model(model: str, log) -> bool:
+    """Короткий запрос до задачи: мёртвая модель отсекается за ~минуту, а не за 10–60 минут тишины."""
+    t0 = time.time()
+    r = run(["opencode", "run", "-m", model, "--format", "json", "Ответь одним словом: ок"], cwd=ROOT,
+            timeout=75, idle_timeout=75)
+    if r.returncode == 0 and '"step_finish"' in r.stdout:
+        log(f"  связь с {model}: ок за {time.time() - t0:.0f} с")
+        return True
+    log(f"  связь с {model}: НЕТ — {explain(r.stdout, r.returncode, 'opencode:' + model, t0)}")
+    return False
+
+
 def agent(backend: str, prompt: str, wt: Path, run_dir: Path, tag: str, readonly: bool, timeout: int, log) -> dict:
     """Одна НОВАЯ сессия агента (без памяти о прошлых). backend: local | opencode:<model> | claude:<model>."""
     t0 = time.time()
@@ -251,12 +350,18 @@ def agent(backend: str, prompt: str, wt: Path, run_dir: Path, tag: str, readonly
             cmd += ["--permission-mode", "acceptEdits"]
         env = {}
     log(f"  агент {tag} ({backend}{', только чтение' if readonly else ''})…")
-    r = run(cmd, cwd=wt, env=env, timeout=timeout)
+    # Только opencode: локалка может долго молчать на обработке промпта.
+    idle = IDLE_MIN * 60 if backend.startswith("opencode:") else None
+    r = run(cmd, cwd=wt, env=env, timeout=timeout, idle_timeout=idle)
     (run_dir / f"{tag}.jsonl").write_text(r.stdout, encoding="utf-8")
     st = {"tag": tag, "backend": backend, "seconds": round(time.time() - t0), "exit": r.returncode, **usage(r.stdout)}
     st["limit"] = bool(LIMIT_RE.search(tail(r.stdout, 30))) if r.returncode else False
     log(f"  агент {tag}: exit {r.returncode}, {st['seconds']} с, ходов {st['turns']}, "
         f"токены in/out/cache {st['input_tokens']}/{st['output_tokens']}/{st['cache_read_tokens']}")
+    if r.returncode or not st["turns"]:
+        st["reason"] = explain(r.stdout, r.returncode, backend, t0)
+        log(f"    причина: {st['reason']}")
+        (run_dir / f"{tag}.reason.txt").write_text(st["reason"] + "\n\n" + tail(r.stdout, 40), encoding="utf-8")
     return st
 
 
@@ -302,6 +407,11 @@ def agent_with_fallback(prompt, wt, run_dir, tag, readonly, timeout, log, ok_che
         backend = cands[0]
         if backend == "local":
             ensure_server(log)
+        elif backend.startswith("opencode:") and not ping_model(backend.split(":", 1)[1], log):
+            note_model(backend.split(":", 1)[1], False)
+            if get_mode() == "pause":
+                raise Paused()
+            continue
         st = agent(backend, prompt, wt, run_dir, f"{tag}-{attempt}" if attempt else tag, readonly, timeout, log)
         good = st["exit"] == 0 and ok_check(st)
         if backend != "local":
