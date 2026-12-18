@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.padding
@@ -68,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -426,6 +428,15 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
 
+    // Видимость клавиатуры (#71): при открытии/закрытии IME приходят инсеты, поэтому
+    // recomposition читает актуальное значение. Используется для автоскролла к
+    // последнему сообщению и закрытия панели эмодзи при тапе в поле ввода.
+    // Ключ для скролла — сам imeBottom (не boolean): IME открывается анимацией, и при
+    // переходе false->true высота ещё почти полная — скролл «слишком рано», а затем
+    // вьюпорт продолжает сжиматься и последнее сообщение снова уходит под клавиатуру.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    val isImeVisible = imeBottom > 0
+
     val voiceOrder = remember(timeline.displayMessages) {
         timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isAudio }.map { it.id } }
     }
@@ -475,6 +486,33 @@ fun ChatScreen(
         val ownLast = last.senderId == selfId
         if (firstLoad || ownLast || nearBottom) {
             listState.scrollToItem(timeline.displayMessages.lastIndex)
+        }
+    }
+
+    // #71: при открытии клавиатуры вьюпорт LazyColumn сжимается, но позиция скролла
+    // сохраняется — последние сообщения уходят под клавиатуру.
+    // Детектим появление клавиатуры через сжатие вьюпорта (надежнее WindowInsets.ime,
+    // который может быть 0 при adjustResize в манифесте).
+    // Используем snapshotFlowcontinuous collection + LaunchedEffect с ключом viewportHeight,
+    // эффект перезапускается при изменении высоты, и каждый раз проверяем/скроллим.
+    // #71: при открытии клавиатуры вьюпортLazyColumn сжимается, но позиция скролла
+    // сохраняется — последние сообщения уходят под клавиатуру.
+    // Детектим появление клавиатуры через сжатие вьюпорта (надежнее WindowInsets.ime,
+    // который может быть 0 при adjustResize в манифесте).
+    // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
+    // каждый раз, когда система сжимает окно под клавиатуру.
+    LaunchedEffect(listState.layoutInfo.viewportSize.height) {
+        val h = listState.layoutInfo.viewportSize.height
+        android.util.Log.d("ChatScroll71", "LaunchedEffect h=$h msgs=${timeline.displayMessages.size}")
+        if (h > 0 && timeline.displayMessages.isNotEmpty()) {
+            val fullSize = context.resources.displayMetrics.heightPixels
+            val keyboardOpenDp = 200
+            val keyboardOpenPx = keyboardOpenDp * context.resources.displayMetrics.density.toInt()
+            val maxPx = fullSize - keyboardOpenPx
+            if (h < maxPx) {
+                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h < max=$maxPx)")
+                listState.scrollToItem(timeline.displayMessages.lastIndex)
+            }
         }
     }
 
@@ -1209,9 +1247,7 @@ fun ChatScreen(
                 }
             }
             // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
-            val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime
-                .getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            LaunchedEffect(imeVisible) { if (imeVisible && panelOpen) panelOpen = false }
+            LaunchedEffect(isImeVisible) { if (isImeVisible && panelOpen) panelOpen = false }
             // Integrated emoji/sticker panel (spec section 10) + sticker suggestions (10.4)
             StickerSuggestionsRow(
                 vm = vm, text = textState.text.toString(), enabled = !timeline.isSecretChat, visible = !panelOpen,
