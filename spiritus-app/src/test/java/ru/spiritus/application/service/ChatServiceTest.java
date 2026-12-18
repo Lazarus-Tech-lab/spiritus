@@ -294,9 +294,7 @@ class ChatServiceTest {
         // DIRECT: описание и аватарка недоступны — ошибка валидации.
         UUID directId = UUID.randomUUID();
         Chat direct = existingChat(directId);
-        ChatParticipant me = new ChatParticipant(UUID.randomUUID(), directId, alice, ParticipantRole.OWNER, null, Instant.now(), null);
         when(chatRepository.findChatById(directId)).thenReturn(Optional.of(direct));
-        when(chatRepository.findParticipant(directId, alice)).thenReturn(Optional.of(me));
         ApiException invalid = assertThrows(ApiException.class, () -> service.updateChatProfile(alice, directId, "описание"));
         assertEquals("err_validation", invalid.getCode());
         ApiException invalidAvatar = assertThrows(ApiException.class,

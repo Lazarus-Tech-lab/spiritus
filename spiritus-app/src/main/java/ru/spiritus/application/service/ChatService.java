@@ -2,6 +2,8 @@ package ru.spiritus.application.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
@@ -470,7 +472,7 @@ public class ChatService {
         chatRepository.saveChat(chat);
         publishChatUpdated(chatId, currentUserId);
         if (oldKey != null && !oldKey.equals(newKey)) {
-            deleteFileQuietly(oldKey);
+            deleteFileAfterCommit(oldKey);
         }
         return getChatView(currentUserId, chatId);
     }
@@ -488,7 +490,7 @@ public class ChatService {
         chat.setAvatarStorageKey(null);
         chatRepository.saveChat(chat);
         publishChatUpdated(chatId, currentUserId);
-        deleteFileQuietly(oldKey);
+        deleteFileAfterCommit(oldKey);
         return getChatView(currentUserId, chatId);
     }
 
@@ -616,6 +618,17 @@ public class ChatService {
             fileStorage.delete(storageKey);
         } catch (RuntimeException e) {
             log.warn("failed to delete file {}: {}", storageKey, e.getMessage());
+        }
+    }
+
+    /** Удаление файла после коммита транзакции (по образцу UserService): при откате ключ в БД останется старым. */
+    private void deleteFileAfterCommit(String storageKey) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { deleteFileQuietly(storageKey); }
+            });
+        } else {
+            deleteFileQuietly(storageKey);
         }
     }
 

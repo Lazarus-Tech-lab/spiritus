@@ -103,7 +103,7 @@ public class ChatController {
     @Operation(summary = "Описание чата (GROUP/CHANNEL; OWNER/ADMIN; пустая строка очищает)")
     public ChatWebDtos.ChatResponse updateProfile(@AuthenticationPrincipal AuthenticatedUser principal,
                                                   @PathVariable UUID chatId,
-                                                  @RequestBody ChatWebDtos.ChatProfileRequest request) {
+                                                  @Valid @RequestBody ChatWebDtos.ChatProfileRequest request) {
         return mapper.toChatResponse(chatService.updateChatProfile(principal.userId(), chatId,
                 request == null ? null : request.description()));
     }
