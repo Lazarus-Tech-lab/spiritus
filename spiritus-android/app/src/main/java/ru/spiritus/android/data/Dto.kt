@@ -147,6 +147,8 @@ data class MessageResponse(
     val deletedAt: String? = null,
     val deleted: Boolean = false,
     val commentCount: Long = 0,
+    /** #83: непрочитанные комментарии под постом канала (0 — показываем прежнее общее число). */
+    val unreadCommentCount: Long = 0,
     val nonce: String? = null,
     val expiresAt: String? = null,
     val stickerId: String? = null,

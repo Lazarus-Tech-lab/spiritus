@@ -14,6 +14,7 @@ import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.MessageMentionRepository;
 import ru.spiritus.application.port.out.MessageRepository;
+import ru.spiritus.application.port.out.PostCommentReadRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.Chat;
@@ -51,12 +52,14 @@ public class MessageService {
     private final StickerPackService stickerPackService;
     private final FileStorage fileStorage;
     private final MessageMentionRepository mentionRepository;
+    private final PostCommentReadRepository postCommentReadRepository;
 
     public MessageService(MessageRepository messageRepository, ChatRepository chatRepository,
                           AttachmentService attachmentService, AttachmentRepository attachmentRepository,
                           MessageEventPublisher messageEventPublisher, ChatCachePort chatCachePort,
                           UserRepository userRepository, StickerPackService stickerPackService,
-                          FileStorage fileStorage, MessageMentionRepository mentionRepository) {
+                          FileStorage fileStorage, MessageMentionRepository mentionRepository,
+                          PostCommentReadRepository postCommentReadRepository) {
         this.messageRepository = messageRepository;
         this.chatRepository = chatRepository;
         this.attachmentService = attachmentService;
@@ -67,6 +70,7 @@ public class MessageService {
         this.stickerPackService = stickerPackService;
         this.fileStorage = fileStorage;
         this.mentionRepository = mentionRepository;
+        this.postCommentReadRepository = postCommentReadRepository;
     }
 
     /**
@@ -223,6 +227,34 @@ public class MessageService {
     @Transactional(readOnly = true)
     public java.util.Map<UUID, Long> countCommentsByPostIds(java.util.Collection<UUID> postIds) {
         return messageRepository.countCommentsByPostIds(postIds);
+    }
+
+    /** #83: отметить тред комментариев под постом прочитанным; маркер (user, post) -> read_at живёт на сервере. */
+    @Transactional
+    public void markCommentsRead(UUID currentUserId, UUID chatId, UUID postId, Instant at) {
+        requireParticipant(chatId, currentUserId);
+        requireMessageInChat(chatId, postId);
+        postCommentReadRepository.saveReadAt(currentUserId, postId, at == null ? Instant.now() : at);
+    }
+
+    /**
+     * #83: батч числа непрочитанных комментариев по постам: посты без маркера — непрочитаны все
+     * (кроме своих и удалённых), посты с маркером — только созданные после read_at. Только батч-запросы (без N+1).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, Long> unreadCommentsByPostIds(UUID viewer, java.util.Collection<UUID> postIds) {
+        if (viewer == null || postIds == null || postIds.isEmpty()) return java.util.Map.of();
+        java.util.Map<UUID, Instant> readAt = postCommentReadRepository.findReadAtBatch(viewer, postIds);
+        List<UUID> withoutMarker = new java.util.ArrayList<>();
+        List<UUID> withMarker = new java.util.ArrayList<>();
+        for (UUID postId : postIds) {
+            if (postId == null) continue;
+            if (readAt.get(postId) != null) withMarker.add(postId); else withoutMarker.add(postId);
+        }
+        java.util.Map<UUID, Long> result = new java.util.HashMap<>();
+        if (!withoutMarker.isEmpty()) result.putAll(messageRepository.countUnreadCommentsAll(viewer, withoutMarker));
+        if (!withMarker.isEmpty()) result.putAll(messageRepository.countUnreadCommentsAfterRead(viewer, withMarker));
+        return result;
     }
 
     /** Read-поля по lastReadAt участников: прочитал тот, у кого lastReadAt >= createdAt сообщения. */

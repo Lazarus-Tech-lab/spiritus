@@ -41,6 +41,7 @@ class MessageServiceTest {
     @Mock FileStorage fileStorage;
     @Mock ChatCachePort chatCachePort;
     @Mock ru.spiritus.application.port.out.MessageMentionRepository mentionRepository;
+    @Mock ru.spiritus.application.port.out.PostCommentReadRepository postCommentReadRepository;
 
     MessageService service;
     UUID alice = UUID.randomUUID();
@@ -49,7 +50,7 @@ class MessageServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, chatCachePort, userRepository, stickerPackService, fileStorage, mentionRepository);
+        service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, chatCachePort, userRepository, stickerPackService, fileStorage, mentionRepository, postCommentReadRepository);
     }
 
     private ChatParticipant participant(UUID userId) {
@@ -199,6 +200,50 @@ class MessageServiceTest {
         service.markRead(bob, chatId, upTo);
 
         verify(messageRepository).markNotificationsRead(bob, chatId, upTo);
+    }
+
+    // --- #83: отметки прочтения треда комментариев под постом ---
+
+    @Test
+    void markCommentsReadSavesMarkerForParticipant() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.CHANNEL)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(participant(bob)));
+        Message post = new Message(UUID.randomUUID(), chatId, alice, "post", null, null, null, null, null, null, Instant.now(), null, null);
+        when(messageRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        Instant at = Instant.now();
+
+        service.markCommentsRead(bob, chatId, post.getId(), at);
+
+        verify(postCommentReadRepository).saveReadAt(bob, post.getId(), at);
+    }
+
+    @Test
+    void markCommentsReadRejectsNonParticipant() {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ru.spiritus.domain.ChatType.CHANNEL)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.markCommentsRead(bob, chatId, UUID.randomUUID(), Instant.now()));
+        assertEquals("err_forbidden", ex.getCode());
+        verify(postCommentReadRepository, never()).saveReadAt(any(), any(), any());
+    }
+
+    @Test
+    void unreadCommentsByPostIdsMergesMarkedAndUnmarkedPosts() {
+        UUID postWithout = UUID.randomUUID();
+        UUID postWith = UUID.randomUUID();
+        Instant readAt = Instant.now().minusSeconds(60);
+        when(postCommentReadRepository.findReadAtBatch(alice, List.of(postWithout, postWith)))
+                .thenReturn(java.util.Map.of(postWith, readAt));
+        // пост без маркера: непрочитаны все; пост с маркером: только после read_at.
+        when(messageRepository.countUnreadCommentsAll(alice, List.of(postWithout)))
+                .thenReturn(java.util.Map.of(postWithout, 3L));
+        when(messageRepository.countUnreadCommentsAfterRead(alice, List.of(postWith)))
+                .thenReturn(java.util.Map.of(postWith, 1L));
+
+        java.util.Map<UUID, Long> result = service.unreadCommentsByPostIds(alice, List.of(postWithout, postWith));
+
+        assertEquals(java.util.Map.of(postWithout, 3L, postWith, 1L), result);
     }
 
     // --- #4: события чата для реалтайма ---

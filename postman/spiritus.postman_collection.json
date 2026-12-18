@@ -1747,6 +1747,32 @@
       }
     },
     {
+      "name": "Mark comments read (#83)",
+      "request": {
+        "name": "Mark comments read (#83)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages/{messageId}/comments/read"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "Upload attachment (kind/durationSec)",
       "request": {
         "name": "Upload attachment (kind/durationSec)",

@@ -213,6 +213,7 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
+| MessageController | POST | /api/chats/{chatId}/messages/{postId}/comments/read | Отметить тред комментариев прочитанным (#83): пишет серверный маркер (user, post) → read_at, виден со всех устройств; 204, нет тела |
 | MessageController | GET | /api/chats/{chatId}/messages/{messageId}/read-receipts | Кто прочитал сообщение (по lastReadAt участников; виден отправителю) |
 | MessageController | GET | /api/chats/{chatId}/messages/{messageId} | Одно сообщение (клиент подтягивает его по SSE-событию message.updated/deleted) |
 | MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение (после коммита — SSE message.updated участникам) |
@@ -316,6 +317,7 @@ _Ошибок не описано._
 | MessageService | getReadReceipts | текст | Read-receipts без новой таблицы: по ChatParticipant.lastReadAt участников — readByMe (мой lastReadAt >= createdAt), readCount (сколько других прочитали), isReadByAll (в 1-на-1 прочитал собеседник, в группе — все остальные). Список прочитавших/непрочитавших виден отправителю; POST .../read только двигает watermark. |
 | MessageService | cleanupExpiredSecretMessages | текст | По расписанию (~раз в минуту): найти SECRET-сообщения с expiresAt <= now, удалить строки и их зашифрованные файлы из FileStorage; устройствам ничего не сообщаем — копии остаются только на устройствах, на новое устройство старше 24 ч история не приедет. |
 | MessageService | listComments | текст | Комментарии к посту канала: сообщения с parentMessageId=postId в том же чате; писать комментарий может участник канала, если allowComments=true. |
+| MessageService | markCommentsRead / unreadCommentsByPostIds | текст | (#83) Маркер прочтения треда комментариев на сервере (одна строка на пару пост+пользователь, read_at двигается только вперёд; только участник чата, иначе 403/404). unreadCommentsByPostIds считает непрочитанные комментарии под постами батч-запросами: без маркера — все чужие не удалённые, с маркером — созданные позже read_at; результат — MessageResponse.unreadCommentCount в ленте (в превью списка чатов 0). |
 | MessageService | editOrDeleteOwn | текст | Редактировать/мягко удалять только свои сообщения; deletedAt, body очищается при отдаче. |
 | MessageService | markRead | текст | Обновить ChatParticipant.lastReadAt = now (или lastReadMessageId), идемпотентно. |
 | AttachmentService | upload | текст | Определить Attachment.kind по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE (kind=STICKER через этот endpoint запрещён — стикеры идут через StickerPackService); для голосовых и видеосообщений обязательна durationSec и не более 180 с (400); размер сверить с админ-лимитом maxUploadSizeMb (413). Записать файл по storageKey; создать Attachment(messageId=null, kind, durationSec, processingStatus=QUEUED) и поставить задачу в очередь media-processing с приоритетом по виду (IMAGE — сразу, AUDIO — обычно, VIDEO — отложенно); для SECRET-вложений processingStatus=SKIPPED (шифротекст не пережмаем). |
@@ -693,6 +695,18 @@ _Сценариев нет._
 | userId | UUID |
 | emoji | String (1..16 символов, без обычного текста) |
 | createdAt | Instant |
+
+### Сущность: PostCommentRead (#83)
+
+Таблица `post_comment_reads` (V12): отметка «тред комментариев под постом прочитан». Одна строка на пару (post_id, user_id) (UNIQUE), read_at — момент последнего открытия треда; маркер двигается только вперёд. Число непрочитанных считается батч-запросами в `MessageResponse.unreadCommentCount` (Long, 0 — показываем прежнее общее commentCount). Удаление поста уносит отметки (FK ON DELETE CASCADE).
+
+**Поля:**
+| Поле | Тип |
+| --- | --- |
+| id | UUID |
+| postId | UUID (FK messages, CASCADE) |
+| userId | UUID (FK users) |
+| readAt | Instant |
 
 ### Сущность: Attachment
 

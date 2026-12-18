@@ -127,10 +127,16 @@ fun CommentsScreen(
             nextCursor = page.nextCursor
             usingFallback = false
             errorText = null
+            // #83: тред открыт — отмечаем комментарии прочитанными на сервере (best-effort).
+            runCatching { vm.api.markCommentsRead(chatId, postId) }
         } catch (e: ru.spiritus.android.data.ApiException) {
             if (e.status in 500..599) {
                 runCatching { loadCommentsViaHistory() }
-                    .onSuccess { errorText = null }
+                    .onSuccess {
+                        errorText = null
+                        // #83: фолбэк тоже открыл тред — отметка прочтения.
+                        runCatching { vm.api.markCommentsRead(chatId, postId) }
+                    }
                     .onFailure { errorText = apiErrorText(context, it) }
             } else {
                 errorText = apiErrorText(context, e)
