@@ -69,6 +69,7 @@ public final class MessageWebDtos {
             Instant deletedAt,
             boolean deleted,
             long commentCount,
+            long unreadCommentCount,
             String nonce,
             Instant expiresAt,
             UUID stickerId,

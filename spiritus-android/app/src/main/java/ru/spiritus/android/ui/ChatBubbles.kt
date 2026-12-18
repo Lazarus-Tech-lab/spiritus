@@ -299,12 +299,18 @@ internal fun MessageBubble(
             }
         }
         if (chat?.type == "CHANNEL" && message.parentMessageId == null && !message.deleted) {
+            // #83: есть непрочитанные комментарии — показываем их число акцентным цветом, иначе прежнее поведение.
+            val unreadComments = message.unreadCommentCount
             TextButton(onClick = onComments) {
                 Icon(Icons.Filled.Comment, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text(
-                    " " + if (message.commentCount > 0) message.commentCount.toString()
-                    else stringResource(R.string.chat_comments),
-                    style = MaterialTheme.typography.labelMedium
+                    " " + when {
+                        unreadComments > 0 -> unreadComments.toString()
+                        message.commentCount > 0 -> message.commentCount.toString()
+                        else -> stringResource(R.string.chat_comments)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (unreadComments > 0) MaterialTheme.colorScheme.primary else Color.Unspecified
                 )
             }
         }

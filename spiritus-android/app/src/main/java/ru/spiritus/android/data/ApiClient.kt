@@ -650,6 +650,18 @@ class ApiClient(
         }
     }
 
+    /** #83: отметить тред комментариев под постом прочитанным; best-effort — ошибки не показываем. */
+    suspend fun markCommentsRead(chatId: String, postId: String) {
+        try {
+            execute(
+                builder("/api/chats/$chatId/messages/$postId/comments/read")
+                    .post(ByteArray(0).toRequestBody(null)).build()
+            ).requireSuccess("/api/chats/$chatId/messages/$postId/comments/read").close()
+        } catch (e: ApiException) {
+            // best-effort: бейдж обновится при следующем перечитывании ленты
+        }
+    }
+
     // ---------------- attachments ----------------
 
     suspend fun uploadAttachment(

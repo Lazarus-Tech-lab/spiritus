@@ -87,6 +87,15 @@ public class MessageController {
         return toPage(page);
     }
 
+    @PostMapping("/{postId}/comments/read")
+    @Operation(summary = "Отметить тред комментариев под постом прочитанным (#83; маркер на сервере — виден со всех устройств)")
+    public ResponseEntity<Void> markCommentsRead(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                 @PathVariable UUID chatId,
+                                                 @PathVariable UUID postId) {
+        messageService.markCommentsRead(principal.userId(), chatId, postId, Instant.now());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping
     @Operation(summary = "История (after/before + limit); фильтр ?type=MEDIA|LINKS|DOCUMENTS")
     public MessageWebDtos.MessagePageResponse history(@AuthenticationPrincipal AuthenticatedUser principal,

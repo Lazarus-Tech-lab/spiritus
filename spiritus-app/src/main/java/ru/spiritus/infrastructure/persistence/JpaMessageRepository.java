@@ -128,6 +128,24 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
     @Query("select m.parentMessageId, count(m) from MessageJpaEntity m where m.parentMessageId in :postIds group by m.parentMessageId")
     List<Object[]> countCommentsByPostIds(@Param("postIds") Collection<UUID> postIds);
 
+    // #83: непрочитанные комментарии к постам без отметки прочтения — непрочитаны все (кроме своих и удалённых).
+    // Пустую коллекцию postIds в сервис не передаём (Spring Data на пустом "in :postIds" падает).
+    @Query("""
+            select m.parentMessageId, count(m) from MessageJpaEntity m
+            where m.parentMessageId in :postIds and m.deletedAt is null and m.senderId <> :readerId
+            group by m.parentMessageId
+            """)
+    List<Object[]> countUnreadCommentsAll(@Param("readerId") UUID readerId, @Param("postIds") Collection<UUID> postIds);
+
+    /** #83: непрочитанные комментарии к постам с отметкой — только созданные после read_at (join с post_comment_reads). */
+    @Query("""
+            select m.parentMessageId, count(m) from MessageJpaEntity m, PostCommentReadJpaEntity r
+            where r.postId = m.parentMessageId and r.userId = :readerId and r.postId in :postIds
+              and m.deletedAt is null and m.senderId <> :readerId and m.createdAt > r.readAt
+            group by m.parentMessageId
+            """)
+    List<Object[]> countUnreadCommentsAfterRead(@Param("readerId") UUID readerId, @Param("postIds") Collection<UUID> postIds);
+
     List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now);
 
     /** #72: все сообщения чата (включая мягко удалённые) для физического удаления. */

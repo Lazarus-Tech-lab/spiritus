@@ -25,6 +25,10 @@ public interface MessageRepository {
     long countComments(UUID postId);
     /** Батч числа комментариев к постам (устранение N+1 в ленте). */
     Map<UUID, Long> countCommentsByPostIds(Collection<UUID> postIds);
+    /** #83: батч непрочитанных комментариев для постов БЕЗ отметки прочтения (непрочитаны все, кроме своих/удалённых). */
+    Map<UUID, Long> countUnreadCommentsAll(UUID readerId, Collection<UUID> postIds);
+    /** #83: батч непрочитанных комментариев для постов С отметкой прочтения (только после read_at). */
+    Map<UUID, Long> countUnreadCommentsAfterRead(UUID readerId, Collection<UUID> postIds);
     Optional<Message> findLastByChatId(UUID chatId);
     /** Батч последних сообщений по чатам (устранение N+1 в списке чатов). */
     Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds);

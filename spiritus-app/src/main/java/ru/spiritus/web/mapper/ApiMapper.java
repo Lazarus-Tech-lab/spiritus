@@ -69,7 +69,11 @@ public class ApiMapper {
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments) {
         MessageService.ReadStats stats = readStats(message);
-        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), stats, reactions(message));
+        // #83: одиночный путь — один батч-запрос на id сообщения (не для ленты, там батч в toMessageResponses).
+        UUID viewer = currentUserId();
+        long unreadComments = viewer == null ? 0
+                : messageService.unreadCommentsByPostIds(viewer, List.of(message.getId())).getOrDefault(message.getId(), 0L);
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message));
     }
 
     /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
@@ -82,6 +86,9 @@ public class ApiMapper {
                 .map(this::toAttachmentResponse)
                 .collect(java.util.stream.Collectors.groupingBy(AttachmentWebDtos.AttachmentResponse::messageId));
         java.util.Map<UUID, Long> commentCounts = messageService.countCommentsByPostIds(ids);
+        // #83: непрочитанные комментарии под постами — одним батч-запросом на страницу.
+        java.util.Map<UUID, Long> unreadComments = viewer == null ? java.util.Map.of()
+                : messageService.unreadCommentsByPostIds(viewer, ids);
         java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
                 viewer == null ? java.util.Map.of() : reactionService.summaries(ids, viewer);
         // Участники нужны для статистики прочтений; на страницу обычно один чат, но запрос на каждый уникальный.
@@ -92,18 +99,19 @@ public class ApiMapper {
         return messages.stream().map(message -> {
             List<AttachmentWebDtos.AttachmentResponse> attachments = attachmentsByMessage.getOrDefault(message.getId(), List.of());
             long comments = commentCounts.getOrDefault(message.getId(), 0L);
+            long unread = unreadComments.getOrDefault(message.getId(), 0L);
             List<MessageWebDtos.ReactionResponse> reactions = reactionsByMessage.getOrDefault(message.getId(), List.of()).stream()
                     .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine())).toList();
             List<ChatParticipant> participants = participantsByChat.getOrDefault(message.getChatId(), List.of());
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(message, participants, viewer);
-            return toMessageResponse(message, attachments, comments, stats, reactions);
+            return toMessageResponse(message, attachments, comments, unread, stats, reactions);
         }).toList();
     }
 
     private MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments,
-                                                             long commentCount, MessageService.ReadStats stats,
+                                                             long commentCount, long unreadCommentCount, MessageService.ReadStats stats,
                                                              List<MessageWebDtos.ReactionResponse> reactions) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
@@ -117,7 +125,7 @@ public class ApiMapper {
                 message.getParentMessageId(), message.getForwardedFromMessageId(),
                 message.getForwardedFromUserId(), message.getForwardedFromNickname(),
                 message.getCreatedAt(), message.getEditedAt(), message.getDeletedAt(),
-                deleted, commentCount,
+                deleted, commentCount, unreadCommentCount,
                 message.getNonce(), message.getExpiresAt(),
                 sticker == null ? null : sticker.stickerId(),
                 sticker == null ? null : sticker.stickerPackId(),
@@ -206,7 +214,7 @@ public class ApiMapper {
         return new MessageWebDtos.MessageResponse(
                 r.id(), r.chatId(), r.senderId(), null, r.parentMessageId(),
                 r.forwardedFromMessageId(), r.forwardedFromUserId(), r.forwardedFromNickname(),
-                r.createdAt(), r.editedAt(), r.deletedAt(), r.deleted(), r.commentCount(),
+                r.createdAt(), r.editedAt(), r.deletedAt(), r.deleted(), r.commentCount(), r.unreadCommentCount(),
                 r.nonce(), r.expiresAt(), r.stickerId(), r.stickerPackId(),
                 r.readByMe(), r.readCount(), r.isReadByAll(), r.attachments(),
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
@@ -276,7 +284,8 @@ public class ApiMapper {
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
-            last = toMessageResponse(lastMsg, attachments, comments, stats, reactions);
+            // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }

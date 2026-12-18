@@ -90,6 +90,24 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return result;
     }
 
+    @Override public Map<UUID, Long> countUnreadCommentsAll(UUID readerId, Collection<UUID> postIds) {
+        if (readerId == null || postIds == null || postIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadCommentsAll(readerId, postIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
+    }
+
+    @Override public Map<UUID, Long> countUnreadCommentsAfterRead(UUID readerId, Collection<UUID> postIds) {
+        if (readerId == null || postIds == null || postIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadCommentsAfterRead(readerId, postIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
+    }
+
     @Override public Optional<Message> findLastByChatId(UUID chatId) {
         return jpa.findFirstByChatIdOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
     }
