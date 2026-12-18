@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Кэширование и статус подключения (#100). Отдельный файл строк — меньше конфликтов при параллельной работе. -->
+<resources>
+    <!-- Индикатор подключения в шапке списка чатов -->
+    <string name="conn_status_connected">Подключено к серверу</string>
+    <string name="conn_status_connecting">Переподключение…</string>
+    <string name="conn_status_disconnected">Нет подключения к серверу</string>
+</resources>

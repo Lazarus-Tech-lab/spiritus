@@ -1,0 +1,125 @@
+package ru.spiritus.android.core.cache
+
+import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
+
+/** Сколько последних сообщений чата держим в кэше (#100). */
+private const val MAX_CACHED_MESSAGES = 500
+
+/**
+ * Чистый JSON-кодек кэша: без Android и Room, поэтому покрывается JVM-тестами.
+ * ignoreUnknownKeys — чтобы старое приложение читал кэш, записанный новым (и наоборот).
+ */
+internal object ChatCacheCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = false
+    }
+
+    fun encodeChat(chat: ChatResponse): String =
+        json.encodeToString(ChatResponse.serializer(), chat)
+
+    fun decodeChat(raw: String): ChatResponse =
+        json.decodeFromString(ChatResponse.serializer(), raw)
+
+    fun encodeMessage(message: MessageResponse): String =
+        json.encodeToString(MessageResponse.serializer(), message)
+
+    fun decodeMessage(raw: String): MessageResponse =
+        json.decodeFromString(MessageResponse.serializer(), raw)
+
+    fun encodeChats(chats: List<ChatResponse>): String =
+        json.encodeToString(ListSerializer(ChatResponse.serializer()), chats)
+
+    fun decodeChats(raw: String): List<ChatResponse> =
+        json.decodeFromString(ListSerializer(ChatResponse.serializer()), raw)
+}
+
+/**
+ * Кэш списка чатов, ленты сообщений и сведений о чате (#100, cache-first).
+ * Все операции уходят в [Dispatchers.IO], любая ошибка глотается:
+ * кэш не должен ломать экран — только сделать запуск быстрее и дать данные офлайн.
+ */
+object ChatCache {
+
+    suspend fun loadChats(context: Context): List<ChatResponse> = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().chats()
+                .mapNotNull { row -> runCatching { ChatCacheCodec.decodeChat(row.raw) }.getOrNull() }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun saveChats(context: Context, chats: List<ChatResponse>) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                val rows = chats.mapIndexed { index, chat -> CachedChat(chat.id, index, ChatCacheCodec.encodeChat(chat)) }
+                db.withTransaction {
+                    db.cacheDao().clearChats()
+                    db.cacheDao().putChats(rows)
+                }
+            }
+        }
+    }
+
+    suspend fun loadMessages(context: Context, chatId: String): List<MessageResponse> = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().messages(chatId)
+                .mapNotNull { row -> runCatching { ChatCacheCodec.decodeMessage(row.raw) }.getOrNull() }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun saveMessages(context: Context, chatId: String, messages: List<MessageResponse>) {
+        runCatching {
+            val capped = messages.takeLast(MAX_CACHED_MESSAGES)
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                val rows = capped.mapIndexed { index, message ->
+                    CachedMessage(chatId, message.id, index, ChatCacheCodec.encodeMessage(message))
+                }
+                db.withTransaction {
+                    db.cacheDao().clearMessages(chatId)
+                    db.cacheDao().putMessages(rows)
+                }
+            }
+        }
+    }
+
+    suspend fun loadChatInfo(context: Context, chatId: String): ChatResponse? = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().chatInfo(chatId)
+                ?.let { raw -> runCatching { ChatCacheCodec.decodeChat(raw) }.getOrNull() }
+        }
+    }.getOrNull()
+
+    suspend fun saveChatInfo(context: Context, chat: ChatResponse) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                CacheDatabase.get(context).cacheDao()
+                    .putChatInfo(CachedChatInfo(chat.id, ChatCacheCodec.encodeChat(chat)))
+            }
+        }
+    }
+
+    /** Полная очистка — кнопка «Очистить кэш» в настройках. */
+    suspend fun clear(context: Context) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                db.withTransaction {
+                    val dao = db.cacheDao()
+                    dao.clearChats()
+                    dao.clearAllMessages()
+                    dao.clearChatInfo()
+                }
+            }
+        }
+    }
+}

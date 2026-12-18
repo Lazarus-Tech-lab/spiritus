@@ -50,7 +50,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.UserResponse
+import ru.spiritus.android.ui.components.AttachmentCache
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.EmptyPlaceholder
 import ru.spiritus.android.ui.components.OnlineDot
@@ -158,8 +160,11 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableStateOf(0) }
 
+    // #100: кэш теперь не только cacheDir — плюс файлы вложений (стикеры) и Room-кэш чатов/ленты.
     val cacheSize by produceState(0L, refreshTick) {
-        value = withContext(Dispatchers.IO) { directorySize(context.cacheDir) }
+        value = withContext(Dispatchers.IO) {
+            directorySize(context.cacheDir) + directorySize(AttachmentCache.dir(context))
+        }
     }
 
     Scaffold(topBar = { ExtraTopBar(stringResource(R.string.data_title), onBack) }) { padding ->
@@ -180,7 +185,11 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        withContext(Dispatchers.IO) { clearDirectory(context.cacheDir) }
+                        withContext(Dispatchers.IO) {
+                            clearDirectory(context.cacheDir)
+                            clearDirectory(AttachmentCache.dir(context))
+                            ChatCache.clear(context)
+                        }
                         refreshTick++
                         Toast.makeText(context, context.getString(R.string.data_cache_cleared), Toast.LENGTH_SHORT).show()
                     }

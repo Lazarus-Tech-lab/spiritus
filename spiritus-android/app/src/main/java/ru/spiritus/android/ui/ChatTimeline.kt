@@ -2,8 +2,9 @@ package ru.spiritus.android.ui
 
 // Состояние ленты чата: загрузка истории, пагинация вверх, обновление по SSE / опросом,
 // секретная сессия (E2EE) и расшифровка. Вынесено из ChatScreen (задача #3), поведение не менялось.
-// Это держатель состояния уровня экрана (живёт, пока открыт чат), а не AndroidX ViewModel:
-// кэш между заходами в чат появится вместе с офлайн-кэшем (B8, #31).
+// Это держатель состояния уровня экрана (живёт, пока открыт чат), а не AndroidX ViewModel.
+// Кэш между заходами в чат — Room (`ChatCache`, #100): при открытии показываем сохранённое,
+// сеть догоняет фоном и перезаписывает кэш.
 
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -33,6 +35,18 @@ import ru.spiritus.android.ui.components.apiErrorText
 private const val PAGE = 50
 /** Сколько показывать «печатает…» после последнего события (клиент шлёт раз в 4 с). */
 private const val TYPING_SHOW_MS = 6_000L
+
+/**
+ * Вливает свежую первую страницу истории в уже открытую (и возможно пролистанную) ленту (#100):
+ * известные сообщения обновляются по id, новые добавляются в конец, а загруженные вверх
+ * старые страницы не выбрасываются. Пустая лента просто принимает страницу целиком.
+ */
+internal fun mergeTimeline(existing: List<MessageResponse>, fresh: List<MessageResponse>): List<MessageResponse> {
+    if (existing.isEmpty()) return fresh
+    val byId = fresh.associateBy { it.id }
+    val known = existing.map { it.id }.toSet()
+    return existing.map { byId[it.id] ?: it } + fresh.filter { it.id !in known }
+}
 
 @Stable
 internal class ChatTimelineState(
@@ -81,18 +95,37 @@ internal class ChatTimelineState(
     }
 
     suspend fun loadInitial() {
+        // #100 cache-first: показываем сохранённую ленту и шапку сразу, сеть догоняет фоном.
+        if (messages.isEmpty()) {
+            val cachedChat = ChatCache.loadChatInfo(context, chatId)
+            if (chat == null && cachedChat != null) chat = cachedChat
+            val cached = ChatCache.loadMessages(context, chatId)
+            if (cached.isNotEmpty()) {
+                messages = cached
+                loading = false
+            }
+        }
         try {
             val chatInfo = runCatching { vm.api.chat(chatId) }.getOrNull()
-            if (chatInfo != null) chat = chatInfo
+            if (chatInfo != null) {
+                chat = chatInfo
+                ChatCache.saveChatInfo(context, chatInfo)
+            }
             val raw = vm.api.history(chatId, limit = PAGE)
             // Channel comments share the history stream server-side: keep the
             // main timeline to top-level posts only.
-            messages = raw.filter { it.parentMessageId == null }
-            reachedStart = raw.size < PAGE
+            val top = raw.filter { it.parentMessageId == null }
+            // #100: повторный loadInitial (SSE-событие, возврат в чат) не должен обнулять
+            // уже пролистанные старые страницы — свежую первую страницу вливаем в ленту.
+            messages = mergeTimeline(messages, top)
+            // Дошли до начала — больше не сбрасываем: иначе повторная загрузка снова откроет пагинацию.
+            if (raw.size < PAGE) reachedStart = true
+            ChatCache.saveMessages(context, chatId, messages)
             markReadUpTo(messages.lastOrNull()?.createdAt)
             errorText = null
         } catch (e: Exception) {
-            errorText = apiErrorText(context, e)
+            // #100: при наличии кэша ошибку сети не показываем — тихо обновимся при следующей связи.
+            if (messages.isEmpty()) errorText = apiErrorText(context, e)
         } finally {
             loading = false
         }
@@ -102,6 +135,15 @@ internal class ChatTimelineState(
     fun retry() {
         loading = true
         scope.launch { loadInitial() }
+    }
+
+    /**
+     * Сброс ленты перед повторной загрузкой с нуля — после «Очистить историю» (#7):
+     * mergeTimeline в loadInitial иначе оставил бы старые сообщения в ленте.
+     */
+    internal fun resetForReload() {
+        messages = emptyList()
+        reachedStart = false
     }
 
     /** Догрузка страницы истории вверх с сохранением позиции прокрутки (#98). */
@@ -124,6 +166,7 @@ internal class ChatTimelineState(
                     messages = older + messages
                     added = true
                     if (raw.size < PAGE) reachedStart = true
+                    ChatCache.saveMessages(context, chatId, messages)
                 }
             } catch (e: Exception) {
                 errorText = apiErrorText(context, e)
@@ -138,13 +181,20 @@ internal class ChatTimelineState(
         }
     }
 
-    /** Новые сообщения после последнего известного; false — если догрузить не удалось. */
+    /**
+     * Новые сообщения после последнего известного.
+     * true — лента актуальна (новые пришли или новых просто нет — перезагрузка не нужна);
+     * false — нет точки отсчёта (лента пуста), вызывающий может перезагрузить её через loadInitial.
+     * Ошибка сети исключением летит наружу: обработчики оборачивают в runCatching
+     * и при неудаче зовут loadInitial (который вливает страницу, а не обнуляет ленту).
+     */
     internal suspend fun fetchNewer(): Boolean {
         val after = messages.lastOrNull()?.createdAt ?: return false
         val fresh = vm.api.history(chatId, after = after, limit = PAGE).filter { it.parentMessageId == null }
-        if (fresh.isEmpty()) return false
+        if (fresh.isEmpty()) return true
         val known = messages.map { it.id }.toSet()
         messages = messages + fresh.filter { it.id !in known }
+        ChatCache.saveMessages(context, chatId, messages)
         // Пришло сообщение — автор больше не «печатает».
         val senders = fresh.mapNotNull { it.senderId }.toSet()
         if (senders.isNotEmpty()) typingUntil = typingUntil - senders
@@ -154,7 +204,10 @@ internal class ChatTimelineState(
 
     /** Перечитать сведения о чате/участниках (шапка, роли, аватарки) — по chat.updated/user.updated (#48). */
     internal suspend fun refreshChatInfo() {
-        runCatching { vm.api.chat(chatId) }.getOrNull()?.let { chat = it }
+        runCatching { vm.api.chat(chatId) }.getOrNull()?.let {
+            chat = it
+            ChatCache.saveChatInfo(context, it)
+        }
     }
 
     /** Реалтайм-событие чата (#4, #48): правка/удаление — подтянуть сообщение, прочтение — обновить галочки, печать — индикатор. */
@@ -179,6 +232,7 @@ internal class ChatTimelineState(
                 if (messages.none { it.id == id }) return
                 val updated = runCatching { vm.api.message(chatId, id) }.getOrNull() ?: return
                 messages = messages.map { if (it.id == id) updated else it }
+                ChatCache.saveMessages(context, chatId, messages)
             }
             ChatEventPayload.CHAT_READ -> {
                 if (event.actorId == selfId) return
@@ -186,6 +240,7 @@ internal class ChatTimelineState(
                 val recent = runCatching { vm.api.history(chatId, limit = PAGE) }.getOrNull() ?: return
                 val byId = recent.associateBy { it.id }
                 messages = messages.map { byId[it.id] ?: it }
+                ChatCache.saveMessages(context, chatId, messages)
             }
             ChatEventPayload.CHAT_TYPING -> {
                 if (event.actorId == selfId) return

@@ -241,17 +241,16 @@ fun RemoteImage(
     // #73: без явного статуса загрузки медиа-бабл в чате выглядел пустым и плоским.
     var failed by remember(path) { mutableStateOf(false) }
     var loading by remember(path) { mutableStateOf(false) }
-    val useDiskCache = transformBytes == null
+    // #100: диск-кэш включён и при transformBytes — храним сырые байты (для SECRET это шифротекст,
+    // расшифровка выполняется заново при показе), ключ — путь вложения.
     LaunchedEffect(path) {
         if (path.isNullOrBlank() || bitmap != null) return@LaunchedEffect
         loading = true
-        val cachedBytes = if (useDiskCache) {
-            withContext(Dispatchers.IO) { runCatching { DiskImageCache.read(context, path) }.getOrNull() }
-        } else null
+        val cachedBytes = withContext(Dispatchers.IO) { runCatching { DiskImageCache.read(context, path) }.getOrNull() }
         var bytes = cachedBytes
             ?: runCatching { api.downloadBytes(path, authenticated) }.getOrNull()
             ?: run { failed = true; loading = false; return@LaunchedEffect }
-        if (cachedBytes == null && useDiskCache) {
+        if (cachedBytes == null) {
             withContext(Dispatchers.IO) { runCatching { DiskImageCache.write(context, path, bytes) } }
         }
         if (transformBytes != null) {

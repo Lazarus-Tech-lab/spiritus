@@ -916,6 +916,13 @@ internal fun applyVideoTransform(view: android.view.TextureView, videoW: Int, vi
     view.setTransform(matrix)
 }
 
+/**
+ * Ключ кэша стикера в чате (#100): предпочитаем stickerId — у снапшота-вложения ([AttachmentResponse.id])
+ * он новый при каждой отправке, а стикер один и тот же. Без stickerId (старый сервер) — id вложения.
+ */
+internal fun stickerCacheKey(att: AttachmentResponse): String =
+    "sticker_${att.stickerId ?: att.id}.webm"
+
 @Composable
 internal fun StickerBubble(
     vm: MainViewModel,
@@ -930,7 +937,9 @@ internal fun StickerBubble(
     LaunchedEffect(att.id) {
         val file = runCatching {
             withContext(Dispatchers.IO) {
-                AttachmentCache.obtain(context, "sticker_${att.id}.webm") { dest ->
+                // #100: ключуем по stickerId — снапшот-вложение (att.id) новый при каждой
+                // отправке, а сам стикер один и тот же; содержимое качаем по id вложения.
+                AttachmentCache.obtain(context, stickerCacheKey(att)) { dest ->
                     vm.api.downloadAttachmentTo(att.id, dest)
                 }
             }
