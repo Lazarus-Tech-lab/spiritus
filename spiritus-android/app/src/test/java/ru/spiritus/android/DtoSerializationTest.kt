@@ -104,6 +104,32 @@ class DtoSerializationTest {
     }
 
     @Test
+    fun chatDescriptionAndAvatarFields() {
+        // #82: новый сервер присылает description/avatarUrl у GROUP/CHANNEL;
+        // старый (или DIRECT/SECRET) — поля отсутствуют → null.
+        val withProfile = json.decodeFromString<ChatResponse>(
+            """{"id":"c1","type":"GROUP","title":"team","description":"обсуждаем важное",
+               "avatarUrl":"/api/public/chats/c1/avatar","updatedAt":"2026-12-18T00:00:00Z"}"""
+        )
+        assertEquals("обсуждаем важное", withProfile.description)
+        assertEquals("/api/public/chats/c1/avatar", withProfile.avatarUrl)
+
+        val legacy = json.decodeFromString<ChatResponse>(
+            """{"id":"c1","type":"DIRECT","title":null}"""
+        )
+        assertEquals(null, legacy.description)
+        assertEquals(null, legacy.avatarUrl)
+
+        // Пустая строка описания не отправляется (encodeDefaults=false): "" → "" на проводе,
+        // но null-поля вообще не кодируются — запрос на очистку описания уходит как description="".
+        val encoded = json.encodeToString(
+            ru.spiritus.android.data.ChatProfileRequest.serializer(),
+            ru.spiritus.android.data.ChatProfileRequest("")
+        )
+        assertEquals("""{"description":""}""", encoded)
+    }
+
+    @Test
     fun messageWithReplyQuote() {
         // #8: старый сервер не шлёт replyTo — поля по умолчанию; новый — цитата разбирается.
         val old = json.decodeFromString<ru.spiritus.android.data.MessageResponse>(

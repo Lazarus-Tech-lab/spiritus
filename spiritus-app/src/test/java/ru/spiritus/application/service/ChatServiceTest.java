@@ -230,6 +230,78 @@ class ChatServiceTest {
         verify(chatRepository).deleteChat(chatId);
     }
 
+    // ---- #82: описание и аватарка GROUP/CHANNEL ----
+
+    @Test
+    void chatProfileDescriptionAndAvatar() {
+        UUID chatId = UUID.randomUUID();
+        Chat group = new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "g", false, alice, Instant.now(), Instant.now());
+        ChatParticipant owner = new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        ChatParticipant member = new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.MEMBER, null, Instant.now(), null);
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(group));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(owner));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(member));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(owner, member));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Описание ставится и шлёт chat.updated.
+        var view = service.updateChatProfile(alice, chatId, "  обсуждаем важное  ");
+        assertEquals("обсуждаем важное", view.chat().getDescription());
+        var captor = org.mockito.ArgumentCaptor.forClass(ChatEvent.class);
+        verify(eventPublisher, atLeastOnce()).publishChatEvent(captor.capture());
+        assertEquals(ChatEvent.CHAT_UPDATED, captor.getValue().type());
+
+        // Прочим — 403.
+        ApiException forbidden = assertThrows(ApiException.class, () -> service.updateChatProfile(bob, chatId, "нет"));
+        assertEquals("err_forbidden", forbidden.getCode());
+
+        // Слишком длинное описание — 400.
+        ApiException tooLong = assertThrows(ApiException.class,
+                () -> service.updateChatProfile(alice, chatId, "x".repeat(256)));
+        assertEquals("err_validation", tooLong.getCode());
+
+        // Аватарка: чужой тип — 400, JPEG сохраняется, старый ключ удаляется.
+        ApiException wrongType = assertThrows(ApiException.class,
+                () -> service.setChatAvatar(alice, chatId, "application/pdf", 100, new java.io.ByteArrayInputStream(new byte[100])));
+        assertEquals("err_validation", wrongType.getCode());
+        verify(fileStorage, never()).put(anyString(), any(), anyLong());
+        when(fileStorage.get(startsWith("chat-avatars/"))).thenReturn(new java.io.ByteArrayInputStream(new byte[10]));
+        var withAvatar = service.setChatAvatar(alice, chatId, "image/jpeg", 100, new java.io.ByteArrayInputStream(new byte[100]));
+        assertTrue(withAvatar.chat().getAvatarStorageKey().startsWith("chat-avatars/"));
+
+        // Вторая аватарка — старый файл удаляется после сохранения.
+        service.setChatAvatar(alice, chatId, "image/png", 50, new java.io.ByteArrayInputStream(new byte[50]));
+        verify(fileStorage, times(2)).put(anyString(), any(), anyLong());
+        verify(fileStorage).delete(startsWith("chat-avatars/"));
+
+        // Удаление аватарки.
+        var cleared = service.deleteChatAvatar(alice, chatId);
+        assertNull(cleared.chat().getAvatarStorageKey());
+        // Повторное удаление — no-op.
+        service.deleteChatAvatar(alice, chatId);
+
+        // Публичная аватарка: есть ключ — отдаём поток, нет — 404.
+        service.setChatAvatar(alice, chatId, "image/webp", 50, new java.io.ByteArrayInputStream(new byte[50]));
+        var avatar = service.getPublicChatAvatar(chatId);
+        assertEquals("image/webp", avatar.contentType());
+        service.deleteChatAvatar(alice, chatId);
+        ApiException notFound = assertThrows(ApiException.class, () -> service.getPublicChatAvatar(chatId));
+        assertEquals("err_not_found", notFound.getCode());
+    }
+
+    @Test
+    void chatProfileOnlyForGroupAndChannel() {
+        // DIRECT: описание и аватарка недоступны — ошибка валидации.
+        UUID directId = UUID.randomUUID();
+        Chat direct = existingChat(directId);
+        when(chatRepository.findChatById(directId)).thenReturn(Optional.of(direct));
+        ApiException invalid = assertThrows(ApiException.class, () -> service.updateChatProfile(alice, directId, "описание"));
+        assertEquals("err_validation", invalid.getCode());
+        ApiException invalidAvatar = assertThrows(ApiException.class,
+                () -> service.setChatAvatar(alice, directId, "image/jpeg", 10, new java.io.ByteArrayInputStream(new byte[10])));
+        assertEquals("err_validation", invalidAvatar.getCode());
+    }
+
     private User user(UUID id) {
         return new User(id, "u" + id.toString().substring(0, 6), "Name", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, Instant.now(), Instant.now());
     }

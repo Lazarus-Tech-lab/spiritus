@@ -426,6 +426,29 @@ class ApiClient(
             "/api/chats/$chatId/settings"
         )
 
+    // ---------------- #82: описание и аватарка чата ----------------
+
+    suspend fun updateChatProfile(chatId: String, description: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/profile").patch(jsonBody(ChatProfileRequest(description))).build(),
+            "/api/chats/$chatId/profile"
+        )
+
+    suspend fun uploadChatAvatarBytes(chatId: String, bytes: ByteArray, fileName: String, mime: String): ChatResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        return requestJson(
+            builder("/api/chats/$chatId/avatar").post(multipart).build(), "/api/chats/$chatId/avatar"
+        )
+    }
+
+    suspend fun deleteChatAvatar(chatId: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/avatar").delete().build(), "/api/chats/$chatId/avatar"
+        )
+
     suspend fun assignFolder(chatId: String, folderId: String?) {
         // folderId=null must be sent explicitly: encode the JSON by hand.
         val raw = if (folderId == null) """{"folderId":null}""" else """{"folderId":"$folderId"}"""

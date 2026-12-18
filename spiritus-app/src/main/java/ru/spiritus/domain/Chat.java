@@ -9,18 +9,30 @@ public class Chat {
     private UUID id;
     private ChatType type;
     private String title;
+    /** #82: описание и аватарка — только GROUP/CHANNEL; в остальных типах всегда null. */
+    private String description;
+    private String avatarStorageKey;
     private boolean allowComments;
     private UUID createdBy;
     private Instant createdAt;
     private Instant updatedAt;
 
     public Chat(UUID id, ChatType type, String title, boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this(id, type, title, null, null, allowComments, createdBy, createdAt, updatedAt);
+    }
+
+    public Chat(UUID id, ChatType type, String title, String description, String avatarStorageKey,
+                boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.type = Objects.requireNonNull(type, "type");
         if (type == ChatType.GROUP || type == ChatType.CHANNEL) {
             this.title = User.requireNonBlank(title, "title");
+            this.description = description;
+            this.avatarStorageKey = avatarStorageKey;
         } else {
             this.title = null;
+            this.description = null;
+            this.avatarStorageKey = null;
         }
         this.allowComments = type == ChatType.CHANNEL && allowComments;
         this.createdBy = Objects.requireNonNull(createdBy, "createdBy");
@@ -53,6 +65,29 @@ public class Chat {
         return new Chat(UUID.randomUUID(), ChatType.SELF, null, false, userId, now, now);
     }
 
+    /** #82: описание до 255 символов; пустая строка очищает. Только GROUP/CHANNEL. */
+    public void setDescription(String description) {
+        if (type != ChatType.GROUP && type != ChatType.CHANNEL) {
+            throw new IllegalArgumentException("description is only for GROUP and CHANNEL chats");
+        }
+        String trimmed = description == null ? null : description.trim();
+        if (trimmed != null && trimmed.isEmpty()) trimmed = null;
+        if (trimmed != null && trimmed.length() > 255) {
+            throw new IllegalArgumentException("description must be at most 255 characters");
+        }
+        this.description = trimmed;
+        this.updatedAt = Instant.now();
+    }
+
+    /** #82: аватарка чата; null снимает. Только GROUP/CHANNEL. */
+    public void setAvatarStorageKey(String avatarStorageKey) {
+        if (type != ChatType.GROUP && type != ChatType.CHANNEL) {
+            throw new IllegalArgumentException("avatar is only for GROUP and CHANNEL chats");
+        }
+        this.avatarStorageKey = avatarStorageKey == null || avatarStorageKey.isBlank() ? null : avatarStorageKey;
+        this.updatedAt = Instant.now();
+    }
+
     public void setAllowComments(boolean allowComments) {
         if (type != ChatType.CHANNEL) {
             throw new IllegalArgumentException("allowComments is only for CHANNEL chats");
@@ -74,6 +109,8 @@ public class Chat {
     public UUID getId() { return id; }
     public ChatType getType() { return type; }
     public String getTitle() { return title; }
+    public String getDescription() { return description; }
+    public String getAvatarStorageKey() { return avatarStorageKey; }
     public boolean isAllowComments() { return allowComments; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }

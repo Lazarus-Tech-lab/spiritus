@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -17,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.service.ChatService;
 import ru.spiritus.application.service.UserService;
 import ru.spiritus.infrastructure.security.AuthenticatedUser;
@@ -24,6 +27,7 @@ import ru.spiritus.web.dto.ChatWebDtos;
 import ru.spiritus.web.dto.MessageWebDtos;
 import ru.spiritus.web.mapper.ApiMapper;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -91,6 +95,37 @@ public class ChatController {
                                                   @PathVariable UUID userId) {
         chatService.removeParticipant(principal.userId(), chatId, userId);
         return ResponseEntity.noContent().build();
+    }
+
+    // ---- #82: описание и аватарка групповых чатов и каналов ----
+
+    @PatchMapping("/{chatId}/profile")
+    @Operation(summary = "Описание чата (GROUP/CHANNEL; OWNER/ADMIN; пустая строка очищает)")
+    public ChatWebDtos.ChatResponse updateProfile(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                  @PathVariable UUID chatId,
+                                                  @Valid @RequestBody ChatWebDtos.ChatProfileRequest request) {
+        return mapper.toChatResponse(chatService.updateChatProfile(principal.userId(), chatId,
+                request == null ? null : request.description()));
+    }
+
+    @PostMapping(value = "/{chatId}/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Аватарка чата (GROUP/CHANNEL; OWNER/ADMIN; multipart; JPEG/PNG/WebP; до 10 МБ)")
+    public ChatWebDtos.ChatResponse setAvatar(@AuthenticationPrincipal AuthenticatedUser principal,
+                                              @PathVariable UUID chatId,
+                                              @RequestParam("file") MultipartFile file) {
+        try {
+            return mapper.toChatResponse(chatService.setChatAvatar(principal.userId(), chatId,
+                    file.getContentType(), file.getSize(), file.getInputStream()));
+        } catch (IOException e) {
+            throw ApiException.validation("failed to read uploaded file");
+        }
+    }
+
+    @DeleteMapping("/{chatId}/avatar")
+    @Operation(summary = "Удалить аватарку чата")
+    public ChatWebDtos.ChatResponse deleteAvatar(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                 @PathVariable UUID chatId) {
+        return mapper.toChatResponse(chatService.deleteChatAvatar(principal.userId(), chatId));
     }
 
     @PatchMapping("/{chatId}/settings")

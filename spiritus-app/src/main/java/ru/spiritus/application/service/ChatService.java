@@ -2,6 +2,8 @@ package ru.spiritus.application.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
@@ -401,6 +403,97 @@ public class ChatService {
         }
     }
 
+    // ---- #82: описание и аватарка групповых чатов и каналов ----
+
+    /** Публичная аватарка чата без авторизации: 404, если аватарки нет; storageKey наружу не отдаём. */
+    @Transactional(readOnly = true)
+    public UserService.PublicAvatar getPublicChatAvatar(UUID chatId) {
+        Chat chat = requireChat(chatId);
+        String key = chat.getAvatarStorageKey();
+        if (key == null || key.isBlank()) {
+            throw ApiException.notFound("chat avatar");
+        }
+        try {
+            return new UserService.PublicAvatar(fileStorage.get(key), UserService.contentTypeOf(key));
+        } catch (RuntimeException e) {
+            throw ApiException.notFound("chat avatar");
+        }
+    }
+
+    private Chat requireModeratableGroupOrChannel(UUID chatId) {
+        Chat chat = requireChat(chatId);
+        if (!chat.isGroup() && !chat.isChannel()) {
+            throw ApiException.validation("chat profile is available only for GROUP and CHANNEL chats");
+        }
+        return chat;
+    }
+
+    /** #82: описание чата (пустая строка очищает); GROUP/CHANNEL — только OWNER/ADMIN. */
+    @Transactional
+    public ChatView updateChatProfile(UUID currentUserId, UUID chatId, String description) {
+        Chat chat = requireModeratableGroupOrChannel(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        if (description != null) {
+            String trimmed = description.trim();
+            if (trimmed.length() > 255) {
+                throw ApiException.validation("description must be at most 255 characters");
+            }
+            for (int i = 0; i < trimmed.length(); i++) {
+                if (Character.isISOControl(trimmed.charAt(i))) {
+                    throw ApiException.validation("description must not contain control characters");
+                }
+            }
+        }
+        chat.setDescription(description);
+        chatRepository.saveChat(chat);
+        publishChatUpdated(chatId, currentUserId);
+        return getChatView(currentUserId, chatId);
+    }
+
+    /** #82: аватарка чата (JPEG/PNG/WebP, до 10 МБ); старый файл удаляется после коммита best-effort. */
+    @Transactional
+    public ChatView setChatAvatar(UUID currentUserId, UUID chatId, String contentType, long sizeBytes, java.io.InputStream input) {
+        Chat chat = requireModeratableGroupOrChannel(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        if (sizeBytes > UserService.MAX_AVATAR_BYTES) {
+            throw ApiException.payloadTooLarge("avatar exceeds max upload size of 10MB");
+        }
+        String normalizedType = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT).trim();
+        String extension = UserService.AVATAR_TYPES.get(normalizedType);
+        if (extension == null) {
+            throw ApiException.validation("avatar must be JPEG, PNG or WebP");
+        }
+        String oldKey = chat.getAvatarStorageKey();
+        String newKey = "chat-avatars/" + UUID.randomUUID() + "." + extension;
+        fileStorage.put(newKey, input, sizeBytes);
+        chat.setAvatarStorageKey(newKey);
+        chatRepository.saveChat(chat);
+        publishChatUpdated(chatId, currentUserId);
+        if (oldKey != null && !oldKey.equals(newKey)) {
+            deleteFileAfterCommit(oldKey);
+        }
+        return getChatView(currentUserId, chatId);
+    }
+
+    /** #82: удалить аватарку чата (если её нет — просто no-op). */
+    @Transactional
+    public ChatView deleteChatAvatar(UUID currentUserId, UUID chatId) {
+        Chat chat = requireModeratableGroupOrChannel(chatId);
+        ChatParticipant me = requireParticipant(chatId, currentUserId);
+        requireCanModerate(chat, me);
+        String oldKey = chat.getAvatarStorageKey();
+        if (oldKey == null) {
+            return getChatView(currentUserId, chatId);
+        }
+        chat.setAvatarStorageKey(null);
+        chatRepository.saveChat(chat);
+        publishChatUpdated(chatId, currentUserId);
+        deleteFileAfterCommit(oldKey);
+        return getChatView(currentUserId, chatId);
+    }
+
     /** #85: уведомления чата (mutedUntil=null при muteChange снимает mute) и превью/звук/вибрация. */
     @Transactional
     public ChatView updateNotificationSettings(UUID currentUserId, UUID chatId, Instant mutedUntil,
@@ -525,6 +618,17 @@ public class ChatService {
             fileStorage.delete(storageKey);
         } catch (RuntimeException e) {
             log.warn("failed to delete file {}: {}", storageKey, e.getMessage());
+        }
+    }
+
+    /** Удаление файла после коммита транзакции (по образцу UserService): при откате ключ в БД останется старым. */
+    private void deleteFileAfterCommit(String storageKey) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { deleteFileQuietly(storageKey); }
+            });
+        } else {
+            deleteFileQuietly(storageKey);
         }
     }
 

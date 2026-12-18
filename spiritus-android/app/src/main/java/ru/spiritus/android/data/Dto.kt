@@ -240,6 +240,9 @@ data class ChatResponse(
     val id: String,
     val type: String,
     val title: String? = null,
+    /** #82: описание и аватарка GROUP/CHANNEL (в остальных типах сервер присылает null). */
+    val description: String? = null,
+    val avatarUrl: String? = null,
     val allowComments: Boolean = false,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -313,6 +316,10 @@ data class SetParticipantRoleRequest(val role: String)
 
 @Serializable
 data class ChannelSettingsRequest(val allowComments: Boolean)
+
+/** #82: описание чата (пустая строка очищает). */
+@Serializable
+data class ChatProfileRequest(val description: String)
 
 @Serializable
 data class AssignChatFolderRequest(val folderId: String? = null)

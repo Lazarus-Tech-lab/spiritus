@@ -84,14 +84,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.io.File
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.ParticipantResponse
+import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
+import ru.spiritus.android.ui.components.CropSquareDialog
 import ru.spiritus.android.ui.components.EmptyPlaceholder
 import ru.spiritus.android.ui.components.OnlineDot
 import ru.spiritus.android.ui.components.RemoteImage
@@ -135,6 +148,11 @@ fun ChatInfoScreen(
     var addDialogOpen by remember { mutableStateOf(false) }
     var roleDialogFor by remember { mutableStateOf<ParticipantResponse?>(null) }
     var removeFor by remember { mutableStateOf<ParticipantResponse?>(null) }
+    // #82: описание и аватарка GROUP/CHANNEL — админ редактирует через эти диалоги.
+    var descDialogOpen by remember { mutableStateOf(false) }
+    var photoSheetOpen by remember { mutableStateOf(false) }
+    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
+    var busy by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         try {
@@ -147,12 +165,63 @@ fun ChatInfoScreen(
         }
     }
 
+    // #82: съёмка/галерея → обрезка квадрат → JPEG на сервер (как аватарка профиля).
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success) {
+            scope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(context.cacheDir, "photos")
+                        val latest = dir.listFiles()?.maxByOrNull { it.lastModified() }
+                        latest?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                    }.getOrNull()
+                }
+                if (bitmap != null) cropSource = bitmap
+            }
+        }
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    }.getOrNull()
+                }
+                if (bitmap != null) cropSource = bitmap
+            }
+        }
+    }
+
+    fun launchCamera() {
+        val dir = File(context.cacheDir, "photos").apply { mkdirs() }
+        val file = File(dir, "chat_avatar_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        takePictureLauncher.launch(uri)
+    }
+
     LaunchedEffect(chatId) { reload() }
+    LaunchedEffect(Unit) {
+        // #82: описание/аватарку меняют с других устройств — перечитываем чат по chat.updated.
+        SseHub.events.collect { event ->
+            if (event is SseHub.SseEvent.Chat && event.payload.chatId == chatId &&
+                event.payload.type == ChatEventPayload.CHAT_UPDATED) {
+                reload()
+            }
+        }
+    }
 
     val c = chat
     val myRole = c?.participants?.firstOrNull { it.userId == selfId }?.role
     val isOwner = myRole == "OWNER"
-    val canManage = isOwner && c != null && (c.type == "GROUP" || c.type == "CHANNEL")
+    val isGroupOrChannel = c != null && (c.type == "GROUP" || c.type == "CHANNEL")
+    val canManage = isOwner && isGroupOrChannel
+    // #82: описание и аватарку GROUP/CHANNEL правит OWNER и ADMIN (как и на бэкенде).
+    val canEditProfile = (myRole == "OWNER" || myRole == "ADMIN") && isGroupOrChannel
     val title = when (c?.type) {
         "SELF" -> stringResource(R.string.chat_saved_messages)
         else -> c?.displayTitle(selfId) ?: ""
@@ -194,7 +263,31 @@ fun ChatInfoScreen(
             ) {
                 item(key = "header") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        AvatarCircle(displayName = title.ifBlank { "?" }, avatarUrl = null, size = 88.dp)
+                        Box {
+                            AvatarCircle(
+                                displayName = title.ifBlank { "?" },
+                                avatarUrl = c.avatarUrl?.let { vm.api.absoluteUrl(it) },
+                                size = 88.dp,
+                                authenticated = false,
+                                version = c.updatedAt
+                            )
+                            // #82: OWNER/ADMIN меняют аватарку Groups/Channels (камера/галерея/удаление).
+                            if (canEditProfile) {
+                                IconButton(
+                                    onClick = { photoSheetOpen = true },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(32.dp)
+                                        .background(MaterialTheme.colorScheme.surface, CircleShape)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = stringResource(R.string.chat_profile_change_avatar),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -242,6 +335,34 @@ fun ChatInfoScreen(
                                         }
                                     }
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // #82: описание GROUP/CHANNEL (видят все, правит OWNER/ADMIN).
+                if (isGroupOrChannel) {
+                    item(key = "description") {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    stringResource(R.string.chat_profile_description),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    c.description ?: stringResource(R.string.chat_profile_no_description),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (c.description == null) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (canEditProfile) {
+                                    Spacer(Modifier.height(4.dp))
+                                    TextButton(onClick = { descDialogOpen = true }) {
+                                        Text(stringResource(R.string.chat_profile_edit))
+                                    }
+                                }
                             }
                         }
                     }
@@ -314,6 +435,108 @@ fun ChatInfoScreen(
             onAdded = {
                 addDialogOpen = false
                 scope.launch { reload() }
+            }
+        )
+    }
+
+    if (descDialogOpen && c != null) {
+        var text by remember { mutableStateOf(c.description ?: "") }
+        AlertDialog(
+            onDismissRequest = { descDialogOpen = false },
+            title = { Text(stringResource(R.string.chat_profile_description)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { if (it.length <= 255) text = it },
+                        placeholder = { Text(stringResource(R.string.chat_profile_description_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 4,
+                        enabled = !busy
+                    )
+                    Text(
+                        "${text.length} / 255",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        descDialogOpen = false
+                        busy = true
+                        scope.launch {
+                            try {
+                                chat = vm.api.updateChatProfile(chatId, text.trim())
+                                errorText = null
+                                Toast.makeText(context, context.getString(R.string.chat_profile_saved), Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                errorText = apiErrorText(context, e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { descDialogOpen = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    // #82: аватарка чата — PhotoActionsSheet (камера/галерея/удаление) + обрезка.
+    if (photoSheetOpen && c != null) {
+        PhotoActionsSheet(
+            hasPhoto = c.avatarUrl != null,
+            onDismiss = { photoSheetOpen = false },
+            onTakePhoto = { launchCamera() },
+            onPickGallery = {
+                galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onDeletePhoto = {
+                busy = true
+                scope.launch {
+                    try {
+                        chat = vm.api.deleteChatAvatar(chatId)
+                        errorText = null
+                    } catch (e: Exception) {
+                        errorText = apiErrorText(context, e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        )
+    }
+
+    cropSource?.let { bitmap ->
+        CropSquareDialog(
+            source = bitmap,
+            onDismiss = { cropSource = null },
+            onConfirm = { cropped ->
+                cropSource = null
+                busy = true
+                scope.launch {
+                    try {
+                        val bytes = withContext(Dispatchers.IO) {
+                            val stream = ByteArrayOutputStream()
+                            cropped.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+                            stream.toByteArray()
+                        }
+                        chat = vm.api.uploadChatAvatarBytes(chatId, bytes, "avatar.jpg", "image/jpeg")
+                        errorText = null
+                    } catch (e: Exception) {
+                        errorText = apiErrorText(context, e)
+                    } finally {
+                        busy = false
+                    }
+                }
             }
         )
     }
