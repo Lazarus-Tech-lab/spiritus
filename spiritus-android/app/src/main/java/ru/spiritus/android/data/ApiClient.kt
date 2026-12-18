@@ -122,8 +122,8 @@ class ApiClient(
      * socket buffer, so callers only ever see an in-memory Response here.
      * (Large file downloads use the streaming path in downloadAttachmentTo.)
      */
-    private suspend fun execute(request: Request): Response = withContext(Dispatchers.IO) {
-        val call = baseClient.newCall(request)
+    private suspend fun execute(request: Request, client: OkHttpClient = baseClient): Response = withContext(Dispatchers.IO) {
+        val call = client.newCall(request)
         // #73: отмена корутины (кнопка Cancel) должна прерывать и сам запрос.
         coroutineContext.job.invokeOnCompletion { cause ->
             if (cause is kotlinx.coroutines.CancellationException) call.cancel()
@@ -160,8 +160,8 @@ class ApiClient(
         )
     }
 
-    private suspend inline fun <reified T> requestJson(request: Request, path: String): T {
-        val response = execute(request).requireSuccess(path)
+    private suspend inline fun <reified T> requestJson(request: Request, path: String, client: OkHttpClient = baseClient): T {
+        val response = execute(request, client).requireSuccess(path)
         val raw = response.body?.string() ?: error("Empty response for $path")
         return json.decodeFromString(raw)
     }
@@ -172,6 +172,14 @@ class ApiClient(
     }
 
     private fun builder(path: String) = Request.Builder().url(apiBase() + path)
+
+    /** Отдельные таймауты для загрузки чанков: на медленной сети 512 КБ может не уложиться в общие лимиты. */
+    private val uploadClient: OkHttpClient by lazy {
+        baseClient.newBuilder()
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
 
     // ---------------- auth ----------------
 
@@ -693,6 +701,13 @@ class ApiClient(
         durationSec: Int? = null,
         onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
+        // #84: файлы из кэша грузим частями, не целиком в память и не одним multipart-запросом.
+        if (uri.scheme == "file") {
+            val file = runCatching { uri.toFile() }.getOrNull()
+            if (file != null && file.exists()) {
+                return uploadFileChunked(file, kind, durationSec, onProgress = onProgress)
+            }
+        }
         val (bytes, fileName, mime) = readUri(uri)
         return uploadBytes(bytes, fileName, mime, kind, durationSec, onProgress = onProgress)
     }
@@ -734,19 +749,21 @@ class ApiClient(
 
     /** Текущее состояние дозагрузки (смещение для продолжения после обрыва). */
     suspend fun uploadStatus(uploadId: String): UploadStatusResponse =
-        requestJson(builder("/api/attachments/uploads/$uploadId").get().build(), "/api/attachments/uploads/$uploadId")
+        requestJson(builder("/api/attachments/uploads/$uploadId").get().build(), "/api/attachments/uploads/$uploadId", uploadClient)
 
     private suspend fun uploadChunk(uploadId: String, offset: Long, chunk: ByteArray): UploadStatusResponse =
         requestJson(
             builder("/api/attachments/uploads/$uploadId?offset=$offset")
                 .put(chunk.toRequestBody("application/octet-stream".toMediaType())).build(),
-            "/api/attachments/uploads/$uploadId"
+            "/api/attachments/uploads/$uploadId",
+            uploadClient
         )
 
     private suspend fun completeUpload(uploadId: String): AttachmentResponse =
         requestJson(
             builder("/api/attachments/uploads/$uploadId/complete").post(ByteArray(0).toRequestBody(null)).build(),
-            "/api/attachments/uploads/$uploadId/complete"
+            "/api/attachments/uploads/$uploadId/complete",
+            uploadClient
         )
 
     suspend fun cancelUpload(uploadId: String) {
@@ -761,7 +778,8 @@ class ApiClient(
         file: File,
         kind: String? = null,
         durationSec: Int? = null,
-        waveform: String? = null
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
         val mime = context.contentResolver.getType(Uri.fromFile(file)) ?: guessMimeType(file.name)
         val session = try {
@@ -786,6 +804,7 @@ class ApiClient(
                     while (true) {
                         try {
                             offset = uploadChunk(session.uploadId, offset, data).receivedSize
+                            onProgress?.invoke(offset, session.totalSize)
                             break
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
