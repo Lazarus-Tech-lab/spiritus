@@ -701,15 +701,28 @@ class ApiClient(
         durationSec: Int? = null,
         onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
-        // #84: файлы из кэша грузим частями, не целиком в память и не одним multipart-запросом.
-        if (uri.scheme == "file") {
-            val file = runCatching { uri.toFile() }.getOrNull()
-            if (file != null && file.exists()) {
-                return uploadFileChunked(file, kind, durationSec, onProgress = onProgress)
-            }
+        // #84: грузим частями — FileProvider-урны (content://…​.fileprovider…) тоже ведут
+        // в реальный файл в кэше, поэтому ищем его по имени, а не только по scheme == "file".
+        uriToFile(uri)?.let { file ->
+            return uploadFileChunked(file, kind, durationSec, onProgress = onProgress)
         }
         val (bytes, fileName, mime) = readUri(uri)
         return uploadBytes(bytes, fileName, mime, kind, durationSec, onProgress = onProgress)
+    }
+
+    /** Реальный файл за [uri] (cacheDir или FileProvider-копия), если он есть на диске. */
+    private fun uriToFile(uri: Uri): File? {
+        if (uri.scheme == "file") {
+            return runCatching { uri.toFile() }.getOrNull()?.takeIf { it.exists() }
+        }
+        if (uri.scheme != "content") return null
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return null
+        for (dir in sequenceOf(File(context.cacheDir, "compressed"), File(context.cacheDir, "shared"))) {
+            val hit = dir.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name == name && it.length() > 0 }
+            if (hit != null) return hit
+        }
+        return null
     }
 
     suspend fun uploadFile(
@@ -735,11 +748,11 @@ class ApiClient(
     // ---------------- #84: дозагрузка файла частями ----------------
 
     /** Размер чанка дозагрузки: 512 КБ. */
-    companion object { private const val CHUNK_SIZE = 512 * 1024 }
+    companion object { const val CHUNK_SIZE = 512 * 1024 }
 
-    private suspend fun startUpload(
+    suspend fun startUpload(
         fileName: String, mime: String, sizeBytes: Long,
-        kind: String?, durationSec: Int?, waveform: String?
+        kind: String?, durationSec: Int?, waveform: String? = null
     ): UploadStatusResponse =
         requestJson(
             builder("/api/attachments/uploads")
@@ -758,6 +771,19 @@ class ApiClient(
             "/api/attachments/uploads/$uploadId",
             uploadClient
         )
+
+    /** #84: чанк для внешних источников (например, шифрование на лету в секретных чатах). */
+    suspend fun pushChunk(uploadId: String, offset: Long, chunk: ByteArray): UploadStatusResponse =
+        uploadChunk(uploadId, offset, chunk)
+
+    /** #84: завершение внешней чанковой сессии. При ошибке сессия отменяется, чтобы не висела на сервере. */
+    suspend fun finishUpload(uploadId: String): AttachmentResponse =
+        try {
+            completeUpload(uploadId)
+        } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) runCatching { cancelUpload(uploadId) }
+            throw e
+        }
 
     private suspend fun completeUpload(uploadId: String): AttachmentResponse =
         requestJson(

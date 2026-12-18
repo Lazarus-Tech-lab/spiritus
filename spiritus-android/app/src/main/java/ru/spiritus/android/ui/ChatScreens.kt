@@ -572,6 +572,75 @@ fun ChatScreen(
         onShareConsumed()
     }
 
+    /**
+     * #84: загрузка файла в секретном чате частями: читаем и шифруем по кускам (формат как у
+     * SecretCrypto.encryptFile: iv(12) || AES-GCM), не держя весь файл и его шифр в памяти.
+     */
+    suspend fun uploadEncryptedChunked(
+        key: ByteArray,
+        uri: Uri,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
+    ): AttachmentResponse {
+        val plainSize = withContext(Dispatchers.IO) {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        }
+        if (plainSize <= 0) error("unknown size for $uri")
+        val (fileName, mime) = withContext(Dispatchers.IO) {
+            val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "file")
+            name to (context.contentResolver.getType(uri) ?: "application/octet-stream")
+        }
+        val total = plainSize + 28 // iv(12) + GCM tag(16)
+        var session: ru.spiritus.android.data.UploadStatusResponse? = null
+        try {
+            session = try {
+                vm.api.startUpload(fileName, mime, total, kind = null, durationSec = null)
+            } catch (e: ru.spiritus.android.data.ApiException) {
+                // Старый сервер без resumable-загрузки (404/405): как раньше — целиком в память.
+                if (e.status == 404 || e.status == 405) {
+                    val (bytes, name, m) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
+                    return vm.api.uploadAttachmentBytes(ru.spiritus.android.core.SecretCrypto.encryptFile(key, bytes), name, m)
+                }
+                throw e
+            }
+            val s = session!!
+            var offset = s.receivedSize
+            withContext(Dispatchers.IO) {
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+                cipher.init(
+                    javax.crypto.Cipher.ENCRYPT_MODE,
+                    javax.crypto.spec.SecretKeySpec(key, "AES"),
+                    javax.crypto.spec.GCMParameterSpec(128, iv)
+                )
+                if (offset == 0L) cipher.update(iv)
+                else cipher.skipOutput(offset.toInt()) // возобновление после обрыва: пропускаем уже отправленные байты шифра
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val buf = ByteArray(ru.spiritus.android.data.ApiClient.CHUNK_SIZE)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        val out = cipher.update(buf, 0, n)
+                        if (out.isNotEmpty()) {
+                            offset = vm.api.pushChunk(s.uploadId, offset, out).receivedSize
+                            onProgress?.invoke(offset, total)
+                        }
+                    }
+                } ?: error("cannot open $uri")
+                val tail = cipher.doFinal()
+                if (tail.isNotEmpty()) {
+                    offset = vm.api.pushChunk(s.uploadId, offset, tail).receivedSize
+                    onProgress?.invoke(offset, total)
+                }
+            }
+            return vm.api.finishUpload(s.uploadId)
+        } finally {
+            // Если шифрование/отправка не завершились complete-ом — освобождаем сессию на сервере.
+            session?.let { runCatching { vm.api.cancelUpload(it.uploadId) } }
+        }
+    }
+
     /** Sends [bodyText] with [uris] (encrypting in SECRET chats). Returns success. */
     suspend fun sendNow(bodyText: String, rawUris: List<Uri>, compress: Boolean = true): Boolean {
         val secret = timeline.chat?.type == "SECRET"
@@ -593,8 +662,13 @@ fun ChatScreen(
                 for ((index, uri) in uris.withIndex()) {
                     val pendingId = pendings.getOrNull(index)?.id
                     val att = if (secret && key != null) {
-                        val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
-                        vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
+                        // #84: в секретных чатах тоже грузим частями — шифруем по кускам,
+                        // не читая весь файл (и его шифр) целиком в память.
+                        uploadEncryptedChunked(key, uri) { done, total ->
+                            if (pendingId != null) pendingSends = pendingSends.map {
+                                if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
+                            }
+                        }
                     } else {
                         vm.api.uploadAttachment(uri) { done, total ->
                             if (pendingId != null) pendingSends = pendingSends.map {
