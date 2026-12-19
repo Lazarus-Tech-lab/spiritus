@@ -88,6 +88,19 @@ public class MessageService {
     @Transactional
     public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce,
+                replyToMessageId, null);
+    }
+
+    /**
+     * То же, с ключом идемпотентности (#31, B8): клиент генерирует clientNonce при постановке в очередь
+     * исходящих; повтор после таймаута/обрыва сети возвращает уже созданное сообщение вместо дубля.
+     * Проверка идемпотентности — после всех прав, перед созданием; ключ пишется в той же TX.
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
+                               String clientNonce) {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
@@ -111,6 +124,15 @@ public class MessageService {
             throw ApiException.validation("body must not be blank without attachments");
         }
 
+        String idempotencyKey = clientNonce == null || clientNonce.isBlank() ? null : clientNonce.trim();
+        if (idempotencyKey != null) {
+            java.util.Optional<Message> alreadySent = messageRepository.findByClientNonce(senderId, chatId, idempotencyKey);
+            if (alreadySent.isPresent()) {
+                // Повтор из очереди: сообщение уже создано (вложения привязаны в той же TX) — дубль не нужен.
+                return alreadySent.get();
+            }
+        }
+
         StickerPackService.StickerSnapshot stickerSnapshot = stickerId == null ? null
                 : stickerPackService.resolveStickerForSending(senderId, stickerId);
 
@@ -118,6 +140,9 @@ public class MessageService {
                 ? Message.createSecret(chatId, senderId, body, nonce.trim(), replyToMessageId)
                 : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId);
         message = messageRepository.save(message);
+        if (idempotencyKey != null) {
+            messageRepository.saveClientNonce(senderId, chatId, idempotencyKey, message.getId());
+        }
         if (stickerSnapshot != null) {
             attachmentRepository.save(Attachment.createStickerSnapshot(senderId, message.getId(),
                     stickerSnapshot.stickerId(), stickerSnapshot.packId(), stickerSnapshot.contentType(),

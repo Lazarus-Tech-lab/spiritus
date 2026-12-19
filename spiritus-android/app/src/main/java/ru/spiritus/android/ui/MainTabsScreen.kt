@@ -111,7 +111,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
-import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -344,32 +343,14 @@ fun ChatListScreen(
     suspend fun loadHead() {
         errorText = null
         try {
-            // Fetch up to 3 pages so the SELF (Saved messages) chat is found
-            // even when it sorts last by updatedAt, then pin it to the top.
-            val merged = mutableListOf<ChatResponse>()
-            var cursor: String? = null
-            var pages = 0
-            var lastCursor: String? = null
-            while (pages < 3) {
-                val page = vm.api.chats(cursor, 50)
-                merged += page.items
-                lastCursor = page.nextCursor
-                pages++
-                if (page.nextCursor == null || merged.any { it.type == "SELF" }) break
-                cursor = page.nextCursor
-            }
-            chats = merged.distinctBy { it.id }
-                .sortedByDescending { it.type == "SELF" }
-            nextCursor = lastCursor
+            // #31: страницы списка, пин SELF, кэш и участники как пользователи — в ChatRepository.
+            val head = vm.repo.loadChatHead()
+            chats = head.chats
+            nextCursor = head.nextCursor
             // Папки пользователя: при успехе обновляем список и кэш, при ошибке оставляем
             // показанный (кэшированный) — тихо обновимся позже, экран не мигает пустотой.
-            runCatching { vm.api.chatFolders() }
-                .onSuccess { fresh ->
-                    folders = fresh
-                    ChatCache.saveFolders(context, fresh)
-                }
-            // #100: успешную загрузку сразу кладём в кэш — следующий запуск покажет её без сети.
-            ChatCache.saveChats(context, chats)
+            runCatching { vm.repo.refreshFolders() }
+                .onSuccess { fresh -> folders = fresh }
         } catch (e: Exception) {
             android.util.Log.e("SpiritusChats", "loadHead failed", e)
             // #100: при показанном кэше (chats не пуст) ошибка не выводится — тихо обновимся позже.
@@ -382,9 +363,9 @@ fun ChatListScreen(
 
     // #100 cache-first: сначала кэш (мгновенно, без спиннера), затем сеть.
     LaunchedEffect(Unit) {
-        val cached = ChatCache.loadChats(context)
+        val cached = vm.repo.cachedChats()
         // Папки тоже показываем из кэша сразу — сеть догонит их в loadHead.
-        folders = ChatCache.loadFolders(context)
+        folders = vm.repo.cachedFolders()
         if (cached.isNotEmpty() && chats.isEmpty()) {
             chats = cached
             loading = false
@@ -431,10 +412,9 @@ fun ChatListScreen(
         loadingMore = true
         scope.launch {
             try {
-                val page = vm.api.chats(cursor, 50)
-                chats = (chats + page.items).distinctBy { it.id }
+                val page = vm.repo.loadMoreChats(cursor, chats)
+                chats = page.chats
                 nextCursor = page.nextCursor
-                ChatCache.saveChats(context, chats)
             } catch (e: Exception) {
                 android.util.Log.e("SpiritusChats", "loadMore failed", e)
                 errorText = apiErrorText(context, e)

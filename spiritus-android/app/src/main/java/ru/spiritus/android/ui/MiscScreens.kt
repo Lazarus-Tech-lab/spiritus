@@ -1012,10 +1012,17 @@ fun UserProfileScreen(
     }
 
     LaunchedEffect(userId) {
+        // #31: профиль из кэша показываем мгновенно (без спиннера), сеть догоняет и переписывает.
+        val cached = vm.repo.cachedUser(userId)
+        if (cached != null && user == null) {
+            user = cached
+            loading = false
+        }
         try {
-            user = vm.api.userById(userId)
+            user = vm.repo.refreshUser(userId)
         } catch (e: Exception) {
-            errorText = apiErrorText(context, e)
+            // При показанном кэше ошибку сети не показываем — тихо обновимся при следующей связи.
+            if (user == null) errorText = apiErrorText(context, e)
         } finally {
             loading = false
         }

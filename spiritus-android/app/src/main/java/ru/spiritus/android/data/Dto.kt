@@ -333,7 +333,9 @@ data class SendMessageRequest(
     val parentMessageId: String? = null,
     val stickerId: String? = null,
     val nonce: String? = null,
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    /** #31: ключ идемпотентности очереди исходящих — повтор возвращает уже созданное сообщение. */
+    val clientNonce: String? = null
 )
 
 @Serializable

@@ -24,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.SecretSession
-import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -97,30 +96,26 @@ internal class ChatTimelineState(
     suspend fun loadInitial() {
         // #100 cache-first: показываем сохранённую ленту и шапку сразу, сеть догоняет фоном.
         if (messages.isEmpty()) {
-            val cachedChat = ChatCache.loadChatInfo(context, chatId)
+            val cachedChat = vm.repo.cachedChatInfo(chatId)
             if (chat == null && cachedChat != null) chat = cachedChat
-            val cached = ChatCache.loadMessages(context, chatId)
+            val cached = vm.repo.cachedMessages(chatId)
             if (cached.isNotEmpty()) {
                 messages = cached
                 loading = false
             }
         }
         try {
-            val chatInfo = runCatching { vm.api.chat(chatId) }.getOrNull()
+            // #31: сетевые загрузки идут через ChatRepository — он же сохраняет в кэш.
+            val chatInfo = runCatching { vm.repo.refreshChat(chatId) }.getOrNull()
             if (chatInfo != null) {
                 chat = chatInfo
-                ChatCache.saveChatInfo(context, chatInfo)
             }
-            val raw = vm.api.history(chatId, limit = PAGE)
-            // Channel comments share the history stream server-side: keep the
-            // main timeline to top-level posts only.
-            val top = raw.filter { it.parentMessageId == null }
+            val page = vm.repo.refreshHistory(chatId, messages)
             // #100: повторный loadInitial (SSE-событие, возврат в чат) не должен обнулять
             // уже пролистанные старые страницы — свежую первую страницу вливаем в ленту.
-            messages = mergeTimeline(messages, top)
+            messages = page.messages
             // Дошли до начала — больше не сбрасываем: иначе повторная загрузка снова откроет пагинацию.
-            if (raw.size < PAGE) reachedStart = true
-            ChatCache.saveMessages(context, chatId, messages)
+            if (page.fetched < PAGE) reachedStart = true
             markReadUpTo(messages.lastOrNull()?.createdAt)
             errorText = null
         } catch (e: Exception) {
@@ -157,16 +152,16 @@ internal class ChatTimelineState(
         scope.launch {
             var added = false
             try {
-                val raw = vm.api.history(chatId, before = firstIso, limit = PAGE)
+                val raw = vm.repo.history(chatId, before = firstIso, limit = PAGE)
                 val known = messages.map { it.id }.toSet()
-                val older = raw.filter { it.parentMessageId == null && it.id !in known }
+                val older = raw.filter { it.id !in known }
                 if (raw.isEmpty() || older.isEmpty()) {
                     reachedStart = true
                 } else {
                     messages = older + messages
                     added = true
                     if (raw.size < PAGE) reachedStart = true
-                    ChatCache.saveMessages(context, chatId, messages)
+                    vm.repo.cacheMessages(chatId, messages)
                 }
             } catch (e: Exception) {
                 errorText = apiErrorText(context, e)
@@ -190,11 +185,11 @@ internal class ChatTimelineState(
      */
     internal suspend fun fetchNewer(): Boolean {
         val after = messages.lastOrNull()?.createdAt ?: return false
-        val fresh = vm.api.history(chatId, after = after, limit = PAGE).filter { it.parentMessageId == null }
+        val fresh = vm.repo.history(chatId, after = after, limit = PAGE)
         if (fresh.isEmpty()) return true
         val known = messages.map { it.id }.toSet()
         messages = messages + fresh.filter { it.id !in known }
-        ChatCache.saveMessages(context, chatId, messages)
+        vm.repo.cacheMessages(chatId, messages)
         // Пришло сообщение — автор больше не «печатает».
         val senders = fresh.mapNotNull { it.senderId }.toSet()
         if (senders.isNotEmpty()) typingUntil = typingUntil - senders
@@ -204,9 +199,8 @@ internal class ChatTimelineState(
 
     /** Перечитать сведения о чате/участниках (шапка, роли, аватарки) — по chat.updated/user.updated (#48). */
     internal suspend fun refreshChatInfo() {
-        runCatching { vm.api.chat(chatId) }.getOrNull()?.let {
+        runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let {
             chat = it
-            ChatCache.saveChatInfo(context, it)
         }
     }
 
@@ -230,17 +224,17 @@ internal class ChatTimelineState(
             ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED, ChatEventPayload.MESSAGE_REACTIONS -> {
                 val id = event.messageId ?: return
                 if (messages.none { it.id == id }) return
-                val updated = runCatching { vm.api.message(chatId, id) }.getOrNull() ?: return
+                val updated = runCatching { vm.repo.message(chatId, id) }.getOrNull() ?: return
                 messages = messages.map { if (it.id == id) updated else it }
-                ChatCache.saveMessages(context, chatId, messages)
+                vm.repo.cacheMessages(chatId, messages)
             }
             ChatEventPayload.CHAT_READ -> {
                 if (event.actorId == selfId) return
                 // Галочки считает сервер: перечитываем последнюю страницу и подменяем известные сообщения.
-                val recent = runCatching { vm.api.history(chatId, limit = PAGE) }.getOrNull() ?: return
+                val recent = runCatching { vm.repo.history(chatId, limit = PAGE) }.getOrNull() ?: return
                 val byId = recent.associateBy { it.id }
                 messages = messages.map { byId[it.id] ?: it }
-                ChatCache.saveMessages(context, chatId, messages)
+                vm.repo.cacheMessages(chatId, messages)
             }
             ChatEventPayload.CHAT_TYPING -> {
                 if (event.actorId == selfId) return

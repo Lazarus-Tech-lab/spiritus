@@ -25,13 +25,16 @@ public class MessageRepositoryAdapter implements MessageRepository {
     private final JpaMessageRepository jpa;
     private final ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications;
     private final ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned;
+    private final ru.spiritus.infrastructure.persistence.JpaMessageSendDedupRepository dedup;
 
     public MessageRepositoryAdapter(JpaMessageRepository jpa,
                                     ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications,
-                                    ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned) {
+                                    ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned,
+                                    ru.spiritus.infrastructure.persistence.JpaMessageSendDedupRepository dedup) {
         this.jpa = jpa;
         this.notifications = notifications;
         this.pinned = pinned;
+        this.dedup = dedup;
     }
 
     @Override public Message save(Message message) {
@@ -187,6 +190,20 @@ public class MessageRepositoryAdapter implements MessageRepository {
     public int deleteNotificationsByChatId(UUID chatId) {
         notifications.deleteByChatId(chatId);
         return 0;
+    }
+
+    // ---- #31: идемпотентность очереди исходящих (B8) ----
+
+    @Override public Optional<Message> findByClientNonce(UUID senderId, UUID chatId, String clientNonce) {
+        return dedup.findFirstBySenderIdAndChatIdAndClientNonce(senderId, chatId, clientNonce)
+                .flatMap(d -> jpa.findById(d.getMessageId()))
+                .map(MessageRepositoryAdapter::toDomain);
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public void saveClientNonce(UUID senderId, UUID chatId, String clientNonce, UUID messageId) {
+        dedup.save(new ru.spiritus.infrastructure.persistence.entity.MessageSendDedupJpaEntity(
+                UUID.randomUUID(), senderId, chatId, clientNonce, messageId, java.time.Instant.now()));
     }
 
     @Override public long countUnread(UUID chatId, UUID readerId, Instant lastReadAt) {

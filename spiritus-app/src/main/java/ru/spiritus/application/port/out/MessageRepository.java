@@ -55,4 +55,10 @@ public interface MessageRepository {
     int deleteNotificationsByChatId(UUID chatId);
     /** #72: все сообщения чата (включая мягко удалённые) для физического удаления при удалении чата. */
     List<Message> findAllInChat(UUID chatId, int limit);
+
+    // ---- #31: идемпотентность очереди исходящих (B8) ----
+    /** Уже отправленное сообщение по ключу (sender, chat, clientNonce); пусто — ключ не использовался. */
+    Optional<Message> findByClientNonce(UUID senderId, UUID chatId, String clientNonce);
+    /** Запомнить ключ идемпотентности (в одной TX с созданием сообщения). */
+    void saveClientNonce(UUID senderId, UUID chatId, String clientNonce, UUID messageId);
 }
