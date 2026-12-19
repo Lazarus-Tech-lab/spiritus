@@ -11,14 +11,15 @@ import java.util.UUID;
 public final class MessageWebDtos {
     private MessageWebDtos() {}
 
-    /** stickerId — один стикер вместо attachmentIds; для SECRET body — шифротекст, nonce обязателен, stickerId запрещён. */
+    /** stickerId — один стикер вместо attachmentIds; для SECRET body — шифротекст, nonce обязателен, stickerId запрещён. clientNonce — ключ идемпотентности (#31): повтор возвращает уже созданное сообщение. */
     public record SendMessageRequest(
             String body,
             List<UUID> attachmentIds,
             UUID parentMessageId,
             UUID stickerId,
             String nonce,
-            UUID replyToMessageId) {}
+            UUID replyToMessageId,
+            String clientNonce) {}
 
     /**
      * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),

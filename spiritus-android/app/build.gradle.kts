@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // targetSdk 35 — только вместе с #11: на Android 15 сервис dataSync (SSE-демон) живёт не больше 6 ч в сутки.
         targetSdk = 34
-        versionCode = 28
-        versionName = "1.13.1"
+        versionCode = 29
+        versionName = "1.14.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // GitHub-репозиторий, из релизов которого приложение проверяет обновления (owner/name).
@@ -104,6 +104,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    // #31: повтор очереди исходящих при появлении сети (Constraint CONNECTED).
+    implementation(libs.androidx.work.runtime)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

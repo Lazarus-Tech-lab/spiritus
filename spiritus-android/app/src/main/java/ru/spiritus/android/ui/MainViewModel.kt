@@ -34,6 +34,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val api get() = container.api
     val settings get() = container.settings
     val sessions get() = container.sessions
+    /** #31: слой Repository — cache-first чтение и очередь исходящих. */
+    val repo get() = container.repo
 
     val servers: StateFlow<List<ServerConfig>> =
         settings.servers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -117,7 +119,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _loggedIn.value = hasToken
         _selfUser.value = api.cachedUser()
         if (hasToken && fetchProfile) {
-            runCatching { api.me() }.onSuccess { _selfUser.value = it }
+            runCatching { api.me() }.onSuccess {
+                _selfUser.value = it
+                runCatching { repo.saveSelfUser(it) } // #31: профиль в кэш пользователей
+            }
                 .onFailure { if (it is ApiException && it.isUnauthorized) _loggedIn.value = false }
         }
         if (hasToken) syncPush()
@@ -206,7 +211,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _loggedIn.value = sessions.hasSession(server.id)
             _selfUser.value = api.cachedUser()
             if (_loggedIn.value) {
-                runCatching { api.me() }.onSuccess { _selfUser.value = it }
+                runCatching { api.me() }.onSuccess {
+                    _selfUser.value = it
+                    runCatching { repo.saveSelfUser(it) } // #31
+                }
             }
             restartDaemonForCurrentServer()
         }
@@ -283,7 +291,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refreshProfile() {
-        runCatching { api.me() }.onSuccess { _selfUser.value = it }
+        runCatching { api.me() }.onSuccess {
+            _selfUser.value = it
+            runCatching { repo.saveSelfUser(it) } // #31: профиль в кэш пользователей
+        }
     }
 
     fun setTextScale(scale: Float) {

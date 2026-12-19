@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.Context
 import ru.spiritus.android.core.SessionStore
 import ru.spiritus.android.core.SettingsStore
+import ru.spiritus.android.core.outbox.OutboxWork
 import ru.spiritus.android.data.ApiClient
 import ru.spiritus.android.data.CertMonitor
+import ru.spiritus.android.data.ChatRepository
 
 /** Manual DI container: one ApiClient + stores per process. */
 class AppContainer(context: Context) {
@@ -13,6 +15,8 @@ class AppContainer(context: Context) {
     val sessions = SessionStore(context)
     val certMonitor = CertMonitor(context.applicationContext)
     val api = ApiClient(context.applicationContext, settings, sessions, certMonitor)
+    /** #31: слой Repository — cache-first чтение и очередь исходящих. */
+    val repo = ChatRepository(context.applicationContext, api, settings)
 }
 
 class SpiritusApp : Application() {
@@ -22,5 +26,7 @@ class SpiritusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // #31: строки, не отправленные до убийства процесса, доработает воркер (ждёт сети).
+        OutboxWork.schedule(this)
     }
 }

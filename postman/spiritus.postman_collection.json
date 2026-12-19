@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -526,6 +526,36 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "Send message with clientNonce (#31)",
+      "request": {
+        "name": "Send message with clientNonce (#31)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"body\":\"hello\",\"attachmentIds\":[\"{{attachmentId}}\"],\"clientNonce\":\"8f3c1f6e-4a5b-4c2d-9e7a-1b2c3d4e5f60\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "#31: ключ идемпотентности для повторов из офлайн-очереди Android. Повтор запроса с тем же clientNonce (таймаут/обрыв сети после создания сообщения) возвращает уже созданное сообщение вместо дубля; новый clientNonce — новое сообщение. Уникален в паре (sender, chat); хранится в message_send_dedup. Поле nonce — крипто-IV для SECRET, не ключ идемпотентности."
       }
     },
     {

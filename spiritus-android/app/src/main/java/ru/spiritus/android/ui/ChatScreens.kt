@@ -81,8 +81,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.cache.OutboxCodec
+import ru.spiritus.android.core.cache.OutboxEntry
+import ru.spiritus.android.core.cache.PendingAttachment
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.SendOutcome
+import ru.spiritus.android.data.SendSpec
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
@@ -97,20 +102,8 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class FailedSend(
-    val id: String,
-    val body: String?,
-    val uris: List<Uri>,
-    val stickerId: String?
-)
-
-/** Оптимистично показанная отправка медиа (#73): локальное превью, прогресс загрузки и отмена. */
-internal data class PendingSend(
-    val id: String,
-    val uri: Uri,
-    val progress: Float?,
-    val job: kotlinx.coroutines.Job
-)
+// #31: FailedSend/PendingSend убраны — статусы «отправляется/ошибка» теперь живут в очереди
+// исходящих (Room, таблица outbox) и переживают пересоздание экрана и перезапуск приложения.
 
 // ---------------- Chat screen ----------------
 
@@ -226,9 +219,12 @@ fun ChatScreen(
     var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
-    var failedSends by remember(chatId) { mutableStateOf<List<FailedSend>>(emptyList()) }
-    // #73: отправляемые медиа показываются сразу с локальным превью и прогрессом.
-    var pendingSends by remember(chatId) { mutableStateOf<List<PendingSend>>(emptyList()) }
+    // #31: очередь исходящих чата — «отправляется»/«Не отправлено» берутся из outbox (Room),
+    // версия в репозитории оповещает о любом изменении (после отправки, ретрая, удаления).
+    var outboxRows by remember(chatId) { mutableStateOf<List<OutboxEntry>>(emptyList()) }
+    val outboxVersion by vm.repo.outboxVersion.collectAsState()
+    val outboxProgress by vm.repo.uploadProgress.collectAsState()
+    LaunchedEffect(chatId, outboxVersion) { outboxRows = vm.repo.outboxForChat(chatId) }
     var autoPlayVoiceId by remember { mutableStateOf<String?>(null) }
     // Последний запуск записи упёрся в запрос разрешения: короткий тап не должен менять режим.
     var lastStartAskedPermission by remember { mutableStateOf(false) }
@@ -255,32 +251,39 @@ fun ChatScreen(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    suspend fun uploadAndSendVideo(file: File, durationSec: Int): Boolean {
-        return try {
-            val att = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
-                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                vm.api.uploadAttachmentBytes(
-                    SecretCrypto.encryptFile(timeline.secretKey!!, bytes), file.name, "video/mp4",
-                    kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180)
-                )
-            } else {
-                // #84: кружок грузим из кэша частями, не целиком в память и не одним запросом.
-                vm.api.uploadFileChunked(file, kind = "VIDEO_MESSAGE", durationSec = durationSec.coerceIn(1, 180))
+    /** Результат очереди: Sent — в ленту, Queued — снэкбар «отправится позже», Failed — снэкбар. */
+    fun applySendOutcome(outcome: SendOutcome) {
+        when (outcome) {
+            is SendOutcome.Sent -> {
+                timeline.messages = timeline.messages + outcome.message
+                replyTo = null
+                timeline.markReadUpTo(outcome.message.createdAt)
             }
-            val nonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
-                SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
-            } else null
-            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = nonce, replyToMessageId = replyTo?.id)
-            timeline.messages = timeline.messages + msg
-            replyTo = null
-            timeline.markReadUpTo(msg.createdAt)
-            true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            snackbar.showSnackbar(apiErrorText(context, e))
-            false
+            SendOutcome.Queued -> {
+                replyTo = null
+                scope.launch { snackbar.showSnackbar(context.getString(R.string.offline_queued)) }
+            }
+            is SendOutcome.Failed -> scope.launch { snackbar.showSnackbar(apiErrorText(context, outcome.error)) }
         }
+    }
+
+    suspend fun uploadAndSendVideo(file: File, durationSec: Int): Boolean {
+        // #31: кружок уходит через очередь — шифруем при постановке, грузит воркер/flush.
+        val outcome = vm.repo.enqueue(SendSpec(
+            chatId = chatId,
+            attachments = listOf(PendingAttachment(
+                uri = file.absolutePath,
+                fileName = file.name,
+                contentType = "video/mp4",
+                kind = "VIDEO_MESSAGE",
+                durationSec = durationSec.coerceIn(1, 180)
+            )),
+            replyToMessageId = replyTo?.id,
+            secretKey = if (timeline.chat?.type == "SECRET") timeline.secretKey else null,
+            compress = false
+        ))
+        applySendOutcome(outcome)
+        return outcome !is SendOutcome.Failed
     }
 
     fun startVideoHold(): Boolean {
@@ -340,35 +343,23 @@ fun ChatScreen(
     }
 
     suspend fun uploadAndSendVoice(file: File, durationSec: Int, levels: List<Float>): Boolean {
-        return try {
-            val att = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
-                val (bytes, name, mime) = withContext(Dispatchers.IO) {
-                    Triple(file.readBytes(), file.name, "audio/mp4")
-                }
-                vm.api.uploadAttachmentBytes(
-                    SecretCrypto.encryptFile(timeline.secretKey!!, bytes), name, mime,
-                    kind = "VOICE", durationSec = durationSec.coerceIn(1, 180)
-                )
-            } else {
-                vm.api.uploadFile(
-                    file, kind = "VOICE", durationSec = durationSec.coerceIn(1, 180),
-                    waveform = WaveformCodec.encode(levels)
-                )
-            }
-            val voiceNonce = if (timeline.chat?.type == "SECRET" && timeline.secretKey != null) {
-                SecretCrypto.encryptText(timeline.secretKey!!, "").nonce
-            } else null
-            val msg = vm.api.sendMessage(chatId, null, listOf(att.id), null, nonce = voiceNonce, replyToMessageId = replyTo?.id)
-            timeline.messages = timeline.messages + msg
-            replyTo = null
-            timeline.markReadUpTo(msg.createdAt)
-            true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            snackbar.showSnackbar(apiErrorText(context, e))
-            false
-        }
+        // #31: голосовое уходит через очередь: сжатие/шифрование при постановке, грузит flush.
+        val outcome = vm.repo.enqueue(SendSpec(
+            chatId = chatId,
+            attachments = listOf(PendingAttachment(
+                uri = file.absolutePath,
+                fileName = file.name,
+                contentType = "audio/mp4",
+                kind = "VOICE",
+                durationSec = durationSec.coerceIn(1, 180),
+                waveform = WaveformCodec.encode(levels)
+            )),
+            replyToMessageId = replyTo?.id,
+            secretKey = if (timeline.chat?.type == "SECRET") timeline.secretKey else null,
+            compress = false
+        ))
+        applySendOutcome(outcome)
+        return outcome !is SendOutcome.Failed
     }
 
     voice.onSend = { f, d, lv -> uploadAndSendVoice(f, d, lv) }
@@ -572,7 +563,11 @@ fun ChatScreen(
         onShareConsumed()
     }
 
-    /** Sends [bodyText] with [uris] (encrypting in SECRET chats). Returns success. */
+    /**
+     * Ставит сообщение в очередь исходящих (#31): сжатие и шифрование (SECRET) — при постановке,
+     * отправка — сразу же, а при отсутствии сети WorkManager'ом при появлении связи.
+     * false — только при ошибке сервера/подготовки (строка тогда видна в ленте как «Не отправлено»).
+     */
     suspend fun sendNow(bodyText: String, rawUris: List<Uri>, compress: Boolean = true): Boolean {
         val secret = timeline.chat?.type == "SECRET"
         val key = timeline.secretKey
@@ -580,52 +575,94 @@ fun ChatScreen(
             snackbar.showSnackbar(context.getString(R.string.secret_wait_peer))
             return false
         }
-        return try {
-            // #73/#84-коммент: превью с прогрессом появляется сразу, ещё до сжатия и загрузки.
-            val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-            val pendings = if (job == null) emptyList() else rawUris.mapIndexed { index, uri ->
-                PendingSend("pending-${System.currentTimeMillis()}-$index-${uri.hashCode()}", uri, null, job)
+        val outcome = vm.repo.enqueue(SendSpec(
+            chatId = chatId,
+            body = bodyText.ifEmpty { null },
+            attachments = rawUris.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") },
+            replyToMessageId = replyTo?.id,
+            secretKey = if (secret) key else null,
+            compress = compress
+        ))
+        applySendOutcome(outcome)
+        return outcome !is SendOutcome.Failed
+    }
+
+    /** Тело строки очереди для показа: SECRET-шифротекст расшифровываем своим ключом. */
+    fun outboxBody(row: OutboxEntry): String? {
+        val body = row.body ?: return null
+        if (row.nonce == null) return body
+        val key = timeline.secretKey ?: return body
+        return SecretCrypto.decryptText(key, row.nonce, body) ?: body
+    }
+
+    /** Синтетическое сообщение для пузыря очереди (серверных полей у строки ещё нет). */
+    fun outboxMessage(row: OutboxEntry): MessageResponse = MessageResponse(
+        id = row.id,
+        chatId = chatId,
+        senderId = selfId ?: "",
+        body = outboxBody(row),
+        stickerId = row.stickerId,
+        createdAt = java.time.Instant.ofEpochMilli(row.createdAt).toString(),
+        attachments = emptyList()
+    )
+
+    /** Пузырь строки очереди (#31): превью вложений с прогрессом либо текст/стикер + статус. */
+    @Composable
+    fun OutboxRowBubble(row: OutboxEntry, sending: Boolean) {
+        val attachments = remember(row.attachments) {
+            runCatching { OutboxCodec.decode(row.attachments) }.getOrDefault(emptyList())
+        }
+        val first = attachments.firstOrNull()
+        // Превью: у шифрованного файла остаётся незашифрованная копия (previewUri), иначе — текст.
+        val preview = first?.let { att ->
+            val raw = att.previewUri ?: att.uri.takeIf { !att.encrypted }
+            when {
+                raw == null -> null
+                raw.contains("://") -> Uri.parse(raw)
+                else -> java.io.File(raw).let(Uri::fromFile)
             }
-            pendingSends = pendingSends + pendings
-            val ids = mutableListOf<String>()
-            try {
-                val uris = if (compress) rawUris.map { MediaCompress.prepare(context, it) } else rawUris
-                for ((index, uri) in uris.withIndex()) {
-                    val pendingId = pendings.getOrNull(index)?.id
-                    val att = if (secret && key != null) {
-                        val (bytes, name, mime) = withContext(Dispatchers.IO) { readUriParts(context, uri) }
-                        vm.api.uploadAttachmentBytes(SecretCrypto.encryptFile(key, bytes), name, mime)
-                    } else {
-                        vm.api.uploadAttachment(uri) { done, total ->
-                            if (pendingId != null) pendingSends = pendingSends.map {
-                                if (it.id == pendingId) it.copy(progress = if (total > 0) done.toFloat() / total else null) else it
-                            }
-                        }
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            if (preview != null) {
+                PendingImageBubble(
+                    uri = preview,
+                    progress = outboxProgress[row.id],
+                    onCancel = { scope.launch { vm.repo.deleteEntry(row.id) } }
+                )
+            } else {
+                MessageBubble(
+                    vm = vm,
+                    message = outboxMessage(row),
+                    chat = timeline.chat,
+                    selfId = selfId,
+                    onLongClick = { },
+                    onImageClick = { },
+                    onComments = { }
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (sending) {
+                    Text(
+                        stringResource(R.string.offline_sending),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    TextButton(onClick = { scope.launch { vm.repo.deleteEntry(row.id) } }) {
+                        Text(stringResource(R.string.common_cancel))
                     }
-                    ids += att.id
+                } else {
+                    Text(
+                        stringResource(R.string.failed_not_sent),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    TextButton(onClick = {
+                        scope.launch { applySendOutcome(vm.repo.retryEntry(row.id)) }
+                    }) { Text(stringResource(R.string.common_retry)) }
+                    TextButton(onClick = { scope.launch { vm.repo.deleteEntry(row.id) } }) {
+                        Text(stringResource(R.string.common_delete))
+                    }
                 }
-            } finally {
-                val pendingIds = pendings.map { it.id }.toSet()
-                pendingSends = pendingSends.filterNot { it.id in pendingIds }
             }
-            val (sendBody, nonce) = when {
-                secret && key != null && bodyText.isNotEmpty() -> {
-                    val enc = SecretCrypto.encryptText(key, bodyText)
-                    enc.bodyBase64 to enc.nonce
-                }
-                secret && key != null -> null to SecretCrypto.encryptText(key, "").nonce
-                else -> bodyText.ifEmpty { null } to null
-            }
-            val msg = vm.api.sendMessage(chatId, sendBody, ids.ifEmpty { null }, null, nonce = nonce, replyToMessageId = replyTo?.id)
-            timeline.messages = timeline.messages + msg
-            replyTo = null
-            timeline.markReadUpTo(msg.createdAt)
-            true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            snackbar.showSnackbar(apiErrorText(context, e))
-            false
         }
     }
 
@@ -640,14 +677,8 @@ fun ChatScreen(
                 if (ok) {
                     textState.clearText()
                     pendingUris = emptyList()
-                } else {
-                    failedSends = failedSends + FailedSend(
-                        id = "failed-${System.currentTimeMillis()}",
-                        body = body.ifEmpty { null },
-                        uris = toSend,
-                        stickerId = null
-                    )
                 }
+                // Ошибка — строка уже лежит в очереди со статусом error: ретрай из ленты.
             } finally {
                 sending = false
             }
@@ -990,64 +1021,18 @@ fun ChatScreen(
                                 )
                                 }
                             }
-                            items(pendingSends, key = { it.id }) { pending ->
-                                PendingImageBubble(
-                                    uri = pending.uri,
-                                    progress = pending.progress,
-                                    onCancel = {
-                                        pendingSends = pendingSends.filterNot { it.id == pending.id }
-                                        pending.job.cancel()
-                                    }
-                                )
+                            // #31: статусы из очереди исходящих — «отправляется» и «Не отправлено».
+                            items(
+                                outboxRows.filter { it.status != OutboxEntry.STATUS_ERROR },
+                                key = { "sending-${it.id}" }
+                            ) { row ->
+                                OutboxRowBubble(row = row, sending = true)
                             }
-                            items(failedSends, key = { it.id }) { failed ->
-                                Column(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    MessageBubble(
-                                        vm = vm,
-                                        message = MessageResponse(
-                                            id = failed.id,
-                                            chatId = chatId,
-                                            senderId = selfId ?: "",
-                                            body = failed.body,
-                                            createdAt = java.time.Instant.now().toString(),
-                                            attachments = emptyList()
-                                        ),
-                                        chat = chatInfo,
-                                        selfId = selfId,
-                                        onLongClick = { },
-                                        onImageClick = { },
-                                        onComments = { }
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            stringResource(R.string.failed_not_sent),
-                                            color = MaterialTheme.colorScheme.error,
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        TextButton(onClick = {
-                                            failedSends = failedSends - failed
-                                            scope.launch {
-                                                val ok = if (failed.stickerId != null) {
-                                                    runCatching {
-                                                        val m = vm.api.sendMessage(chatId, null, null, null, stickerId = failed.stickerId)
-                                                        timeline.messages = timeline.messages + m
-                                                        timeline.markReadUpTo(m.createdAt)
-                                                        true
-                                                    }.getOrDefault(false)
-                                                } else {
-                                                    sendNow(failed.body ?: "", failed.uris)
-                                                }
-                                                if (!ok) failedSends = failedSends + failed
-                                            }
-                                        }) { Text(stringResource(R.string.common_retry)) }
-                                        TextButton(onClick = {
-                                            failedSends = failedSends - failed
-                                        }) { Text(stringResource(R.string.common_delete)) }
-                                    }
-                                }
+                            items(
+                                outboxRows.filter { it.status == OutboxEntry.STATUS_ERROR },
+                                key = { "failed-${it.id}" }
+                            ) { row ->
+                                OutboxRowBubble(row = row, sending = false)
                             }
                         }
                     }
@@ -1256,13 +1241,13 @@ fun ChatScreen(
                     scope.launch {
                         try {
                             vm.settings.pushStickerRecent("$packId:${sticker.id}")
-                            val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = sticker.id, replyToMessageId = replyTo?.id)
-                            timeline.messages = timeline.messages + msg
-                            replyTo = null
-                            timeline.markReadUpTo(msg.createdAt)
-                            textState.clearText()
-                        } catch (e: Exception) {
-                            snackbar.showSnackbar(apiErrorText(context, e))
+                            val outcome = vm.repo.enqueue(SendSpec(
+                                chatId = chatId,
+                                stickerId = sticker.id,
+                                replyToMessageId = replyTo?.id
+                            ))
+                            applySendOutcome(outcome)
+                            if (outcome !is SendOutcome.Failed) textState.clearText()
                         } finally {
                             sending = false
                         }
@@ -1283,12 +1268,12 @@ fun ChatScreen(
                         sending = true
                         scope.launch {
                             try {
-                                val msg = vm.api.sendMessage(chatId, null, null, null, stickerId = stickerId, replyToMessageId = replyTo?.id)
-                                timeline.messages = timeline.messages + msg
-                                replyTo = null
-                                timeline.markReadUpTo(msg.createdAt)
-                            } catch (e: Exception) {
-                                snackbar.showSnackbar(apiErrorText(context, e))
+                                val outcome = vm.repo.enqueue(SendSpec(
+                                    chatId = chatId,
+                                    stickerId = stickerId,
+                                    replyToMessageId = replyTo?.id
+                                ))
+                                applySendOutcome(outcome)
                             } finally {
                                 sending = false
                             }
@@ -1350,14 +1335,8 @@ fun ChatScreen(
                         val ok = sendNow(captionText, toSend, compressImages)
                         if (shouldClearInputAfterAttachSend(ok)) {
                             textState.clearText()
-                        } else {
-                            failedSends = failedSends + FailedSend(
-                                id = "failed-${System.currentTimeMillis()}",
-                                body = captionText.ifEmpty { null },
-                                uris = toSend,
-                                stickerId = null
-                            )
                         }
+                        // Неудача: строка уже в очереди со статусом error — ретрай из ленты (#31).
                     } finally {
                         sending = false
                     }

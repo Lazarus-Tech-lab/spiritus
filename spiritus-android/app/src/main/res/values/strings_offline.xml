@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Офлайн-кэш и очередь исходящих (#31). Отдельный файл строк — меньше конфликтов при параллельной работе. -->
+<resources>
+    <!-- Пузырь сообщения, которое ждёт сети или идёт из очереди -->
+    <string name="offline_sending">Sending…</string>
+    <!-- Снэкбар после постановки в очередь при отсутствии сети -->
+    <string name="offline_queued">No connection — the message will be sent when the network appears</string>
+</resources>

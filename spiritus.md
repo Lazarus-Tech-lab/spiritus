@@ -212,7 +212,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; для SECRET — шифротекст и nonce) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
@@ -712,6 +712,20 @@ _Сценариев нет._
 | userId | UUID (FK users) |
 | readAt | Instant |
 
+### Сущность: MessageSendDedup (#31)
+
+Таблица `message_send_dedup` (миграция V20261219_1): ключ идемпотентности очереди исходящих клиента. Клиент генерирует `clientNonce` при постановке сообщения в очередь; повтор после таймаута/обрыва сети с тем же ключом (UNIQUE sender_id + chat_id + client_nonce) возвращает уже созданное сообщение вместо дубля. Поле `nonce` в `messages` не используется — это крипто-IV для SECRET. Каскадно удаляется вместе с чатом и сообщением.
+
+**Поля:**
+| Поле | Тип |
+| --- | --- |
+| id | UUID |
+| senderId | UUID (FK users) |
+| chatId | UUID (FK chats, CASCADE) |
+| clientNonce | String (ключ идемпотентности, #31) |
+| messageId | UUID (FK messages, CASCADE) |
+| createdAt | Instant |
+
 ### Сущность: Attachment
 
 **Поля:**
@@ -858,6 +872,8 @@ _Генерация артефактов не требуется._
 | Авторизация (Spring Security, JWT) | JWT |
 
 ## 7. История изменений
+
+- 2026-12-19 23:50:00 — #31 (B8): офлайн-кэш и очередь исходящих. POST /api/chats/{chatId}/messages принимает clientNonce — ключ идемпотентности для повторов из очереди клиента (новая таблица message_send_dedup, миграция V20261219_1, unique sender+chat+clientNonce; повтор возвращает уже созданное сообщение). Android: ChatRepository с cache-first чтением (чаты, лента, шапка, профили) и очередь исходящих outbox (сжатие/шифрование SECRET при постановке, flush или WorkManager); статусы очереди в Room, ретрай/удаление из пузыря; «Очистить кэш» outbox не трогает. Версии не менялись.
 
 - 2026-12-14 18:52:52 — Создан проект «spiritus»: архитектура, компоненты и схема БД мессенджера.
 - 2026-12-14 18:52:52 — Добавлены сессии и выход из аккаунта, пересылка, «Избранное», поиск/фильтры по сообщениям, медиа-виды вложений и админ-лимит загрузки, каналы с комментариями, папки чатов; версии затронутых компонентов подняты (DTO чата/сообщения/вложений и композит обмена сообщениями → v2).

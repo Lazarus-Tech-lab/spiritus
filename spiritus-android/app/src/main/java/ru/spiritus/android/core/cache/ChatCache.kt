@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ParticipantResponse
+import ru.spiritus.android.data.UserResponse
 
 /** Сколько последних сообщений чата держим в кэше (#100). */
 private const val MAX_CACHED_MESSAGES = 500
@@ -47,6 +49,12 @@ internal object ChatCacheCodec {
 
     fun decodeFolders(raw: String): List<ChatFolderResponse> =
         json.decodeFromString(ListSerializer(ChatFolderResponse.serializer()), raw)
+
+    fun encodeUser(user: UserResponse): String =
+        json.encodeToString(UserResponse.serializer(), user)
+
+    fun decodeUser(raw: String): UserResponse =
+        json.decodeFromString(UserResponse.serializer(), raw)
 }
 
 /**
@@ -138,7 +146,50 @@ object ChatCache {
         }
     }
 
-    /** Полная очистка — кнопка «Очистить кэш» в настройках. */
+    // ---- #31: кэш пользователей (профили и имена без сети) ----
+
+    suspend fun loadUser(context: Context, id: String): UserResponse? = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().user(id)
+                ?.let { row -> runCatching { ChatCacheCodec.decodeUser(row.raw) }.getOrNull() }
+        }
+    }.getOrNull()
+
+    suspend fun saveUser(context: Context, user: UserResponse) {
+        saveUsers(context, listOf(user))
+    }
+
+    suspend fun saveUsers(context: Context, users: List<UserResponse>) {
+        if (users.isEmpty()) return
+        runCatching {
+            withContext(Dispatchers.IO) {
+                CacheDatabase.get(context).cacheDao()
+                    .putUsers(users.map { CachedUser(it.id, ChatCacheCodec.encodeUser(it)) })
+            }
+        }
+    }
+
+    /**
+     * Участники чата как пользователи (#31): ParticipantResponse не имеет id в том же виде,
+     * но поля совпадают — кладём в кэш, чтобы офлайн-экраны показывали имена и аватарки.
+     */
+    suspend fun saveParticipants(context: Context, chats: Collection<ChatResponse>) {
+        val users = chats.flatMap { it.participants }.map { p ->
+            UserResponse(
+                id = p.userId,
+                username = p.username,
+                displayName = p.displayName,
+                avatarUrl = p.avatarUrl,
+                statusText = p.statusText,
+                online = p.online,
+                lastSeenAt = p.lastSeenAt,
+                updatedAt = p.updatedAt
+            )
+        }
+        saveUsers(context, users)
+    }
+
+    /** Полная очистка — кнопка «Очистить кэш» в настройках. Очередь исходящих (#31) не трогаем. */
     suspend fun clear(context: Context) {
         runCatching {
             withContext(Dispatchers.IO) {
@@ -149,6 +200,7 @@ object ChatCache {
                     dao.clearAllMessages()
                     dao.clearChatInfo()
                     dao.clearFolders()
+                    dao.clearUsers()
                 }
             }
         }

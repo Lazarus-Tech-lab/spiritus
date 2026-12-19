@@ -120,4 +120,30 @@ class ChatCacheCodecTest {
         assertEquals("f1", folders.first().id)
         assertTrue(ChatCacheCodec.encodeFolders(folders).contains("\"id\":\"f1\""))
     }
+
+    @Test
+    fun userRoundTrip() {
+        // #31: кэш пользователей — профиль переживает запись→чтение без потерь.
+        val raw = """{"id":"u2","username":"bob","displayName":"Bob","avatarUrl":"/a.png",
+            "statusText":"в сети","online":true,"lastSeenAt":"2026-12-19T10:00:00Z",
+            "updatedAt":"2026-12-19T09:00:00Z"}"""
+        val user = ChatCacheCodec.decodeUser(raw)
+        val decoded = ChatCacheCodec.decodeUser(ChatCacheCodec.encodeUser(user))
+
+        assertEquals("u2", decoded.id)
+        assertEquals("bob", decoded.username)
+        assertEquals("Bob", decoded.displayName)
+        assertTrue(decoded.online)
+        assertEquals(user, decoded)
+    }
+
+    @Test
+    fun userUnknownFieldsFromNewerAppAreIgnored() {
+        // Кэш, записанный более новой версией приложения, старая должна уметь читать.
+        val user = ChatCacheCodec.decodeUser(
+            """{"id":"u2","username":"bob","displayName":"Bob","futureField":{"a":1}}"""
+        )
+        assertEquals("u2", user.id)
+        assertTrue(ChatCacheCodec.encodeUser(user).contains("\"id\":\"u2\""))
+    }
 }

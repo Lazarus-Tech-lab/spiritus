@@ -52,6 +52,45 @@ data class CachedChatFolder(
     val raw: String
 )
 
+/** #31: пользователь для офлайн-показа профилей и имён (UserResponse целиком, JSON). */
+@Entity(tableName = "users")
+data class CachedUser(
+    @PrimaryKey val id: String,
+    val raw: String
+)
+
+/**
+ * #31 (B8): строка очереди исходящих. Ждёт сети или ошибки сервера, переживает перезапуск
+ * и обновление приложения (миграция 2→3). body/nonce уже подготовлены (для SECRET зашифрованы),
+ * чтобы отправка из воркера не нуждалась в ключе чата.
+ */
+@Entity(tableName = "outbox")
+data class OutboxEntry(
+    @PrimaryKey val id: String,
+    val chatId: String,
+    /** Ключ идемпотентности на сервере: повтор после таймаута не создаёт дубль. */
+    val clientNonce: String,
+    val body: String?,
+    /** Крипто-nonce SECRET-сообщения (у обычного — null). */
+    val nonce: String?,
+    /** JSON `List<PendingAttachment>`: локальные URI/файлы + какие вложения уже загружены. */
+    val attachments: String,
+    val replyToMessageId: String?,
+    val stickerId: String?,
+    /** pending — ждёт/идёт отправка; error — ответ сервера (UI: «Не отправлено» + ретрай). */
+    val status: String,
+    val attempts: Int,
+    val lastError: String?,
+    /** Момент постановки в очередь (мс) — отправка строго по порядку. */
+    val createdAt: Long
+) {
+    companion object {
+        const val STATUS_PENDING = "pending"
+        const val STATUS_SENDING = "sending"
+        const val STATUS_ERROR = "error"
+    }
+}
+
 @Dao
 interface CacheDao {
     @Query("SELECT * FROM chats ORDER BY sortIndex")
@@ -92,12 +131,49 @@ interface CacheDao {
 
     @Query("DELETE FROM messages")
     suspend fun clearAllMessages()
+
+    // ---- #31: кэш пользователей ----
+
+    @Query("SELECT * FROM users WHERE id = :id")
+    suspend fun user(id: String): CachedUser?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putUsers(rows: List<CachedUser>)
+
+    @Query("DELETE FROM users")
+    suspend fun clearUsers()
+
+    // ---- #31: очередь исходящих ----
+
+    @Query("SELECT * FROM outbox ORDER BY createdAt, id")
+    suspend fun outbox(): List<OutboxEntry>
+
+    @Query("SELECT * FROM outbox WHERE chatId = :chatId ORDER BY createdAt, id")
+    suspend fun outboxForChat(chatId: String): List<OutboxEntry>
+
+    @Query("SELECT * FROM outbox WHERE id = :id")
+    suspend fun outboxEntry(id: String): OutboxEntry?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putOutbox(row: OutboxEntry)
+
+    @Query("DELETE FROM outbox WHERE id = :id")
+    suspend fun deleteOutbox(id: String)
+
+    /** Статус/попытки: UPDATE безопасен и для строки, уже удалённой из очереди. */
+    @Query("UPDATE outbox SET status = :status, attempts = attempts + :delta, lastError = :error WHERE id = :id")
+    suspend fun updateOutboxStatus(id: String, status: String, delta: Int, error: String?)
+
+    @Query("UPDATE outbox SET attachments = :attachments WHERE id = :id")
+    suspend fun updateOutboxAttachments(id: String, attachments: String)
 }
 
 @Database(
-    entities = [CachedChat::class, CachedMessage::class, CachedChatInfo::class, CachedChatFolder::class],
+    entities = [CachedChat::class, CachedMessage::class, CachedChatInfo::class, CachedChatFolder::class,
+        CachedUser::class, OutboxEntry::class],
     // 2: таблица chat_folders для кэша папок пользователя.
-    version = 2,
+    // 3 (#31): users — офлайн-профили, outbox — очередь исходящих (миграция 2→3, не destructive).
+    version = 3,
     exportSchema = false
 )
 abstract class CacheDatabase : RoomDatabase() {
@@ -114,7 +190,9 @@ abstract class CacheDatabase : RoomDatabase() {
                     CacheDatabase::class.java,
                     "spiritus_cache.db"
                 )
-                    // Кэш не критичен для работы: при несовместимости схемы проще начать заново.
+                    // #31: таблицы 2→3 мигрируем по-настоящему — ожидающие отправки не теряем.
+                    .addMigrations(MIGRATION_2_3)
+                    // Дальше кэш не критичен для работы: при несовместимости проще начать заново.
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

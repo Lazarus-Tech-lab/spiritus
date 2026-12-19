@@ -389,4 +389,53 @@ class MessageServiceTest {
                 () -> service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, comment.getId()));
         assertEquals(400, ex.getHttpStatus());
     }
+
+    // ---- #31: идемпотентность очереди исходящих (B8) ----
+
+    @Test
+    void sendWithSameClientNonceReturnsExistingMessageWithoutDuplicate() {
+        directChatWithAlice();
+        String clientNonce = UUID.randomUUID().toString();
+        Message existing = Message.create(chatId, alice, "первый вариант");
+        when(messageRepository.findByClientNonce(alice, chatId, clientNonce)).thenReturn(Optional.of(existing));
+
+        Message sent = service.sendMessage(alice, chatId, "дубль после таймаута", List.of(),
+                null, null, null, null, clientNonce);
+
+        assertEquals(existing.getId(), sent.getId());
+        verify(messageRepository, never()).save(any());
+        verify(messageRepository, never()).saveClientNonce(any(), any(), any(), any());
+        verify(publisher, never()).publishMessageCreated(any());
+        verify(chatRepository, never()).saveChat(any());
+    }
+
+    @Test
+    void sendPersistsClientNonceForRetry() {
+        directChatWithAlice();
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+        when(messageRepository.findByClientNonce(eq(alice), eq(chatId), any())).thenReturn(Optional.empty());
+        String clientNonce = UUID.randomUUID().toString();
+
+        Message sent = service.sendMessage(alice, chatId, "в очередь", List.of(),
+                null, null, null, null, clientNonce);
+
+        assertEquals("в очередь", sent.getBody());
+        verify(messageRepository).saveClientNonce(alice, chatId, clientNonce, sent.getId());
+        verify(publisher).publishMessageCreated(sent);
+    }
+
+    @Test
+    void sendWithoutClientNonceDoesNotTouchDedup() {
+        directChatWithAlice();
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+
+        service.sendMessage(alice, chatId, "обычная отправка", List.of(), null, null, null);
+
+        verify(messageRepository, never()).findByClientNonce(any(), any(), any());
+        verify(messageRepository, never()).saveClientNonce(any(), any(), any(), any());
+    }
 }
