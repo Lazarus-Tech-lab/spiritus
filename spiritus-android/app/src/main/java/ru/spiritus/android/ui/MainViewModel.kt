@@ -12,15 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import ru.spiritus.android.SpiritusApp
-import ru.spiritus.android.core.ServerConfig
-import ru.spiritus.android.data.ApiException
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getValue
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.service.SseDaemonService
@@ -68,6 +62,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val deviceName: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { !it.isNullOrBlank() }.joinToString(" ").ifBlank { "Android device" }
+
+    /**
+     * #13: стикерпаки/стикеры изменились (редактор, удаление) — экраны списка и пака
+     * перезапрашивают данные, а не ждут возврата по ключу из LaunchedEffect.
+     */
+    private val _stickerPacksChanged = MutableStateFlow<Unit>(Unit)
+    val stickerPacksChanged: StateFlow<Unit> = _stickerPacksChanged.asStateFlow()
+
+    fun notifyStickerPacksChanged() {
+        _stickerPacksChanged.value = Unit
+    }
 
     init {
         api.onAuthExpired = {

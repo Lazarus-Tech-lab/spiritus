@@ -75,6 +75,8 @@ sealed interface Dest {
     data object DataStorage : Dest
     data object EditProfile : Dest
     data class StickerPack(val packId: String) : Dest
+    /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
+    data class StickerEditor(val packId: String) : Dest
 }
 
 @Composable
@@ -330,6 +332,10 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     onOpenPack = { push(Dest.StickerPack(it)) }
                 )
                 is Dest.StickerPack -> StickerPackScreen(
+                    vm = vm, packId = dest.packId, onBack = { pop() },
+                    onOpenEditor = { push(Dest.StickerEditor(dest.packId)) }
+                )
+                is Dest.StickerEditor -> StickerEditorScreen(
                     vm = vm, packId = dest.packId, onBack = { pop() }
                 )
                 is Dest.GlobalSearch -> GlobalSearchScreen(

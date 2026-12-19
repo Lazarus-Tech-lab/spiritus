@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #13: редактор стикера — строки в отдельном файле, чтобы не конфликтовать с чужими ветками. -->
+<resources>
+    <string name="sticker_editor_title">Редактор стикера</string>
+    <string name="sticker_editor_pick">Выбрать картинку</string>
+    <string name="sticker_editor_change">Сменить картинку</string>
+    <string name="sticker_editor_empty">Выберите любую картинку (JPEG, PNG, HEIC, WebP или GIF) — обрежьте, сотрите фон и добавьте подпись</string>
+    <string name="sticker_editor_pick_error">Не удалось открыть картинку</string>
+    <string name="sticker_editor_tool_move">Обрезка</string>
+    <string name="sticker_editor_tool_erase">Ластик</string>
+    <string name="sticker_editor_tool_draw">Обводка</string>
+    <string name="sticker_editor_tool_text">Текст</string>
+    <string name="sticker_editor_brush_size">Размер кисти</string>
+    <string name="sticker_editor_text_size">Размер текста</string>
+    <string name="sticker_editor_text_edit">Изменить текст</string>
+    <string name="sticker_editor_text_delete">Удалить текст</string>
+    <string name="sticker_editor_add_text">Подпись</string>
+    <string name="sticker_editor_text_hint">Текст</string>
+    <string name="sticker_editor_hint_move">Тяните — перенос, щипок — масштаб. Квадрат — будущий стикер 512×512.</string>
+    <string name="sticker_editor_hint_erase">Ведите пальцем — стираете фон.</string>
+    <string name="sticker_editor_hint_draw">Ведите пальцем — рисуете обводку.</string>
+    <string name="sticker_editor_hint_text">Перетащите подпись, чтобы двигать.</string>
+    <string name="sticker_editor_undo">Отменить</string>
+    <string name="sticker_editor_save">Сохранить стикер</string>
+    <string name="sticker_editor_saving">Сохранение…</string>
+</resources>

@@ -47,7 +47,26 @@ class StickerPackServiceTest {
         ApiException ex = assertThrows(ApiException.class,
                 () -> service.addSticker(owner, pack.getId(), png, "image/png", null, null));
         assertEquals("err_validation", ex.getCode());
-        verify(ffmpeg, never()).pngToWebm(any());
+        verify(ffmpeg, never()).imageToWebm(any());
+    }
+
+    @Test
+    void acceptsPngAndWebpBySignature() {
+        byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        assertTrue(StickerPackService.isSupportedImage(png, "image/png"));
+        assertTrue(StickerPackService.isSupportedImage(webp, "image/webp"));
+        // сигнатура важнее заявленного типа: старый клиент мог отправить webp с png-именем
+        assertTrue(StickerPackService.isSupportedImage(webp, "image/png"));
+        assertTrue(StickerPackService.isSupportedImage(png, null));
+    }
+
+    @Test
+    void rejectsOtherImageFormats() {
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        assertFalse(StickerPackService.isSupportedImage(gif, "image/gif"));
+        assertFalse(StickerPackService.isSupportedImage(new byte[32], "image/jpeg"));
+        assertFalse(StickerPackService.isSupportedImage(null, null));
     }
 
     @Test
