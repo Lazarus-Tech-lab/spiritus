@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -102,21 +103,27 @@ fun rememberStickerPreview(
                 if (frameFile.exists() && frameFile.length() > 0) {
                     BitmapFactory.decodeFile(frameFile.absolutePath)
                 } else {
-                    val webm = AttachmentCache.obtain(context, "sticker_$stickerId.webm") { dest ->
+                    // Один ключ на стикер во всех местах (чат, пак, панель) — файл скачивается один раз.
+                    val file = AttachmentCache.obtain(context, "sticker_$stickerId") { dest ->
                         vm.api.downloadStickerTo(packId, stickerId, dest)
                     }
-                    val retriever = MediaMetadataRetriever()
-                    retriever.setDataSource(webm.absolutePath)
-                    val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    retriever.release()
-                    if (frame != null) {
-                        runCatching {
-                            frameFile.outputStream().use { out ->
-                                frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    if (stickerFileIsImage(file)) {
+                        // WebP с альфой: кадр через MediaMetadataRetriever даёт чёрный фон.
+                        decodeStickerBitmap(file)
+                    } else {
+                        val retriever = MediaMetadataRetriever()
+                        retriever.setDataSource(file.absolutePath)
+                        val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        retriever.release()
+                        if (frame != null) {
+                            runCatching {
+                                frameFile.outputStream().use { out ->
+                                    frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                                }
                             }
                         }
+                        frame
                     }
-                    frame
                 }
             }.getOrNull()
         }
@@ -578,6 +585,173 @@ private fun StickerPackEditDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
+}
+
+// ---------------- Pack sheet (тап по стикеру в чате) ----------------
+
+/**
+ * Окно стикерпака по тапу на стикер в чате: заголовок, сетка стикеров и «Добавить»/«Убрать».
+ * Сознательно не открываем отдельный экран: `ChatScreen` остаётся в композиции, поэтому
+ * играющий фоновый плеер (голосовое/видео) не останавливается при тапе на стикер.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StickerPackSheet(
+    vm: MainViewModel,
+    packId: String,
+    onDismiss: () -> Unit,
+    onOpenFull: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val selfUser by vm.selfUser.collectAsState()
+
+    var pack by remember(packId) { mutableStateOf<StickerPackResponse?>(null) }
+    var stickers by remember(packId) { mutableStateOf<List<StickerResponse>>(emptyList()) }
+    var loading by remember(packId) { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() {
+        try {
+            val detail = vm.api.stickerPackDetail(packId)
+            pack = detail.pack
+            stickers = detail.stickers.sortedBy { it.sortOrder ?: 0 }
+            errorText = null
+        } catch (e: Exception) {
+            errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(packId) { reload() }
+
+    fun toggleInstall() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val current = pack
+                if (current != null && current.installedByMe) vm.api.uninstallStickerPack(packId)
+                else vm.api.installStickerPack(packId)
+                vm.notifyStickerPacksChanged()
+                reload()
+            } catch (e: Exception) {
+                errorText = apiErrorText(context, e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val currentPack = pack
+    val isOwner = currentPack != null && selfUser?.id == currentPack.ownerId
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            when {
+                loading -> Box(
+                    Modifier.fillMaxWidth().height(200.dp),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+
+                currentPack == null -> Text(
+                    errorText ?: stringResource(R.string.common_error_generic),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp)
+                )
+
+                else -> {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                currentPack.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                stringResource(R.string.stickers_count, currentPack.stickerCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = onOpenFull) {
+                            Icon(
+                                Icons.Filled.OpenInNew,
+                                contentDescription = stringResource(R.string.sticker_pack_open)
+                            )
+                        }
+                    }
+                    if (!currentPack.description.isNullOrBlank()) {
+                        Text(
+                            currentPack.description!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                    if (errorText != null) {
+                        Text(
+                            errorText!!,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                    if (stickers.isEmpty()) {
+                        EmptyPlaceholder(stringResource(R.string.stickers_no_stickers), Modifier.fillMaxWidth())
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxWidth().height(300.dp),
+                            contentPadding = PaddingValues(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(stickers, key = { it.id }) { sticker ->
+                                Box(Modifier.aspectRatio(1f)) {
+                                    StickerPreviewThumb(
+                                        vm = vm, packId = packId, sticker = sticker,
+                                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!isOwner) {
+                            if (currentPack.installedByMe) {
+                                OutlinedButton(
+                                    onClick = { toggleInstall() },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(stringResource(R.string.stickers_uninstall)) }
+                            } else {
+                                Button(
+                                    onClick = { toggleInstall() },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(stringResource(R.string.stickers_install)) }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenFull,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.sticker_pack_open)) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------- Picker sheet (in chat) ----------------

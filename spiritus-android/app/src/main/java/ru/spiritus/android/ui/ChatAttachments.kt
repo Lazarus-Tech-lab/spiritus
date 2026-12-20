@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -75,6 +76,7 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.downloads.FileDownloads
 import ru.spiritus.android.ui.components.AttachmentCache
 import java.io.File
 
@@ -87,16 +89,12 @@ internal fun openFile(context: Context, file: File, mime: String) {
     runCatching { context.startActivity(Intent.createChooser(intent, null)) }
 }
 
-/** Saves an attachment (decrypted when needed) into the device gallery/downloads. */
-internal suspend fun saveAttachmentToDevice(
+/** Копирует скачанный файл в галерею/загрузки устройства (без сети — мгновенно). */
+internal suspend fun saveFileToDevice(
     context: android.content.Context,
-    vm: MainViewModel,
-    att: AttachmentResponse,
-    secretKey: ByteArray?
+    file: File,
+    att: AttachmentResponse
 ): Boolean = withContext(Dispatchers.IO) {
-    val file = runCatching {
-        downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
-    }.getOrNull() ?: return@withContext false
     if (!file.exists() || file.length() == 0L) return@withContext false
     val mime = att.contentType.ifBlank { "application/octet-stream" }
     val displayName = att.fileName.ifBlank { att.id }
@@ -133,6 +131,19 @@ internal suspend fun saveAttachmentToDevice(
     }
 }
 
+/** Saves an attachment (decrypted when needed) into the device gallery/downloads. */
+internal suspend fun saveAttachmentToDevice(
+    context: android.content.Context,
+    vm: MainViewModel,
+    att: AttachmentResponse,
+    secretKey: ByteArray?
+): Boolean = withContext(Dispatchers.IO) {
+    val file = runCatching {
+        downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
+    }.getOrNull() ?: return@withContext false
+    saveFileToDevice(context, file, att)
+}
+
 /** ⋮ context menu on an attachment: download to device / open externally. */
 @Composable
 internal fun AttachmentActionsMenu(
@@ -142,9 +153,9 @@ internal fun AttachmentActionsMenu(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    val downloads by FileDownloads.state.collectAsState()
+    val busy = downloads.containsKey(att.id)
 
     Box(modifier) {
         Box(
@@ -164,16 +175,22 @@ internal fun AttachmentActionsMenu(
                 leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
                 onClick = {
                     open = false
-                    busy = true
-                    scope.launch {
-                        val ok = saveAttachmentToDevice(context, vm, att, secretKey)
-                        busy = false
-                        Toast.makeText(
-                            context,
-                            context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    // Скачивание идёт с прогресс-баром на пузыре (пауза/отмена — там же).
+                    FileDownloads.start(
+                        key = att.id,
+                        block = { report ->
+                            downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey, report)
+                        },
+                        onDone = { file ->
+                            val ok = file != null && saveFileToDevice(context, file, att)
+                            Toast.makeText(
+                                context,
+                                context.getString(if (ok) R.string.downloads_saved else R.string.downloads_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                    )
                 }
             )
             DropdownMenuItem(
@@ -181,30 +198,43 @@ internal fun AttachmentActionsMenu(
                 leadingIcon = { Icon(Icons.Filled.OpenInNew, contentDescription = null) },
                 onClick = {
                     open = false
-                    scope.launch {
-                        runCatching {
-                            val f = downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey)
-                            openFile(context, f, att.contentType)
-                        }
-                    }
+                    FileDownloads.start(
+                        key = att.id,
+                        block = { report ->
+                            downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, secretKey, report)
+                        },
+                        onDone = { file ->
+                            if (file != null) openFile(context, file, att.contentType)
+                        },
+                        cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                    )
                 }
             )
         }
     }
 }
 
-/** Downloads an attachment (cached in filesDir), decrypting it first when a SECRET session key is given. */
+/**
+ * Downloads an attachment (cached in filesDir), decrypting it first when a SECRET session
+ * key is given. Частичный файл переживает паузу: следующий запуск продолжает его по Range
+ * (сервер отвечает 206), проигнорировал — пишет заново.
+ */
 internal suspend fun downloadPossiblyDecrypted(
     context: android.content.Context,
     vm: MainViewModel,
     attachmentId: String,
     suggestedName: String,
-    secretKey: ByteArray?
+    secretKey: ByteArray?,
+    onProgress: ((read: Long, total: Long) -> Unit)? = null
 ): File {
     val safeName = suggestedName.ifBlank { attachmentId }
     return withContext(Dispatchers.IO) {
-        val encFile = AttachmentCache.obtain(context, "att_$attachmentId.enc") { dest ->
-            vm.api.downloadAttachmentTo(attachmentId, dest)
+        val encFile = AttachmentCache.file(context, "att_$attachmentId.enc")
+        if (!encFile.exists() || encFile.length() == 0L) {
+            val part = AttachmentCache.file(context, "att_$attachmentId.enc.part")
+            vm.api.downloadAttachmentTo(attachmentId, part, part.length(), onProgress)
+            if (!part.exists() || part.length() == 0L) error("empty download: $attachmentId")
+            if (!part.renameTo(encFile)) error("cannot finalize download: $attachmentId")
         }
         if (secretKey == null) {
             encFile

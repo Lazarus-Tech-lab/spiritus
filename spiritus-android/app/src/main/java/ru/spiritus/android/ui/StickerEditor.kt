@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +107,14 @@ data class StickerContent(
     val texts: List<StickerText> = emptyList(),
 )
 
+/**
+ * Краска штриха. Ластик рисует непрозрачной: режим DST_OUT вырезает по альфе источника,
+ * а при color = 0 (полностью прозрачный) вычитание даёт исходный пиксель — ластик ничего
+ * не стирал (#13, фикс «не работает удаление фона»).
+ */
+internal fun strokeInk(stroke: StickerStroke): Int =
+    if (stroke.erase) 0xFFFFFFFF.toInt() else stroke.color
+
 // ---------------- Чистая геометрия (тесты — StickerEditorLogicTest) ----------------
 
 /** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom >= 1. */
@@ -171,7 +180,7 @@ internal fun drawStickerContent(
     for (stroke in content.strokes) {
         val w = stroke.width * viewPx
         strokePaint.strokeWidth = w
-        strokePaint.color = stroke.color
+        strokePaint.color = strokeInk(stroke)
         strokePaint.xfermode = if (stroke.erase) PorterDuffXfermode(PorterDuff.Mode.DST_OUT) else null
         if (stroke.points.size == 2) {
             // один тап — точка-кисть
@@ -448,7 +457,7 @@ fun StickerEditorScreen(
                                                                 points = p.toList(),
                                                                 width = brush,
                                                                 erase = tool == StickerEditorTool.ERASE,
-                                                                color = if (tool == StickerEditorTool.ERASE) 0 else textColor,
+                                                                color = if (tool == StickerEditorTool.ERASE) 0xFFFFFFFF.toInt() else textColor,
                                                             )
                                                         )
                                                     )
@@ -467,6 +476,7 @@ fun StickerEditorScreen(
                                                 )
                                                 selectedText = hit
                                                 if (hit != null) {
+                                                    textSize = content.texts[hit].size
                                                     history = (history + content).takeLast(40)
                                                 }
                                             },
@@ -488,6 +498,21 @@ fun StickerEditorScreen(
                                         )
                                     }
                                     StickerEditorTool.MOVE -> {}
+                                }
+                            }
+                            .pointerInput(src, tool) {
+                                // Тап по подписи выбирает её: без этого выделять можно было только
+                                // перетаскиванием, а создать подпись было неоткуда (#13-фикс).
+                                if (tool == StickerEditorTool.TEXT) {
+                                    detectTapGestures { offset ->
+                                        val hit = stickerHitText(
+                                            content.texts,
+                                            offset.x / size.width,
+                                            offset.y / size.height
+                                        )
+                                        selectedText = hit
+                                        if (hit != null) textSize = content.texts[hit].size
+                                    }
                                 }
                             }
                     ) {
@@ -552,6 +577,12 @@ fun StickerEditorScreen(
                     )
                 }
                 StickerEditorTool.TEXT -> {
+                    // Создание подписи: раньше кнопки не было — добавить текст было неоткуда (#13-фикс).
+                    OutlinedButton(
+                        onClick = { textDialog = ""; editingText = null },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    ) { Text(stringResource(R.string.sticker_editor_text_add)) }
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -596,6 +627,19 @@ fun StickerEditorScreen(
                     Slider(
                         value = textSize,
                         onValueChange = { textSize = it },
+                        onValueChangeFinished = {
+                            // Размер применяется к выбранной подписи (как цвет) — с откатом по «Отменить».
+                            val idx = selectedText
+                            val texts = content.texts
+                            if (idx != null && idx in texts.indices && texts[idx].size != textSize) {
+                                commit(
+                                    content.copy(
+                                        texts = texts.toMutableList().also { it[idx] = it[idx].copy(size = textSize) }
+                                    )
+                                )
+                                selectedText = idx
+                            }
+                        },
                         valueRange = 0.04f..0.35f
                     )
                     selectedText?.let { idx ->

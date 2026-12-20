@@ -10,23 +10,23 @@ import ru.spiritus.android.data.AttachmentResponse
  */
 class StickerCacheKeyTest {
 
-    private fun att(id: String, stickerId: String?) = AttachmentResponse(
+    private fun att(id: String, stickerId: String?, contentType: String = "video/webm") = AttachmentResponse(
         id = id,
         kind = "STICKER",
-        fileName = "sticker.webm",
-        contentType = "video/webm",
+        fileName = "sticker",
+        contentType = contentType,
         stickerId = stickerId
     )
 
     @Test
     fun prefersStickerIdOverSnapshotId() {
-        assertEquals("sticker_sk1.webm", stickerCacheKey(att(id = "att-1", stickerId = "sk1")))
+        assertEquals("sticker_sk1", stickerCacheKey(att(id = "att-1", stickerId = "sk1")))
     }
 
     @Test
     fun fallsBackToAttachmentIdWithoutStickerId() {
         // Старый сервер не присылает stickerId — ключуем по id вложения, как раньше.
-        assertEquals("sticker_att-2.webm", stickerCacheKey(att(id = "att-2", stickerId = null)))
+        assertEquals("sticker_att-2", stickerCacheKey(att(id = "att-2", stickerId = null)))
     }
 
     @Test
@@ -34,5 +34,13 @@ class StickerCacheKeyTest {
         val a = stickerCacheKey(att(id = "uuid-a", stickerId = "sk9"))
         val b = stickerCacheKey(att(id = "uuid-b", stickerId = "sk9"))
         assertEquals(a, b)
+    }
+
+    @Test
+    fun keyDoesNotDependOnContentType() {
+        // Один и тот же стикер (WebP нового формата или старый WebM) должен попасть в один файл кэша.
+        val image = stickerCacheKey(att(id = "a1", stickerId = "sk1", contentType = "image/webp"))
+        val video = stickerCacheKey(att(id = "a2", stickerId = "sk1", contentType = "video/webm"))
+        assertEquals(image, video)
     }
 }

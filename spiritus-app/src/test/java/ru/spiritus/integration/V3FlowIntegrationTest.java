@@ -401,7 +401,7 @@ class V3FlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":4097}"))
                 .andExpect(status().isBadRequest());
 
-        // голосовое: kind=VOICE требует durationSec <= 180
+        // голосовое: kind=VOICE требует durationSec, потолка нет — запись без лимита по времени
         MockMultipartFile voice = new MockMultipartFile("file", "voice.ogg", "audio/ogg",
                 "voice-bytes".getBytes(StandardCharsets.UTF_8));
         mockMvc.perform(multipart("/api/attachments").file(voice)
@@ -411,7 +411,9 @@ class V3FlowIntegrationTest {
         mockMvc.perform(multipart("/api/attachments").file(voice)
                         .param("kind", "VOICE").param("durationSec", "181")
                         .header("Authorization", bearer(admin.token())))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("VOICE"))
+                .andExpect(jsonPath("$.durationSec").value(181));
         mockMvc.perform(multipart("/api/attachments").file(voice)
                         .param("kind", "VOICE").param("durationSec", "60")
                         .param("waveform", "AAo/f//A")
@@ -440,5 +442,10 @@ class V3FlowIntegrationTest {
                 .andExpect(jsonPath("$.waveform").doesNotExist())
                 .andExpect(jsonPath("$.kind").value("VIDEO_MESSAGE"))
                 .andExpect(jsonPath("$.durationSec").value(180));
+        // кружок ограничен 180 с (лимит снят только с голосового)
+        mockMvc.perform(multipart("/api/attachments").file(videoMsg)
+                        .param("kind", "VIDEO_MESSAGE").param("durationSec", "181")
+                        .header("Authorization", bearer(admin.token())))
+                .andExpect(status().isBadRequest());
     }
 }

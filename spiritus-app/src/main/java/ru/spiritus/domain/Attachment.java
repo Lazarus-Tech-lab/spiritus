@@ -54,8 +54,12 @@ public class Attachment {
         }
         this.sizeBytes = sizeBytes;
         if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
-            if (durationSec == null || durationSec < 1 || durationSec > 180) {
-                throw new IllegalArgumentException("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            if (durationSec == null || durationSec < 1) {
+                throw new IllegalArgumentException("durationSec is required and must be >= 1 for VOICE/VIDEO_MESSAGE");
+            }
+            // Голосовое без лимита по времени; кружок ограничен (клиент пишет до 180 с).
+            if (kind == AttachmentKind.VIDEO_MESSAGE && durationSec > 180) {
+                throw new IllegalArgumentException("durationSec must be <= 180 for VIDEO_MESSAGE");
             }
             this.durationSec = durationSec;
         } else {
@@ -80,8 +84,11 @@ public class Attachment {
     /** Снапшот отправленного стикера: метаданные новые, файл тот же (storageKey стикера). */
     public static Attachment createStickerSnapshot(UUID uploaderId, UUID messageId, UUID stickerId, UUID stickerPackId,
                                                    String contentType, long sizeBytes, String storageKey) {
+        // Расширение по типу: новые стикеры — WebP-картинки, старые (до фикса прозрачности) — WebM.
+        String ext = contentType != null && contentType.contains("webp") ? "webp"
+                : contentType != null && contentType.contains("png") ? "png" : "webm";
         return new Attachment(UUID.randomUUID(), messageId, uploaderId, AttachmentKind.STICKER,
-                "sticker-" + stickerId + ".webm", contentType, sizeBytes, null,
+                "sticker-" + stickerId + "." + ext, contentType, sizeBytes, null,
                 stickerId, stickerPackId, STATUS_SKIPPED, null, null, null, storageKey, Instant.now());
     }
 

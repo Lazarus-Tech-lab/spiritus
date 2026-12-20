@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -68,19 +69,129 @@ public class AttachmentController {
     }
 
     @GetMapping("/{attachmentId}/content")
-    @Operation(summary = "Скачать файл (проверка прав на чат); variant=thumb|preview|original для изображений")
+    @Operation(summary = "Скачать файл (проверка прав на чат); variant=thumb|preview|original для изображений; "
+            + "заголовок Range → 206 (пауза/дозагрузка на клиенте), неподдержанный → 200 с Accept-Ranges")
     public ResponseEntity<InputStreamResource> content(@AuthenticationPrincipal AuthenticatedUser principal,
                                                        @PathVariable UUID attachmentId,
-                                                       @RequestParam(required = false) String variant) {
+                                                       @RequestParam(required = false) String variant,
+                                                       @RequestHeader(value = HttpHeaders.RANGE, required = false) String range) {
         var content = attachmentService.getContent(principal.userId(), attachmentId, variant);
+        long total = content.sizeBytes();
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(content.fileName(), StandardCharsets.UTF_8)
                 .build();
-        return ResponseEntity.ok()
+
+        long[] bounds;
+        try {
+            bounds = parseRange(range, total);
+        } catch (IllegalArgumentException unsatisfiable) {
+            // Валидный Range вне файла: 416 + Content-Range: bytes */total (RFC 7233).
+            try { content.input().close(); } catch (java.io.IOException ignored) { }
+            return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + total)
+                    .build();
+        }
+        if (bounds == null) {
+            // Без Range (или заголовок не поддерживаем): полный ответ + Accept-Ranges.
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                    .contentType(MediaType.parseMediaType(content.contentType()))
+                    .contentLength(total)
+                    .body(new InputStreamResource(content.input()));
+        }
+        long start = bounds[0];
+        long end = bounds[1];
+        long length = end - start + 1;
+        return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + total)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                 .contentType(MediaType.parseMediaType(content.contentType()))
-                .contentLength(content.sizeBytes())
-                .body(new InputStreamResource(content.input()));
+                .contentLength(length)
+                .body(new InputStreamResource(slice(content.input(), start, length)));
+    }
+
+    /**
+     * Одиночный байтовый Range по RFC 7233: {@code bytes=start-end}, {@code bytes=start-},
+     * {@code bytes=-suffix}. {@code null} — заголовок отсутствует/неподдерживаем (ответ 200);
+     * {@link IllegalArgumentException} — файл не покрывает диапазон (416).
+     */
+    static long[] parseRange(String header, long total) {
+        if (header == null || !header.startsWith("bytes=")) return null;
+        String spec = header.substring("bytes=".length()).trim();
+        if (spec.isEmpty() || spec.contains(",")) return null; // мульти-Range не поддерживаем
+        int dash = spec.indexOf('-');
+        if (dash < 0) return null;
+        String startPart = spec.substring(0, dash).trim();
+        String endPart = spec.substring(dash + 1).trim();
+        long start;
+        long end;
+        if (startPart.isEmpty()) {
+            // Суффиксный Range: последние N байт (bytes=-N).
+            long suffix;
+            try {
+                suffix = Long.parseLong(endPart);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (suffix <= 0 || total == 0) throw new IllegalArgumentException("unsatisfiable");
+            start = Math.max(0, total - suffix);
+            end = total - 1;
+        } else {
+            try {
+                start = Long.parseLong(startPart);
+                end = endPart.isEmpty() ? total - 1 : Long.parseLong(endPart);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (start < 0) return null;
+            // невалидная пара (last < first) — заголовок игнорируем (200), это раньше 416
+            if (!endPart.isEmpty() && end < start) return null;
+            if (start >= total) throw new IllegalArgumentException("unsatisfiable");
+            end = Math.min(end, total - 1);
+        }
+        return new long[]{start, end};
+    }
+
+    /** Пропускает первые {@code skip} байт потока и отдаёт срез длиной {@code length}. */
+    private static java.io.InputStream slice(java.io.InputStream in, long skip, long length) {
+        return new java.io.FilterInputStream(in) {
+            private long toSkip = skip;
+            private long left = length;
+
+            private void doSkip() throws java.io.IOException {
+                while (toSkip > 0) {
+                    long skipped = in.skip(toSkip);
+                    if (skipped <= 0) {
+                        if (in.read() < 0) {
+                            toSkip = 0;
+                            break;
+                        }
+                        skipped = 1;
+                    }
+                    toSkip -= skipped;
+                }
+            }
+
+            @Override
+            public int read() throws java.io.IOException {
+                doSkip();
+                if (left <= 0) return -1;
+                int b = super.read();
+                if (b >= 0) left--;
+                return b;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                doSkip();
+                if (left <= 0) return -1;
+                int n = super.read(b, off, (int) Math.min(len, left));
+                if (n > 0) left -= n;
+                return n;
+            }
+        };
     }
 
     @DeleteMapping("/{attachmentId}")

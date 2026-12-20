@@ -2,7 +2,7 @@
 
 ## 1. Суть проекта
 
-Базовый мессенджер для общения. Бэкенд: личные чаты 1-на-1 и беседы, сообщения и вложения, отдельный сервис уведомлений на RabbitMQ и доставка через SSE. Профиль: аватарка (публичная отдача), статус-текст до 255 символов, онлайн собеседника и «был в сети» по Redis presence + lastSeenAt, поиск пользователей по @nickname. Сессии устройств и выход из аккаунта, пересылка сообщений, «Избранное», поиск по чату с фильтрами медиа/ссылок/документов, голосовые и видеосообщения до 3 минут, админ-лимит загрузки (по умолчанию 4 ГБ), каналы с комментариями и серверные папки чатов (до 10 на пользователя). Весь внешний трафик входит через NGINX (443, TLS-терминация), порты бэкенда наружу не публикуются. Read-receipts по lastReadAt, стикерпаки с конвертацией PNG/WebP в WebM на лету (снапшоты переживают удаление пака), секретные E2EE-чаты (сервер хранит шифротекст 24 часа, дальше только устройства) и опциональный медиа-воркер на ffmpeg (пережимка по нагрузке). Минимальная реализация по чистой архитектуре с упором на поддерживаемость и расширяемость.
+Базовый мессенджер для общения. Бэкенд: личные чаты 1-на-1 и беседы, сообщения и вложения, отдельный сервис уведомлений на RabbitMQ и доставка через SSE. Профиль: аватарка (публичная отдача), статус-текст до 255 символов, онлайн собеседника и «был в сети» по Redis presence + lastSeenAt, поиск пользователей по @nickname. Сессии устройств и выход из аккаунта, пересылка сообщений, «Избранное», поиск по чату с фильтрами медиа/ссылок/документов, голосовые и видеосообщения до 3 минут, админ-лимит загрузки (по умолчанию 4 ГБ), каналы с комментариями и серверные папки чатов (до 10 на пользователя). Весь внешний трафик входит через NGINX (443, TLS-терминация), порты бэкенда наружу не публикуются. Read-receipts по lastReadAt, стикерпаки с конвертацией PNG/WebP в WebP с альфой на лету (снапшоты переживают удаление пака), секретные E2EE-чаты (сервер хранит шифротекст 24 часа, дальше только устройства) и опциональный медиа-воркер на ffmpeg (пережимка по нагрузке). Минимальная реализация по чистой архитектуре с упором на поддерживаемость и расширяемость.
 
 ## 2. Стек
 - **Язык:** Java
@@ -23,7 +23,7 @@
 | arch_ctrl_message | Контроллер | MessageController | Отправка (текст, вложения, стикеры, секретные сообщения), пересылка, поиск и фильтры сообщений, комментарии к постам канала, отметка о прочтении. |
 | arch_ctrl_attachment | Контроллер | AttachmentController | Предварительная загрузка вложений (multipart), затем привязка к сообщению. |
 | arch_ctrl_events | Контроллер | EventController (SSE) | Server-Sent Events: text/event-stream, heartbeat, события только текущего пользователя. |
-| arch_ctrl_stickerpack | Контроллер | StickerPackController | Стикерпаки: создание/каталог/установка в профиль, загрузка PNG/WebP (конвертация в WebM на лету). |
+| arch_ctrl_stickerpack | Контроллер | StickerPackController | Стикерпаки: создание/каталог/установка в профиль, загрузка PNG/WebP (конвертация в WebP с альфой на лету). |
 | arch_ctrl_admin | Контроллер | AdminController | Системные настройки платформы (только ADMIN). |
 | arch_svc_auth | Сервис | AuthService |  |
 | arch_svc_user | Сервис | UserService |  |
@@ -35,7 +35,7 @@
 | arch_dom_user | Домен | Домен: User | id, username (уникален, @nickname для поиска), displayName, passwordHash, role (USER\|ADMIN), avatarStorageKey (nullable), statusText (nullable, чистый текст до 255), lastSeenAt (nullable). Без Spring/JPA. |
 | arch_dom_chat | Домен | Домен: Chat | type: DIRECT \| GROUP \| SELF («Избранное», ровно один на пользователя) \| CHANNEL \| SECRET (пара, E2EE); title для GROUP/CHANNEL; allowComments только для CHANNEL; createdBy; инварианты ролей участников. Без Spring/JPA. |
 | arch_dom_message | Домен | Домен: Message | chatId, senderId, body (может быть пустым только с вложениями; в SECRET — шифротекст), nonce (SECRET), expiresAt (SECRET: createdAt+24ч, дальше на сервере удаляется), parentMessageId (комментарий к посту), forwardedFrom* (оригинал и снапшот @nickname при пересылке), createdAt/editedAt/deletedAt. Без Spring/JPA. |
-| arch_dom_attachment | Домен | Домен: Attachment | messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (<=180); waveform — base64 формы волны (≤100 байт), только VOICE; stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA. |
+| arch_dom_attachment | Домен | Домен: Attachment | messageId=null до отправки; uploaderId; kind (IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER); durationSec обязателен для VOICE/VIDEO_MESSAGE (VOICE без верхнего лимита, VIDEO_MESSAGE ≤180); waveform — base64 формы волны (≤100 байт), только VOICE; stickerId/stickerPackId — снапшот отправленного стикера; processingStatus/processed* — вариант медиа-воркера; fileName/contentType/sizeBytes/storageKey. Без Spring/JPA. |
 | arch_dom_notification | Домен | Домен: Notification | recipientId, chatId, messageId (nullable), type=message.created, isRead=false. Без Spring/JPA. |
 | arch_repo_user | Репозиторий | UserRepository | Порт приложения + Spring Data JPA адаптер: по username/id; префиксный поиск по @nickname (lower(username) LIKE nick%, limit 20, без себя); поля профиля, аватарки, статуса, role и lastSeenAt; папки чатов пользователя (подсчёт для лимита 10). |
 | arch_repo_chat | Репозиторий | ChatRepository | Порт + JPA: чаты пользователя (включая SELF, CHANNEL и SECRET), поиск DIRECT/SECRET по паре участников и SELF по владельцу, участники с ролями, lastReadAt и chatFolderId. |
@@ -49,9 +49,9 @@
 | arch_db | База данных | PostgreSQL | Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений. |
 | arch_cache | Кэш | Redis (кэш и статусы) | Дешёвый presence: ключ presence:{userId} с TTL ~150 с = online; ставит и продлевает клиент на переднем плане (POST /api/users/me/presence), снимает при уходе в фон (DELETE); кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. |
 | arch_queue | Очередь | RabbitMQ (очередь уведомлений) | Exchange spiritus.events, routing key message.created; durable очередь notifications; ack после сохранения уведомления. |
-| arch_fs | Файловая система | Файловое хранилище | Адаптер FileStorage: put/get/delete по storageKey; вложения — attachments/{uuid}, аватарки — avatars/{uuid}.{ext} с публичной отдачей по userId, стикеры — stickers/{uuid}.webm; в БД — только метаданные. |
+| arch_fs | Файловая система | Файловое хранилище | Адаптер FileStorage: put/get/delete по storageKey; вложения — attachments/{uuid}, аватарки — avatars/{uuid}.{ext} с публичной отдачей по userId, стикеры — stickers/{uuid}.webp (старые — .webm); в БД — только метаданные. |
 | arch_queue_media | Очередь | RabbitMQ (очередь медиа-обработки) | Durable очередь media-processing с приоритетами: IMAGE — high/сразу, AUDIO — normal, VIDEO — low с задержкой; DLQ после ретраев. Если воркер выключен, задачи просто копятся. |
-| arch_ffmpeg | Внешний сервис | FFmpeg (CLI-адаптер) | Внешний ffmpeg: стикеры PNG/WebP -> WebM VP9 512x512 синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов. |
+| arch_ffmpeg | Внешний сервис | FFmpeg (CLI-адаптер) | Внешний ffmpeg: стикеры PNG/WebP -> WebP 512x512 с альфой синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов. |
 | arch_svc_notification | Сервис | NotificationService |  |
 | arch_worker_notification | Воркер | NotificationWorker | Слушает RabbitMQ: десериализует message.created, идемпотентно (messageId+recipientId) вызывает NotificationService; ack после успешной обработки, retry -> DLQ. Отдельный процесс. |
 | arch_svc_events | Сервис | EventStreamService (SSE-хаб) |  |
@@ -110,8 +110,8 @@
 | — | AdminSettingsService | SystemSettingRepository | Зависимость | чтение/запись лимита загрузки |
 | — | AttachmentService | AttachmentRepository | Зависимость | порт AttachmentRepository |
 | — | StickerPackService | StickerPackRepository | Зависимость | порт StickerPackRepository: паки/стики/установки |
-| — | StickerPackService | FFmpeg (CLI-адаптер) | Зависимость | синхронно: PNG/WebP -> WebM VP9 512x512 |
-| — | StickerPackService | Файловое хранилище | Зависимость | webm: stickers/{uuid}.webm |
+| — | StickerPackService | FFmpeg (CLI-адаптер) | Зависимость | синхронно: PNG/WebP -> WebP с альфой 512x512 |
+| — | StickerPackService | Файловое хранилище | Зависимость | webp: stickers/{uuid}.webp |
 | — | StickerPackService | SystemSettingRepository | Зависимость | текущий лимит загрузки для PNG |
 | — | NotificationService | ChatRepository | Зависимость | участники чата = получатели |
 | — | NotificationService | NotificationRepository | Зависимость | сохранить Notification |
@@ -233,7 +233,7 @@ _Группы, помеченные как микросервисы, реали�
 | AttachmentController | PUT | /api/attachments/uploads/{uploadId}?offset=N | Отправить чанк (`application/octet-stream`) со смещением = receivedSize |
 | AttachmentController | POST | /api/attachments/uploads/{uploadId}/complete | Завершить дозагрузку: собрать файл и создать вложение |
 | AttachmentController | DELETE | /api/attachments/uploads/{uploadId} | Отменить дозагрузку |
-| AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат); `?variant=thumb\|preview\|original` для изображений (#84): thumb — миниатюра ~320 px, preview (по умолчанию) — оптимизированный вариант, original — исходный файл; отсутствующий вариант откатывается к следующему |
+| AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат); `?variant=thumb\|preview\|original` для изображений (#84): thumb — миниатюра ~320 px, preview (по умолчанию) — оптимизированный вариант, original — исходный файл; отсутствующий вариант откатывается к следующему. Заголовок `Range: bytes=…` (одиночный: `start-end`, `start-`, `-suffix`) → **206** + `Content-Range` и `Accept-Ranges: bytes` — пауза/дозагрузка на клиенте; Range вне файла → **416** + `Content-Range: bytes */total`; невалидный/мульти-Range игнорируется (200 с `Accept-Ranges`) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
 | EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
 | StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию) |
@@ -241,12 +241,12 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
 | StickerPackController | PATCH | /api/sticker-packs/{packId} | Изменить свой пак (title/description/previewStickerId/isPublic) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId} | Soft-delete своего пака (отправленные стикеры остаются) |
-| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP -> WebM 512x512 синхронно; до 120 стикеров в паке |
+| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP -> WebP 512x512 с альфой синхронно; до 120 стикеров в паке |
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |
 | StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля |
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
-| StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать WebM стикера (публичный пак или свой/установленный) |
+| StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
 | AdminController | PUT | /api/admin/settings | Задать максимальный размер загрузки в МБ (1–4096, по умолчанию 4096) |
 
@@ -281,7 +281,7 @@ _Ошибок не описано._
 | MessageService | Отправка (текст, вложения любого вида, стикеры, комментарии к постам, секретные E2EE-сообщения с TTL 24 часа на сервере), пересылка, поиск и фильтры, read-receipts по lastReadAt: проверка участника и права писать, привязка вложений и стикер-снапшотов, публикация события после коммита. Упоминания @ник (#25/#27): только в групповых чатах и каналах — разбор открытого текста при отправке/правке/пересылке в таблицу message_mentions (только участники чата, не автор; в DIRECT/SECRET/SELF «@ник» — обычный текст, в SECRET тело ещё и зашифровано). |
 | AttachmentService | Загрузка контента: картинка, аудио, видео, голосовые и видеосообщения (до 3 минут), документы. Размер — по текущему админ-лимиту (по умолчанию 10 МБ); сохранение через порт FileStorage, метаданные с видом и длительностью; после загрузки — постановка в очередь медиа-обработки (skip для секретных шифрованных файлов). |
 | AdminSettingsService | Системные настройки платформы (только ADMIN): максимальный размер загружаемого контента в МБ (по умолчанию 10). |
-| StickerPackService | Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG/WebP с синхронной конвертацией в WebM, каталог, установка пака в профиль и снапшоты отправленных стикеров. |
+| StickerPackService | Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG/WebP с синхронной конвертацией в WebP с альфой, каталог, установка пака в профиль и снапшоты отправленных стикеров. |
 | NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку; payload notification.created несёт флаг mentioned (#25 — получатель упомянут в сообщении). Лёгкие события (#48): message.created рассылает только автору, chat.updated — участникам чата, user.updated — пользователю и его собеседникам по общим чатам. |
 | EventStreamService (SSE-хаб) | Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам. Presence не держит (#93): online ставит только клиент на переднем плане через /api/users/me/presence. При отключении последней подписки пишет User.lastSeenAt (страховка, если приложение убили). In-memory для минимальной реализации, без SSE-пушей о смене онлайна. |
 
@@ -324,7 +324,7 @@ _Ошибок не описано._
 | MessageService | markCommentsRead / unreadCommentsByPostIds | текст | (#83) Маркер прочтения треда комментариев на сервере (одна строка на пару пост+пользователь, read_at двигается только вперёд; только участник чата, иначе 403/404). unreadCommentsByPostIds считает непрочитанные комментарии под постами батч-запросами: без маркера — все чужие не удалённые, с маркером — созданные позже read_at; результат — MessageResponse.unreadCommentCount в ленте (в превью списка чатов 0). |
 | MessageService | editOrDeleteOwn | текст | Редактировать/мягко удалять только свои сообщения; deletedAt, body очищается при отдаче. |
 | MessageService | markRead | текст | Обновить ChatParticipant.lastReadAt = now (или lastReadMessageId), идемпотентно. |
-| AttachmentService | upload | текст | Определить Attachment.kind по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE (kind=STICKER через этот endpoint запрещён — стикеры идут через StickerPackService); для голосовых и видеосообщений обязательна durationSec и не более 180 с (400); размер сверить с админ-лимитом maxUploadSizeMb (413). Записать файл по storageKey; создать Attachment(messageId=null, kind, durationSec, processingStatus=QUEUED) и поставить задачу в очередь media-processing с приоритетом по виду (IMAGE — сразу, AUDIO — обычно, VIDEO — отложенно); для SECRET-вложений processingStatus=SKIPPED (шифротекст не пережмаем). |
+| AttachmentService | upload | текст | Определить Attachment.kind по content-type (IMAGE/AUDIO/VIDEO/DOCUMENT) или заявленному kind для VOICE/VIDEO_MESSAGE (kind=STICKER через этот endpoint запрещён — стикеры идут через StickerPackService); для голосовых и видеосообщений обязательна durationSec (≥1 с, 400 без неё), у VOICE верхнего лимита нет (запись без лимита по времени), у VIDEO_MESSAGE — ≤180 с; размер сверить с админ-лимитом maxUploadSizeMb (413). Записать файл по storageKey; создать Attachment(messageId=null, kind, durationSec, processingStatus=QUEUED) и поставить задачу в очередь media-processing с приоритетом по виду (IMAGE — сразу, AUDIO — обычно, VIDEO — отложенно); для SECRET-вложений processingStatus=SKIPPED (шифротекст не пережмаем). |
 | AttachmentService | claimForMessage | текст | При отправке сообщения: вложения принадлежат отправителю, ещё не присоединены; проставить messageId. |
 | AttachmentService | getContent | текст | Отдать файл, только если текущий пользователь — участник чата сообщения (для канала — подписчик). |
 | AdminSettingsService | getSettings | текст | Текущие настройки: maxUploadSizeMb из system_settings (если строки ещё нет — дефолт 10). |
@@ -332,12 +332,12 @@ _Ошибок не описано._
 | StickerPackService | createPack | текст | Любой авторизованный: title до 64, description до 512, isPublic (по умолчанию true); владелец автоматически устанавливает пак себе (UserStickerPack). |
 | StickerPackService | updatePack | текст | Только владелец: title/description/previewStickerId/isPublic; preview-стикер должен принадлежать этому паку. |
 | StickerPackService | deletePack | текст | Только владелец, soft-delete (deletedAt): пак пропадает из каталога и установленных библиотек, но файлы стикеров, уже отправленных в сообщения, не удаляем (снапшоты Attachment). |
-| StickerPackService | addSticker | текст | Только владелец пака: принять PNG/WebP (сигнатура/content-type, размер по админ-лимиту), синхронно сконвертировать ffmpeg'ом в WebM VP9 512x512 (ресайз/паддинг), записать stickers/{uuid}.webm, создать Sticker (emoji/тег опционально, sortOrder); лимит 120 стикеров в паке; оригинал PNG не храним; первый стикер становится превью. |
+| StickerPackService | addSticker | текст | Только владелец пака: принять PNG/WebP (сигнатура/content-type, размер по админ-лимиту), синхронно сконвертировать ffmpeg'ом в WebP 512x512 с альфой (ресайз/паддинг), записать stickers/{uuid}.webp, создать Sticker (emoji/тег опционально, sortOrder); лимит 120 стикеров в паке; оригинал PNG не храним; первый стикер становится превью. |
 | StickerPackService | searchPacks | текст | Каталог: публичные неудалённые паки по названию (поиск), свои — всегда; обогатить stickerCount и флагом установленного. |
 | StickerPackService | installPack | текст | Добавить пак в профиль (UserStickerPack, уникальная пара user+pack): публичный пак — любому, иначе только владельцу; повторная установка идемпотентна. |
 | StickerPackService | uninstallAndListMine | текст | Снять пак из профиля (не удаляет сам пак) и список сохранённых стикерпаков текущего пользователя (неудалённые, сортировка по sortOrder/addedAt). |
 | StickerPackService | resolveStickerForSending | текст | Для отправки в сообщении: стикер существует, пак не удалён, пак свой или установлен у отправителя; вернуть снапшот (storageKey/stickerId/stickerPackId) для Attachment kind=STICKER. |
-| StickerPackService | getStickerContent | текст | Отдать WebM: публичный пак — любому авторизованному, приватный — владельцу и тем, у кого установлен. |
+| StickerPackService | getStickerContent | текст | Отдать файл стикера: публичный пак — любому авторизованному, приватный — владельцу и тем, у кого установлен. |
 | NotificationService | onMessageCreated | текст | Получатели: участники чата минус senderId; создать Notification(isRead=false) на каждого. |
 | NotificationService | dispatch | текст | Опубликовать notification в EventStreamService для онлайн-получателей; офлайн получат при следующем заходе. |
 | EventStreamService (SSE-хаб) | subscribe | текст | Открыть SseEmitter по GET /api/events/stream для текущего пользователя; сразу отправить heartbeat/снимок непрочитанных. Presence не трогает (#93). |

@@ -2,6 +2,7 @@ package ru.spiritus.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -59,8 +60,17 @@ class V4FlowIntegrationTest {
         return out.toByteArray();
     }
 
+    /** Стикеры конвертируются настоящим ffmpeg — без него в PATH сценарий помечается пропущенным (в CI ffmpeg ставится). */
+    private static boolean ffmpegAvailable() {
+        for (String dir : System.getenv("PATH").split(java.io.File.pathSeparator)) {
+            if (new java.io.File(dir, "ffmpeg").canExecute()) return true;
+        }
+        return false;
+    }
+
     @Test
     void stickerPackFlow() throws Exception {
+        Assumptions.assumeTrue(ffmpegAvailable(), "ffmpeg not found in PATH — skipping sticker conversion flow");
         Auth owner = register("v4sowner");
         Auth other = register("v4sother");
 
@@ -81,7 +91,7 @@ class V4FlowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.width").value(512))
                 .andExpect(jsonPath("$.height").value(512))
-                .andExpect(jsonPath("$.contentType").value("video/webm"))
+                .andExpect(jsonPath("$.contentType").value("image/webp"))
                 .andReturn();
         String stickerId = json(stickerRes).get("id").asText();
 
@@ -91,7 +101,7 @@ class V4FlowIntegrationTest {
                         .file(new MockMultipartFile("file", "sticker.webp", "image/webp", webp))
                         .header("Authorization", bearer(owner.token())))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.contentType").value("video/webm"));
+                .andExpect(jsonPath("$.contentType").value("image/webp"));
 
         // остальные форматы (GIF, JPEG) по-прежнему не принимаем
         byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
@@ -101,12 +111,13 @@ class V4FlowIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("err_validation"));
 
-        // WebM доступен любому авторизованному для публичного пака
+        // Стикер (WebP с альфой) доступен любому авторизованному для публичного пака
         MvcResult content = mockMvc.perform(get("/api/sticker-packs/{packId}/stickers/{stickerId}/content", packId, stickerId)
                         .header("Authorization", bearer(other.token())))
                 .andExpect(status().isOk()).andReturn();
-        byte[] webm = content.getResponse().getContentAsByteArray();
-        assertTrue(webm.length > 4 && (webm[0] & 0xFF) == 0x1A && (webm[1] & 0xFF) == 0x45, "expected WebM EBML header");
+        byte[] webpBytes = content.getResponse().getContentAsByteArray();
+        assertTrue(webpBytes.length > 12 && (webpBytes[0] & 0xFF) == 'R' && (webpBytes[1] & 0xFF) == 'I'
+                && (webpBytes[8] & 0xFF) == 'W' && (webpBytes[11] & 0xFF) == 'P', "expected WebP (RIFF....WEBP)");
 
         // приватный пак чужому недоступен
         MvcResult privRes = mockMvc.perform(post("/api/sticker-packs")
@@ -250,6 +261,56 @@ class V4FlowIntegrationTest {
                         .header("Authorization", bearer(a.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.readBy[0].userId").value(c.userId()));
+    }
+
+    /** Range на скачивание вложения: 206-срез, суффикс, 416 вне файла, кривой заголовок → 200. */
+    @Test
+    void attachmentRangeContentFlow() throws Exception {
+        Auth a = register("v4rangea");
+        MockMultipartFile file = new MockMultipartFile("file", "range.txt", "text/plain",
+                "0123456789".getBytes(StandardCharsets.UTF_8));
+        MvcResult up = mockMvc.perform(multipart("/api/attachments").file(file)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isCreated()).andReturn();
+        String id = json(up).get("id").asText();
+
+        // полный ответ сообщает поддержку Range
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Accept-Ranges", "bytes"));
+
+        // одиночный Range → 206 + Content-Range + ровно срез
+        MvcResult part = mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=2-5"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string("Accept-Ranges", "bytes"))
+                .andReturn();
+        assertEquals("2345", part.getResponse().getContentAsString());
+        assertEquals("bytes 2-5/10", part.getResponse().getHeader("Content-Range"));
+
+        // суффиксный Range: последние 3 байта
+        MvcResult suffix = mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=-3"))
+                .andExpect(status().isPartialContent())
+                .andReturn();
+        assertEquals("789", suffix.getResponse().getContentAsString());
+        assertEquals("bytes 7-9/10", suffix.getResponse().getHeader("Content-Range"));
+
+        // Range вне файла → 416 + bytes */total
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=99-"))
+                .andExpect(status().isRequestedRangeNotSatisfiable())
+                .andExpect(header().string("Content-Range", "bytes */10"));
+
+        // кривой заголовок игнорируется (RFC) → обычный 200
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=abc"))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -75,8 +75,12 @@ public class AttachmentService {
         }
         Integer duration = null;
         if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
-            if (durationSec == null || durationSec < 1 || durationSec > 180) {
-                throw ApiException.validation("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            if (durationSec == null || durationSec < 1) {
+                throw ApiException.validation("durationSec is required and must be >= 1 for VOICE/VIDEO_MESSAGE");
+            }
+            // Голосовое без лимита по времени; кружок ограничен 180 с.
+            if (kind == AttachmentKind.VIDEO_MESSAGE && durationSec > 180) {
+                throw ApiException.validation("durationSec must be <= 180 for VIDEO_MESSAGE");
             }
             duration = durationSec;
         }
@@ -194,8 +198,12 @@ public class AttachmentService {
         }
         Integer duration = null;
         if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
-            if (durationSec == null || durationSec < 1 || durationSec > 180) {
-                throw ApiException.validation("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            if (durationSec == null || durationSec < 1) {
+                throw ApiException.validation("durationSec is required and must be >= 1 for VOICE/VIDEO_MESSAGE");
+            }
+            // Голосовое без лимита по времени; кружок ограничен 180 с.
+            if (kind == AttachmentKind.VIDEO_MESSAGE && durationSec > 180) {
+                throw ApiException.validation("durationSec must be <= 180 for VIDEO_MESSAGE");
             }
             duration = durationSec;
         }

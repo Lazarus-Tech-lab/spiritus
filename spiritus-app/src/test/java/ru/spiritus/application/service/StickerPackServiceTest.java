@@ -47,7 +47,7 @@ class StickerPackServiceTest {
         ApiException ex = assertThrows(ApiException.class,
                 () -> service.addSticker(owner, pack.getId(), png, "image/png", null, null));
         assertEquals("err_validation", ex.getCode());
-        verify(ffmpeg, never()).imageToWebm(any());
+        verify(ffmpeg, never()).imageToWebp(any());
     }
 
     @Test
@@ -71,7 +71,7 @@ class StickerPackServiceTest {
 
     @Test
     void resolveStickerRequiresInstallOrOwnership() {
-        Sticker sticker = new Sticker(UUID.randomUUID(), pack.getId(), "stickers/x.webm", "video/webm", 10, 512, 512, null, 0, Instant.now(), null);
+        Sticker sticker = new Sticker(UUID.randomUUID(), pack.getId(), "stickers/x.webp", "image/webp", 10, 512, 512, null, 0, Instant.now(), null);
         when(repository.findStickerById(sticker.getId())).thenReturn(Optional.of(sticker));
         when(repository.findUserPack(other, pack.getId())).thenReturn(Optional.empty());
         ApiException ex = assertThrows(ApiException.class,

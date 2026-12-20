@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.core.SettingsStore
 import ru.spiritus.android.core.SecretCrypto
@@ -87,7 +85,14 @@ class ChatRepository(
     private val settings: SettingsStore
 ) {
     private val appContext = context.applicationContext
-    private val flushMutex = Mutex()
+
+    /**
+     * Строки, которые прямо сейчас отправляются в этом процессе (#31 follow-up: асинхронная
+     * очередь). Claim вместо общего mutex: отправка одной строки не ждёт чужие — пока грузится
+     * файл, следующее сообщение ставится в очередь и уходит параллельно.
+     */
+    private val inFlight = HashSet<String>()
+    private val inFlightLock = Any()
 
     /** Версия очереди: UI перечитывает строки чата после любого изменения. */
     private val _outboxVersion = MutableStateFlow(0L)
@@ -201,58 +206,81 @@ class ChatRepository(
         withContext(Dispatchers.IO) { dao().outboxForChat(chatId) }
     }.getOrDefault(emptyList())
 
+    /** Результат отправки одной строки очереди. */
+    private sealed interface RowSend {
+        data class Sent(val message: MessageResponse) : RowSend
+        /** Нет сети/5xx — строка снова pending, повторит воркер при появлении связи. */
+        data object Waiting : RowSend
+        /** Сервер ответил отказом — статус error, ретрай из UI. */
+        data class Refused(val error: Throwable) : RowSend
+        /** Строку уже отправляет другой проход (или её удалили). */
+        data object Busy : RowSend
+    }
+
     /**
-     * Ставит сообщение в очередь и сразу пытается отправить. Нет сети — строка ждёт
-     * WorkManager (Constraint CONNECTED), ошибка сервера — статус error для ретрая из UI.
+     * Ставит сообщение в очередь и отправляет ЕГО САМО, не дожидаясь чужих строк: пока
+     * грузится файл, текст уходит параллельно (асинхронная очередь). Нет сети — строка ждёт
+     * WorkManager (Constraint CONNECTED), отказ сервера — статус error для ретрая из UI.
      */
     suspend fun enqueue(spec: SendSpec): SendOutcome {
         val rowId = UUID.randomUUID().toString()
-        val prepared = try {
-            withContext(Dispatchers.IO) {
-                val attachments = prepareAttachments(rowId, spec)
-                val (body, nonce) = prepareBody(spec)
-                OutboxEntry(
-                    id = rowId,
-                    chatId = spec.chatId,
-                    clientNonce = UUID.randomUUID().toString(),
-                    body = body,
-                    nonce = nonce,
-                    attachments = OutboxCodec.encode(attachments),
-                    replyToMessageId = spec.replyToMessageId,
-                    stickerId = spec.stickerId,
-                    status = OutboxEntry.STATUS_PENDING,
-                    attempts = 0,
-                    lastError = null,
-                    createdAt = System.currentTimeMillis()
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Не смогли подготовить (не прочитали uri) — строка не создана, показываем ошибку.
-            return SendOutcome.Failed(e)
-        }
+        var inserted = false
+        var sentOk = false
         try {
-            dao().putOutbox(prepared)
-            bump()
-            // Страховка: процесс могут убить между постановкой и отправкой — воркер доработает.
-            OutboxWork.schedule(appContext)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return SendOutcome.Failed(e)
+            val prepared = try {
+                withContext(Dispatchers.IO) {
+                    val attachments = prepareAttachments(rowId, spec)
+                    val (body, nonce) = prepareBody(spec)
+                    OutboxEntry(
+                        id = rowId,
+                        chatId = spec.chatId,
+                        clientNonce = UUID.randomUUID().toString(),
+                        body = body,
+                        nonce = nonce,
+                        attachments = OutboxCodec.encode(attachments),
+                        replyToMessageId = spec.replyToMessageId,
+                        stickerId = spec.stickerId,
+                        status = OutboxEntry.STATUS_PENDING,
+                        attempts = 0,
+                        lastError = null,
+                        createdAt = System.currentTimeMillis()
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Не смогли подготовить (не прочитали uri) — строка не создана, показываем ошибку.
+                return SendOutcome.Failed(e)
+            }
+            try {
+                dao().putOutbox(prepared)
+                inserted = true
+                bump()
+                // Страховка: процесс могут убить между постановкой и отправкой — воркер доработает.
+                OutboxWork.schedule(appContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return SendOutcome.Failed(e)
+            }
+            val rowSend = sendRowOwned(rowId)
+            sentOk = rowSend is RowSend.Sent
+            return toOutcome(rowSend)
+        } finally {
+            // Строка не ушла (нет сети/отказ/отмена) — воркер повторит при появлении связи.
+            if (inserted && !sentOk) OutboxWork.schedule(appContext)
         }
-        val result = runCatching { flush() }.getOrElse { return SendOutcome.Failed(it) }
-        return outcomeAfterFlush(rowId, result)
     }
 
-    /** Повтор строки после ошибки сервера: сбрасываем в pending и проходим очередь заново. */
+    /** Повтор строки после ошибки сервера: сбрасываем в pending и отправляем её одну. */
     suspend fun retryEntry(id: String): SendOutcome {
         withContext(Dispatchers.IO) {
             dao().updateOutboxStatus(id, OutboxEntry.STATUS_PENDING, 0, null)
             bump()
         }
-        return outcomeAfterFlush(id, flush())
+        val rowSend = sendRowOwned(id)
+        if (rowSend !is RowSend.Sent) OutboxWork.schedule(appContext)
+        return toOutcome(rowSend)
     }
 
     /** Удалить строку очереди (кнопка «Удалить» у неотправленного) вместе с её файлами. */
@@ -265,82 +293,106 @@ class ChatRepository(
         }
     }
 
-    private suspend fun outcomeAfterFlush(rowId: String, result: FlushResult): SendOutcome {
-        result.sent[rowId]?.let { return SendOutcome.Sent(it) }
-        val row = runCatching { dao().outboxEntry(rowId) }.getOrNull() ?: return SendOutcome.Queued
-        return if (row.status == OutboxEntry.STATUS_ERROR) {
-            SendOutcome.Failed(IOException(row.lastError ?: "send failed"))
-        } else SendOutcome.Queued
+    /** Claim/release: одна строка — ровно одна активная отправка в этом процессе. */
+    private fun claim(id: String): Boolean = synchronized(inFlightLock) { inFlight.add(id) }
+    private fun release(id: String) = synchronized(inFlightLock) { inFlight.remove(id) }
+
+    /** Отправка одной строки под claim: параллельный проход воркера её не перехватит. */
+    private suspend fun sendRowOwned(rowId: String): RowSend {
+        if (!claim(rowId)) return RowSend.Busy
+        try {
+            return doSendRow(rowId)
+        } finally {
+            release(rowId)
+        }
     }
+
+    /** Отправка одной уже заявленной строки: вложения → сообщение → удаление строки. */
+    private suspend fun doSendRow(rowId: String): RowSend {
+        val dao = dao()
+        val current = dao.outboxEntry(rowId) ?: return RowSend.Busy // удалили, пока ждали
+        if (current.status == OutboxEntry.STATUS_ERROR) return RowSend.Busy
+        dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_SENDING, 1, null)
+        try {
+            val attachments = OutboxCodec.decode(current.attachments).toMutableList()
+            val ids = mutableListOf<String>()
+            for (i in attachments.indices) {
+                val att = attachments[i]
+                val uploadedId = att.uploadedId
+                if (uploadedId != null) {
+                    ids += uploadedId
+                    continue
+                }
+                val uploaded = uploadOne(current, att, i)
+                attachments[i] = att.copy(uploadedId = uploaded.id)
+                // Прогресс сохраняем сразу: упали на вложении 2 — первый не грузим заново.
+                dao.updateOutboxAttachments(current.id, OutboxCodec.encode(attachments))
+                ids += uploaded.id
+            }
+            // Строка могла быть удалена, пока грузились вложения — сообщение не шлём.
+            if (dao.outboxEntry(current.id) == null) return RowSend.Busy
+            val msg = api.sendMessage(
+                current.chatId,
+                current.body,
+                ids.ifEmpty { null },
+                null,
+                stickerId = current.stickerId,
+                nonce = current.nonce,
+                replyToMessageId = current.replyToMessageId,
+                clientNonce = current.clientNonce
+            )
+            dao.deleteOutbox(current.id)
+            deleteRowDir(current.id)
+            _uploadProgress.update { it - current.id }
+            bump()
+            return RowSend.Sent(msg)
+        } catch (e: CancellationException) {
+            // Экран закрыли посреди отправки: строка ждёт воркера.
+            runCatching { dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_PENDING, 0, null) }
+            throw e
+        } catch (e: Exception) {
+            _uploadProgress.update { it - current.id }
+            if (isRetryable(e)) {
+                dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_PENDING, 0, e.message)
+                bump()
+                return RowSend.Waiting
+            }
+            dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_ERROR, 0, e.message)
+            bump()
+            return RowSend.Refused(e)
+        }
+    }
+
+    private fun toOutcome(rowSend: RowSend): SendOutcome = when (rowSend) {
+        is RowSend.Sent -> SendOutcome.Sent(rowSend.message)
+        RowSend.Waiting -> SendOutcome.Queued
+        is RowSend.Refused -> SendOutcome.Failed(rowSend.error)
+        RowSend.Busy -> SendOutcome.Queued // строку уже отправляет другой проход
+    }
+
     /**
-     * Один проход по очереди (строго по порядку, single-flight): дозагружает недостающие
-     * вложения, отправляет с clientNonce (дубль невозможен) и раскладывает строки по статусам.
-     * Ретраится WorkManager'ом при Constraint CONNECTED.
+     * Проход воркера по всей очереди: строки обходятся по порядку, но каждая берётся под
+     * claim — уже идущая enqueue-отправка не блокирует проход и не отправляется дважды
+     * (страховка — clientNonce на сервере). Ретраится WorkManager'ом при CONNECTED.
      */
-    suspend fun flush(): FlushResult = flushMutex.withLock {
+    suspend fun flush(): FlushResult {
         // Воркер может стартовать в свежем процессе — сервер ещё не выбран.
         if (api.server == null) runCatching { api.switchServer(settings.currentServerOnce()) }
 
-        val dao = dao()
-        val rows = runCatching { dao.outbox() }.getOrDefault(emptyList())
+        val rows = runCatching { dao().outbox() }.getOrDefault(emptyList())
             .filter { it.status != OutboxEntry.STATUS_ERROR }
         val sent = LinkedHashMap<String, MessageResponse>()
         var waiting = 0
         var errors = 0
-
         for (row in rows) {
-            val current = dao.outboxEntry(row.id) ?: continue // удалили, пока ждали очереди
-            if (current.status == OutboxEntry.STATUS_ERROR) continue
-            dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_SENDING, 1, null)
-            try {
-                val attachments = OutboxCodec.decode(current.attachments).toMutableList()
-                val ids = mutableListOf<String>()
-                for (i in attachments.indices) {
-                    val att = attachments[i]
-                    val uploadedId = att.uploadedId
-                    if (uploadedId != null) {
-                        ids += uploadedId
-                        continue
-                    }
-                    val uploaded = uploadOne(current, att, i)
-                    attachments[i] = att.copy(uploadedId = uploaded.id)
-                    // Прогресс сохраняем сразу: упали на вложении 2 — первый не грузим заново.
-                    dao.updateOutboxAttachments(current.id, OutboxCodec.encode(attachments))
-                    ids += uploaded.id
-                }
-                // Строка могла быть удалена, пока грузились вложения — сообщение не шлём.
-                if (dao.outboxEntry(current.id) == null) continue
-                val msg = api.sendMessage(
-                    current.chatId,
-                    current.body,
-                    ids.ifEmpty { null },
-                    null,
-                    stickerId = current.stickerId,
-                    nonce = current.nonce,
-                    replyToMessageId = current.replyToMessageId,
-                    clientNonce = current.clientNonce
-                )
-                dao.deleteOutbox(current.id)
-                deleteRowDir(current.id)
-                _uploadProgress.update { it - current.id }
-                sent[current.id] = msg
-            } catch (e: CancellationException) {
-                // Экран закрыли посреди отправки: строка ждёт воркера.
-                runCatching { dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_PENDING, 0, null) }
-                throw e
-            } catch (e: Exception) {
-                _uploadProgress.update { it - current.id }
-                if (isRetryable(e)) {
-                    dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_PENDING, 0, e.message)
-                    waiting++
-                } else {
-                    dao.updateOutboxStatus(current.id, OutboxEntry.STATUS_ERROR, 0, e.message)
-                    errors++
-                }
+            when (val rowSend = sendRowOwned(row.id)) {
+                is RowSend.Sent -> sent[row.id] = rowSend.message
+                RowSend.Waiting -> waiting++
+                is RowSend.Refused -> errors++
+                RowSend.Busy -> {} // отправляет enqueue этой же строки
             }
         }
-        bump()
-        FlushResult(sent, waiting, errors)
+        return FlushResult(sent, waiting, errors)
     }
 
     /** Сеть/таймаут/5xx/429 — повторим сами; прочие 4xx — ошибка, которую решает пользователь. */

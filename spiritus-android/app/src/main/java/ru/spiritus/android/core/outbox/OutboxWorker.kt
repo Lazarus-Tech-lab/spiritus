@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import ru.spiritus.android.SpiritusApp
 import java.util.concurrent.TimeUnit
 
@@ -41,7 +42,14 @@ class OutboxWorker(
 
     override suspend fun doWork(): Result {
         val repo = (applicationContext as? SpiritusApp)?.container?.repo ?: return Result.success()
-        val result = runCatching { repo.flush() }.getOrNull() ?: return Result.retry()
+        val result = try {
+            repo.flush()
+        } catch (e: CancellationException) {
+            // Процесс гаснут — не ретраим из подхваченной отмены, WorkManager сам перезапустит.
+            throw e
+        } catch (e: Exception) {
+            return Result.retry()
+        }
         // waiting > 0 — строки снова ждут сети (обрыв во время отправки): повторим с backoff.
         return if (result.waiting > 0) Result.retry() else Result.success()
     }

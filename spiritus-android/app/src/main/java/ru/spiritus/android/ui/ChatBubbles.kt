@@ -12,6 +12,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Comment
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Forward
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -51,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -82,8 +88,10 @@ import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.downloads.FileDownloads
 import ru.spiritus.android.ui.components.AttachmentAspectStore
 import ru.spiritus.android.ui.components.AttachmentCache
+import ru.spiritus.android.ui.components.BitmapCache
 import ru.spiritus.android.ui.components.RemoteImage
 import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatDuration
@@ -389,15 +397,23 @@ internal fun AttachmentViewInner(
         }
         else -> {
             val icon = if (att.isVideo) Icons.Filled.Movie else Icons.Filled.InsertDriveFile
+            val downloads by FileDownloads.state.collectAsState()
+            val dl = downloads[att.id]
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.clickable {
-                    scope.launch {
-                        runCatching {
-                            val downloaded = downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey)
-                            openFile(context, downloaded, att.contentType)
-                        }.onFailure { /* opening is best-effort */ }
+                modifier = Modifier.clickable(enabled = dl == null || dl.paused) {
+                    if (dl == null) {
+                        FileDownloads.start(
+                            key = att.id,
+                            block = { report ->
+                                downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey, report)
+                            },
+                            onDone = { file -> if (file != null) openFile(context, file, att.contentType) },
+                            cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                        )
+                    } else {
+                        FileDownloads.resume(att.id)
                     }
                 }
             ) {
@@ -408,11 +424,61 @@ internal fun AttachmentViewInner(
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(att.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            formatFileSize(att.sizeBytes) + (att.durationSec?.let { " · ${formatDuration(it)}" } ?: ""),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (dl != null) {
+                            // Скачивание: прогресс-бар с паузой и отменой прямо на сообщении.
+                            val fraction = dl.fraction
+                            if (fraction != null) {
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                            }
+                            Row(
+                                Modifier.padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    formatFileSize(dl.read) +
+                                        (if (dl.total > 0) " / ${formatFileSize(dl.total)}" else ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (dl.paused) FileDownloads.resume(att.id)
+                                        else FileDownloads.pause(att.id)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        if (dl.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                        contentDescription = stringResource(
+                                            if (dl.paused) R.string.download_resume else R.string.download_pause
+                                        ),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { FileDownloads.cancel(att.id) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.download_cancel),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                formatFileSize(att.sizeBytes) + (att.durationSec?.let { " · ${formatDuration(it)}" } ?: ""),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -438,6 +504,9 @@ fun VoiceBubble(
     var durationMs by remember(att.id) { mutableIntStateOf(0) }
     var played by remember(att.id) { mutableStateOf(VoicePlayedStore.isPlayed(context, att.id)) }
     var speed by remember(att.id) { mutableFloatStateOf(1f) }
+    /** #136: свайп/тап по волне — перемотка; во время перетаскивания показываем scrubMs. */
+    var scrubbing by remember(att.id) { mutableStateOf(false) }
+    var scrubMs by remember(att.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     // #75: аудиофокус запрашивается только в момент реального воспроизведения.
     val audioFocus = remember(att.id) { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_SPEECH) { runCatching { player?.pause() }; playing = false } }
@@ -511,6 +580,15 @@ fun VoiceBubble(
         playing = false
     }
 
+    /** #136: перемотка тапом/свайпом по волне (как в Telegram). */
+    fun seekTo(ms: Int) {
+        val p = player ?: return
+        if (durationMs <= 0) return
+        val target = ms.coerceIn(0, durationMs)
+        runCatching { p.seekTo(target) }
+        positionMs = target
+    }
+
     LaunchedEffect(autoPlay) {
         if (autoPlay && !playing && !loading) startPlayback()
     }
@@ -554,10 +632,42 @@ fun VoiceBubble(
             }
             WaveformBars(
                 levels = levels,
-                progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                progress = if (durationMs > 0) {
+                    (if (scrubbing) scrubMs else positionMs).toFloat() / durationMs
+                } else 0f,
                 activeColor = MaterialTheme.colorScheme.primary,
                 inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.width(150.dp).height(26.dp)
+                modifier = Modifier
+                    .width(150.dp).height(26.dp)
+                    // #136: тап — перемотка в точку, свайп — живая перемотка, как в Telegram.
+                    .pointerInput(att.id, durationMs) {
+                        detectTapGestures { offset ->
+                            if (durationMs > 0) seekTo((offset.x / size.width * durationMs).toInt())
+                        }
+                    }
+                    .pointerInput(att.id, durationMs) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                if (durationMs > 0) {
+                                    scrubbing = true
+                                    scrubMs = (offset.x / size.width * durationMs).toInt()
+                                        .coerceIn(0, durationMs)
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                if (durationMs > 0) {
+                                    change.consume()
+                                    scrubMs = (change.position.x / size.width * durationMs).toInt()
+                                        .coerceIn(0, durationMs)
+                                }
+                            },
+                            onDragEnd = {
+                                if (scrubbing) seekTo(scrubMs)
+                                scrubbing = false
+                            },
+                            onDragCancel = { scrubbing = false }
+                        )
+                    }
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -919,9 +1029,11 @@ internal fun applyVideoTransform(view: android.view.TextureView, videoW: Int, vi
 /**
  * Ключ кэша стикера в чате (#100): предпочитаем stickerId — у снапшота-вложения ([AttachmentResponse.id])
  * он новый при каждой отправке, а стикер один и тот же. Без stickerId (старый сервер) — id вложения.
+ * Расширения нет намеренно: один файл (WebP или старый WebM) скачивается один раз во всех местах,
+ * а формат определяется по сигнатуре — см. [stickerFileIsImage].
  */
 internal fun stickerCacheKey(att: AttachmentResponse): String =
-    "sticker_${att.stickerId ?: att.id}.webm"
+    "sticker_${att.stickerId ?: att.id}"
 
 @Composable
 internal fun StickerBubble(
@@ -947,7 +1059,20 @@ internal fun StickerBubble(
         if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
     }
 
-    if (failed) {
+    val path = filePath
+    val file = path?.let { File(it) }
+    // Новый стикер — WebP-картинка с альфой, старый — WebM: формат файла, а не contentType.
+    val isImage = remember(path) { file != null && stickerFileIsImage(file) }
+    val bitmap = if (isImage && file != null) {
+        remember(path) {
+            val key = "sticker:$path"
+            BitmapCache.get(key) ?: decodeStickerBitmap(file)?.also { BitmapCache.put(key, it) }
+        }
+    } else {
+        null
+    }
+
+    if (failed || (isImage && bitmap == null)) {
         Text(
             att.fileName.ifBlank { stringResource(R.string.chat_attachment) },
             style = MaterialTheme.typography.bodyMedium,
@@ -960,9 +1085,14 @@ internal fun StickerBubble(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
-        val path = filePath
-        if (path != null) {
-            androidx.compose.ui.viewinterop.AndroidView(
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+            path != null -> androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
                     android.widget.VideoView(ctx).apply {
                         setVideoPath(path)
@@ -973,8 +1103,7 @@ internal fun StickerBubble(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            CircularProgressIndicator()
+            else -> CircularProgressIndicator()
         }
     }
 }

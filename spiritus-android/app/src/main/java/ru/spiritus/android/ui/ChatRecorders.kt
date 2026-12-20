@@ -47,7 +47,8 @@ import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.R
 import java.io.File
 
-private const val MAX_RECORD_SEC = 180
+/** Кружок (видеосообщение): потолок записи; голосовое без лимита по времени. */
+private const val MAX_VIDEO_NOTE_SEC = 180
 
 /** Голосовое: удержание → (замок) → предпрослушивание с обрезкой → отправка. */
 @Stable
@@ -144,7 +145,7 @@ internal class VoiceRecorderState(
 
     fun finishSend() {
         val f = file ?: return
-        val durationSec = sec.coerceIn(1, MAX_RECORD_SEC)
+        val durationSec = sec.coerceAtLeast(1)
         val lv = levels
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
@@ -187,7 +188,7 @@ internal class VoiceRecorderState(
                         .getOrElse { f }
                 }
             }
-            val durationSec = ((endMs - startMs) / 1000).toInt().coerceIn(1, MAX_RECORD_SEC)
+            val durationSec = ((endMs - startMs) / 1000).toInt().coerceAtLeast(1)
             onSend(sendFile, durationSec, WaveformCodec.slice(levels, trimStart, trimEnd))
             if (sendFile != f) sendFile.delete()
             f.delete()
@@ -230,13 +231,10 @@ internal class VoiceRecorderState(
     }
 
     internal suspend fun runTimer() {
+        // Голосовое без лимита по времени: запись не обрывается по таймеру.
         while (isRecording) {
             delay(1000)
             if (!paused) sec++
-            if (sec >= MAX_RECORD_SEC) {
-                enterPreview()
-                break
-            }
         }
     }
 
@@ -485,7 +483,7 @@ internal class VideoNoteRecorderState(
 
     fun finishSend() {
         val f = file ?: return
-        sendDuration = sec.coerceIn(1, MAX_RECORD_SEC)
+        sendDuration = sec.coerceIn(1, MAX_VIDEO_NOTE_SEC)
         if (recording == null) {
             setSending(true)
             scope.launch {
@@ -526,7 +524,7 @@ internal class VideoNoteRecorderState(
                         .getOrElse { f }
                 }
             }
-            val durationSec = ((endMs - startMs) / 1000).toInt().coerceIn(1, MAX_RECORD_SEC)
+            val durationSec = ((endMs - startMs) / 1000).toInt().coerceIn(1, MAX_VIDEO_NOTE_SEC)
             onSend(sendFile, durationSec)
             if (sendFile != f) sendFile.delete()
             f.delete()
@@ -574,7 +572,7 @@ internal class VideoNoteRecorderState(
         while (state == "holding" || state == "locked") {
             delay(1000)
             sec++
-            if (sec >= MAX_RECORD_SEC) {
+            if (sec >= MAX_VIDEO_NOTE_SEC) {
                 if (state == "locked") enterPreview() else finishSend()
                 break
             }

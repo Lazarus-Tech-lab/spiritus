@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.17.0",
+    "version": "1.19.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -771,7 +771,7 @@
       }
     },
     {
-      "name": "Download attachment content",
+      "name": "Download attachment content (Range → 206, #stage-2)",
       "request": {
         "name": "Download attachment content",
         "method": "GET",
@@ -779,6 +779,12 @@
           {
             "key": "Accept",
             "value": "application/json"
+          },
+          {
+            "key": "Range",
+            "value": "bytes=0-1023",
+            "disabled": true,
+            "description": "Одиночный байтовый Range (start-end | start- | -suffix): сервер отвечает 206 + Content-Range — пауза/дозагрузка; невалидный Range игнорируется (200), вне файла — 416 + bytes */total"
           }
         ],
         "url": {
@@ -791,7 +797,8 @@
               "disabled": true
             }
           ]
-        }
+        },
+        "description": ""
       }
     },
     {
@@ -2407,9 +2414,9 @@
       }
     },
     {
-      "name": "Add sticker PNG (converted to WebM)",
+      "name": "Add sticker PNG/WebP (converted to WebP with alpha)",
       "request": {
-        "name": "Add sticker PNG (converted to WebM)",
+        "name": "Add sticker PNG/WebP (converted to WebP with alpha)",
         "method": "POST",
         "header": [
           {
@@ -2534,9 +2541,9 @@
       }
     },
     {
-      "name": "Sticker content WebM",
+      "name": "Sticker content (WebP)",
       "request": {
-        "name": "Sticker content WebM",
+        "name": "Sticker content (WebP)",
         "method": "GET",
         "header": [
           {

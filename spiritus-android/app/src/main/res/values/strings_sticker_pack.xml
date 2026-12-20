@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Окно стикерпака по тапу на стикер в чате. -->
+    <string name="sticker_pack_open">Open pack</string>
+</resources>
