@@ -1219,13 +1219,44 @@ internal fun StickerBubble(
                 contentScale = ContentScale.Fit
             )
             // Старый WebM-стикер — только если файл уже скачан и это не картинка.
+            // Играет без звука и без аудиофокуса (TextureView + MediaPlayer): VideoView
+            // при прогрузке стикера в чат ставил фоновую музыку на паузу.
             path != null && !isImage && !failed -> androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
-                    android.widget.VideoView(ctx).apply {
-                        setVideoPath(path)
-                        setOnPreparedListener { it.start() }
-                        setOnCompletionListener { seekTo(0); start() }
-                        setOnErrorListener { _, _, _ -> failed = true; true }
+                    android.view.TextureView(ctx).apply {
+                        isOpaque = false
+                        var mp: MediaPlayer? = null
+                        surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(
+                                st: android.graphics.SurfaceTexture, w: Int, h: Int
+                            ) {
+                                val player = MediaPlayer()
+                                mp = player
+                                runCatching {
+                                    player.setDataSource(path)
+                                    player.setSurface(android.view.Surface(st))
+                                    player.prepareAsync()
+                                }.onFailure { failed = true }
+                                player.setOnPreparedListener {
+                                    it.setVolume(0f, 0f)
+                                    it.isLooping = true
+                                    it.start()
+                                }
+                                player.setOnErrorListener { _, _, _ -> failed = true; true }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(
+                                st: android.graphics.SurfaceTexture, w: Int, h: Int
+                            ) {}
+
+                            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                runCatching { mp?.release() }
+                                mp = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize()
