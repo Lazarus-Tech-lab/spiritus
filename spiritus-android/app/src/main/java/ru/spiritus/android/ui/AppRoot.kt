@@ -115,16 +115,19 @@ fun AppRoot() {
     }
 
     val textScale by vm.textScale.collectAsState()
+    // #127: единое состояние диалога обновления — авто-проверка и ручная проверка из настроек.
+    val context = LocalContext.current
+    val updateState = remember { AppUpdateState(context.applicationContext) }
     SpiritusTheme(themePalette, themeMode, nightSchedule.first, nightSchedule.second, textScale) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            AppContent(vm, activity)
-            AppUpdateDialog()
+            AppContent(vm, activity, onCheckUpdates = updateState.requestManualCheck)
+            AppUpdateDialog(updateState)
         }
     }
 }
 
 @Composable
-private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
+private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdates: () -> Unit) {
     val ready by vm.ready.collectAsState()
     val onboardingDone by vm.onboardingDone.collectAsState()
     val currentServer by vm.currentServer.collectAsState()
@@ -240,7 +243,8 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?) {
                     onGlobalSearch = { push(Dest.GlobalSearch) },
                     onOpenNotifications = { push(Dest.Notifications) },
                     onOpenData = { push(Dest.DataStorage) },
-                    onOpenEditProfile = { push(Dest.EditProfile) }
+                    onOpenEditProfile = { push(Dest.EditProfile) },
+                    onCheckUpdates = onCheckUpdates
                 )
                 is Dest.Chat -> ChatScreen(
                     vm = vm,

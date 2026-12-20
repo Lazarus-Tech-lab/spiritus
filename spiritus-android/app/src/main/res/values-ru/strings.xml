@@ -270,6 +270,7 @@
     <string name="settings_language">Язык</string>
     <string name="settings_theme">Оформление</string>
     <string name="settings_permissions">Разрешения</string>
+    <string name="settings_check_updates">Проверить обновления</string>
     <string name="settings_notifications_daemon">Фоновое соединение</string>
     <string name="settings_notifications_daemon_desc">Держать SSE-соединение в фоне для получения сообщений и статусов. Показывается постоянное уведомление.</string>
     <string name="settings_folders">Папки чатов</string>
