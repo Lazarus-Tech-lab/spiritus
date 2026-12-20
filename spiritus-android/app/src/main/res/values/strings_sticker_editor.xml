@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #13: редактор стикера — строки в отдельном файле, чтобы не конфликтовать с чужими ветками. -->
+<resources>
+    <string name="sticker_editor_title">Sticker editor</string>
+    <string name="sticker_editor_pick">Choose an image</string>
+    <string name="sticker_editor_change">Change image</string>
+    <string name="sticker_editor_empty">Choose any picture (JPEG, PNG, HEIC, WebP or GIF) — crop it, erase the background and add a caption</string>
+    <string name="sticker_editor_pick_error">Couldn\'t open this image</string>
+    <string name="sticker_editor_tool_move">Crop</string>
+    <string name="sticker_editor_tool_erase">Eraser</string>
+    <string name="sticker_editor_tool_draw">Outline</string>
+    <string name="sticker_editor_tool_text">Text</string>
+    <string name="sticker_editor_brush_size">Brush size</string>
+    <string name="sticker_editor_text_size">Text size</string>
+    <string name="sticker_editor_text_edit">Edit text</string>
+    <string name="sticker_editor_text_delete">Delete text</string>
+    <string name="sticker_editor_add_text">Caption</string>
+    <string name="sticker_editor_text_hint">Text</string>
+    <string name="sticker_editor_hint_move">Drag to move, pinch to zoom. The square is the future sticker, 512×512.</string>
+    <string name="sticker_editor_hint_erase">Draw with your finger to erase the background.</string>
+    <string name="sticker_editor_hint_draw">Draw with your finger to stroke an outline.</string>
+    <string name="sticker_editor_hint_text">Drag a caption to move it.</string>
+    <string name="sticker_editor_undo">Undo</string>
+    <string name="sticker_editor_save">Save sticker</string>
+    <string name="sticker_editor_saving">Saving…</string>
+</resources>

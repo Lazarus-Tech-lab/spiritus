@@ -913,11 +913,6 @@ class ApiClient(
             .requireSuccess("/api/sticker-packs/$packId").close()
     }
 
-    suspend fun addSticker(packId: String, uri: Uri): StickerResponse {
-        val (bytes, fileName, mime) = readUri(uri)
-        return addStickerBytes(packId, bytes, fileName, mime)
-    }
-
     suspend fun addStickerBytes(packId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)

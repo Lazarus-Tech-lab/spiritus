@@ -328,7 +328,7 @@
     <string name="stickers_install">Install</string>
     <string name="stickers_uninstall">Remove from profile</string>
     <string name="stickers_installed">Installed</string>
-    <string name="stickers_add">Add sticker (PNG)</string>
+    <string name="stickers_add">Add sticker</string>
     <string name="stickers_empty_mine">No sticker packs yet. Create one or install from the catalog.</string>
     <string name="stickers_no_stickers">No stickers in this pack yet</string>
     <string name="stickers_count">Stickers: %1$d</string>
