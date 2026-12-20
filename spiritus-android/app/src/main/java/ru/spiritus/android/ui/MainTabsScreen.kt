@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
@@ -697,7 +698,8 @@ private fun ChatListItem(
         else -> stringResource(R.string.chat_attachment)
     }
     val unread = chat.unreadCount
-    val folderColor = remember(chat.chatFolderId) { chat.chatFolderId?.let { avatarColorFor(it) } }
+    // Вместо кружка-папки — галочки прочтения последнего сообщения (одна — доставлено, две — прочитано).
+    val ticks = chatListTicks(last, selfId, chat.type)
 
     ListItem(
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -787,10 +789,16 @@ private fun ChatListItem(
                         )
                         Spacer(Modifier.size(4.dp))
                     }
-                    if (folderColor != null) {
-                        Box(
-                            Modifier.size(10.dp).clip(CircleShape)
-                                .background(folderColor)
+                    if (ticks != null) {
+                        Icon(
+                            if (ticks == ChatListTicks.READ) Icons.Filled.DoneAll else Icons.Filled.Done,
+                            contentDescription = stringResource(
+                                if (ticks == ChatListTicks.READ) R.string.chat_tick_read
+                                else R.string.chat_tick_delivered
+                            ),
+                            modifier = Modifier.size(14.dp),
+                            tint = if (ticks == ChatListTicks.READ) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.size(4.dp))
                     }
