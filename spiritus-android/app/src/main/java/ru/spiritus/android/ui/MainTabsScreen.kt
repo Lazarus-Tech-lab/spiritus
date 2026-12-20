@@ -459,9 +459,6 @@ fun ChatListScreen(
                     IconButton(onClick = onGlobalSearch) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.global_search_title))
                     }
-                    IconButton(onClick = onNewChat) {
-                        Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.nav_new_chat))
-                    }
                 }
             )
         }
