@@ -260,7 +260,7 @@
     <!-- Admin -->
     <string name="admin_title">Platform settings</string>
     <string name="admin_max_upload">Max upload size (MB)</string>
-    <string name="admin_max_upload_hint">1–100 MB, applies to new uploads</string>
+    <string name="admin_max_upload_hint">1–4096 MB, applies to new uploads</string>
     <string name="admin_save">Save settings</string>
 
     <!-- Settings -->
