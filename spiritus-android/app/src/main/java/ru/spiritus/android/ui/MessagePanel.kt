@@ -443,6 +443,7 @@ private fun StickerPreviewDialog(
                 val file = fileState
                 // Новый стикер — WebP с альфой (Image), старый — WebM (VideoView).
                 val isImage = remember(file) { file != null && stickerFileIsImage(file) }
+                val animated = remember(file) { file != null && stickerFileIsAnimated(file) }
                 val bitmap = if (isImage && file != null) {
                     remember(file) {
                         val key = "sticker:${file.absolutePath}"
@@ -452,6 +453,19 @@ private fun StickerPreviewDialog(
                     null
                 }
                 when {
+                    // Анимация играет и в просмотрщике; fallback — статичный кадр/прогресс.
+                    animated && file != null -> AnimatedSticker(file.absolutePath, Modifier.fillMaxSize()) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
                     bitmap != null -> Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = null,

@@ -1067,6 +1067,8 @@ internal fun StickerBubble(
     val file = path?.let { File(it) }
     // Новый стикер — WebP-картинка с альфой, старый — WebM: формат файла, а не contentType.
     val isImage = remember(path) { file != null && stickerFileIsImage(file) }
+    // GIF/анимированный WebP — играем анимацию (#этап GIF-стикеров).
+    val animated = remember(path) { file != null && stickerFileIsAnimated(file) }
     val bitmap = if (isImage && file != null) {
         remember(path) {
             val key = "sticker:$path"
@@ -1082,6 +1084,20 @@ internal fun StickerBubble(
         contentAlignment = Alignment.Center
     ) {
         when {
+            // Анимированный стикер: цикл играет сам; если не вышло (API < 28, ошибка
+            // декодирования) — статичный кадр, а при его отсутствии скелетон.
+            animated && path != null -> AnimatedSticker(path, Modifier.fillMaxSize()) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    StickerSkeleton(Modifier.fillMaxSize())
+                }
+            }
             bitmap != null -> Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
