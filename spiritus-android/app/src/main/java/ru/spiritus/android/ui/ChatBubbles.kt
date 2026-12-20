@@ -8,6 +8,10 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1072,14 +1076,6 @@ internal fun StickerBubble(
         null
     }
 
-    if (failed || (isImage && bitmap == null)) {
-        Text(
-            att.fileName.ifBlank { stringResource(R.string.chat_attachment) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        return
-    }
     Box(
         Modifier.size(170.dp).clip(RoundedCornerShape(12.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -1092,7 +1088,8 @@ internal fun StickerBubble(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )
-            path != null -> androidx.compose.ui.viewinterop.AndroidView(
+            // Старый WebM-стикер — только если файл уже скачан и это не картинка.
+            path != null && !isImage && !failed -> androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
                     android.widget.VideoView(ctx).apply {
                         setVideoPath(path)
@@ -1103,7 +1100,30 @@ internal fun StickerBubble(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            else -> CircularProgressIndicator()
+            // Загрузка, ошибка или нечитаемый файл — один и тот же скелетон фиксированного
+            // размера: раньше здесь было имя файла (атрибут не должен попадать в ленту),
+            // а размер пузыря менялся — чат прыгал.
+            else -> StickerSkeleton(Modifier.fillMaxSize())
         }
     }
+}
+
+/**
+ * Скелетон стикера: серая плашка с мягкой пульсацией. Занимает всё место бабла, поэтому
+ * лента не меняет высоту при загрузке/ошибке.
+ */
+@Composable
+private fun StickerSkeleton(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "stickerSkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(900)),
+        label = "stickerSkeletonAlpha"
+    )
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
+    )
 }
