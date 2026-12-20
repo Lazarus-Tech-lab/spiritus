@@ -16,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -992,26 +994,85 @@ internal fun VideoBubble(
                 CircularProgressIndicator(color = Color.White)
             }
             if (isRound && expanded) {
-                // Перемотка внутри круга, чтобы не уезжала за нижний край ленты.
+                // Перемотка по кругу (как обод записи), белая. Жест ловим только у края кольца,
+                // чтобы тап по центру по-прежнему ставил паузу/играл.
                 val totalMs = durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = positionMs.coerceIn(0L, totalMs).toFloat(),
-                    onValueChange = { v ->
-                        scrubbing = true
-                        positionMs = v.toLong()
-                        runCatching { playerRef?.seekTo(v.toInt()) }
-                    },
-                    onValueChangeFinished = { scrubbing = false },
-                    valueRange = 0f..totalMs.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.7f)
-                        .padding(bottom = 40.dp)
-                )
+                val progress = (positionMs.coerceIn(0L, totalMs).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .padding(2.dp)
+                        .pointerInput(totalMs) {
+                            fun posToMs(pos: androidx.compose.ui.geometry.Offset): Long {
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val angle = Math.toDegrees(
+                                    kotlin.math.atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
+                                ).toFloat()
+                                val fromTop = (angle + 90f + 360f) % 360f // 0° сверху, по часовой
+                                return ((fromTop / 360f) * totalMs).toLong().coerceIn(0L, totalMs)
+                            }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val dx = down.position.x - cx
+                                val dy = down.position.y - cy
+                                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                                val outer = minOf(size.width, size.height) / 2f
+                                val inner = outer - 28.dp.toPx()
+                                if (dist < inner || dist > outer) return@awaitEachGesture
+                                down.consume()
+                                scrubbing = true
+                                val startMs = posToMs(down.position)
+                                positionMs = startMs
+                                runCatching { playerRef?.seekTo(startMs.toInt()) }
+                                do {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { c ->
+                                        if (c.pressed) {
+                                            c.consume()
+                                            val ms = posToMs(c.position)
+                                            positionMs = ms
+                                            runCatching { playerRef?.seekTo(ms.toInt()) }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                scrubbing = false
+                            }
+                        }
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 4.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                        val diameter = minOf(size.width, size.height) - stroke.width
+                        val topLeft = androidx.compose.ui.geometry.Offset(
+                            (size.width - diameter) / 2f,
+                            (size.height - diameter) / 2f
+                        )
+                        val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.28f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = stroke
+                        )
+                        drawArc(
+                            color = Color.White,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = stroke
+                        )
+                    }
+                }
             }
         }
         val durationLabel = if (isRound && expanded) {
