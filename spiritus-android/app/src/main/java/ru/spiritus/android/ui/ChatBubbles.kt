@@ -1021,7 +1021,30 @@ internal fun VideoBubble(
                                 val dist = kotlin.math.sqrt(dx * dx + dy * dy)
                                 val outer = minOf(size.width, size.height) / 2f
                                 val inner = outer - 28.dp.toPx()
-                                if (dist < inner || dist > outer) return@awaitEachGesture
+                                if (dist < inner || dist > outer) {
+                                    // Тап по центру — пауза/продолжение. Раньше его ловил только
+                                    // TextureView под ободом: как только кружок раскрывался,
+                                    // остановить воспроизведение было нельзя. Удержание и свайп
+                                    // не перехватываем — меню сообщения и прокрутку ленты
+                                    // обрабатывают TextureView и сама лента.
+                                    val slop = 18.dp.toPx()
+                                    var aborted = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: continue
+                                        if (!change.pressed) {
+                                            val heldMs = change.uptimeMillis - down.uptimeMillis
+                                            if (!aborted && heldMs < 400) togglePlay()
+                                            break
+                                        }
+                                        val ddx = change.position.x - down.position.x
+                                        val ddy = change.position.y - down.position.y
+                                        if (ddx * ddx + ddy * ddy > slop * slop) aborted = true
+                                        if (change.isConsumed) aborted = true
+                                    }
+                                    return@awaitEachGesture
+                                }
                                 down.consume()
                                 scrubbing = true
                                 val startMs = posToMs(down.position)
@@ -1043,14 +1066,19 @@ internal fun VideoBubble(
                         }
                 ) {
                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        // На паузе обод и точка прогресса чуть толще: видно, что плеер стоит.
+                        val paused = !isPlayingUi
+                        val strokeWidth = if (paused) 6.dp.toPx() else 4.dp.toPx()
                         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 4.dp.toPx(),
+                            width = strokeWidth,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
-                        val diameter = minOf(size.width, size.height) - stroke.width
+                        val diameter = minOf(size.width, size.height) - strokeWidth
+                        val ringRadius = diameter / 2f
+                        val ringCenter = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
                         val topLeft = androidx.compose.ui.geometry.Offset(
-                            (size.width - diameter) / 2f,
-                            (size.height - diameter) / 2f
+                            ringCenter.x - ringRadius,
+                            ringCenter.y - ringRadius
                         )
                         val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
                         drawArc(
@@ -1070,6 +1098,16 @@ internal fun VideoBubble(
                             topLeft = topLeft,
                             size = arcSize,
                             style = stroke
+                        )
+                        // Точка текущего прогресса на ободе (на паузе — крупнее).
+                        val dotAngle = Math.toRadians((-90f + 360f * progress).toDouble())
+                        drawCircle(
+                            color = Color.White,
+                            radius = if (paused) 7.dp.toPx() else 5.dp.toPx(),
+                            center = androidx.compose.ui.geometry.Offset(
+                                ringCenter.x + ringRadius * kotlin.math.cos(dotAngle).toFloat(),
+                                ringCenter.y + ringRadius * kotlin.math.sin(dotAngle).toFloat()
+                            )
                         )
                     }
                 }
