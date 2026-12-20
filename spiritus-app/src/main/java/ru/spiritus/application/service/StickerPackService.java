@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** StickerPackService: паки, синхронная конвертация PNG -> WebM, установка в профиль, снапшоты для отправки. */
+/** StickerPackService: паки, синхронная конвертация PNG/WebP -> WebM, установка в профиль, снапшоты для отправки. */
 @Service
 public class StickerPackService {
     public record PackView(StickerPack pack, long stickerCount, boolean installedByMe) {}
@@ -32,6 +32,8 @@ public class StickerPackService {
     /** Потолок одного стикера: MIN(лимит платформы, 10 МБ) — стикер не бывает большим. */
     static final long MAX_STICKER_BYTES = 10L * 1024 * 1024;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
+    private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
 
     private final StickerPackRepository repository;
     private final FfmpegPort ffmpeg;
@@ -86,13 +88,13 @@ public class StickerPackService {
         repository.savePack(pack);
     }
 
-    /** PNG -> WebM VP9 512x512 синхронно; до 120 стикеров в паке; первый стикер становится превью. */
+    /** PNG/WebP -> WebM VP9 512x512 синхронно; до 120 стикеров в паке; первый стикер становится превью. */
     @Transactional
-    public Sticker addSticker(UUID currentUserId, UUID packId, byte[] pngData, String declaredContentType,
+    public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder) {
         StickerPack pack = ownPackOr404(currentUserId, packId);
-        if (!isPng(pngData, declaredContentType)) {
-            throw ApiException.validation("sticker must be a PNG image");
+        if (!isSupportedImage(imageData, declaredContentType)) {
+            throw ApiException.validation("sticker must be a PNG or WebP image");
         }
         if (emoji != null && emoji.length() > 32) {
             throw ApiException.validation("emoji must be at most 32 characters");
@@ -101,7 +103,7 @@ public class StickerPackService {
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
         long limitBytes = Math.min(limitMb * 1024L * 1024L, MAX_STICKER_BYTES);
-        if (pngData.length > limitBytes) {
+        if (imageData.length > limitBytes) {
             throw ApiException.payloadTooLarge("sticker exceeds max upload size of " + (limitBytes / (1024 * 1024)) + "MB");
         }
         long count = repository.countStickersByPackId(packId);
@@ -110,9 +112,9 @@ public class StickerPackService {
         }
         FfmpegPort.Converted converted;
         try {
-            converted = ffmpeg.pngToWebm(pngData);
+            converted = ffmpeg.imageToWebm(imageData);
         } catch (RuntimeException e) {
-            throw ApiException.validation("invalid PNG image");
+            throw ApiException.validation("invalid PNG or WebP image");
         }
         String storageKey = "stickers/" + UUID.randomUUID() + ".webm";
         fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
@@ -261,14 +263,28 @@ public class StickerPackService {
         return pack;
     }
 
-    static boolean isPng(byte[] data, String declaredContentType) {
-        if (data != null && data.length >= PNG_SIGNATURE.length) {
-            boolean matches = true;
-            for (int i = 0; i < PNG_SIGNATURE.length; i++) {
-                if (data[i] != PNG_SIGNATURE[i]) { matches = false; break; }
-            }
-            if (matches) return true;
+    /**
+     * PNG или WebP по сигнатуре, иначе — по заявленному типу (#13: редактор на Android сохраняет
+     * 512×512 WebP с прозрачностью; PNG оставлен для старых клиентов и API).
+     */
+    static boolean isSupportedImage(byte[] data, String declaredContentType) {
+        if (data != null && data.length >= PNG_SIGNATURE.length && matches(data, PNG_SIGNATURE)) return true;
+        if (data != null && data.length >= 12 && matches(data, 0, RIFF) && matches(data, 8, WEBP)) return true;
+        if (declaredContentType != null) {
+            String type = declaredContentType.toLowerCase(java.util.Locale.ROOT);
+            return type.startsWith("image/png") || type.startsWith("image/webp");
         }
-        return declaredContentType != null && declaredContentType.toLowerCase(java.util.Locale.ROOT).startsWith("image/png");
+        return false;
+    }
+
+    private static boolean matches(byte[] data, byte[] signature) {
+        return matches(data, 0, signature);
+    }
+
+    private static boolean matches(byte[] data, int offset, byte[] signature) {
+        for (int i = 0; i < signature.length; i++) {
+            if (data[offset + i] != signature[i]) return false;
+        }
+        return true;
     }
 }

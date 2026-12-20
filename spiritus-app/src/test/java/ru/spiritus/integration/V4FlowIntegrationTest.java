@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,6 +84,22 @@ class V4FlowIntegrationTest {
                 .andExpect(jsonPath("$.contentType").value("video/webm"))
                 .andReturn();
         String stickerId = json(stickerRes).get("id").asText();
+
+        // #13: редактор на Android сохраняет WebP с прозрачностью — принимаем и его (реальный ffmpeg)
+        byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvD8ADEAcQ/Y/+BSKi/wEA");
+        mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                        .file(new MockMultipartFile("file", "sticker.webp", "image/webp", webp))
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.contentType").value("video/webm"));
+
+        // остальные форматы (GIF, JPEG) по-прежнему не принимаем
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                        .file(new MockMultipartFile("file", "x.gif", "image/gif", gif))
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("err_validation"));
 
         // WebM доступен любому авторизованному для публичного пака
         MvcResult content = mockMvc.perform(get("/api/sticker-packs/{packId}/stickers/{stickerId}/content", packId, stickerId)

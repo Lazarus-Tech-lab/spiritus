@@ -75,7 +75,8 @@ class MainNavTest {
             Dest.Notifications,
             Dest.DataStorage,
             Dest.EditProfile,
-            Dest.StickerPack("sp1")
+            Dest.StickerPack("sp1"),
+            Dest.StickerEditor("sp1")
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))

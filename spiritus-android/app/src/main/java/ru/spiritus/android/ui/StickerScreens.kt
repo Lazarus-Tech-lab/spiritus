@@ -6,8 +6,6 @@ import ru.spiritus.android.ui.components.BitmapCache
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -178,6 +176,8 @@ fun StickersScreen(
     }
 
     LaunchedEffect(Unit) { reload() }
+    // #13: после сохранения стикера из редактора список паков и каталог обновляются
+    LaunchedEffect(Unit) { vm.stickerPacksChanged.collect { reload() } }
     LaunchedEffect(query) {
         if (query.isBlank()) return@LaunchedEffect
         delay(350)
@@ -311,7 +311,8 @@ private fun StickerPackRow(
 fun StickerPackScreen(
     vm: MainViewModel,
     packId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenEditor: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -340,24 +341,8 @@ fun StickerPackScreen(
     }
 
     LaunchedEffect(packId) { reload() }
-
-    val addStickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            busy = true
-            scope.launch {
-                try {
-                    vm.api.addSticker(packId, uri)
-                    reload()
-                } catch (e: Exception) {
-                    errorText = apiErrorText(context, e)
-                } finally {
-                    busy = false
-                }
-            }
-        }
-    }
+    // #13: редактор/удаление стикера сообщают об изменении пака — перечитываем без возврата по ключу
+    LaunchedEffect(packId) { vm.stickerPacksChanged.collect { reload() } }
 
     val currentPack = pack
     val isOwner = currentPack != null && selfUser?.id == currentPack.ownerId
@@ -445,7 +430,7 @@ fun StickerPackScreen(
                     }
                     if (isOwner) {
                         OutlinedButton(
-                            onClick = { addStickerLauncher.launch(arrayOf("image/png")) },
+                            onClick = onOpenEditor,
                             enabled = !busy
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null)

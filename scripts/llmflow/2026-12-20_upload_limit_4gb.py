@@ -12,7 +12,8 @@ Android: uploadOne маршрутизирует по размеру — файл
 пузыря), мелкие — одним запросом; content:// нашего FileProvider копируется
 в outbox перед загрузкой, чтобы не читать большой файл в память.
 
-Версии: backend 1.15.0 → 1.16.0, Android 1.14.0 → 1.15.0 (versionCode 30).
+Версии: backend 1.16.0 → 1.17.0, Android 1.15.0 → 1.16.0 (versionCode 31) —
+с учётом уже смерженного #13 (там был 1.16.0 / 1.15.0).
 """
 import json, sys
 sys.stdout.reconfigure(encoding='utf-8')
@@ -60,7 +61,7 @@ d['changelog'].append({
     'id': 'changelog_upload_limit_4gb',
     'at': '2026-12-20 07:30:00',
     'kind': 'feat',
-    'text': 'backend 1.16.0 + Android 1.15.0: лимит одного файла 4 ГБ. Бэкенд: '
+    'text': 'backend 1.17.0 + Android 1.16.0: лимит одного файла 4 ГБ. Бэкенд: '
             'SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB 10 → 4096, админ-настройка 1–4096 МБ '
             '(было 1–100); аватарка и стикер ограничены MIN(лимит платформы, 10 МБ). '
             'Android: uploadOne грузит файлы >4 МБ и видеосообщения чанками по 512 КБ '

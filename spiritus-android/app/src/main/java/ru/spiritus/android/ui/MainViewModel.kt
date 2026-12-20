@@ -69,6 +69,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val deviceName: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { !it.isNullOrBlank() }.joinToString(" ").ifBlank { "Android device" }
 
+    /**
+     * #13: стикерпаки/стикеры изменились (редактор, удаление) — экраны списка и пака
+     * перезапрашивают данные, а не ждут возврата по ключу из LaunchedEffect.
+     */
+    private val _stickerPacksChanged = MutableStateFlow<Unit>(Unit)
+    val stickerPacksChanged: StateFlow<Unit> = _stickerPacksChanged.asStateFlow()
+
+    fun notifyStickerPacksChanged() {
+        _stickerPacksChanged.value = Unit
+    }
+
     init {
         api.onAuthExpired = {
             viewModelScope.launch {

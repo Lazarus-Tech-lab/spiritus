@@ -10,9 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
-/** CLI-адаптер FFmpeg: PNG -> WebM VP9 512x512 (ресайз/паддинг), таймаут на вызов. */
+/** CLI-адаптер FFmpeg: PNG/WebP -> WebM VP9 512x512 (ресайз/паддинг), таймаут на вызов (#13). */
 @Component
 public class FfmpegCliAdapter implements FfmpegPort {
+    private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
+    private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
+
     private final long timeoutSeconds;
 
     public FfmpegCliAdapter(@Value("${spiritus.ffmpeg.timeout-seconds:30}") long timeoutSeconds) {
@@ -20,13 +23,15 @@ public class FfmpegCliAdapter implements FfmpegPort {
     }
 
     @Override
-    public Converted pngToWebm(byte[] pngData) {
+    public Converted imageToWebm(byte[] imageData) {
         Path dir = null;
         try {
             dir = Files.createTempDirectory("spiritus-sticker-");
-            Path input = dir.resolve("in.png");
+            // Имя файла — по сигнатуре: ffmpeg выбирает demuxer по содержимому, но подсказка
+            // расширением убирает неоднозначность (раньше всегда in.png, #13 принимает WebP).
+            Path input = dir.resolve(isWebp(imageData) ? "in.webp" : "in.png");
             Path output = dir.resolve("out.webm");
-            Files.write(input, pngData);
+            Files.write(input, imageData);
             Process process = new ProcessBuilder(
                     "ffmpeg", "-y", "-i", input.toString(),
                     "-vf", "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
@@ -53,6 +58,18 @@ public class FfmpegCliAdapter implements FfmpegPort {
         } finally {
             deleteQuietly(dir);
         }
+    }
+
+    /** RIFF....WEBP: полная сигнатура WebP (достаточно первых 12 байт). */
+    static boolean isWebp(byte[] data) {
+        return data != null && data.length >= 12 && matches(data, 0, RIFF) && matches(data, 8, WEBP);
+    }
+
+    private static boolean matches(byte[] data, int offset, byte[] signature) {
+        for (int i = 0; i < signature.length; i++) {
+            if (data[offset + i] != signature[i]) return false;
+        }
+        return true;
     }
 
     private void deleteQuietly(Path dir) {

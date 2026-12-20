@@ -328,7 +328,7 @@
     <string name="stickers_install">Установить</string>
     <string name="stickers_uninstall">Убрать из профиля</string>
     <string name="stickers_installed">Установлен</string>
-    <string name="stickers_add">Добавить стикер (PNG)</string>
+    <string name="stickers_add">Добавить стикер</string>
     <string name="stickers_empty_mine">Стикерпаков пока нет. Создайте свой или установите из каталога.</string>
     <string name="stickers_no_stickers">В этом паке пока нет стикеров</string>
     <string name="stickers_count">Стикеров: %1$d</string>

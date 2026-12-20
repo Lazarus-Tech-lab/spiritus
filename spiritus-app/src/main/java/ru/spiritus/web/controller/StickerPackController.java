@@ -28,7 +28,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 
-/** StickerPackController: стикерпаки (каталог/установка в профиль), PNG -> WebM при загрузке. */
+/** StickerPackController: стикерпаки (каталог/установка в профиль), PNG/WebP -> WebM при загрузке (#13). */
 @RestController
 @Tag(name = "StickerPacks")
 @SecurityRequirement(name = "bearerAuth")
@@ -86,7 +86,7 @@ public class StickerPackController {
     }
 
     @PostMapping(value = "/api/sticker-packs/{packId}/stickers", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Добавить стикер: PNG -> WebM 512x512 синхронно; до 120 стикеров в паке")
+    @Operation(summary = "Добавить стикер: PNG/WebP -> WebM 512x512 синхронно; до 120 стикеров в паке")
     public ResponseEntity<StickerWebDtos.StickerResponse> addSticker(@AuthenticationPrincipal AuthenticatedUser principal,
                                                                      @PathVariable UUID packId,
                                                                      @RequestParam("file") MultipartFile file,

@@ -66,6 +66,7 @@ internal fun Dest.encode(): String = when (this) {
     Dest.DataStorage -> "DataStorage"
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
+    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -98,6 +99,7 @@ internal fun destFromKey(s: String): Dest? {
         "DataStorage" -> Dest.DataStorage
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
+        "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         else -> null
     }
 }
