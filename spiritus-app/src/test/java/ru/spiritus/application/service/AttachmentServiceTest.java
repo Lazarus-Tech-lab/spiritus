@@ -13,6 +13,7 @@ import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.MediaEventPublisher;
 import ru.spiritus.application.port.out.SystemSettingRepository;
 import ru.spiritus.domain.Attachment;
+import ru.spiritus.domain.SystemSetting;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +46,10 @@ class AttachmentServiceTest {
 
     @Test
     void oversizeFileIsPayloadTooLarge() {
+        // Лимит берётся из настройки платформы — здесь фиксируем 10 МБ, чтобы тест
+        // не зависел от DEFAULT_MAX_UPLOAD_SIZE_MB (сейчас 4096).
+        when(settingsRepository.findByKey(SystemSetting.PLATFORM_KEY))
+                .thenReturn(Optional.of(new SystemSetting(UUID.randomUUID(), SystemSetting.PLATFORM_KEY, 10, null, null)));
         ApiException ex = assertThrows(ApiException.class, () -> service.upload(
                 alice, "big.png", "image/png", 11L * 1024 * 1024, null, null, null,
                 new ByteArrayInputStream(new byte[0])));

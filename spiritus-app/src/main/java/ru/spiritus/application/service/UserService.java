@@ -97,14 +97,15 @@ public class UserService {
         return user;
     }
 
-    /** Только JPEG/PNG/WebP и до 10 МБ (413). Ключ avatars/{uuid}.{ext}; старый файл удаляется после коммита best-effort. */
+    /** Только JPEG/PNG/WebP, не больше MIN(лимит платформы, 10 МБ) (413). Ключ avatars/{uuid}.{ext}; старый файл удаляется после коммита best-effort. */
     @Transactional
     public User setAvatar(UUID userId, String contentType, long sizeBytes, InputStream input) {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
-        if (sizeBytes > limitMb * 1024L * 1024L) {
-            throw ApiException.payloadTooLarge("avatar exceeds max upload size of " + limitMb + "MB");
+        long limitBytes = Math.min(limitMb * 1024L * 1024L, MAX_AVATAR_BYTES);
+        if (sizeBytes > limitBytes) {
+            throw ApiException.payloadTooLarge("avatar exceeds max upload size of " + (limitBytes / (1024 * 1024)) + "MB");
         }
         String normalizedType = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT).trim();
         String extension = AVATAR_TYPES.get(normalizedType);

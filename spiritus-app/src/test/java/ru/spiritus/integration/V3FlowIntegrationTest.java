@@ -377,10 +377,10 @@ class V3FlowIntegrationTest {
         Auth admin = register("testadmin");
         mockMvc.perform(get("/api/admin/settings").header("Authorization", bearer(admin.token())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.maxUploadSizeMb").value(10))
+                .andExpect(jsonPath("$.maxUploadSizeMb").value(4096))
                 .andExpect(jsonPath("$.key").value("platform"));
 
-        // лимит 1 МБ: загрузка 2 МБ — 413; потом возвращаем 10
+        // лимит 1 МБ: загрузка 2 МБ — 413; потом возвращаем 4096
         mockMvc.perform(put("/api/admin/settings")
                         .header("Authorization", bearer(admin.token()))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":1}"))
@@ -394,11 +394,11 @@ class V3FlowIntegrationTest {
                 .andExpect(jsonPath("$.code").value("err_payload_too_large"));
         mockMvc.perform(put("/api/admin/settings")
                         .header("Authorization", bearer(admin.token()))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":10}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":4096}"))
                 .andExpect(status().isOk());
         mockMvc.perform(put("/api/admin/settings")
                         .header("Authorization", bearer(admin.token()))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":101}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"maxUploadSizeMb\":4097}"))
                 .andExpect(status().isBadRequest());
 
         // голосовое: kind=VOICE требует durationSec <= 180
