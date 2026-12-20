@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Прогресс скачивания файла на пузыре сообщения (пауза/продолжить/отмена) -->
+    <string name="download_pause">Приостановить скачивание</string>
+    <string name="download_resume">Продолжить скачивание</string>
+    <string name="download_cancel">Отменить скачивание</string>
+</resources>

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Comment
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Forward
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -51,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +85,7 @@ import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.downloads.FileDownloads
 import ru.spiritus.android.ui.components.AttachmentAspectStore
 import ru.spiritus.android.ui.components.AttachmentCache
 import ru.spiritus.android.ui.components.RemoteImage
@@ -389,15 +393,23 @@ internal fun AttachmentViewInner(
         }
         else -> {
             val icon = if (att.isVideo) Icons.Filled.Movie else Icons.Filled.InsertDriveFile
+            val downloads by FileDownloads.state.collectAsState()
+            val dl = downloads[att.id]
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.clickable {
-                    scope.launch {
-                        runCatching {
-                            val downloaded = downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey)
-                            openFile(context, downloaded, att.contentType)
-                        }.onFailure { /* opening is best-effort */ }
+                modifier = Modifier.clickable(enabled = dl == null || dl.paused) {
+                    if (dl == null) {
+                        FileDownloads.start(
+                            key = att.id,
+                            block = { report ->
+                                downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey, report)
+                            },
+                            onDone = { file -> if (file != null) openFile(context, file, att.contentType) },
+                            cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                        )
+                    } else {
+                        FileDownloads.resume(att.id)
                     }
                 }
             ) {
@@ -408,11 +420,61 @@ internal fun AttachmentViewInner(
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(att.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            formatFileSize(att.sizeBytes) + (att.durationSec?.let { " · ${formatDuration(it)}" } ?: ""),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (dl != null) {
+                            // Скачивание: прогресс-бар с паузой и отменой прямо на сообщении.
+                            val fraction = dl.fraction
+                            if (fraction != null) {
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                            }
+                            Row(
+                                Modifier.padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    formatFileSize(dl.read) +
+                                        (if (dl.total > 0) " / ${formatFileSize(dl.total)}" else ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (dl.paused) FileDownloads.resume(att.id)
+                                        else FileDownloads.pause(att.id)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        if (dl.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                        contentDescription = stringResource(
+                                            if (dl.paused) R.string.download_resume else R.string.download_pause
+                                        ),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { FileDownloads.cancel(att.id) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.download_cancel),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                formatFileSize(att.sizeBytes) + (att.durationSec?.let { " · ${formatDuration(it)}" } ?: ""),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

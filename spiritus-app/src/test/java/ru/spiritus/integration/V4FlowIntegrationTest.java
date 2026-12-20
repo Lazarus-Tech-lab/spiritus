@@ -252,6 +252,56 @@ class V4FlowIntegrationTest {
                 .andExpect(jsonPath("$.readBy[0].userId").value(c.userId()));
     }
 
+    /** Range на скачивание вложения: 206-срез, суффикс, 416 вне файла, кривой заголовок → 200. */
+    @Test
+    void attachmentRangeContentFlow() throws Exception {
+        Auth a = register("v4rangea");
+        MockMultipartFile file = new MockMultipartFile("file", "range.txt", "text/plain",
+                "0123456789".getBytes(StandardCharsets.UTF_8));
+        MvcResult up = mockMvc.perform(multipart("/api/attachments").file(file)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isCreated()).andReturn();
+        String id = json(up).get("id").asText();
+
+        // полный ответ сообщает поддержку Range
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token())))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Accept-Ranges", "bytes"));
+
+        // одиночный Range → 206 + Content-Range + ровно срез
+        MvcResult part = mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=2-5"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string("Accept-Ranges", "bytes"))
+                .andReturn();
+        assertEquals("2345", part.getResponse().getContentAsString());
+        assertEquals("bytes 2-5/10", part.getResponse().getHeader("Content-Range"));
+
+        // суффиксный Range: последние 3 байта
+        MvcResult suffix = mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=-3"))
+                .andExpect(status().isPartialContent())
+                .andReturn();
+        assertEquals("789", suffix.getResponse().getContentAsString());
+        assertEquals("bytes 7-9/10", suffix.getResponse().getHeader("Content-Range"));
+
+        // Range вне файла → 416 + bytes */total
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=99-"))
+                .andExpect(status().isRequestedRangeNotSatisfiable())
+                .andExpect(header().string("Content-Range", "bytes */10"));
+
+        // кривой заголовок игнорируется (RFC) → обычный 200
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("Range", "bytes=abc"))
+                .andExpect(status().isOk());
+    }
+
     @Test
     void mediaStatusAndSecretCleanupFlow() throws Exception {
         Auth a = register("v4mediaa");

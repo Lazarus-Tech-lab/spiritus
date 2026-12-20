@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
@@ -834,23 +835,62 @@ class ApiClient(
         )
     }
 
-    suspend fun downloadAttachmentTo(id: String, dest: File) {
+    /**
+     * Потоковое скачивание вложения с прогрессом и паузой: [appendFrom] > 0 шлёт Range —
+     * сервер отвечает 206 и мы дописываем в тот же файл (200 — сервер проигнорировал,
+     * начинаем заново). [onProgress] вызывается не чаще раза в 256 КБ; отмена корутины
+     * обрывает поток, частичный файл остаётся для продолжения.
+     */
+    suspend fun downloadAttachmentTo(
+        id: String,
+        dest: File,
+        appendFrom: Long = 0L,
+        onProgress: ((read: Long, total: Long) -> Unit)? = null
+    ) {
         withContext(Dispatchers.IO) {
-            val request = builder("/api/attachments/$id/content").get().build()
+            val requestBuilder = builder("/api/attachments/$id/content").get()
+            if (appendFrom > 0) requestBuilder.header("Range", "bytes=$appendFrom-")
             val response = try {
-                baseClient.newCall(request).execute()
+                baseClient.newCall(requestBuilder.build()).execute()
             } catch (e: IOException) {
                 throw ApiException(0, "err_network", e.message ?: "Network error")
             }
-            if (!response.isSuccessful) {
-                val raw = try { response.body?.string() } catch (e: Exception) { null }
-                response.close()
-                val err = raw?.let { runCatching { json.decodeFromString<ErrorResponse>(it) }.getOrNull() }
-                throw ApiException(response.code, err?.code ?: "err_http_${response.code}", err?.message ?: "HTTP ${response.code}")
+            response.use { resp ->
+                if (!resp.isSuccessful) {
+                    val raw = try { resp.body?.string() } catch (e: Exception) { null }
+                    val err = raw?.let { runCatching { json.decodeFromString<ErrorResponse>(it) }.getOrNull() }
+                    throw ApiException(resp.code, err?.code ?: "err_http_${resp.code}", err?.message ?: "HTTP ${resp.code}")
+                }
+                // 206 на наш Range — продолжаем с того же байта; иначе пишем файл заново.
+                val resumed = appendFrom > 0 && resp.code == 206
+                val base = if (resumed) appendFrom else 0L
+                val bodyLength = resp.body?.contentLength() ?: -1L
+                val total = if (bodyLength >= 0) base + bodyLength else -1L
+                dest.parentFile?.mkdirs()
+                val input = resp.body?.byteStream()
+                    ?: throw ApiException(resp.code, "err_empty_body", "Empty body")
+                val out = java.io.FileOutputStream(dest, resumed)
+                try {
+                    var read = base
+                    var lastReport = base
+                    val buf = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        currentCoroutineContext().ensureActive() // пауза/отмена — обрываем сразу
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (onProgress != null && read - lastReport >= 262_144L) {
+                            lastReport = read
+                            onProgress(read, total)
+                        }
+                    }
+                    out.flush()
+                    onProgress?.invoke(read, total)
+                } finally {
+                    out.close()
+                }
             }
-            dest.parentFile?.mkdirs()
-            response.body?.byteStream()?.use { input -> dest.outputStream().use { input.copyTo(it) } }
-            response.close()
         }
     }
 
