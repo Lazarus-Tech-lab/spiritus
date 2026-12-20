@@ -54,8 +54,12 @@ public class Attachment {
         }
         this.sizeBytes = sizeBytes;
         if (kind == AttachmentKind.VOICE || kind == AttachmentKind.VIDEO_MESSAGE) {
-            if (durationSec == null || durationSec < 1 || durationSec > 180) {
-                throw new IllegalArgumentException("durationSec is required and must be <= 180 for VOICE/VIDEO_MESSAGE");
+            if (durationSec == null || durationSec < 1) {
+                throw new IllegalArgumentException("durationSec is required and must be >= 1 for VOICE/VIDEO_MESSAGE");
+            }
+            // Голосовое без лимита по времени; кружок ограничен (клиент пишет до 180 с).
+            if (kind == AttachmentKind.VIDEO_MESSAGE && durationSec > 180) {
+                throw new IllegalArgumentException("durationSec must be <= 180 for VIDEO_MESSAGE");
             }
             this.durationSec = durationSec;
         } else {

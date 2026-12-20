@@ -353,7 +353,7 @@ fun ChatScreen(
                 fileName = file.name,
                 contentType = "audio/mp4",
                 kind = "VOICE",
-                durationSec = durationSec.coerceIn(1, 180),
+                durationSec = durationSec.coerceAtLeast(1),
                 waveform = WaveformCodec.encode(levels)
             )),
             replyToMessageId = replyTo?.id,
