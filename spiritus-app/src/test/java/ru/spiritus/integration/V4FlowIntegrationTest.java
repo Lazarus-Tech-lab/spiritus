@@ -2,6 +2,7 @@ package ru.spiritus.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -59,8 +60,17 @@ class V4FlowIntegrationTest {
         return out.toByteArray();
     }
 
+    /** Стикеры конвертируются настоящим ffmpeg — без него в PATH сценарий помечается пропущенным (в CI ffmpeg ставится). */
+    private static boolean ffmpegAvailable() {
+        for (String dir : System.getenv("PATH").split(java.io.File.pathSeparator)) {
+            if (new java.io.File(dir, "ffmpeg").canExecute()) return true;
+        }
+        return false;
+    }
+
     @Test
     void stickerPackFlow() throws Exception {
+        Assumptions.assumeTrue(ffmpegAvailable(), "ffmpeg not found in PATH — skipping sticker conversion flow");
         Auth owner = register("v4sowner");
         Auth other = register("v4sother");
 

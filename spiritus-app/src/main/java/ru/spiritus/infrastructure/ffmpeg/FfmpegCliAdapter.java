@@ -36,8 +36,9 @@ public class FfmpegCliAdapter implements FfmpegPort {
                     "ffmpeg", "-y", "-i", input.toString(),
                     "-vf", "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
                     // WebP с альфой вместо WebM VP9: плеер Android не рисует альфу VP9,
-                    // прозрачный фон стикера отображался чёрным.
-                    "-c:v", "libwebp", "-lossless", "0", "-q:v", "90", "-alpha_q", "100",
+                    // прозрачный фон стикера отображался чёрным. Качество альфы — дефолт
+                    // libwebp (100): явный -alpha_q есть не во всех сборках ffmpeg.
+                    "-c:v", "libwebp", "-lossless", "0", "-q:v", "90",
                     "-frames:v", "1", "-an",
                     output.toString())
                     .redirectErrorStream(true)
