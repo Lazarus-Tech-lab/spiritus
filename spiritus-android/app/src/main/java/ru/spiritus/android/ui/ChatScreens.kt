@@ -186,6 +186,8 @@ fun ChatScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     var pendingUris by remember(chatId) { mutableStateOf<List<Uri>>(emptyList()) }
     var sending by remember { mutableStateOf(false) }
+    /** Отправка текста в Composer: пока идёт чужая загрузка файла, текст можно отправлять. */
+    var textSending by remember { mutableStateOf(false) }
     var attachMenuOpen by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
     var previewUris by remember { mutableStateOf<List<Uri>?>(null) }
@@ -668,8 +670,8 @@ fun ChatScreen(
 
     fun sendText() {
         val body = textState.text.toString().trim()
-        if ((body.isEmpty() && pendingUris.isEmpty()) || sending) return
-        sending = true
+        if ((body.isEmpty() && pendingUris.isEmpty()) || textSending) return
+        textSending = true
         val toSend = pendingUris
         scope.launch {
             try {
@@ -680,7 +682,7 @@ fun ChatScreen(
                 }
                 // Ошибка — строка уже лежит в очереди со статусом error: ретрай из ленты.
             } finally {
-                sending = false
+                textSending = false
             }
         }
     }
@@ -1182,7 +1184,7 @@ fun ChatScreen(
                         openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
                     },
                     canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),
-                    sending = sending,
+                    sending = textSending,
                     onSend = { sendText() },
                     recordButton = {
                         RecordButton(
