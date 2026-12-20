@@ -12,9 +12,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.getValue
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import ru.spiritus.android.SpiritusApp
+import ru.spiritus.android.core.ServerConfig
+import ru.spiritus.android.data.ApiException
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.service.SseDaemonService
