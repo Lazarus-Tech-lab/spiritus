@@ -117,20 +117,23 @@ internal fun strokeInk(stroke: StickerStroke): Int =
 
 // ---------------- Чистая геометрия (тесты — StickerEditorLogicTest) ----------------
 
-/** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom >= 1. */
+/** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom (1 — cover, меньше единицы — картинка меньше кадра). */
 internal fun stickerCoverSize(imgW: Float, imgH: Float, zoom: Float): Pair<Float, Float> {
     if (imgW <= 0f || imgH <= 0f) return zoom to zoom
     val cover = maxOf(1f / imgW, 1f / imgH)
     return imgW * cover * zoom to imgH * cover * zoom
 }
 
-/** Зум от cover (1) до 6×. */
-internal fun stickerZoom(raw: Float): Float = raw.coerceIn(1f, 6f)
+/** Зум от 0.2× (картинку можно уменьшить) до 6×; 1 — cover-вписывание. */
+internal fun stickerZoom(raw: Float): Float = raw.coerceIn(0.2f, 6f)
 
-/** Панорама так, чтобы кадр был полностью закрыт картиной (иначе по краям — пустота). */
+/**
+ * Панорама: при dst >= 1 кадр полностью закрыт картиной; при dst < 1 (уменьшенная картинка)
+ * — двигаем внутри кадра, не вылезая за его границы.
+ */
 internal fun stickerClampPan(panX: Float, panY: Float, dstW: Float, dstH: Float): Pair<Float, Float> {
-    val x = if (dstW >= 1f) panX.coerceIn(1f - dstW, 0f) else -(dstW - 1f) / 2f
-    val y = if (dstH >= 1f) panY.coerceIn(1f - dstH, 0f) else -(dstH - 1f) / 2f
+    val x = if (dstW >= 1f) panX.coerceIn(1f - dstW, 0f) else panX.coerceIn(0f, 1f - dstW)
+    val y = if (dstH >= 1f) panY.coerceIn(1f - dstH, 0f) else panY.coerceIn(0f, 1f - dstH)
     return x to y
 }
 
@@ -300,6 +303,18 @@ fun StickerEditorScreen(
     var decoding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    /**
+     * Штрих, который рисуется прямо сейчас (пока палец на экране). Без него результат
+     * появлялся только после отпускания — «не видно, что ты делаешь» (#13-фикс).
+     */
+    var liveStroke by remember { mutableStateOf<StickerStroke?>(null) }
+
+    /**
+     * GIF-анимация: байты исходного файла и времена кадров (#этап GIF-редактор).
+     * Для анимации доступна только обрезка — инструменты рисования скрыты.
+     */
+    var gifBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var gifTimes by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     fun commit(next: StickerContent) {
         history = (history + content).takeLast(40)
@@ -317,18 +332,40 @@ fun StickerEditorScreen(
         if (uri != null) {
             decoding = true
             scope.launch {
-                val bitmap = withContext(Dispatchers.IO) { decodeStickerSource(context, uri) }
+                // Сначала пробуем анимацию: GIF читаем целиком в байты — они нужны
+                // и для превью первого кадра, и для экспорта.
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                val timeline = if (bytes != null) {
+                    withContext(Dispatchers.Default) { scanGifTimeline(bytes) }
+                } else {
+                    null
+                }
+                val bitmap = withContext(Dispatchers.IO) {
+                    if (timeline != null && bytes != null) {
+                        renderGifFrame(bytes, timeline.timesMs.first())
+                    } else {
+                        decodeStickerSource(context, uri)
+                    }
+                }
                 decoding = false
                 if (bitmap == null) {
                     errorText = pickError
                 } else {
                     source = bitmap
+                    gifBytes = if (timeline != null) bytes else null
+                    gifTimes = timeline?.timesMs ?: emptyList()
                     content = StickerContent()
                     history = emptyList()
                     zoom = 1f
                     panX = 0f
                     panY = 0f
                     selectedText = null
+                    // Анимация — только обрезка: рисование и подписи к GIF не применяются.
+                    tool = StickerEditorTool.MOVE
                     errorText = null
                 }
             }
@@ -341,10 +378,22 @@ fun StickerEditorScreen(
         errorText = null
         scope.launch {
             try {
-                withContext(Dispatchers.Default) {
-                    val exported = exportSticker(bitmap, zoom, panX, panY, content)
-                    val bytes = encodeStickerWebp(exported)
-                    exported.recycle()
+                val gif = gifBytes
+                if (gif != null) {
+                    val bytes = withContext(Dispatchers.Default) {
+                        exportStickerGif(gif, gifTimes, zoom, panX, panY)
+                    } ?: run {
+                        errorText = pickError
+                        return@launch
+                    }
+                    vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif")
+                } else {
+                    val bytes = withContext(Dispatchers.Default) {
+                        val exported = exportSticker(bitmap, zoom, panX, panY, content)
+                        val out = encodeStickerWebp(exported)
+                        exported.recycle()
+                        out
+                    }
                     vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp")
                 }
                 vm.notifyStickerPacksChanged()
@@ -435,21 +484,33 @@ fun StickerEditorScreen(
                                 when (tool) {
                                     StickerEditorTool.ERASE, StickerEditorTool.DRAW -> {
                                         var points: MutableList<Float>? = null
+                                        // Публикует текущее состояние штриха в liveStroke —
+                                        // холст перерисовывается на каждом движении пальца.
+                                        val publish: (MutableList<Float>) -> Unit = { p ->
+                                            liveStroke = StickerStroke(
+                                                points = p.toList(),
+                                                width = brush,
+                                                erase = tool == StickerEditorTool.ERASE,
+                                                color = if (tool == StickerEditorTool.ERASE) 0xFFFFFFFF.toInt() else textColor,
+                                            )
+                                        }
                                         detectDragGestures(
                                             onDragStart = { offset ->
                                                 points = mutableListOf(
                                                     offset.x / size.width,
                                                     offset.y / size.height
-                                                )
+                                                ).also(publish)
                                             },
                                             onDrag = { change, _ ->
                                                 val p = points ?: return@detectDragGestures
                                                 p += change.position.x / size.width
                                                 p += change.position.y / size.height
+                                                publish(p)
                                             },
                                             onDragEnd = {
                                                 val p = points ?: return@detectDragGestures
                                                 points = null
+                                                liveStroke = null
                                                 if (p.size >= 2) {
                                                     commit(
                                                         content.copy(
@@ -463,7 +524,10 @@ fun StickerEditorScreen(
                                                     )
                                                 }
                                             },
-                                            onDragCancel = { points = null }
+                                            onDragCancel = {
+                                                points = null
+                                                liveStroke = null
+                                            }
                                         )
                                     }
                                     StickerEditorTool.TEXT -> {
@@ -523,7 +587,9 @@ fun StickerEditorScreen(
                             zoom,
                             panX,
                             panY,
-                            content
+                            // Штрих, который рисуется сейчас, поверх уже зафиксированных:
+                            // видно и ластик (DST_OUT с непрозрачной кистью), и краску.
+                            liveStroke?.let { content.copy(strokes = content.strokes + it) } ?: content
                         )
                     }
                     if (decoding) {
@@ -543,7 +609,13 @@ fun StickerEditorScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StickerEditorTool.entries.forEach { t ->
+                // Анимация (GIF) — только обрезка: инструменты рисования скрыты.
+                val tools = if (gifBytes != null) {
+                    listOf(StickerEditorTool.MOVE)
+                } else {
+                    StickerEditorTool.entries
+                }
+                tools.forEach { t ->
                     FilterChip(
                         selected = tool == t,
                         onClick = { tool = t; selectedText = null },

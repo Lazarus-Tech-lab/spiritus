@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** StickerPackService: паки, синхронная конвертация PNG/WebP -> WebM, установка в профиль, снапшоты для отправки. */
+/** StickerPackService: паки, синхронная конвертация PNG/WebP/GIF -> WebP (анимация GIF сохраняется), установка в профиль, снапшоты для отправки. */
 @Service
 public class StickerPackService {
     public record PackView(StickerPack pack, long stickerCount, boolean installedByMe) {}
@@ -34,6 +34,7 @@ public class StickerPackService {
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
+    private static final byte[] GIF_SIGNATURE = {'G', 'I', 'F'}; // GIF87a / GIF89a
 
     private final StickerPackRepository repository;
     private final FfmpegPort ffmpeg;
@@ -88,13 +89,13 @@ public class StickerPackService {
         repository.savePack(pack);
     }
 
-    /** PNG/WebP -> WebP 512x512 с альфой синхронно; до 120 стикеров в паке; первый стикер становится превью. */
+    /** PNG/WebP/GIF -> WebP 512x512 с альфой синхронно (GIF — анимированный WebP); до 120 стикеров в паке; первый стикер становится превью. */
     @Transactional
     public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder) {
         StickerPack pack = ownPackOr404(currentUserId, packId);
         if (!isSupportedImage(imageData, declaredContentType)) {
-            throw ApiException.validation("sticker must be a PNG or WebP image");
+            throw ApiException.validation("sticker must be a PNG, WebP or GIF image");
         }
         if (emoji != null && emoji.length() > 32) {
             throw ApiException.validation("emoji must be at most 32 characters");
@@ -114,9 +115,10 @@ public class StickerPackService {
         try {
             converted = ffmpeg.imageToWebp(imageData);
         } catch (RuntimeException e) {
-            throw ApiException.validation("invalid PNG or WebP image");
+            throw ApiException.validation("invalid PNG, WebP or GIF image");
         }
-        // Расширение по фактическому типу: стикер — картинка (WebP), а не видео (#13, фикс прозрачности).
+        // Расширение по фактическому типу: стикер — картинка (WebP, у GIF входа тоже WebP),
+        // а не видео (#13, фикс прозрачности).
         String storageKey = "stickers/" + UUID.randomUUID() + ".webp";
         fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
         Sticker sticker = repository.saveSticker(Sticker.create(
@@ -265,15 +267,16 @@ public class StickerPackService {
     }
 
     /**
-     * PNG или WebP по сигнатуре, иначе — по заявленному типу (#13: редактор на Android сохраняет
-     * 512×512 WebP с прозрачностью; PNG оставлен для старых клиентов и API).
+     * PNG, WebP или GIF по сигнатуре, иначе — по заявленному типу (#13: редактор на Android сохраняет
+     * 512×512 WebP с прозрачностью; PNG оставлен для старых клиентов и API; GIF — анимированные стикеры).
      */
     static boolean isSupportedImage(byte[] data, String declaredContentType) {
         if (data != null && data.length >= PNG_SIGNATURE.length && matches(data, PNG_SIGNATURE)) return true;
         if (data != null && data.length >= 12 && matches(data, 0, RIFF) && matches(data, 8, WEBP)) return true;
+        if (data != null && data.length >= GIF_SIGNATURE.length && matches(data, GIF_SIGNATURE)) return true;
         if (declaredContentType != null) {
             String type = declaredContentType.toLowerCase(java.util.Locale.ROOT);
-            return type.startsWith("image/png") || type.startsWith("image/webp");
+            return type.startsWith("image/png") || type.startsWith("image/webp") || type.startsWith("image/gif");
         }
         return false;
     }

@@ -395,6 +395,7 @@
     <string name="record_too_short">Запись слишком короткая</string>
     <string name="chat_offline">Нет подключения…</string>
     <string name="chat_empty_title">Сообщений пока нет</string>
+    <string name="chat_scroll_down">Вниз к последним сообщениям</string>
     <string name="chat_greet_button">Поздороваться</string>
     <string name="failed_not_sent">Не отправлено</string>
     <string name="voice_unplayed">Непрослушанное</string>

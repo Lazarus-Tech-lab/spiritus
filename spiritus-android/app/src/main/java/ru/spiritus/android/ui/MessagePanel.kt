@@ -154,17 +154,20 @@ fun MessagePanel(
                 label = { Text(stringResource(R.string.stickers_title)) }
             )
         }
+        // Компактный поиск (~вдвое ниже стандартного OutlinedTextField).
         OutlinedTextField(
             value = search, onValueChange = { search = it },
             placeholder = {
                 Text(
                     stringResource(
                         if (tab == "emoji") R.string.global_search_hint else R.string.stickers_search_hint
-                    )
+                    ),
+                    style = MaterialTheme.typography.bodySmall
                 )
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            singleLine = true
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall
         )
 
         if (tab == "emoji") {
@@ -247,6 +250,8 @@ private fun EmojiPanelTab(vm: MainViewModel, search: String, onEmojiPick: (Strin
     }
 }
 
+private const val STICKER_RECENTS_ID = "__recents__"
+
 @Composable
 private fun StickerPanelTab(
     vm: MainViewModel,
@@ -255,9 +260,10 @@ private fun StickerPanelTab(
     onOpenStickerPack: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val panelPrefs = remember { context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
     var packs by remember { mutableStateOf<List<StickerPackResponse>>(emptyList()) }
     var details by remember { mutableStateOf<Map<String, List<StickerResponse>>>(emptyMap()) }
-    var selectedPackId by remember { mutableStateOf<String?>(null) }
+    var selectedPackId by remember { mutableStateOf<String?>(panelPrefs.getString("sticker_panel_pack", null)) }
     var loading by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var previewSticker by remember { mutableStateOf<Pair<String, StickerResponse>?>(null) }
@@ -269,13 +275,18 @@ private fun StickerPanelTab(
         try {
             val mine = vm.api.myStickerPacks()
             packs = mine
-            selectedPackId = mine.firstOrNull()?.id
             val loaded = mutableMapOf<String, List<StickerResponse>>()
             for (pack in mine) {
                 runCatching { vm.api.stickerPackDetail(pack.id) }
                     .onSuccess { loaded[pack.id] = it.stickers.sortedBy { s -> s.sortOrder ?: 0 } }
             }
             details = loaded
+            // Выбран последний пункт с прошлого раза; если его больше нет — первый пак.
+            val saved = selectedPackId
+            val valid = saved == STICKER_RECENTS_ID || mine.any { it.id == saved }
+            if (!valid) {
+                selectedPackId = mine.firstOrNull()?.id
+            }
         } catch (e: Exception) {
             errorText = apiErrorText(context, e)
         } finally {
@@ -283,15 +294,34 @@ private fun StickerPanelTab(
         }
     }
 
+    LaunchedEffect(selectedPackId) {
+        selectedPackId?.let { panelPrefs.edit().putString("sticker_panel_pack", it).apply() }
+    }
+
     val q = search.trim().lowercase()
     val filteredPacks = if (q.isEmpty()) packs else packs.filter { p ->
         p.title.contains(q, ignoreCase = true) ||
             (details[p.id]?.any { (it.emoji ?: "").contains(q, ignoreCase = true) } == true)
     }
-    val selectedStickers = selectedPackId?.let { details[it] ?: emptyList() } ?: emptyList()
-    val visibleStickers = if (q.isEmpty()) selectedStickers else selectedStickers.filter { s ->
+    // Недавние: отдельный первый пункт (🕑). Разворачиваем пары "packId:stickerId" в реальные стикеры.
+    val recentStickers: List<Pair<String, StickerResponse>> = remember(recents, details) {
+        recents.mapNotNull { pair ->
+            val parts = pair.split(":")
+            if (parts.size != 2) return@mapNotNull null
+            val packId = parts[0]
+            val sticker = details[packId]?.firstOrNull { it.id == parts[1] } ?: return@mapNotNull null
+            packId to sticker
+        }
+    }
+    val isRecentsSelected = selectedPackId == STICKER_RECENTS_ID
+    val selectedStickers: List<Pair<String, StickerResponse>> = when {
+        isRecentsSelected -> recentStickers
+        else -> (selectedPackId?.let { details[it] ?: emptyList() } ?: emptyList()).map { (selectedPackId ?: "") to it }
+    }
+    val visibleStickers = if (q.isEmpty()) selectedStickers else selectedStickers.filter { (_, s) ->
         (s.emoji ?: "").contains(q, ignoreCase = true) ||
-            filteredPacks.any { it.id == selectedPackId }
+            // при поиске показываем совпадения из выбранного пака/недавних
+            filteredPacks.any { it.id == s.packId }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -300,34 +330,8 @@ private fun StickerPanelTab(
                 CircularProgressIndicator()
             }
             errorText != null -> Text(errorText!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-            packs.isEmpty() -> EmptyPlaceholder(stringResource(R.string.stickers_empty_mine), Modifier.fillMaxSize())
+            packs.isEmpty() && recentStickers.isEmpty() -> EmptyPlaceholder(stringResource(R.string.stickers_empty_mine), Modifier.fillMaxSize())
             else -> {
-                if (recents.isNotEmpty() && q.isEmpty()) {
-                    Text(
-                        "🕑",
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(recents.take(12)) { pair ->
-                            val parts = pair.split(":")
-                            if (parts.size == 2) {
-                                val sid = parts[1]
-                                val packOfSticker = details[parts[0]]?.firstOrNull { it.id == sid }
-                                if (packOfSticker != null) {
-                                    StickerPreviewThumb(
-                                        vm = vm, packId = parts[0], sticker = packOfSticker,
-                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
-                                            .clickable { onStickerPick(parts[0], sid) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -335,28 +339,41 @@ private fun StickerPanelTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(visibleStickers, key = { it.id }) { sticker ->
+                    items(visibleStickers, key = { (pid, s) -> "$pid:${s.id}" }) { (packId, sticker) ->
                         Box(
                             Modifier.aspectRatio(1f).combinedClickable(
-                                onClick = { selectedPackId?.let { onStickerPick(it, sticker.id) } },
-                                onLongClick = { selectedPackId?.let { previewSticker = it to sticker } }
+                                onClick = { onStickerPick(packId, sticker.id) },
+                                onLongClick = { previewSticker = packId to sticker }
                             )
                         ) {
-                            selectedPackId?.let { pid ->
-                                StickerPreviewThumb(
-                                    vm = vm, packId = pid, sticker = sticker,
-                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-                                )
-                            }
+                            StickerPreviewThumb(
+                                vm = vm, packId = packId, sticker = sticker,
+                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                            )
                         }
                     }
                 }
-                // Bottom pack strip (spec 10.2): tap selects the pack.
+                // Нижняя полоса паков: первый пункт — «Недавние» (🕑), далее паки.
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (recentStickers.isNotEmpty() && q.isEmpty()) {
+                        item(key = STICKER_RECENTS_ID) {
+                            Box(
+                                Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isRecentsSelected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    .clickable { selectedPackId = STICKER_RECENTS_ID },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("🕑", style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
                     items(filteredPacks, key = { it.id }) { pack ->
                         val preview = pack.previewStickerId?.let { pid ->
                             StickerResponse(id = pid, packId = pack.id)
@@ -443,6 +460,7 @@ private fun StickerPreviewDialog(
                 val file = fileState
                 // Новый стикер — WebP с альфой (Image), старый — WebM (VideoView).
                 val isImage = remember(file) { file != null && stickerFileIsImage(file) }
+                val animated = remember(file) { file != null && stickerFileIsAnimated(file) }
                 val bitmap = if (isImage && file != null) {
                     remember(file) {
                         val key = "sticker:${file.absolutePath}"
@@ -452,6 +470,19 @@ private fun StickerPreviewDialog(
                     null
                 }
                 when {
+                    // Анимация играет и в просмотрщике; fallback — статичный кадр/прогресс.
+                    animated && file != null -> AnimatedSticker(file.absolutePath, Modifier.fillMaxSize()) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
                     bitmap != null -> Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = null,

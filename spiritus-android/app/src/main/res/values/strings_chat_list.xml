@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Галочки прочтения в списке чатов (вместо кружка-папки). -->
+<resources>
+    <string name="chat_tick_delivered">Delivered</string>
+    <string name="chat_tick_read">Read</string>
+</resources>
