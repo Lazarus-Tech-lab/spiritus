@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package ru.spiritus.android.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -40,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +57,8 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
+import ru.spiritus.android.ui.components.AttachmentCache
+import ru.spiritus.android.ui.components.BitmapCache
 import ru.spiritus.android.ui.components.EmojiCategories
 import ru.spiritus.android.ui.components.EmptyPlaceholder
 import ru.spiritus.android.ui.components.apiErrorText
@@ -414,12 +419,14 @@ private fun StickerPreviewDialog(
 ) {
     val context = LocalContext.current
     val fileState by androidx.compose.runtime.produceState<File?>(null, sticker.id) {
-        val dir = File(context.cacheDir, "stickers").apply { mkdirs() }
-        val file = File(dir, "${sticker.id}.webm")
-        if (!file.exists()) {
-            runCatching { withContext(Dispatchers.IO) { vm.api.downloadStickerTo(packId, sticker.id, file) } }
-        }
-        value = if (file.exists()) file else null
+        // Тот же ключ кэша, что в чате и в панели стикеров: файл скачивается один раз.
+        value = runCatching {
+            withContext(Dispatchers.IO) {
+                AttachmentCache.obtain(context, "sticker_${sticker.id}") { dest ->
+                    vm.api.downloadStickerTo(packId, sticker.id, dest)
+                }
+            }
+        }.getOrNull()?.takeIf { it.exists() && it.length() > 0 }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -434,8 +441,24 @@ private fun StickerPreviewDialog(
                 contentAlignment = Alignment.Center
             ) {
                 val file = fileState
-                if (file != null) {
-                    AndroidView(
+                // Новый стикер — WebP с альфой (Image), старый — WebM (VideoView).
+                val isImage = remember(file) { file != null && stickerFileIsImage(file) }
+                val bitmap = if (isImage && file != null) {
+                    remember(file) {
+                        val key = "sticker:${file.absolutePath}"
+                        BitmapCache.get(key) ?: decodeStickerBitmap(file)?.also { BitmapCache.put(key, it) }
+                    }
+                } else {
+                    null
+                }
+                when {
+                    bitmap != null -> Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                    file != null && !isImage -> AndroidView(
                         factory = { ctx ->
                             android.widget.VideoView(ctx).apply {
                                 setVideoPath(file.absolutePath)
@@ -445,8 +468,7 @@ private fun StickerPreviewDialog(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    CircularProgressIndicator()
+                    else -> CircularProgressIndicator()
                 }
             }
             Spacer(Modifier.size(16.dp))

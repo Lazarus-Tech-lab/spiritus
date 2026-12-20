@@ -88,7 +88,7 @@ public class StickerPackService {
         repository.savePack(pack);
     }
 
-    /** PNG/WebP -> WebM VP9 512x512 синхронно; до 120 стикеров в паке; первый стикер становится превью. */
+    /** PNG/WebP -> WebP 512x512 с альфой синхронно; до 120 стикеров в паке; первый стикер становится превью. */
     @Transactional
     public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder) {
@@ -112,11 +112,12 @@ public class StickerPackService {
         }
         FfmpegPort.Converted converted;
         try {
-            converted = ffmpeg.imageToWebm(imageData);
+            converted = ffmpeg.imageToWebp(imageData);
         } catch (RuntimeException e) {
             throw ApiException.validation("invalid PNG or WebP image");
         }
-        String storageKey = "stickers/" + UUID.randomUUID() + ".webm";
+        // Расширение по фактическому типу: стикер — картинка (WebP), а не видео (#13, фикс прозрачности).
+        String storageKey = "stickers/" + UUID.randomUUID() + ".webp";
         fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
         Sticker sticker = repository.saveSticker(Sticker.create(
                 packId, storageKey, converted.contentType(), converted.data().length,

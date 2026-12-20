@@ -81,7 +81,7 @@ class V4FlowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.width").value(512))
                 .andExpect(jsonPath("$.height").value(512))
-                .andExpect(jsonPath("$.contentType").value("video/webm"))
+                .andExpect(jsonPath("$.contentType").value("image/webp"))
                 .andReturn();
         String stickerId = json(stickerRes).get("id").asText();
 
@@ -91,7 +91,7 @@ class V4FlowIntegrationTest {
                         .file(new MockMultipartFile("file", "sticker.webp", "image/webp", webp))
                         .header("Authorization", bearer(owner.token())))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.contentType").value("video/webm"));
+                .andExpect(jsonPath("$.contentType").value("image/webp"));
 
         // остальные форматы (GIF, JPEG) по-прежнему не принимаем
         byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
@@ -101,12 +101,13 @@ class V4FlowIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("err_validation"));
 
-        // WebM доступен любому авторизованному для публичного пака
+        // Стикер (WebP с альфой) доступен любому авторизованному для публичного пака
         MvcResult content = mockMvc.perform(get("/api/sticker-packs/{packId}/stickers/{stickerId}/content", packId, stickerId)
                         .header("Authorization", bearer(other.token())))
                 .andExpect(status().isOk()).andReturn();
-        byte[] webm = content.getResponse().getContentAsByteArray();
-        assertTrue(webm.length > 4 && (webm[0] & 0xFF) == 0x1A && (webm[1] & 0xFF) == 0x45, "expected WebM EBML header");
+        byte[] webpBytes = content.getResponse().getContentAsByteArray();
+        assertTrue(webpBytes.length > 12 && (webpBytes[0] & 0xFF) == 'R' && (webpBytes[1] & 0xFF) == 'I'
+                && (webpBytes[8] & 0xFF) == 'W' && (webpBytes[11] & 0xFF) == 'P', "expected WebP (RIFF....WEBP)");
 
         // приватный пак чужому недоступен
         MvcResult privRes = mockMvc.perform(post("/api/sticker-packs")

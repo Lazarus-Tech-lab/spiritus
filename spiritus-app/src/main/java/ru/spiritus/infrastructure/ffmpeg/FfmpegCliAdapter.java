@@ -10,7 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
-/** CLI-адаптер FFmpeg: PNG/WebP -> WebM VP9 512x512 (ресайз/паддинг), таймаут на вызов (#13). */
+/** CLI-адаптер FFmpeg: PNG/WebP -> WebP 512x512 с прозрачностью (ресайз/паддинг), таймаут на вызов (#13). */
 @Component
 public class FfmpegCliAdapter implements FfmpegPort {
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
@@ -23,19 +23,22 @@ public class FfmpegCliAdapter implements FfmpegPort {
     }
 
     @Override
-    public Converted imageToWebm(byte[] imageData) {
+    public Converted imageToWebp(byte[] imageData) {
         Path dir = null;
         try {
             dir = Files.createTempDirectory("spiritus-sticker-");
             // Имя файла — по сигнатуре: ffmpeg выбирает demuxer по содержимому, но подсказка
-            // расширением убирает неоднозначность (раньше всегда in.png, #13 принимает WebP).
+            // расширением убирает неоднозначность (#13 принимает WebP).
             Path input = dir.resolve(isWebp(imageData) ? "in.webp" : "in.png");
-            Path output = dir.resolve("out.webm");
+            Path output = dir.resolve("out.webp");
             Files.write(input, imageData);
             Process process = new ProcessBuilder(
                     "ffmpeg", "-y", "-i", input.toString(),
                     "-vf", "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
-                    "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30", "-an",
+                    // WebP с альфой вместо WebM VP9: плеер Android не рисует альфу VP9,
+                    // прозрачный фон стикера отображался чёрным.
+                    "-c:v", "libwebp", "-lossless", "0", "-q:v", "90", "-alpha_q", "100",
+                    "-frames:v", "1", "-an",
                     output.toString())
                     .redirectErrorStream(true)
                     // Вывод обязательно сливать: непрочитанный пайп (~64 КБ) блокирует ffmpeg до таймаута.
@@ -49,7 +52,7 @@ public class FfmpegCliAdapter implements FfmpegPort {
             if (process.exitValue() != 0 || !Files.exists(output)) {
                 throw new IllegalStateException("ffmpeg sticker conversion failed with exit code " + process.exitValue());
             }
-            return new Converted(Files.readAllBytes(output), "video/webm");
+            return new Converted(Files.readAllBytes(output), "image/webp");
         } catch (IOException e) {
             throw new UncheckedIOException("ffmpeg sticker conversion failed", e);
         } catch (InterruptedException e) {

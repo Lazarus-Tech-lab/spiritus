@@ -220,6 +220,9 @@ fun ChatScreen(
     // Кто поставил реакцию (#59): сообщение + выбранный эмодзи (null — вкладка «Все»).
     var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
+    // Тап на стикер в чате: окно стикерпака поверх чата. Навигацию не открываем —
+    // иначе ChatScreen выходит из композиции и играющий фоновый плеер останавливается.
+    var stickerPackSheetId by remember(chatId) { mutableStateOf<String?>(null) }
     var showVideoRecorder by remember { mutableStateOf(false) }
     // #31: очередь исходящих чата — «отправляется»/«Не отправлено» берутся из outbox (Room),
     // версия в репозитории оповещает о любом изменении (после отправки, ретрая, удаления).
@@ -1009,7 +1012,7 @@ fun ChatScreen(
                                         autoPlayVoiceId = if (idx >= 0 && idx < voiceOrder.lastIndex) voiceOrder[idx + 1] else null
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
-                                    onOpenStickerPack = onOpenStickerPack,
+                                    onOpenStickerPack = { stickerPackSheetId = it },
                                     onLongClick = {
                                         if (selectionMode) selectedIds = selectedIds.toggle(message.id)
                                         else selectedIds = setOf(message.id)
@@ -1523,6 +1526,19 @@ fun ChatScreen(
             secretKey = if (timeline.isSecretChat) timeline.secretKey else null,
             onDismiss = { previewImage = null },
             onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+        )
+    }
+
+    // Окно стикерпака по тапу на стикер — StickerScreens.kt; «Открыть пак» уходит в навигацию.
+    stickerPackSheetId?.let { pid ->
+        StickerPackSheet(
+            vm = vm,
+            packId = pid,
+            onDismiss = { stickerPackSheetId = null },
+            onOpenFull = {
+                stickerPackSheetId = null
+                onOpenStickerPack(pid)
+            }
         )
     }
 }

@@ -84,8 +84,11 @@ public class Attachment {
     /** Снапшот отправленного стикера: метаданные новые, файл тот же (storageKey стикера). */
     public static Attachment createStickerSnapshot(UUID uploaderId, UUID messageId, UUID stickerId, UUID stickerPackId,
                                                    String contentType, long sizeBytes, String storageKey) {
+        // Расширение по типу: новые стикеры — WebP-картинки, старые (до фикса прозрачности) — WebM.
+        String ext = contentType != null && contentType.contains("webp") ? "webp"
+                : contentType != null && contentType.contains("png") ? "png" : "webm";
         return new Attachment(UUID.randomUUID(), messageId, uploaderId, AttachmentKind.STICKER,
-                "sticker-" + stickerId + ".webm", contentType, sizeBytes, null,
+                "sticker-" + stickerId + "." + ext, contentType, sizeBytes, null,
                 stickerId, stickerPackId, STATUS_SKIPPED, null, null, null, storageKey, Instant.now());
     }
 

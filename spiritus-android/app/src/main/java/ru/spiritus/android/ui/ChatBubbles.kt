@@ -91,6 +91,7 @@ import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.downloads.FileDownloads
 import ru.spiritus.android.ui.components.AttachmentAspectStore
 import ru.spiritus.android.ui.components.AttachmentCache
+import ru.spiritus.android.ui.components.BitmapCache
 import ru.spiritus.android.ui.components.RemoteImage
 import ru.spiritus.android.ui.components.avatarColorFor
 import ru.spiritus.android.ui.components.formatDuration
@@ -1028,9 +1029,11 @@ internal fun applyVideoTransform(view: android.view.TextureView, videoW: Int, vi
 /**
  * Ключ кэша стикера в чате (#100): предпочитаем stickerId — у снапшота-вложения ([AttachmentResponse.id])
  * он новый при каждой отправке, а стикер один и тот же. Без stickerId (старый сервер) — id вложения.
+ * Расширения нет намеренно: один файл (WebP или старый WebM) скачивается один раз во всех местах,
+ * а формат определяется по сигнатуре — см. [stickerFileIsImage].
  */
 internal fun stickerCacheKey(att: AttachmentResponse): String =
-    "sticker_${att.stickerId ?: att.id}.webm"
+    "sticker_${att.stickerId ?: att.id}"
 
 @Composable
 internal fun StickerBubble(
@@ -1056,7 +1059,20 @@ internal fun StickerBubble(
         if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
     }
 
-    if (failed) {
+    val path = filePath
+    val file = path?.let { File(it) }
+    // Новый стикер — WebP-картинка с альфой, старый — WebM: формат файла, а не contentType.
+    val isImage = remember(path) { file != null && stickerFileIsImage(file) }
+    val bitmap = if (isImage && file != null) {
+        remember(path) {
+            val key = "sticker:$path"
+            BitmapCache.get(key) ?: decodeStickerBitmap(file)?.also { BitmapCache.put(key, it) }
+        }
+    } else {
+        null
+    }
+
+    if (failed || (isImage && bitmap == null)) {
         Text(
             att.fileName.ifBlank { stringResource(R.string.chat_attachment) },
             style = MaterialTheme.typography.bodyMedium,
@@ -1069,9 +1085,14 @@ internal fun StickerBubble(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
-        val path = filePath
-        if (path != null) {
-            androidx.compose.ui.viewinterop.AndroidView(
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+            path != null -> androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
                     android.widget.VideoView(ctx).apply {
                         setVideoPath(path)
@@ -1082,8 +1103,7 @@ internal fun StickerBubble(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            CircularProgressIndicator()
+            else -> CircularProgressIndicator()
         }
     }
 }

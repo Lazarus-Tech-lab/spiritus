@@ -14,6 +14,7 @@
     <string name="sticker_editor_text_size">Размер текста</string>
     <string name="sticker_editor_text_edit">Изменить текст</string>
     <string name="sticker_editor_text_delete">Удалить текст</string>
+    <string name="sticker_editor_text_add">Добавить подпись</string>
     <string name="sticker_editor_add_text">Подпись</string>
     <string name="sticker_editor_text_hint">Текст</string>
     <string name="sticker_editor_hint_move">Тяните — перенос, щипок — масштаб. Квадрат — будущий стикер 512×512.</string>

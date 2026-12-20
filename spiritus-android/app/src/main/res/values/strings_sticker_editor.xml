@@ -14,6 +14,7 @@
     <string name="sticker_editor_text_size">Text size</string>
     <string name="sticker_editor_text_edit">Edit text</string>
     <string name="sticker_editor_text_delete">Delete text</string>
+    <string name="sticker_editor_text_add">Add caption</string>
     <string name="sticker_editor_add_text">Caption</string>
     <string name="sticker_editor_text_hint">Text</string>
     <string name="sticker_editor_hint_move">Drag to move, pinch to zoom. The square is the future sticker, 512×512.</string>

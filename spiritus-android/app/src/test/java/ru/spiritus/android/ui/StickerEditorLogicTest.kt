@@ -94,4 +94,13 @@ class StickerEditorLogicTest {
         )
         assertEquals(1, stickerHitText(texts, 0.51f, 0.5f))
     }
+
+    @Test
+    fun eraserStrokeIsOpaqueSoDstOutActuallyErases() {
+        // Ластик: DST_OUT вырезает по альфе источника — прозрачный color=0 ничего не стирал (#13-фикс).
+        val erase = StickerStroke(points = listOf(0f, 0f, 1f, 1f), width = 0.05f, erase = true, color = 0)
+        assertEquals(0xFFFFFFFF.toInt(), strokeInk(erase))
+        val draw = StickerStroke(points = listOf(0f, 0f, 1f, 1f), width = 0.05f, erase = false, color = 0xFFE53935.toInt())
+        assertEquals(0xFFE53935.toInt(), strokeInk(draw))
+    }
 }

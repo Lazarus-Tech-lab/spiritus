@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 68,
+      "spec_version": 69,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 67,
+        "expected_version": 68,
         "expected_files": []
       },
       "arch_nginx": {
@@ -61,7 +61,7 @@
       "arch_ctrl_stickerpack": {
         "element_id": "arch_ctrl_stickerpack",
         "kind": "controller",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_ctrl_admin": {
@@ -109,7 +109,7 @@
       "arch_svc_stickerpack": {
         "element_id": "arch_svc_stickerpack",
         "kind": "service",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_dom_user": {
@@ -217,7 +217,7 @@
       "arch_fs": {
         "element_id": "arch_fs",
         "kind": "filesystem",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_queue_media": {
@@ -229,7 +229,7 @@
       "arch_ffmpeg": {
         "element_id": "arch_ffmpeg",
         "kind": "external",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_svc_notification": {
@@ -385,7 +385,7 @@
       "dto_sticker_response": {
         "element_id": "dto_sticker_response",
         "kind": "component:dto",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "err_validation": {
@@ -451,7 +451,7 @@
       "comp_ffmpeg_adapter": {
         "element_id": "comp_ffmpeg_adapter",
         "kind": "component:external",
-        "expected_version": 3,
+        "expected_version": 2,
         "expected_files": []
       },
       "comp_message_exchange": {
@@ -601,7 +601,7 @@
       "table_stickers": {
         "element_id": "table_stickers",
         "kind": "db_table",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "table_user_sticker_packs": {
