@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,54 +25,100 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.data.AppUpdater
 import java.io.File
 
 /**
- * Предложение обновить приложение (релизы GitHub, см. [AppUpdater]).
- * Проверка — при каждом возврате в приложение, но не чаще раза в 6 часов.
+ * Состояние диалога обновления: updater, найденное обновление и прогресс/результат.
+ *
+ * Единый экземпляр для авто-проверки (по интервалу) и ручной проверки (#127):
+ * в настройках есть пункт «Проверить обновления», который вызывает
+ * [requestManualCheck] — он игнорирует «Позже» ([AppUpdater.check] с
+ * respectPostpone = false) и интервал.
  */
-@Composable
-fun AppUpdateDialog() {
-    val context = LocalContext.current
-    val updater = remember { AppUpdater(context.applicationContext) }
-    val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
+class AppUpdateState(context: Context) {
+    val updater = AppUpdater(context.applicationContext)
+    var update by mutableStateOf<AppUpdater.UpdateInfo?>(null)
+    var progress by mutableStateOf<Float?>(null)
+    var downloaded by mutableStateOf<File?>(null)
+    var error by mutableStateOf<String?>(null)
 
-    var update by remember { mutableStateOf<AppUpdater.UpdateInfo?>(null) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var downloaded by remember { mutableStateOf<File?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    LaunchedEffect(Unit) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (update == null && updater.shouldAutoCheck()) {
-                update = updater.check()
-            }
-            // Вернулись из настроек «Установка неизвестных приложений» — продолжаем установку.
-            val apk = downloaded
-            if (apk != null && updater.canInstall()) {
-                downloaded = null
-                updater.install(apk)
+    /** Ручная проверка обновлений: [AppUpdater.check] с respectPostpone = false. */
+    fun requestManualCheck() {
+        scope.launch {
+            val info = updater.check(respectPostpone = false)
+            if (info != null) update = info
+        }
+    }
+
+    /** Авто-проверка по интервалу; результат сохраняется в [update]. */
+    fun requestAutoCheckIfDue() {
+        if (update == null && updater.shouldAutoCheck()) {
+            scope.launch {
+                val info = updater.check()
+                if (info != null) update = info
             }
         }
     }
 
-    val info = update ?: return
+    fun postpone(versionCode: Int) {
+        updater.postpone(versionCode)
+    }
+
+    fun canInstall(): Boolean = updater.canInstall()
+
+    fun install(apk: File) {
+        updater.install(apk)
+    }
+
+    fun openInstallPermissionSettings() {
+        updater.openInstallPermissionSettings()
+    }
+}
+
+/**
+ * Предложение обновить приложение (релизы GitHub, см. [AppUpdater]).
+ * Проверка — при каждом возврате в приложение, но не чаще раза в 6 часов.
+ * Ручная проверка — из настроек (#127): [AppUpdateState.requestManualCheck].
+ */
+@Composable
+fun AppUpdateDialog(state: AppUpdateState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(Unit) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            state.requestAutoCheckIfDue()
+            // Вернулись из настроек «Установка неизвестных приложений» — продолжаем установку.
+            val apk = state.downloaded
+            if (apk != null && state.canInstall()) {
+                state.downloaded = null
+                state.install(apk)
+            }
+        }
+    }
+
+    val info = state.update ?: return
 
     fun installOrAskPermission(apk: File) {
-        if (updater.canInstall()) {
-            updater.install(apk)
+        if (state.canInstall()) {
+            state.install(apk)
         } else {
-            downloaded = apk
-            updater.openInstallPermissionSettings()
+            state.downloaded = apk
+            state.openInstallPermissionSettings()
         }
     }
 
     AlertDialog(
-        onDismissRequest = { if (progress == null) update = null },
+        onDismissRequest = { if (state.progress == null) state.update = null },
         title = { Text(stringResource(R.string.update_title, info.versionName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -84,28 +130,28 @@ fun AppUpdateDialog() {
                         modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())
                     )
                 }
-                progress?.let {
+                state.progress?.let {
                     LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth())
                 }
-                error?.let {
+                state.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = progress == null,
+                enabled = state.progress == null,
                 onClick = {
-                    error = null
-                    progress = 0f
+                    state.error = null
+                    state.progress = 0f
                     scope.launch {
                         try {
-                            val apk = updater.download(info) { p -> progress = p }
-                            progress = null
+                            val apk = state.updater.download(info) { p -> state.progress = p }
+                            state.progress = null
                             installOrAskPermission(apk)
                         } catch (e: Exception) {
-                            progress = null
-                            error = context.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+                            state.progress = null
+                            state.error = context.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
                         }
                     }
                 }
@@ -113,10 +159,10 @@ fun AppUpdateDialog() {
         },
         dismissButton = {
             TextButton(
-                enabled = progress == null,
+                enabled = state.progress == null,
                 onClick = {
-                    updater.postpone(info.versionCode)
-                    update = null
+                    state.postpone(info.versionCode)
+                    state.update = null
                 }
             ) { Text(stringResource(R.string.update_later)) }
         }

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
@@ -155,7 +156,8 @@ fun MainTabsScreen(
     onGlobalSearch: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
     onOpenData: () -> Unit = {},
-    onOpenEditProfile: () -> Unit = {}
+    onOpenEditProfile: () -> Unit = {},
+    onCheckUpdates: () -> Unit = {}
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
@@ -264,6 +266,7 @@ fun MainTabsScreen(
                 else -> SettingsScreen(
                     vm = vm,
                     onOpenServers = onOpenServers,
+                    onCheckUpdates = onCheckUpdates,
                     onOpenLanguage = onOpenLanguage,
                     onOpenTheme = onOpenTheme,
                     onOpenPermissions = onOpenPermissions,
@@ -1215,7 +1218,8 @@ fun SettingsScreen(
     onOpenFolders: () -> Unit,
     onOpenSessions: () -> Unit,
     onOpenAdmin: () -> Unit,
-    onCertDetails: () -> Unit
+    onCertDetails: () -> Unit,
+    onCheckUpdates: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val server by vm.currentServer.collectAsState()
@@ -1363,6 +1367,13 @@ fun SettingsScreen(
                     onClick = onOpenAdmin
                 )
             }
+            // #127: ручная проверка обновлений (игнорирует «Позже» и интервал).
+            SettingsRow(
+                icon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                title = stringResource(R.string.settings_check_updates),
+                subtitle = "",
+                onClick = onCheckUpdates
+            )
             var aboutOpen by remember { mutableStateOf(false) }
             SettingsRow(
                 icon = { Icon(Icons.Filled.Info, contentDescription = null) },

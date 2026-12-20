@@ -270,6 +270,7 @@
     <string name="settings_language">Language</string>
     <string name="settings_theme">Appearance</string>
     <string name="settings_permissions">Permissions</string>
+    <string name="settings_check_updates">Check for updates</string>
     <string name="settings_notifications_daemon">Background connection</string>
     <string name="settings_notifications_daemon_desc">Keep the SSE connection alive in the background to receive messages and presence. Uses a persistent notification.</string>
     <string name="settings_folders">Chat folders</string>
