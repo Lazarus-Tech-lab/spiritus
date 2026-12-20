@@ -309,6 +309,13 @@ fun StickerEditorScreen(
      */
     var liveStroke by remember { mutableStateOf<StickerStroke?>(null) }
 
+    /**
+     * GIF-анимация: байты исходного файла и времена кадров (#этап GIF-редактор).
+     * Для анимации доступна только обрезка — инструменты рисования скрыты.
+     */
+    var gifBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var gifTimes by remember { mutableStateOf<List<Int>>(emptyList()) }
+
     fun commit(next: StickerContent) {
         history = (history + content).takeLast(40)
         content = next
@@ -325,18 +332,40 @@ fun StickerEditorScreen(
         if (uri != null) {
             decoding = true
             scope.launch {
-                val bitmap = withContext(Dispatchers.IO) { decodeStickerSource(context, uri) }
+                // Сначала пробуем анимацию: GIF читаем целиком в байты — они нужны
+                // и для превью первого кадра, и для экспорта.
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                val timeline = if (bytes != null) {
+                    withContext(Dispatchers.Default) { scanGifTimeline(bytes) }
+                } else {
+                    null
+                }
+                val bitmap = withContext(Dispatchers.IO) {
+                    if (timeline != null && bytes != null) {
+                        renderGifFrame(bytes, timeline.timesMs.first())
+                    } else {
+                        decodeStickerSource(context, uri)
+                    }
+                }
                 decoding = false
                 if (bitmap == null) {
                     errorText = pickError
                 } else {
                     source = bitmap
+                    gifBytes = if (timeline != null) bytes else null
+                    gifTimes = timeline?.timesMs ?: emptyList()
                     content = StickerContent()
                     history = emptyList()
                     zoom = 1f
                     panX = 0f
                     panY = 0f
                     selectedText = null
+                    // Анимация — только обрезка: рисование и подписи к GIF не применяются.
+                    tool = StickerEditorTool.MOVE
                     errorText = null
                 }
             }
@@ -349,10 +378,22 @@ fun StickerEditorScreen(
         errorText = null
         scope.launch {
             try {
-                withContext(Dispatchers.Default) {
-                    val exported = exportSticker(bitmap, zoom, panX, panY, content)
-                    val bytes = encodeStickerWebp(exported)
-                    exported.recycle()
+                val gif = gifBytes
+                if (gif != null) {
+                    val bytes = withContext(Dispatchers.Default) {
+                        exportStickerGif(gif, gifTimes, zoom, panX, panY)
+                    } ?: run {
+                        errorText = pickError
+                        return@launch
+                    }
+                    vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif")
+                } else {
+                    val bytes = withContext(Dispatchers.Default) {
+                        val exported = exportSticker(bitmap, zoom, panX, panY, content)
+                        val out = encodeStickerWebp(exported)
+                        exported.recycle()
+                        out
+                    }
                     vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp")
                 }
                 vm.notifyStickerPacksChanged()
@@ -568,7 +609,13 @@ fun StickerEditorScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StickerEditorTool.entries.forEach { t ->
+                // Анимация (GIF) — только обрезка: инструменты рисования скрыты.
+                val tools = if (gifBytes != null) {
+                    listOf(StickerEditorTool.MOVE)
+                } else {
+                    StickerEditorTool.entries
+                }
+                tools.forEach { t ->
                     FilterChip(
                         selected = tool == t,
                         onClick = { tool = t; selectedText = null },
