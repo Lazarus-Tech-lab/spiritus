@@ -1012,6 +1012,10 @@ fun ChatScreen(
                                         autoPlayVoiceId = if (idx >= 0 && idx < voiceOrder.lastIndex) voiceOrder[idx + 1] else null
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
+                                    // Одноразовый автопереход: после старта очищаем, иначе при пролистывании
+                                    // к этому сообщению позже оно снова заберёт аудиофокус и поставит фоновую
+                                    // музыку на паузу.
+                                    onAutoPlayConsumed = { autoPlayVoiceId = null },
                                     onOpenStickerPack = { stickerPackSheetId = it },
                                     onLongClick = {
                                         if (selectionMode) selectedIds = selectedIds.toggle(message.id)

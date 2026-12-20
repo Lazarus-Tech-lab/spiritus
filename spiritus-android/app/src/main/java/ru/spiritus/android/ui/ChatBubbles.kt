@@ -119,6 +119,7 @@ internal fun MessageBubble(
     autoPlayVoiceId: String? = null,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onOpenStickerPack: (String) -> Unit = {},
     onLongClick: () -> Unit,
     onImageClick: (AttachmentResponse) -> Unit,
@@ -258,6 +259,7 @@ internal fun MessageBubble(
                                         autoPlay = autoPlayVoiceId == att.id,
                                         onVoiceFinished = onVoiceFinished,
                                         onVoiceUserPlay = onVoiceUserPlay,
+                                        onAutoPlayConsumed = onAutoPlayConsumed,
                                         onImageClick = onImageClick
                                     )
                                 }
@@ -342,13 +344,15 @@ fun AttachmentView(
     autoPlay: Boolean = false,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onImageClick: (AttachmentResponse) -> Unit
 ) {
     Box {
         AttachmentViewInner(
             vm = vm, att = att, secretKey = secretKey, onLongClick = onLongClick,
             autoPlay = autoPlay, onVoiceFinished = onVoiceFinished,
-            onVoiceUserPlay = onVoiceUserPlay, onImageClick = onImageClick
+            onVoiceUserPlay = onVoiceUserPlay, onAutoPlayConsumed = onAutoPlayConsumed,
+            onImageClick = onImageClick
         )
         // #42: у медиа ⋮ нет — действия в меню сообщения по долгому нажатию.
         if (!(att.isImage || att.isVideo || att.isAudio || att.isSticker)) {
@@ -369,6 +373,7 @@ internal fun AttachmentViewInner(
     autoPlay: Boolean = false,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onOpenStickerPack: (String) -> Unit = {},
     onImageClick: (AttachmentResponse) -> Unit
 ) {
@@ -392,7 +397,11 @@ internal fun AttachmentViewInner(
             Spacer(Modifier.height(6.dp))
         }
         att.isAudio -> {
-            VoiceBubble(vm = vm, att = att, secretKey = secretKey, autoPlay = autoPlay, onFinished = onVoiceFinished, onUserPlay = onVoiceUserPlay)
+            VoiceBubble(
+                vm = vm, att = att, secretKey = secretKey, autoPlay = autoPlay,
+                onFinished = onVoiceFinished, onUserPlay = onVoiceUserPlay,
+                onAutoPlayConsumed = onAutoPlayConsumed
+            )
             Spacer(Modifier.height(6.dp))
         }
         att.isVideo -> {
@@ -498,7 +507,8 @@ fun VoiceBubble(
     secretKey: ByteArray? = null,
     autoPlay: Boolean = false,
     onFinished: (String) -> Unit = {},
-    onUserPlay: (String) -> Unit = {}
+    onUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var player by remember(att.id) { mutableStateOf<MediaPlayer?>(null) }
@@ -594,7 +604,12 @@ fun VoiceBubble(
     }
 
     LaunchedEffect(autoPlay) {
-        if (autoPlay && !playing && !loading) startPlayback()
+        if (autoPlay && !playing && !loading) {
+            // Автопереход к следующему голосовому — одноразовый: иначе при пролистывании
+            // к сообщению позже оно снова схватит аудиофокус и поставит фоновый плеер на паузу.
+            onAutoPlayConsumed()
+            startPlayback()
+        }
     }
 
     // #42: начало новой записи останавливает все плееры.
