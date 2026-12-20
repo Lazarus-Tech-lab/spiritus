@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -159,11 +160,15 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableStateOf(0) }
+    val autoCleanDays by vm.settings.mediaAutoCleanDays.collectAsState(initial = 0)
 
-    // #100: кэш теперь не только cacheDir — плюс файлы вложений (стикеры) и Room-кэш чатов/ленты.
-    val cacheSize by produceState(0L, refreshTick) {
+    // #100 + #24: общий размер кэша и разбивка по типам вложений.
+    val stats by produceState(Triple(0L, emptyMap<String, Long>(), 0), refreshTick) {
         value = withContext(Dispatchers.IO) {
-            directorySize(context.cacheDir) + directorySize(AttachmentCache.dir(context))
+            val total = directorySize(context.cacheDir) + directorySize(AttachmentCache.dir(context))
+            val files = AttachmentCache.dir(context).listFiles()?.filter { it.isFile } ?: emptyList()
+            val byType = files.groupBy { typeBucket(it.name) }.mapValues { (_, fs) -> fs.sumOf { it.length() } }
+            Triple(total, byType, files.size)
         }
     }
 
@@ -179,9 +184,58 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(formatFileSize(cacheSize), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(formatFileSize(stats.first), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
+
+            if (stats.second.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.data_breakdown), style = MaterialTheme.typography.titleSmall)
+                        listOf("stickers", "video", "images", "other").forEach { bucket ->
+                            val size = stats.second[bucket] ?: return@forEach
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(bucketLabel(context, bucket), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(formatFileSize(size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.data_auto_clean), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.data_auto_clean_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 7, 30, 90).forEach { d ->
+                            FilterChip(
+                                selected = autoCleanDays == d,
+                                onClick = { scope.launch { vm.settings.setMediaAutoCleanDays(d) } },
+                                label = {
+                                    Text(if (d == 0) stringResource(R.string.data_days_off) else stringResource(R.string.data_days_fmt, d))
+                                }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val removed = withContext(Dispatchers.IO) { cleanOlderThan(AttachmentCache.dir(context), autoCleanDays) }
+                                refreshTick++
+                                Toast.makeText(context, context.getString(R.string.data_cleaned_old), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        enabled = autoCleanDays > 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.data_clean_old)) }
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     scope.launch {
@@ -198,6 +252,36 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
             ) { Text(stringResource(R.string.data_clear_cache)) }
         }
     }
+}
+
+private fun typeBucket(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return when (ext) {
+        "webp", "webm" -> "stickers"
+        "mp4", "mov", "mkv", "3gp", "avi" -> "video"
+        "jpg", "jpeg", "png", "gif", "bmp", "heic", "heif" -> "images"
+        else -> "other"
+    }
+}
+
+@Composable
+private fun bucketLabel(context: android.content.Context, bucket: String): String = stringResource(
+    when (bucket) {
+        "stickers" -> R.string.data_type_stickers
+        "video" -> R.string.data_type_video
+        "images" -> R.string.data_type_images
+        else -> R.string.data_type_other
+    }
+)
+
+private fun cleanOlderThan(dir: File, days: Int): Int {
+    if (days <= 0 || !dir.exists()) return 0
+    val cutoff = System.currentTimeMillis() - days * 24L * 3600_000L
+    var removed = 0
+    dir.listFiles()?.forEach { f ->
+        if (f.isFile && f.lastModified() < cutoff && f.delete()) removed++
+    }
+    return removed
 }
 
 private fun directorySize(dir: File): Long {

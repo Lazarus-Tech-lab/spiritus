@@ -56,6 +56,7 @@ class SettingsStore(context: Context) {
     private val notifGroupKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_group")
     private val notifChannelKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_channel")
     private val notifShowTextKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_show_text")
+    private val mediaAutoCleanDaysKey = androidx.datastore.preferences.core.intPreferencesKey("media_auto_clean_days")
     private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
     private val reactionRecentsKey = stringPreferencesKey("reaction_recents")
     private val stickerRecentsKey = stringPreferencesKey("sticker_recents")
@@ -148,6 +149,12 @@ class SettingsStore(context: Context) {
     suspend fun setNotifGroup(v: Boolean) = ds.edit { it[notifGroupKey] = v }
     suspend fun setNotifChannel(v: Boolean) = ds.edit { it[notifChannelKey] = v }
     suspend fun setNotifShowText(v: Boolean) = ds.edit { it[notifShowTextKey] = v }
+
+    // ---- #24: автоочистка кэша вложений ----
+
+    /** Старше стольких дней удалять файлы кэша вложений; 0 — автоочистка выключена. */
+    val mediaAutoCleanDays: Flow<Int> = ds.data.map { it[mediaAutoCleanDaysKey] ?: 0 }
+    suspend fun setMediaAutoCleanDays(days: Int) = ds.edit { it[mediaAutoCleanDaysKey] = days.coerceAtLeast(0) }
 
     // ---- UnifiedPush (#11): push через дистрибьютора вместо вечного SSE-демона ----
 

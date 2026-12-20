@@ -382,6 +382,17 @@
     <string name="data_clear_cache">Clear cache</string>
     <string name="data_cache_cleared">Cache cleared</string>
     <string name="data_storage_note">Media cache on this device</string>
+    <string name="data_auto_clean">Cache auto-clean</string>
+    <string name="data_auto_clean_hint">Delete attachment files older than the selected age</string>
+    <string name="data_days_off">Off</string>
+    <string name="data_days_fmt">%1$d days</string>
+    <string name="data_clean_old">Clean old cache</string>
+    <string name="data_cleaned_old">Old cache cleaned</string>
+    <string name="data_breakdown">By type</string>
+    <string name="data_type_stickers">Stickers</string>
+    <string name="data_type_video">Video</string>
+    <string name="data_type_images">Images</string>
+    <string name="data_type_other">Other</string>
     <string name="about_title">About Spiritus</string>
     <string name="about_text">Spiritus messenger %1$s\nServer: %2$s</string>
     <string name="sessions_revoke_others">End other sessions</string>
