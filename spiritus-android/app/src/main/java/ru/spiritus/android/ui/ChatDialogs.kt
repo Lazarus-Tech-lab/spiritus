@@ -48,12 +48,16 @@ import ru.spiritus.android.ui.components.rememberLocale
 @Composable
 internal fun EditMessageDialog(msg: MessageResponse, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var editText by remember(msg.id) { mutableStateOf(msg.body ?: "") }
+    // Проверка правописания — как в композере: ошибки подчёркиваем красным.
+    val spell = rememberSpellCheck(editText)
+    val spellTransformation = rememberSpellVisualTransformation(spell)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.common_edit)) },
         text = {
             OutlinedTextField(
                 value = editText, onValueChange = { editText = it },
+                visualTransformation = spellTransformation,
                 placeholder = { Text(stringResource(R.string.chat_edit_hint)) },
                 modifier = Modifier.fillMaxWidth()
             )

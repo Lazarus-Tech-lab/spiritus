@@ -17,7 +17,7 @@
     <string name="sticker_editor_text_add">Добавить подпись</string>
     <string name="sticker_editor_add_text">Подпись</string>
     <string name="sticker_editor_text_hint">Текст</string>
-    <string name="sticker_editor_hint_move">Тяните — перенос, щипок — масштаб. Квадрат — будущий стикер 512×512.</string>
+    <string name="sticker_editor_hint_move">Тяните — перенос, щипок — масштаб (можно и уменьшить). Квадрат — будущий стикер 512×512.</string>
     <string name="sticker_editor_hint_erase">Ведите пальцем — стираете фон.</string>
     <string name="sticker_editor_hint_draw">Ведите пальцем — рисуете обводку.</string>
     <string name="sticker_editor_hint_text">Перетащите подпись, чтобы двигать.</string>

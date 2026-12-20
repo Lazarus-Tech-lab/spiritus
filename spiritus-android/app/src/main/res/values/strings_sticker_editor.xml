@@ -17,7 +17,7 @@
     <string name="sticker_editor_text_add">Add caption</string>
     <string name="sticker_editor_add_text">Caption</string>
     <string name="sticker_editor_text_hint">Text</string>
-    <string name="sticker_editor_hint_move">Drag to move, pinch to zoom. The square is the future sticker, 512×512.</string>
+    <string name="sticker_editor_hint_move">Drag to move, pinch to zoom in or out (the image can be made smaller too). The square is the future sticker, 512×512.</string>
     <string name="sticker_editor_hint_erase">Draw with your finger to erase the background.</string>
     <string name="sticker_editor_hint_draw">Draw with your finger to stroke an outline.</string>
     <string name="sticker_editor_hint_text">Drag a caption to move it.</string>

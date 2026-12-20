@@ -120,7 +120,7 @@ fun AppRoot() {
     val updateState = remember { AppUpdateState(context.applicationContext) }
     SpiritusTheme(themePalette, themeMode, nightSchedule.first, nightSchedule.second, textScale) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            AppContent(vm, activity, onCheckUpdates = updateState.requestManualCheck)
+            AppContent(vm, activity, onCheckUpdates = updateState::requestManualCheck)
             AppUpdateDialog(updateState)
         }
     }

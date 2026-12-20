@@ -251,6 +251,8 @@ fun GlobalSearchScreen(
 
     val q = query.trim().removePrefix("@").lowercase()
     val matchedChats = if (q.isBlank()) emptyList() else chats.filter { c ->
+        // Секретные чаты скрыты и здесь — как и в общем списке, только через профиль.
+        if (c.type == "SECRET") return@filter false
         val title = if (c.type == "SELF") context.getString(R.string.chat_saved_messages) else c.displayTitle(selfId)
         title.contains(q, ignoreCase = true) || c.participants.any { it.username.contains(q, ignoreCase = true) }
     }

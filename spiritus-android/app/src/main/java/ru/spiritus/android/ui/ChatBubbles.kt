@@ -8,10 +8,16 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +121,7 @@ internal fun MessageBubble(
     autoPlayVoiceId: String? = null,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onOpenStickerPack: (String) -> Unit = {},
     onLongClick: () -> Unit,
     onImageClick: (AttachmentResponse) -> Unit,
@@ -254,6 +261,7 @@ internal fun MessageBubble(
                                         autoPlay = autoPlayVoiceId == att.id,
                                         onVoiceFinished = onVoiceFinished,
                                         onVoiceUserPlay = onVoiceUserPlay,
+                                        onAutoPlayConsumed = onAutoPlayConsumed,
                                         onImageClick = onImageClick
                                     )
                                 }
@@ -338,13 +346,15 @@ fun AttachmentView(
     autoPlay: Boolean = false,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onImageClick: (AttachmentResponse) -> Unit
 ) {
     Box {
         AttachmentViewInner(
             vm = vm, att = att, secretKey = secretKey, onLongClick = onLongClick,
             autoPlay = autoPlay, onVoiceFinished = onVoiceFinished,
-            onVoiceUserPlay = onVoiceUserPlay, onImageClick = onImageClick
+            onVoiceUserPlay = onVoiceUserPlay, onAutoPlayConsumed = onAutoPlayConsumed,
+            onImageClick = onImageClick
         )
         // #42: у медиа ⋮ нет — действия в меню сообщения по долгому нажатию.
         if (!(att.isImage || att.isVideo || att.isAudio || att.isSticker)) {
@@ -365,6 +375,7 @@ internal fun AttachmentViewInner(
     autoPlay: Boolean = false,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
     onOpenStickerPack: (String) -> Unit = {},
     onImageClick: (AttachmentResponse) -> Unit
 ) {
@@ -388,7 +399,11 @@ internal fun AttachmentViewInner(
             Spacer(Modifier.height(6.dp))
         }
         att.isAudio -> {
-            VoiceBubble(vm = vm, att = att, secretKey = secretKey, autoPlay = autoPlay, onFinished = onVoiceFinished, onUserPlay = onVoiceUserPlay)
+            VoiceBubble(
+                vm = vm, att = att, secretKey = secretKey, autoPlay = autoPlay,
+                onFinished = onVoiceFinished, onUserPlay = onVoiceUserPlay,
+                onAutoPlayConsumed = onAutoPlayConsumed
+            )
             Spacer(Modifier.height(6.dp))
         }
         att.isVideo -> {
@@ -494,7 +509,8 @@ fun VoiceBubble(
     secretKey: ByteArray? = null,
     autoPlay: Boolean = false,
     onFinished: (String) -> Unit = {},
-    onUserPlay: (String) -> Unit = {}
+    onUserPlay: (String) -> Unit = {},
+    onAutoPlayConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var player by remember(att.id) { mutableStateOf<MediaPlayer?>(null) }
@@ -590,7 +606,12 @@ fun VoiceBubble(
     }
 
     LaunchedEffect(autoPlay) {
-        if (autoPlay && !playing && !loading) startPlayback()
+        if (autoPlay && !playing && !loading) {
+            // Автопереход к следующему голосовому — одноразовый: иначе при пролистывании
+            // к сообщению позже оно снова схватит аудиофокус и поставит фоновый плеер на паузу.
+            onAutoPlayConsumed()
+            startPlayback()
+        }
     }
 
     // #42: начало новой записи останавливает все плееры.
@@ -973,26 +994,85 @@ internal fun VideoBubble(
                 CircularProgressIndicator(color = Color.White)
             }
             if (isRound && expanded) {
-                // Перемотка внутри круга, чтобы не уезжала за нижний край ленты.
+                // Перемотка по кругу (как обод записи), белая. Жест ловим только у края кольца,
+                // чтобы тап по центру по-прежнему ставил паузу/играл.
                 val totalMs = durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = positionMs.coerceIn(0L, totalMs).toFloat(),
-                    onValueChange = { v ->
-                        scrubbing = true
-                        positionMs = v.toLong()
-                        runCatching { playerRef?.seekTo(v.toInt()) }
-                    },
-                    onValueChangeFinished = { scrubbing = false },
-                    valueRange = 0f..totalMs.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.7f)
-                        .padding(bottom = 40.dp)
-                )
+                val progress = (positionMs.coerceIn(0L, totalMs).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .padding(2.dp)
+                        .pointerInput(totalMs) {
+                            fun posToMs(pos: androidx.compose.ui.geometry.Offset): Long {
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val angle = Math.toDegrees(
+                                    kotlin.math.atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())
+                                ).toFloat()
+                                val fromTop = (angle + 90f + 360f) % 360f // 0° сверху, по часовой
+                                return ((fromTop / 360f) * totalMs).toLong().coerceIn(0L, totalMs)
+                            }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val dx = down.position.x - cx
+                                val dy = down.position.y - cy
+                                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                                val outer = minOf(size.width, size.height) / 2f
+                                val inner = outer - 28.dp.toPx()
+                                if (dist < inner || dist > outer) return@awaitEachGesture
+                                down.consume()
+                                scrubbing = true
+                                val startMs = posToMs(down.position)
+                                positionMs = startMs
+                                runCatching { playerRef?.seekTo(startMs.toInt()) }
+                                do {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { c ->
+                                        if (c.pressed) {
+                                            c.consume()
+                                            val ms = posToMs(c.position)
+                                            positionMs = ms
+                                            runCatching { playerRef?.seekTo(ms.toInt()) }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                scrubbing = false
+                            }
+                        }
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 4.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                        val diameter = minOf(size.width, size.height) - stroke.width
+                        val topLeft = androidx.compose.ui.geometry.Offset(
+                            (size.width - diameter) / 2f,
+                            (size.height - diameter) / 2f
+                        )
+                        val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.28f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = stroke
+                        )
+                        drawArc(
+                            color = Color.White,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = stroke
+                        )
+                    }
+                }
             }
         }
         val durationLabel = if (isRound && expanded) {
@@ -1063,6 +1143,8 @@ internal fun StickerBubble(
     val file = path?.let { File(it) }
     // Новый стикер — WebP-картинка с альфой, старый — WebM: формат файла, а не contentType.
     val isImage = remember(path) { file != null && stickerFileIsImage(file) }
+    // GIF/анимированный WebP — играем анимацию (#этап GIF-стикеров).
+    val animated = remember(path) { file != null && stickerFileIsAnimated(file) }
     val bitmap = if (isImage && file != null) {
         remember(path) {
             val key = "sticker:$path"
@@ -1072,27 +1154,34 @@ internal fun StickerBubble(
         null
     }
 
-    if (failed || (isImage && bitmap == null)) {
-        Text(
-            att.fileName.ifBlank { stringResource(R.string.chat_attachment) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        return
-    }
     Box(
         Modifier.size(170.dp).clip(RoundedCornerShape(12.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
         when {
+            // Анимированный стикер: цикл играет сам; если не вышло (API < 28, ошибка
+            // декодирования) — статичный кадр, а при его отсутствии скелетон.
+            animated && path != null -> AnimatedSticker(path, Modifier.fillMaxSize()) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    StickerSkeleton(Modifier.fillMaxSize())
+                }
+            }
             bitmap != null -> Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )
-            path != null -> androidx.compose.ui.viewinterop.AndroidView(
+            // Старый WebM-стикер — только если файл уже скачан и это не картинка.
+            path != null && !isImage && !failed -> androidx.compose.ui.viewinterop.AndroidView(
                 factory = { ctx ->
                     android.widget.VideoView(ctx).apply {
                         setVideoPath(path)
@@ -1103,7 +1192,30 @@ internal fun StickerBubble(
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            else -> CircularProgressIndicator()
+            // Загрузка, ошибка или нечитаемый файл — один и тот же скелетон фиксированного
+            // размера: раньше здесь было имя файла (атрибут не должен попадать в ленту),
+            // а размер пузыря менялся — чат прыгал.
+            else -> StickerSkeleton(Modifier.fillMaxSize())
         }
     }
+}
+
+/**
+ * Скелетон стикера: серая плашка с мягкой пульсацией. Занимает всё место бабла, поэтому
+ * лента не меняет высоту при загрузке/ошибке.
+ */
+@Composable
+private fun StickerSkeleton(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "stickerSkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(900)),
+        label = "stickerSkeletonAlpha"
+    )
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
+    )
 }

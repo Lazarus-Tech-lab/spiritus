@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -1012,6 +1013,10 @@ fun ChatScreen(
                                         autoPlayVoiceId = if (idx >= 0 && idx < voiceOrder.lastIndex) voiceOrder[idx + 1] else null
                                     },
                                     onVoiceUserPlay = { playedId -> autoPlayVoiceId = playedId },
+                                    // Одноразовый автопереход: после старта очищаем, иначе при пролистывании
+                                    // к этому сообщению позже оно снова заберёт аудиофокус и поставит фоновую
+                                    // музыку на паузу.
+                                    onAutoPlayConsumed = { autoPlayVoiceId = null },
                                     onOpenStickerPack = { stickerPackSheetId = it },
                                     onLongClick = {
                                         if (selectionMode) selectedIds = selectedIds.toggle(message.id)
@@ -1040,6 +1045,35 @@ fun ChatScreen(
                                 OutboxRowBubble(row = row, sending = false)
                             }
                         }
+                    }
+                }
+
+                // Кнопка «вниз» к последнему сообщению: видна, когда не в конце ленты.
+                val showScrollDown by remember {
+                    androidx.compose.runtime.derivedStateOf {
+                        listState.canScrollForward && timeline.displayMessages.isNotEmpty()
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollDown,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    enter = androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut()
+                ) {
+                    androidx.compose.material3.SmallFloatingActionButton(
+                        onClick = {
+                            scope.launch {
+                                val total = listState.layoutInfo.totalItemsCount
+                                if (total > 0) listState.animateScrollToItem(total - 1)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.chat_scroll_down)
+                        )
                     }
                 }
             }
@@ -1177,7 +1211,7 @@ fun ChatScreen(
                             keyboardController?.hide()
                         }
                     },
-                    onFieldFocused = { },
+                    onFieldFocused = { if (panelOpen) panelOpen = false },
                     onAttach = {
                         panelOpen = false
                         keyboardController?.hide()
@@ -1236,8 +1270,8 @@ fun ChatScreen(
                     }
                 }
             }
-            // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
-            LaunchedEffect(isImeVisible) { if (isImeVisible && panelOpen) panelOpen = false }
+            // Панель закрывается по тапу в основное поле ввода (onFieldFocused), а не по самому факту
+            // появления клавиатуры: иначе поиск внутри панели стикеров открывает IME и тут же прячет панель.
             // Integrated emoji/sticker panel (spec section 10) + sticker suggestions (10.4)
             StickerSuggestionsRow(
                 vm = vm, text = textState.text.toString(), enabled = !timeline.isSecretChat, visible = !panelOpen,

@@ -44,11 +44,20 @@ class StickerEditorLogicTest {
     }
 
     @Test
-    fun zoomIsClampedBetweenCoverAndSix() {
-        assertClose(1f, stickerZoom(0.2f))
+    fun zoomIsClampedBetweenPointTwoAndSix() {
+        // картинку можно и уменьшить (0.2×), и увеличить (6×)
+        assertClose(0.2f, stickerZoom(0.05f))
+        assertClose(0.5f, stickerZoom(0.5f))
         assertClose(1f, stickerZoom(1f))
         assertClose(3.5f, stickerZoom(3.5f))
         assertClose(6f, stickerZoom(99f))
+    }
+
+    @Test
+    fun coverSizeBelowZoomOneIsSmallerThanFrame() {
+        val (w, h) = stickerCoverSize(100f, 100f, 0.5f)
+        assertClose(0.5f, w)
+        assertClose(0.5f, h)
     }
 
     @Test
@@ -67,11 +76,18 @@ class StickerEditorLogicTest {
     }
 
     @Test
-    fun clampPanCentersWhenImageSmallerThanFrame() {
-        // покрытие гарантирует dst >= 1, но защита от плавающей точки нужна
+    fun clampPanKeepsShrunkenImageInsideFrame() {
+        // картинка меньше кадра по горизонтали (0.99): двигаем её внутри кадра
         val (x, y) = stickerClampPan(0.3f, 0.3f, 0.99f, 1.2f)
-        assertClose(0.005f, x)
+        assertClose(0.01f, x)
         assertClose(0f, y)
+
+        // уменьшенная картинка не уходит за край кадра ни в одну сторону
+        val (x2, y2) = stickerClampPan(-5f, 9f, 0.5f, 0.5f)
+        assertClose(0f, x2)
+        assertClose(0.5f, y2)
+        assertTrue(x2 >= 0f && x2 + 0.5f <= 1f)
+        assertTrue(y2 >= 0f && y2 + 0.5f <= 1f)
     }
 
     @Test

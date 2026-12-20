@@ -69,11 +69,11 @@ internal class ChatTimelineState(
 
     val isSecretChat: Boolean get() = requiresSecureFlag(chat?.type)
 
-    /** Лента для показа: в SECRET тела расшифрованы, служебные hello скрыты. */
+    /** Лента для показа: в SECRET тела расшифрованы, служебные hello и удалённые сообщения скрыты. */
     val displayMessages: List<MessageResponse> by derivedStateOf {
         val key = secretKey
         if (isSecretChat && key != null) {
-            messages.filter { it.nonce?.startsWith("v1.hello.") != true }
+            messages.filter { !it.deleted && it.nonce?.startsWith("v1.hello.") != true }
                 .map { m ->
                     val plain = SecretCrypto.decryptText(key, m.nonce, m.body)
                     // Цитата ответа (#8) тоже зашифрована — своим nonce.
@@ -83,9 +83,9 @@ internal class ChatTimelineState(
                     (if (plain != null) m.copy(body = plain) else m).copy(replyTo = reply)
                 }
         } else if (isSecretChat) {
-            messages.filter { it.nonce?.startsWith("v1.hello.") != true }
+            messages.filter { !it.deleted && it.nonce?.startsWith("v1.hello.") != true }
         } else {
-            messages
+            messages.filter { !it.deleted }
         }
     }
 

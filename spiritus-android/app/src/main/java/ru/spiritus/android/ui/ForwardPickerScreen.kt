@@ -117,12 +117,29 @@ fun ForwardPickerScreen(
                     itemsIndexed(chats, key = { _, c -> c.id }) { _, chat ->
                         val title = if (chat.type == "SELF") context.getString(R.string.chat_saved_messages)
                         else chat.displayTitle(selfId)
+                        // Аватарка как в списке чатов: у личного — фото собеседника, у группы/канала —
+                        // фото чата, иначе цветной кружок с инициалом (#82).
+                        val other = chat.otherParticipant(selfId)
+                        val avatarUrl = when (chat.type) {
+                            "DIRECT", "SECRET" -> other?.avatarUrl
+                            else -> chat.avatarUrl
+                        }
+                        val avatarVersion = when (chat.type) {
+                            "DIRECT", "SECRET" -> other?.updatedAt
+                            else -> chat.updatedAt
+                        }
                         Row(
                             Modifier.fillMaxWidth().clickable { forwardTo(chat.id) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AvatarCircle(displayName = title.ifBlank { "?" }, avatarUrl = null, size = 44.dp)
+                            AvatarCircle(
+                                displayName = (title.ifBlank { other?.displayName ?: "?" }),
+                                avatarUrl = avatarUrl?.let { vm.api.absoluteUrl(it) },
+                                size = 44.dp,
+                                // Без версии RemoteImage берёт картинку из дискового кэша по стабильному URL.
+                                version = avatarVersion
+                            )
                             Text(title, modifier = Modifier.padding(start = 14.dp).weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (forwardingTo == chat.id) CircularProgressIndicator(Modifier.size(20.dp))
                         }

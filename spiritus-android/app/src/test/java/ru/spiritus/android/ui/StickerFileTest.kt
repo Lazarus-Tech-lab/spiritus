@@ -41,4 +41,54 @@ class StickerFileTest {
         assertFalse(stickerFileIsImage(fileWith()))
         assertFalse(stickerFileIsImage(File("/nonexistent/sticker")))
     }
+
+    @Test
+    fun recognizesAnimatedGifAndWebp() {
+        // GIF89a
+        val gif = fileWith(
+            'G'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(),
+            '8'.code.toByte(), '9'.code.toByte(), 'a'.code.toByte(),
+            1, 0, 1, 0, 0x80.toByte(), 0, 0
+        )
+        assertTrue(stickerFileIsAnimated(gif))
+
+        // анимированный WebP: VP8X c флагом ANIM (бит 1 байта флагов на смещении 20)
+        val animatedWebp = fileWith(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            0x24, 0, 0, 0,
+            'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
+            'V'.code.toByte(), 'P'.code.toByte(), '8'.code.toByte(), 'X'.code.toByte(),
+            10, 0, 0, 0, // размер payload VP8X
+            0x12,          // флаги: ICC (0x10) + ANIM (0x02)
+            0, 0, 0
+        )
+        assertTrue(stickerFileIsAnimated(animatedWebp))
+    }
+
+    @Test
+    fun staticWebpAndShortFilesAreNotAnimated() {
+        // статичный WebP (чанк VP8 ' ')
+        val staticWebp = fileWith(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            0x24, 0, 0, 0,
+            'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
+            'V'.code.toByte(), 'P'.code.toByte(), '8'.code.toByte(), ' '.code.toByte(),
+        )
+        assertFalse(stickerFileIsAnimated(staticWebp))
+
+        // VP8X без ANIM (только ICC)
+        val vp8xStatic = fileWith(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            0x24, 0, 0, 0,
+            'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
+            'V'.code.toByte(), 'P'.code.toByte(), '8'.code.toByte(), 'X'.code.toByte(),
+            10, 0, 0, 0,
+            0x10, 0, 0, 0
+        )
+        assertFalse(stickerFileIsAnimated(vp8xStatic))
+
+        assertFalse(stickerFileIsAnimated(fileWith('G'.code.toByte(), 'I'.code.toByte())))
+        assertFalse(stickerFileIsAnimated(fileWith()))
+        assertFalse(stickerFileIsAnimated(File("/nonexistent/sticker")))
+    }
 }

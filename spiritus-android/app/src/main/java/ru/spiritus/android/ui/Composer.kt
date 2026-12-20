@@ -46,8 +46,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import ru.spiritus.android.R
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +88,10 @@ fun ChatComposer(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFieldFocused() }
+    // Проверка правописания: ошибки подчёркиваем сами — системные подчёркивания Compose не рисует.
+    val spell = rememberSpellCheck(state)
+    val spellError = MaterialTheme.colorScheme.error
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     Row(
         modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
@@ -128,9 +134,15 @@ fun ChatComposer(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
+                    onTextLayout = { getResult -> textLayout = getResult() },
                     interactionSource = interaction,
                     decorator = { inner ->
-                        Box {
+                        Box(
+                            Modifier.drawBehind {
+                                val layout = textLayout ?: return@drawBehind
+                                drawSpellUnderlines(layout, spell.ranges, spell.checkedText, spellError)
+                            }
+                        ) {
                             if (state.text.isEmpty()) {
                                 Text(
                                     stringResource(R.string.chat_message_hint),
