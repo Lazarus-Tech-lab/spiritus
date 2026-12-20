@@ -395,6 +395,7 @@
     <string name="record_too_short">Recording too short</string>
     <string name="chat_offline">No connection…</string>
     <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_scroll_down">Scroll to bottom</string>
     <string name="chat_greet_button">Say hello</string>
     <string name="failed_not_sent">Not sent</string>
     <string name="voice_unplayed">Not listened yet</string>

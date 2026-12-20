@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -1044,6 +1045,35 @@ fun ChatScreen(
                                 OutboxRowBubble(row = row, sending = false)
                             }
                         }
+                    }
+                }
+
+                // Кнопка «вниз» к последнему сообщению: видна, когда не в конце ленты.
+                val showScrollDown by remember {
+                    androidx.compose.runtime.derivedStateOf {
+                        listState.canScrollForward && timeline.displayMessages.isNotEmpty()
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollDown,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    enter = androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut()
+                ) {
+                    androidx.compose.material3.SmallFloatingActionButton(
+                        onClick = {
+                            scope.launch {
+                                val total = listState.layoutInfo.totalItemsCount
+                                if (total > 0) listState.animateScrollToItem(total - 1)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.chat_scroll_down)
+                        )
                     }
                 }
             }
