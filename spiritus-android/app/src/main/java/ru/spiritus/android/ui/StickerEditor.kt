@@ -117,20 +117,23 @@ internal fun strokeInk(stroke: StickerStroke): Int =
 
 // ---------------- Чистая геометрия (тесты — StickerEditorLogicTest) ----------------
 
-/** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom >= 1. */
+/** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom (1 — cover, меньше единицы — картинка меньше кадра). */
 internal fun stickerCoverSize(imgW: Float, imgH: Float, zoom: Float): Pair<Float, Float> {
     if (imgW <= 0f || imgH <= 0f) return zoom to zoom
     val cover = maxOf(1f / imgW, 1f / imgH)
     return imgW * cover * zoom to imgH * cover * zoom
 }
 
-/** Зум от cover (1) до 6×. */
-internal fun stickerZoom(raw: Float): Float = raw.coerceIn(1f, 6f)
+/** Зум от 0.2× (картинку можно уменьшить) до 6×; 1 — cover-вписывание. */
+internal fun stickerZoom(raw: Float): Float = raw.coerceIn(0.2f, 6f)
 
-/** Панорама так, чтобы кадр был полностью закрыт картиной (иначе по краям — пустота). */
+/**
+ * Панорама: при dst >= 1 кадр полностью закрыт картиной; при dst < 1 (уменьшенная картинка)
+ * — двигаем внутри кадра, не вылезая за его границы.
+ */
 internal fun stickerClampPan(panX: Float, panY: Float, dstW: Float, dstH: Float): Pair<Float, Float> {
-    val x = if (dstW >= 1f) panX.coerceIn(1f - dstW, 0f) else -(dstW - 1f) / 2f
-    val y = if (dstH >= 1f) panY.coerceIn(1f - dstH, 0f) else -(dstH - 1f) / 2f
+    val x = if (dstW >= 1f) panX.coerceIn(1f - dstW, 0f) else panX.coerceIn(0f, 1f - dstW)
+    val y = if (dstH >= 1f) panY.coerceIn(1f - dstH, 0f) else panY.coerceIn(0f, 1f - dstH)
     return x to y
 }
 
@@ -300,6 +303,11 @@ fun StickerEditorScreen(
     var decoding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    /**
+     * Штрих, который рисуется прямо сейчас (пока палец на экране). Без него результат
+     * появлялся только после отпускания — «не видно, что ты делаешь» (#13-фикс).
+     */
+    var liveStroke by remember { mutableStateOf<StickerStroke?>(null) }
 
     fun commit(next: StickerContent) {
         history = (history + content).takeLast(40)
@@ -435,21 +443,33 @@ fun StickerEditorScreen(
                                 when (tool) {
                                     StickerEditorTool.ERASE, StickerEditorTool.DRAW -> {
                                         var points: MutableList<Float>? = null
+                                        // Публикует текущее состояние штриха в liveStroke —
+                                        // холст перерисовывается на каждом движении пальца.
+                                        val publish: (MutableList<Float>) -> Unit = { p ->
+                                            liveStroke = StickerStroke(
+                                                points = p.toList(),
+                                                width = brush,
+                                                erase = tool == StickerEditorTool.ERASE,
+                                                color = if (tool == StickerEditorTool.ERASE) 0xFFFFFFFF.toInt() else textColor,
+                                            )
+                                        }
                                         detectDragGestures(
                                             onDragStart = { offset ->
                                                 points = mutableListOf(
                                                     offset.x / size.width,
                                                     offset.y / size.height
-                                                )
+                                                ).also(publish)
                                             },
                                             onDrag = { change, _ ->
                                                 val p = points ?: return@detectDragGestures
                                                 p += change.position.x / size.width
                                                 p += change.position.y / size.height
+                                                publish(p)
                                             },
                                             onDragEnd = {
                                                 val p = points ?: return@detectDragGestures
                                                 points = null
+                                                liveStroke = null
                                                 if (p.size >= 2) {
                                                     commit(
                                                         content.copy(
@@ -463,7 +483,10 @@ fun StickerEditorScreen(
                                                     )
                                                 }
                                             },
-                                            onDragCancel = { points = null }
+                                            onDragCancel = {
+                                                points = null
+                                                liveStroke = null
+                                            }
                                         )
                                     }
                                     StickerEditorTool.TEXT -> {
@@ -523,7 +546,9 @@ fun StickerEditorScreen(
                             zoom,
                             panX,
                             panY,
-                            content
+                            // Штрих, который рисуется сейчас, поверх уже зафиксированных:
+                            // видно и ластик (DST_OUT с непрозрачной кистью), и краску.
+                            liveStroke?.let { content.copy(strokes = content.strokes + it) } ?: content
                         )
                     }
                     if (decoding) {
