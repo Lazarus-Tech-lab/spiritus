@@ -52,6 +52,13 @@ data class ChatListPage(val chats: List<ChatResponse>, val nextCursor: String?)
 data class HistoryResult(val messages: List<MessageResponse>, val fetched: Int)
 
 /**
+ * Файлы больше порога грузим чанками по 512 КБ (лимит 4 ГБ): не держим файл в памяти
+ * и обходим лимиты на размер одного запроса (nginx client_max_body_size, Spring max-request-size).
+ * Мелкие файлы — одним запросом, как раньше.
+ */
+private const val CHUNKED_UPLOAD_THRESHOLD = 4L * 1024 * 1024
+
+/**
  * Спецификация исходящего (#31). Готовится заранее (шифрование для SECRET, сжатие, копирование
  * вложений в своё хранилище), чтобы воркеру не нужен был ключ чата и живые права на content://.
  */
@@ -400,20 +407,43 @@ class ChatRepository(
 
     private suspend fun uploadOne(row: OutboxEntry, att: PendingAttachment, index: Int): AttachmentResponse {
         val uri = uriOf(att.uri)
-        val file = localFile(att.uri)
+        // content:// (наш FileProvider) не даёт File: больший порога копируем в outbox
+        // и грузим чанками, мелкий — одним запросом, как раньше.
+        val file = localFile(att.uri) ?: bigContentFile(row.id, index, uri, att)
+        val onProgress: (Long, Long) -> Unit = { done, total ->
+            if (total > 0) _uploadProgress.update { it + (row.id to done.toFloat() / total) }
+        }
         return if (att.encrypted) {
             api.uploadAttachmentBytes(
                 readBytes(uri), att.fileName, att.contentType, att.kind, att.durationSec, att.waveform
             )
         } else when {
-            file != null && att.kind == "VIDEO_MESSAGE" ->
-                api.uploadFileChunked(file, att.kind, att.durationSec, att.waveform)
-            file != null && (att.kind != null || att.waveform != null) ->
-                api.uploadFile(file, att.kind, att.durationSec, att.waveform)
-            else -> api.uploadAttachment(uri, att.kind, att.durationSec) { done, total ->
-                if (total > 0) _uploadProgress.update { it + (row.id to done.toFloat() / total) }
-            }
+            file != null && (file.length() > CHUNKED_UPLOAD_THRESHOLD || att.kind == "VIDEO_MESSAGE") ->
+                api.uploadFileChunked(file, att.kind, att.durationSec, att.waveform, onProgress)
+            file != null ->
+                api.uploadFile(file, att.kind, att.durationSec, att.waveform, onProgress)
+            else -> api.uploadAttachment(uri, att.kind, att.durationSec, onProgress)
         }
+    }
+
+    /**
+     * content:// больше порога → копируем в outbox (права пикера не переживают перезагрузку,
+     * а чанковой загрузке нужен файл) и отдаём его; мелкий/неизвестный размер → null,
+     * его грузим одним запросом. prepareAttachments такие uri не копирует (наш FileProvider).
+     */
+    private fun bigContentFile(rowId: String, index: Int, uri: Uri, att: PendingAttachment): File? {
+        if (uri.scheme != "content") return null
+        val size = appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        } ?: return null
+        if (size <= CHUNKED_UPLOAD_THRESHOLD) return null
+        val dir = File(appContext.filesDir, "outbox/$rowId").apply { mkdirs() }
+        val name = att.fileName.ifBlank { displayNameOf(uri) ?: "file$index" }.replace('/', '_')
+        val dest = File(dir, "src_${index}_$name")
+        appContext.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(dest).use { output -> input.copyTo(output) }
+        } ?: throw IOException("cannot read attachment $uri")
+        return dest
     }
 
     private fun uriOf(value: String): Uri =

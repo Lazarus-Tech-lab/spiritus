@@ -29,6 +29,8 @@ public class StickerPackService {
     public record StickerContent(InputStream input, String contentType, long sizeBytes) {}
 
     static final int MAX_STICKERS_PER_PACK = 120;
+    /** Потолок одного стикера: MIN(лимит платформы, 10 МБ) — стикер не бывает большим. */
+    static final long MAX_STICKER_BYTES = 10L * 1024 * 1024;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
@@ -100,8 +102,9 @@ public class StickerPackService {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
-        if (imageData.length > limitMb * 1024L * 1024L) {
-            throw ApiException.payloadTooLarge("sticker exceeds max upload size of " + limitMb + "MB");
+        long limitBytes = Math.min(limitMb * 1024L * 1024L, MAX_STICKER_BYTES);
+        if (imageData.length > limitBytes) {
+            throw ApiException.payloadTooLarge("sticker exceeds max upload size of " + (limitBytes / (1024 * 1024)) + "MB");
         }
         long count = repository.countStickersByPackId(packId);
         if (count >= MAX_STICKERS_PER_PACK) {

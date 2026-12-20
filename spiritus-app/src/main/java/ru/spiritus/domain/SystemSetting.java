@@ -7,7 +7,8 @@ import java.util.UUID;
 /** SystemSetting: singleton-строка настроек платформы. Без Spring/JPA. */
 public class SystemSetting {
     public static final String PLATFORM_KEY = "platform";
-    public static final int DEFAULT_MAX_UPLOAD_SIZE_MB = 10;
+    /** Лимит одного файла (вложения/аватарки/стикеры), МБ. Большие файлы клиент грузит чанками. */
+    public static final int DEFAULT_MAX_UPLOAD_SIZE_MB = 4096;
 
     private UUID id;
     private String key;

@@ -703,11 +703,12 @@ class ApiClient(
         file: File,
         kind: String? = null,
         durationSec: Int? = null,
-        waveform: String? = null
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
         val mime = context.contentResolver.getType(Uri.fromFile(file))
             ?: guessMimeType(file.name)
-        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec, waveform)
+        return uploadBytes(file.readBytes(), file.name, mime, kind, durationSec, waveform, onProgress = onProgress)
     }
 
     suspend fun uploadAttachmentBytes(
@@ -758,12 +759,14 @@ class ApiClient(
     /**
      * Загрузка файла частями из кэша: файл читается по 512 КБ (не целиком в память),
      * чанк ретраится, при обрыве продолжает с серверного receivedSize.
+     * onProgress(written, total) вызывается после каждого принятого чанка.
      */
     suspend fun uploadFileChunked(
         file: File,
         kind: String? = null,
         durationSec: Int? = null,
-        waveform: String? = null
+        waveform: String? = null,
+        onProgress: ((written: Long, total: Long) -> Unit)? = null
     ): AttachmentResponse {
         val mime = context.contentResolver.getType(Uri.fromFile(file)) ?: guessMimeType(file.name)
         val session = try {
@@ -788,6 +791,7 @@ class ApiClient(
                     while (true) {
                         try {
                             offset = uploadChunk(session.uploadId, offset, data).receivedSize
+                            onProgress?.invoke(offset, session.totalSize)
                             break
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e

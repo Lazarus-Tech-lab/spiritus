@@ -11,7 +11,7 @@ import ru.spiritus.domain.User;
 import java.time.Instant;
 import java.util.UUID;
 
-/** AdminSettingsService: настройки платформы (только ADMIN), лимит загрузки 1–100 МБ по умолчанию 10. */
+/** AdminSettingsService: настройки платформы (только ADMIN), лимит загрузки 1–4096 МБ (4 ГБ) по умолчанию 4096. */
 @Service
 public class AdminSettingsService {
     private final SystemSettingRepository settingsRepository;
@@ -41,8 +41,8 @@ public class AdminSettingsService {
         if (!admin.isAdmin()) {
             throw ApiException.forbidden("admin role required");
         }
-        if (maxUploadSizeMb == null || maxUploadSizeMb < 1 || maxUploadSizeMb > 100) {
-            throw ApiException.validation("maxUploadSizeMb must be between 1 and 100");
+        if (maxUploadSizeMb == null || maxUploadSizeMb < 1 || maxUploadSizeMb > 4096) {
+            throw ApiException.validation("maxUploadSizeMb must be between 1 and 4096");
         }
         SystemSetting setting = getSettings();
         setting.updateMaxUploadSizeMb(maxUploadSizeMb, adminUserId, Instant.now());

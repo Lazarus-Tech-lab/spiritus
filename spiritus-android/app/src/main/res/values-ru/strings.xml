@@ -260,7 +260,7 @@
     <!-- Admin -->
     <string name="admin_title">Настройки платформы</string>
     <string name="admin_max_upload">Макс. размер загрузки (МБ)</string>
-    <string name="admin_max_upload_hint">1–100 МБ, применяется к новым загрузкам</string>
+    <string name="admin_max_upload_hint">1–4096 МБ, применяется к новым загрузкам</string>
     <string name="admin_save">Сохранить настройки</string>
 
     <!-- Settings -->
