@@ -1211,7 +1211,7 @@ fun ChatScreen(
                             keyboardController?.hide()
                         }
                     },
-                    onFieldFocused = { },
+                    onFieldFocused = { if (panelOpen) panelOpen = false },
                     onAttach = {
                         panelOpen = false
                         keyboardController?.hide()
@@ -1270,8 +1270,8 @@ fun ChatScreen(
                     }
                 }
             }
-            // Клавиатура появилась (тап в поле) — панель эмодзи/стикеров закрываем.
-            LaunchedEffect(isImeVisible) { if (isImeVisible && panelOpen) panelOpen = false }
+            // Панель закрывается по тапу в основное поле ввода (onFieldFocused), а не по самому факту
+            // появления клавиатуры: иначе поиск внутри панели стикеров открывает IME и тут же прячет панель.
             // Integrated emoji/sticker panel (spec section 10) + sticker suggestions (10.4)
             StickerSuggestionsRow(
                 vm = vm, text = textState.text.toString(), enabled = !timeline.isSecretChat, visible = !panelOpen,
