@@ -12,6 +12,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -500,6 +503,9 @@ fun VoiceBubble(
     var durationMs by remember(att.id) { mutableIntStateOf(0) }
     var played by remember(att.id) { mutableStateOf(VoicePlayedStore.isPlayed(context, att.id)) }
     var speed by remember(att.id) { mutableFloatStateOf(1f) }
+    /** #136: свайп/тап по волне — перемотка; во время перетаскивания показываем scrubMs. */
+    var scrubbing by remember(att.id) { mutableStateOf(false) }
+    var scrubMs by remember(att.id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     // #75: аудиофокус запрашивается только в момент реального воспроизведения.
     val audioFocus = remember(att.id) { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_SPEECH) { runCatching { player?.pause() }; playing = false } }
@@ -573,6 +579,15 @@ fun VoiceBubble(
         playing = false
     }
 
+    /** #136: перемотка тапом/свайпом по волне (как в Telegram). */
+    fun seekTo(ms: Int) {
+        val p = player ?: return
+        if (durationMs <= 0) return
+        val target = ms.coerceIn(0, durationMs)
+        runCatching { p.seekTo(target) }
+        positionMs = target
+    }
+
     LaunchedEffect(autoPlay) {
         if (autoPlay && !playing && !loading) startPlayback()
     }
@@ -616,10 +631,42 @@ fun VoiceBubble(
             }
             WaveformBars(
                 levels = levels,
-                progress = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                progress = if (durationMs > 0) {
+                    (if (scrubbing) scrubMs else positionMs).toFloat() / durationMs
+                } else 0f,
                 activeColor = MaterialTheme.colorScheme.primary,
                 inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.width(150.dp).height(26.dp)
+                modifier = Modifier
+                    .width(150.dp).height(26.dp)
+                    // #136: тап — перемотка в точку, свайп — живая перемотка, как в Telegram.
+                    .pointerInput(att.id, durationMs) {
+                        detectTapGestures { offset ->
+                            if (durationMs > 0) seekTo((offset.x / size.width * durationMs).toInt())
+                        }
+                    }
+                    .pointerInput(att.id, durationMs) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                if (durationMs > 0) {
+                                    scrubbing = true
+                                    scrubMs = (offset.x / size.width * durationMs).toInt()
+                                        .coerceIn(0, durationMs)
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                if (durationMs > 0) {
+                                    change.consume()
+                                    scrubMs = (change.position.x / size.width * durationMs).toInt()
+                                        .coerceIn(0, durationMs)
+                                }
+                            },
+                            onDragEnd = {
+                                if (scrubbing) seekTo(scrubMs)
+                                scrubbing = false
+                            },
+                            onDragCancel = { scrubbing = false }
+                        )
+                    }
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
