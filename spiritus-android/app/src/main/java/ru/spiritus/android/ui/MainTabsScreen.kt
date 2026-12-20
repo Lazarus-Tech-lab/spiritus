@@ -426,6 +426,9 @@ fun ChatListScreen(
     }
 
     val visibleChats = chats.filter { chat ->
+        // Секретные чаты не показываем в общем списке — открыть можно только через
+        // профиль собеседника (кнопка «Секретный», createChat идемпотентен по паре).
+        if (chat.type == "SECRET") return@filter false
         val folderOk = when (selectedFolder) {
             null -> true
             "none" -> chat.chatFolderId == null
