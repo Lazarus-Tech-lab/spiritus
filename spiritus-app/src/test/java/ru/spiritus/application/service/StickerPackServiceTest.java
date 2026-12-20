@@ -51,22 +51,42 @@ class StickerPackServiceTest {
     }
 
     @Test
-    void acceptsPngAndWebpBySignature() {
+    void acceptsPngWebpAndGifBySignature() {
         byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
         byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
         assertTrue(StickerPackService.isSupportedImage(png, "image/png"));
         assertTrue(StickerPackService.isSupportedImage(webp, "image/webp"));
         // сигнатура важнее заявленного типа: старый клиент мог отправить webp с png-именем
         assertTrue(StickerPackService.isSupportedImage(webp, "image/png"));
         assertTrue(StickerPackService.isSupportedImage(png, null));
+        // GIF — анимированные стикеры: принимаем и по сигнатуре, и по заявленному типу
+        assertTrue(StickerPackService.isSupportedImage(gif, "image/gif"));
+        assertTrue(StickerPackService.isSupportedImage(gif, null));
+        assertTrue(StickerPackService.isSupportedImage(new byte[32], "image/gif"));
     }
 
     @Test
     void rejectsOtherImageFormats() {
-        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
-        assertFalse(StickerPackService.isSupportedImage(gif, "image/gif"));
         assertFalse(StickerPackService.isSupportedImage(new byte[32], "image/jpeg"));
+        assertFalse(StickerPackService.isSupportedImage(new byte[32], "video/mp4"));
         assertFalse(StickerPackService.isSupportedImage(null, null));
+    }
+
+    @Test
+    void gifUploadIsConvertedToWebp() {
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        when(ffmpeg.imageToWebp(gif)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(repository.countStickersByPackId(pack.getId())).thenReturn(0L);
+        when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        Sticker sticker = service.addSticker(owner, pack.getId(), gif, "image/gif", null, null);
+
+        // на выходе всегда картинка WebP (в т.ч. у GIF входа — анимированный WebP)
+        assertEquals("image/webp", sticker.getContentType());
+        assertTrue(sticker.getStorageKey().endsWith(".webp"));
+        verify(fileStorage).put(eq(sticker.getStorageKey()), any(), anyLong());
     }
 
     @Test

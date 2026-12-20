@@ -103,10 +103,10 @@ class V4FlowIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.contentType").value("image/webp"));
 
-        // остальные форматы (GIF, JPEG) по-прежнему не принимаем
-        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        // посторонние форматы (JPEG) по-прежнему не принимаем
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0};
         mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
-                        .file(new MockMultipartFile("file", "x.gif", "image/gif", gif))
+                        .file(new MockMultipartFile("file", "x.jpg", "image/jpeg", jpeg))
                         .header("Authorization", bearer(owner.token())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("err_validation"));
@@ -161,6 +161,65 @@ class V4FlowIntegrationTest {
         mockMvc.perform(get("/api/sticker-packs/{packId}", packId)
                         .header("Authorization", bearer(owner.token())))
                 .andExpect(status().isNotFound());
+    }
+
+    /** GIF принимается и превращается в WebP; многокадровый GIF — в анимированный WebP (VP8X + флаг Animation). */
+    @Test
+    void stickerGifFlowConvertsToAnimatedWebp() throws Exception {
+        Assumptions.assumeTrue(ffmpegAvailable(), "ffmpeg not found in PATH — skipping gif conversion flow");
+        Auth owner = register("v4gowner");
+
+        MvcResult packRes = mockMvc.perform(post("/api/sticker-packs")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Gifs\",\"isPublic\":true}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String packId = json(packRes).get("id").asText();
+
+        // однокадровый GIF (пишет JDK ImageIO) -> WebP
+        java.awt.image.BufferedImage frame = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream single = new ByteArrayOutputStream();
+        ImageIO.write(frame, "gif", single);
+        mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                        .file(new MockMultipartFile("file", "single.gif", "image/gif", single.toByteArray()))
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.contentType").value("image/webp"));
+
+        // многокадровый GIF (генерируем настоящим ffmpeg) -> анимированный WebP
+        java.nio.file.Path animGif = java.nio.file.Files.createTempFile("sp-anim", ".gif");
+        try {
+            Process gen = new ProcessBuilder("ffmpeg", "-y", "-f", "lavfi",
+                    "-i", "testsrc=duration=0.6:size=64x64:rate=5",
+                    "-frames:v", "3", animGif.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            assertTrue(gen.waitFor(30, java.util.concurrent.TimeUnit.SECONDS) && gen.exitValue() == 0,
+                    "ffmpeg must generate the test gif");
+
+            MvcResult animRes = mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                            .file(new MockMultipartFile("file", "anim.gif", "image/gif",
+                                    java.nio.file.Files.readAllBytes(animGif)))
+                            .header("Authorization", bearer(owner.token())))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.contentType").value("image/webp"))
+                    .andReturn();
+            String animId = json(animRes).get("id").asText();
+
+            MvcResult content = mockMvc.perform(get("/api/sticker-packs/{packId}/stickers/{id}/content", packId, animId)
+                            .header("Authorization", bearer(owner.token())))
+                    .andExpect(status().isOk()).andReturn();
+            byte[] out = content.getResponse().getContentAsByteArray();
+            assertTrue(out.length > 21, "converted webp too short");
+            assertEquals("RIFF", new String(out, 0, 4, StandardCharsets.US_ASCII));
+            assertEquals("WEBP", new String(out, 8, 4, StandardCharsets.US_ASCII));
+            assertEquals("VP8X", new String(out, 12, 4, StandardCharsets.US_ASCII), "extended format expected");
+            assertTrue((out[20] & 0x02) != 0, "VP8X animation flag must be set (animated webp)");
+        } finally {
+            java.nio.file.Files.deleteIfExists(animGif);
+        }
     }
 
     @Test
