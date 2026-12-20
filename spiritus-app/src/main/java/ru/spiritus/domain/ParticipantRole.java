@@ -1,6 +1,6 @@
 package ru.spiritus.domain;
 
-/** Роль участника. Канал: OWNER/ADMIN/POSTER пишут, SUBSCRIBER только читает (комментарии — по allowComments). Группа: OWNER/MEMBER. */
+/** Роль участника. Канал: OWNER/ADMIN пишут, SUBSCRIBER только читает (комментарии — по allowComments). Группа: OWNER/MEMBER. */
 public enum ParticipantRole {
     OWNER,
     ADMIN,
