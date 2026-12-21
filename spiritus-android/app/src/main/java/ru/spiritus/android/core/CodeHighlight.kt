@@ -73,13 +73,15 @@ object CodeHighlight {
         Sig("markdown", 1, Regex("""\*\*[^*\n]+\*\*|\[[^\]\n]+]\([^)\n]+\)"""))
     )
 
+    private val semicolonLineEnd = Regex("""(?m);\s*$""")
+
     /** Автодетект по сигнатурам; нужно набрать минимум 3 очка и обойти второго кандидата. */
     fun detect(code: String): String? {
         if (code.isBlank()) return null
         val scores = HashMap<String, Int>()
         for (sig in sigs) if (sig.re.containsMatchIn(code)) scores.merge(sig.lang, sig.weight, Int::plus)
         // Java/C# с «class»-ключевыми словами часто пересекаются с Kotlin/JS — штрафуем при «;» в конце строк.
-        val semicolons = Regex("""(?m);\s*$""").findAll(code).count()
+        val semicolons = semicolonLineEnd.findAll(code).count()
         if (semicolons >= 2) {
             scores.computeIfPresent("python") { _, v -> v - 2 }
             scores.computeIfPresent("kotlin") { _, v -> v - 1 }

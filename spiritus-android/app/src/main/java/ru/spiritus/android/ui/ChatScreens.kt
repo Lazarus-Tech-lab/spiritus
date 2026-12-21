@@ -79,6 +79,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
@@ -513,10 +514,12 @@ fun ChatScreen(
 
     // #152: запоминаем позицию ленты. У самого низа позицию не храним — чат откроется внизу.
     LaunchedEffect(listState, chatId) {
+        // Пишем не на каждый кадр прокрутки, а когда лента остановилась (collectLatest + пауза).
         androidx.compose.runtime.snapshotFlow {
             Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
-        }.collect { (idx, offset, canScrollForward) ->
-            if (!positionRestored) return@collect
+        }.collectLatest { (idx, offset, canScrollForward) ->
+            if (!positionRestored) return@collectLatest
+            delay(400)
             val anchorId = timeline.displayMessages.getOrNull(idx)?.id
             ChatScrollStore.save(
                 context, chatId,

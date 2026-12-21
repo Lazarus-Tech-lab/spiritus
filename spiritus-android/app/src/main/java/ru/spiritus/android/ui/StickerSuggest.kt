@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.dp
 import ru.spiritus.android.core.EmojiMatch
 import ru.spiritus.android.data.StickerResponse
 
-/** Индекс «эмодзи → стикеры» по установленным и своим пакам; кэш на минуту, сбрасывается правками паков. */
+/** Индекс «эмодзи → стикеры» по установленным и своим пакам; кэш на 10 минут, сбрасывается правками паков. */
 internal object StickerEmojiIndex {
-    private const val TTL_MS = 60_000L
+    private const val TTL_MS = 10 * 60_000L
     @Volatile private var loadedAt = 0L
     @Volatile private var index: Map<String, List<StickerResponse>> = emptyMap()
 

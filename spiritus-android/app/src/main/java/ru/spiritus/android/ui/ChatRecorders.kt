@@ -307,8 +307,7 @@ internal class VideoNoteRecorderState(
     private var zoomRatio = 1f
     var recording by mutableStateOf<Recording?>(null); private set
     var file by mutableStateOf<File?>(null); private set
-    private var pendingAction by mutableStateOf<String?>(null) // preview|send|discard|reshoot|switch, run on Finalize
-    private var pendingLens by mutableIntStateOf(CameraSelector.LENS_FACING_FRONT)
+    private var pendingAction by mutableStateOf<String?>(null) // preview|send|discard|reshoot, run on Finalize
     internal var pendingStart by mutableStateOf(false)
     private var sendDuration by mutableIntStateOf(0)
     var sec by mutableIntStateOf(0); private set
@@ -349,7 +348,7 @@ internal class VideoNoteRecorderState(
                 if (event is VideoRecordEvent.Finalize) {
                     runCatching { recording?.close() }
                     recording = null
-                    if (event.hasError() && pendingAction != "switch") {
+                    if (event.hasError()) {
                         scope.launch { snackbar.showSnackbar(event.error.toString()) }
                         file?.delete()
                         resetIdle()
@@ -370,19 +369,6 @@ internal class VideoNoteRecorderState(
                                 trimStart = 0f
                                 trimEnd = 1f
                                 state = "locked"
-                                pendingStart = true
-                            }
-                            "switch" -> {
-                                // Смена камеры во время записи: не закрываем оверлей и не
-                                // оставляем запись выключенной — сразу начинаем новый круг
-                                // на другой камере (ориентация сенсоров у камер разная,
-                                // поэтому сегменты не склеиваются — начинаем с 0:00).
-                                file?.delete()
-                                file = null
-                                sec = 0
-                                trimStart = 0f
-                                trimEnd = 1f
-                                lensFacing = pendingLens
                                 pendingStart = true
                             }
                             "send" -> {

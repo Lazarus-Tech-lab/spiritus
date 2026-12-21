@@ -37,10 +37,17 @@ internal fun AnimatedAvatarOverlay(vm: MainViewModel, absoluteUrl: String, versi
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.cacheDir, "avatar_anim").apply { mkdirs() }
-                val f = File(dir, "a_" + key.hashCode().toUInt().toString(16))
+                val name = "a_" + key.hashCode().toUInt().toString(16)
+                val f = File(dir, name)
+                val notAnimated = File(dir, "$name.static")
+                if (notAnimated.exists()) return@runCatching null
                 if (!f.exists()) {
                     val bytes = vm.api.downloadBytes(key, false)
-                    if (!isAnimatedImage(bytes)) return@runCatching null
+                    if (!isAnimatedImage(bytes)) {
+                        // Статичную аватарку больше не скачиваем ради проверки (до смены версии).
+                        notAnimated.createNewFile()
+                        return@runCatching null
+                    }
                     f.writeBytes(bytes)
                 }
                 f
