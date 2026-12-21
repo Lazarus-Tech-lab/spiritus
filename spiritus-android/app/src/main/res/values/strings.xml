@@ -274,7 +274,7 @@
     <string name="settings_permissions">Permissions</string>
     <string name="settings_check_updates">Check for updates</string>
     <string name="settings_notifications_daemon">Background connection</string>
-    <string name="settings_notifications_daemon_desc">Keep the SSE connection alive in the background to receive messages and presence. Uses a persistent notification.</string>
+    <string name="settings_notifications_daemon_desc">Keep the SSE connection in the background: messages and statuses arrive instantly, with a persistent notification. Off — connected only while the app is open; in the background notifications come via UnifiedPush (needs a distributor app such as ntfy).</string>
     <string name="settings_folders">Chat folders</string>
     <string name="settings_sessions">Active sessions</string>
     <string name="settings_admin">Platform settings</string>
