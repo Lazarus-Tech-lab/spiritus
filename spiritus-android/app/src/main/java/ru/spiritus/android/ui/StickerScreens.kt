@@ -600,7 +600,9 @@ fun StickerPackSheet(
     vm: MainViewModel,
     packId: String,
     onDismiss: () -> Unit,
-    onOpenFull: () -> Unit = {}
+    onOpenFull: () -> Unit = {},
+    /** #170: если задан — тап по стикеру отправляет его в чат (окно закрывается). */
+    onSendSticker: ((stickerId: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -714,7 +716,13 @@ fun StickerPackSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(stickers, key = { it.id }) { sticker ->
-                                Box(Modifier.aspectRatio(1f)) {
+                                Box(
+                                    Modifier.aspectRatio(1f).then(
+                                        if (onSendSticker != null) {
+                                            Modifier.clip(RoundedCornerShape(12.dp)).clickable { onSendSticker(sticker.id) }
+                                        } else Modifier
+                                    )
+                                ) {
                                     StickerPreviewThumb(
                                         vm = vm, packId = packId, sticker = sticker,
                                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
