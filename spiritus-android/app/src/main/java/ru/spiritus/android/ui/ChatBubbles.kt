@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -206,6 +207,8 @@ internal fun MessageBubble(
                                 onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) },
                                 onLongClick = onLongClick
                             )
+                        } else if (message.stickerId != null) {
+                            StickerPlaceholder()
                         }
                     }
                 } else {
@@ -262,6 +265,8 @@ internal fun MessageBubble(
                                         vm = vm, att = stickerAtt,
                                         onClick = { stickerAtt.stickerPackId?.let(onOpenStickerPack) }
                                     )
+                                } else {
+                                    StickerPlaceholder()
                                 }
                                 if (!message.body.isNullOrBlank()) {
                                     SelectableBody(textSelectable) {
@@ -1332,8 +1337,12 @@ internal fun StickerBubble(
     val context = LocalContext.current
     var filePath by remember(att.id) { mutableStateOf<String?>(null) }
     var failed by remember(att.id) { mutableStateOf(false) }
+    // #171: загрузка не удалась — понятный индикатор с повтором вместо вечного скелетона.
+    var loadFailed by remember(att.id) { mutableStateOf(false) }
+    var attempt by remember(att.id) { mutableIntStateOf(0) }
 
-    LaunchedEffect(att.id) {
+    LaunchedEffect(att.id, attempt) {
+        loadFailed = false
         val file = runCatching {
             withContext(Dispatchers.IO) {
                 // #100: ключуем по stickerId — снапшот-вложение (att.id) новый при каждой
@@ -1343,7 +1352,7 @@ internal fun StickerBubble(
                 }
             }
         }.getOrNull()
-        if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
+        if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath else loadFailed = true
     }
 
     val path = filePath
@@ -1363,10 +1372,14 @@ internal fun StickerBubble(
 
     Box(
         Modifier.size(170.dp).clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(
+                onClick = { if (loadFailed && path == null) attempt++ else onClick() },
+                onLongClick = onLongClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         when {
+            loadFailed && path == null -> StickerLoadError(Modifier.fillMaxSize())
             // Анимированный стикер: цикл играет сам; если не вышло (API < 28, ошибка
             // декодирования) — статичный кадр, а при его отсутствии скелетон.
             animated && path != null -> AnimatedSticker(path, Modifier.fillMaxSize()) {
@@ -1437,6 +1450,32 @@ internal fun StickerBubble(
         }
     }
 }
+
+/** #171: стикер не загрузился — значок и подсказка «нажмите, чтобы повторить», без имени файла. */
+@Composable
+private fun StickerLoadError(modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Filled.BrokenImage, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            stringResource(R.string.sticker_load_failed),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/** #171: сообщение-стикер без вложения (ещё не пришло/снапшот) — та же плашка загрузки. */
+@Composable
+internal fun StickerPlaceholder() = StickerSkeleton(Modifier.size(170.dp))
 
 /**
  * Скелетон стикера: серая плашка с мягкой пульсацией. Занимает всё место бабла, поэтому

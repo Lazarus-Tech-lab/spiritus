@@ -1375,7 +1375,7 @@ fun UserProfileScreen(
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 Text(
-                                                    att.fileName,
+                                                    if (att.isSticker) stringResource(R.string.chat_preview_sticker) else att.fileName,
                                                     modifier = Modifier.padding(start = 12.dp),
                                                     maxLines = 1
                                                 )
