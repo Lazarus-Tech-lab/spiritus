@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
@@ -1410,6 +1411,14 @@ fun SettingsScreen(
                 subtitle = "",
                 onClick = onCheckUpdates
             )
+            // #87: отправить журнал разработчикам (файлом через системное «Поделиться»).
+            val logContext = androidx.compose.ui.platform.LocalContext.current
+            SettingsRow(
+                icon = { Icon(Icons.Filled.BugReport, contentDescription = null) },
+                title = stringResource(R.string.settings_send_logs),
+                subtitle = stringResource(R.string.settings_send_logs_hint),
+                onClick = { shareAppLogs(logContext) }
+            )
             var aboutOpen by remember { mutableStateOf(false) }
             SettingsRow(
                 icon = { Icon(Icons.Filled.Info, contentDescription = null) },
@@ -1599,4 +1608,23 @@ private fun DrawerItem(
             modifier = Modifier.padding(start = 16.dp)
         )
     }
+}
+
+/** #87: собрать журнал в файл и открыть «Поделиться» (почта, мессенджер, файлы). */
+internal fun shareAppLogs(context: android.content.Context) {
+    val version = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }.getOrNull() ?: "?"
+    val file = ru.spiritus.android.core.AppLog.export(context, version ?: "?")
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        putExtra(android.content.Intent.EXTRA_SUBJECT, "Spiritus logs $version")
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        android.content.Intent.createChooser(send, context.getString(R.string.settings_send_logs))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
 }

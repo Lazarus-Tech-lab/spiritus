@@ -77,6 +77,7 @@ class SseClient(
         val maxBackoffMs = 30_000L
         while (true) {
             SseHub.connectionState.value = SseConnectionState.CONNECTING
+            ru.spiritus.android.core.AppLog.i("sse", "connecting")
             try {
                 val token = accessTokenProvider()
                 val url = server.sseUrl.trimEnd('/') +
@@ -102,6 +103,7 @@ class SseClient(
                         throw IllegalStateException("SSE HTTP ${response.code}")
                     }
                     SseHub.connectionState.value = SseConnectionState.CONNECTED
+                    ru.spiritus.android.core.AppLog.i("sse", "connected")
                     backoffMs = 1_000L
                     emit(SseHub.SseEvent.Connected)
                     val source = response.body?.source()
@@ -141,9 +143,11 @@ class SseClient(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ru.spiritus.android.core.AppLog.w("sse", "stream error, retry in ${backoffMs}ms", e)
                 // fall through to backoff
             }
             SseHub.connectionState.value = SseConnectionState.DISCONNECTED
+            ru.spiritus.android.core.AppLog.i("sse", "disconnected")
             // Джиттер ±20 %: после рестарта сервера клиенты не переподключаются толпой (ROADMAP 3.2).
             delay((backoffMs * (0.8 + Math.random() * 0.4)).toLong())
             backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)

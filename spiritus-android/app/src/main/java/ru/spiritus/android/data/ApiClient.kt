@@ -41,6 +41,11 @@ class ApiException(
     val details: List<String> = emptyList()
 ) : Exception(message) {
     val isUnauthorized: Boolean get() = status == 401
+
+    init {
+        // #87: в журнал — только статус и код ошибки, без текста ответа.
+        ru.spiritus.android.core.AppLog.w("api", "error status=$status code=$code")
+    }
 }
 
 class ApiClient(
