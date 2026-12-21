@@ -218,6 +218,9 @@ fun ChatScreen(
     var deleteChatConfirm by remember { mutableStateOf(false) }
     // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
     var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
+    // #155: id сообщения, в котором сейчас выделяется текст (SelectionContainer).
+    var textSelectId by remember(chatId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) textSelectId = null }
     var deleteSelectionConfirm by remember { mutableStateOf(false) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedMessages = timeline.displayMessages.filter { it.id in selectedIds }
@@ -1061,7 +1064,13 @@ fun ChatScreen(
                                     secretKey = if (timeline.isSecretChat) timeline.secretKey else null,
                                     highlighted = highlightedMessageId == message.id,
                                     selected = message.id in selectedIds,
-                                    onClick = { if (selectionMode) selectedIds = selectedIds.toggle(message.id) },
+                                    // #154: тап подсвечивает сообщение и открывает панель действий
+                                    // (реакции, ответ, переслать…), как одиночное выделение.
+                                    onClick = {
+                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
+                                        else selectedIds = setOf(message.id)
+                                    },
+                                    textSelectable = message.id == textSelectId,
                                     autoPlayVoiceId = autoPlayVoiceId,
                                     onVoiceFinished = { finishedId ->
                                         val idx = voiceOrder.indexOf(finishedId)
@@ -1075,8 +1084,14 @@ fun ChatScreen(
                                     onAutoPlayConsumed = { autoPlayVoiceId = null },
                                     onOpenStickerPack = { stickerPackSheetId = it },
                                     onLongClick = {
-                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
-                                        else selectedIds = setOf(message.id)
+                                        when {
+                                            // #155: повторное долгое нажатие на единственном выбранном
+                                            // сообщении включает выделение текста внутри пузыря.
+                                            selectedIds == setOf(message.id) && !message.body.isNullOrBlank() ->
+                                                textSelectId = message.id
+                                            selectionMode -> selectedIds = selectedIds.toggle(message.id)
+                                            else -> selectedIds = setOf(message.id)
+                                        }
                                     },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },

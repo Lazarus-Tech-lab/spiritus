@@ -121,6 +121,8 @@ internal fun MessageBubble(
     selected: Boolean = false,
     /** Тап по пузырю (в режиме выбора — переключить выбор). */
     onClick: () -> Unit = {},
+    /** #155: текст пузыря можно выделять (SelectionContainer) — включается повторным долгим нажатием. */
+    textSelectable: Boolean = false,
     autoPlayVoiceId: String? = null,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
@@ -260,7 +262,9 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    SelectableBody(textSelectable) {
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    }
                                 }
                             } else {
                                 for (att in message.attachments) {
@@ -275,7 +279,9 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    SelectableBody(textSelectable) {
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    }
                                 }
                             }
                         }
@@ -1440,4 +1446,10 @@ private fun StickerSkeleton(modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
     )
+}
+
+/** #155: оборачивает текст в SelectionContainer только когда включено выделение. */
+@Composable
+private fun SelectableBody(enabled: Boolean, content: @Composable () -> Unit) {
+    if (enabled) androidx.compose.foundation.text.selection.SelectionContainer { content() } else content()
 }
