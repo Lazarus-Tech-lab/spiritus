@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseHub
@@ -299,7 +300,7 @@ fun CommentsScreen(
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (!postPreview.isNullOrBlank()) {
                 Card(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(postPreview, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text(TextStyles.strip(postPreview), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Box(Modifier.weight(1f)) {

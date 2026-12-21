@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import ru.spiritus.android.R
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,8 @@ fun ChatComposer(
     val spell = rememberSpellCheck(state)
     val spellError = MaterialTheme.colorScheme.error
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Диалог «Добавить ссылку» — общий для меню форматирования и Ctrl+K (#148).
+    var linkRequest by remember { mutableStateOf<TextRange?>(null) }
 
     Row(
         modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
@@ -115,6 +118,7 @@ fun ChatComposer(
                     modifier = Modifier
                         .weight(1f)
                         .padding(vertical = 14.dp)
+                        .formatShortcuts(state) { linkRequest = it }
                         .contentReceiver { content ->
                             // Только картинки/видео: текстовые вставки (в т.ч. ссылки) остаются обычным текстом.
                             if (!content.hasMediaType(MediaType.Image) && !content.hasMediaType(VideoMediaType)) {
@@ -161,6 +165,8 @@ fun ChatComposer(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                // Стили текста (#148): выделить → «Жирный» и т.д.
+                FormatMenuButton(state, linkRequest, { linkRequest = it }, Modifier.padding(bottom = 2.dp))
             }
         }
         Spacer(Modifier.width(6.dp))

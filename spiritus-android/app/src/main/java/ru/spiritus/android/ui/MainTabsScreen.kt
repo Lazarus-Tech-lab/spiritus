@@ -114,6 +114,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -697,7 +698,7 @@ private fun ChatListItem(
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) {
                 stringResource(R.string.chat_you) + ": "
             } else ""
-            prefix + last.body
+            prefix + TextStyles.strip(last.body)
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> stringResource(R.string.stickers_title)
         last.attachments.isNotEmpty() -> mediaPreview(last)

@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 
@@ -112,7 +113,8 @@ internal fun PinnedMessageBar(message: MessageResponse, onClick: () -> Unit, onU
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    message.body?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_attachment),
+                    message.body?.takeIf { it.isNotBlank() }
+                        ?.let { TextStyles.strip(it) } ?: stringResource(R.string.chat_attachment),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall
