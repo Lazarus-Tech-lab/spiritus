@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -92,15 +94,37 @@ fun MediaViewer(
     val autoConfig by vm.settings.autoDownload.collectAsState(initial = AutoDownloadConfig.DEFAULT)
     val isWifi = rememberIsWifi()
 
+    // #165: свайп вниз закрывает просмотр (как в Telegram): картинка уезжает, фон гаснет.
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    val fadeRangePx = with(density) { 360.dp.toPx() }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = (1f - kotlin.math.abs(dragY) / fadeRangePx).coerceIn(0.2f, 1f)))
+                .pointerInput(zoomed) {
+                    if (zoomed) return@pointerInput
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (kotlin.math.abs(dragY) > dismissThresholdPx) onDismiss() else dragY = 0f
+                        },
+                        onDragCancel = { dragY = 0f }
+                    ) { change, amount ->
+                        change.consume()
+                        dragY += amount
+                    }
+                }
+        ) {
             HorizontalPager(
                 state = pager,
                 userScrollEnabled = !zoomed,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer(translationY = dragY),
                 key = { list[it].id }
             ) { page ->
                 ZoomableImage(
@@ -112,7 +136,7 @@ fun MediaViewer(
                     onTap = { chromeVisible = !chromeVisible }
                 )
             }
-            if (chromeVisible) {
+            if (chromeVisible && dragY == 0f) {
                 Row(
                     Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).statusBarsPadding()
                         .padding(horizontal = 4.dp),
@@ -221,6 +245,7 @@ private fun ZoomableImage(
                 ),
                 authenticated = true,
                 showPlaceholder = false,
+                indicatorOnDark = true,
                 contentScale = ContentScale.Fit,
                 transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
             )
