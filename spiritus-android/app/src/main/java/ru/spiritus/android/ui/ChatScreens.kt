@@ -1363,8 +1363,8 @@ fun ChatScreen(
             onCompressChange = { compressImages = it },
             sending = sending,
             onDismiss = { previewUris = null },
-            onSend = {
-                val toSend = uris
+            onSend = { selectedUris ->
+                val toSend = selectedUris
                 val captionText = previewCaption.text.trim()
                 // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
                 previewUris = null

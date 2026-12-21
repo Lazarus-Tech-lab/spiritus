@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -258,6 +260,54 @@ internal suspend fun downloadPossiblyDecrypted(
     }
 }
 
+/** Одна страница предпросмотра: видео, картинка или иконка файла (#167). */
+@Composable
+private fun AttachPreviewPage(uri: Uri) {
+    val context = LocalContext.current
+    val mime = remember(uri) { context.contentResolver.getType(uri) ?: "" }
+    val isVideo = mime.startsWith("video")
+    if (isVideo) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.widget.VideoView(ctx).apply {
+                    setVideoURI(uri)
+                    setOnPreparedListener { it.start() }
+                    setOnCompletionListener { seekTo(0); start() }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else if (mime.startsWith("image")) {
+        val bitmapState by produceState<android.graphics.Bitmap?>(null, uri) {
+            value = withContext(Dispatchers.IO) {
+                decodeSampled({ context.contentResolver.openInputStream(uri) }, 1600)
+            }
+        }
+        val bmp = bitmapState
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CircularProgressIndicator(color = Color.White)
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                Icons.Filled.InsertDriveFile, contentDescription = null,
+                tint = Color.White, modifier = Modifier.size(72.dp)
+            )
+            val name = remember(uri) {
+                runCatching { readUriParts(context, uri).second }.getOrDefault(uri.lastPathSegment ?: "")
+            }
+            Text(name, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
 @Composable
 internal fun AttachPreviewDialog(
     uris: List<Uri>,
@@ -269,13 +319,13 @@ internal fun AttachPreviewDialog(
     onCompressChange: (Boolean) -> Unit,
     sending: Boolean,
     onDismiss: () -> Unit,
-    onSend: () -> Unit
+    /** Отправить выбранные медиа (исключённые кружком не входят). */
+    onSend: (List<Uri>) -> Unit
 ) {
     val context = LocalContext.current
     val safeIndex = index.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
     val uri = uris.getOrNull(safeIndex) ?: return
-    val mime = remember(uri) { context.contentResolver.getType(uri) ?: "" }
-    val isVideo = mime.startsWith("video")
+    var removed by remember(uris) { mutableStateOf<Set<Uri>>(emptySet()) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -295,48 +345,43 @@ internal fun AttachPreviewDialog(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Box(
-                Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isVideo) {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { ctx ->
-                            android.widget.VideoView(ctx).apply {
-                                setVideoURI(uri)
-                                setOnPreparedListener { it.start() }
-                                setOnCompletionListener { seekTo(0); start() }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (mime.startsWith("image")) {
-                    val bitmapState by produceState<android.graphics.Bitmap?>(null, uri) {
-                        value = withContext(Dispatchers.IO) {
-                            decodeSampled({ context.contentResolver.openInputStream(uri) }, 1600)
-                        }
+            // #167: листание медиа свайпом (HorizontalPager) + исключение отдельных медиа из отправки.
+            val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+                initialPage = safeIndex
+            ) { uris.size }
+            androidx.compose.runtime.LaunchedEffect(safeIndex) {
+                if (pagerState.currentPage != safeIndex) pagerState.animateScrollToPage(safeIndex)
+            }
+            androidx.compose.runtime.LaunchedEffect(pagerState) {
+                androidx.compose.runtime.snapshotFlow { pagerState.currentPage }.collect { page ->
+                    if (page != safeIndex) onIndexChange(page)
+                }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    key = { uris[it].toString() }
+                ) { page ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        AttachPreviewPage(uris[page])
                     }
-                    val bmp = bitmapState
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        CircularProgressIndicator(color = Color.White)
-                    }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Filled.InsertDriveFile, contentDescription = null,
-                            tint = Color.White, modifier = Modifier.size(72.dp)
-                        )
-                        val name = remember(uri) {
-                            runCatching { readUriParts(context, uri).second }.getOrDefault(uri.lastPathSegment ?: "")
-                        }
-                        Text(name, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                }
+                // Кружок выбора в углу: выключенное медиа в отправку не попадает (минимум одно).
+                if (uris.size > 1) {
+                    val included = uri !in removed
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (included) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.5f))
+                            .border(2.dp, Color.White, CircleShape)
+                            .clickable {
+                                if (included && uris.size - removed.size > 1) removed = removed + uri
+                                else if (!included) removed = removed - uri
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (included) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -350,6 +395,7 @@ internal fun AttachPreviewDialog(
                         Box(
                             Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
                                 .background(Color.DarkGray)
+                                .alpha(if (u in removed) 0.35f else 1f)
                                 .then(
                                     if (i == safeIndex) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
                                     else Modifier
@@ -396,7 +442,7 @@ internal fun AttachPreviewDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    onClick = onSend,
+                    onClick = { onSend(uris.filter { it !in removed }) },
                     enabled = !sending,
                     shape = CircleShape,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
