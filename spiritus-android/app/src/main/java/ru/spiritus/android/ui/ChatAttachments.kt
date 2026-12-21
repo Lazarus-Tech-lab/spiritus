@@ -215,6 +215,15 @@ internal fun AttachmentActionsMenu(
 }
 
 /**
+ * #24: лежит ли вложение уже в кэше — политика автозагрузки не должна качать его заново.
+ * Расшифровка SECRET идёт локально из скачанного шифротекста, поэтому сети не требуется.
+ */
+internal fun isAttachmentCached(context: Context, attachmentId: String): Boolean {
+    val enc = AttachmentCache.file(context, "att_$attachmentId.enc")
+    return enc.exists() && enc.length() > 0L
+}
+
+/**
  * Downloads an attachment (cached in filesDir), decrypting it first when a SECRET session
  * key is given. Частичный файл переживает паузу: следующий запуск продолжает его по Range
  * (сервер отвечает 206), проигнорировал — пишет заново.

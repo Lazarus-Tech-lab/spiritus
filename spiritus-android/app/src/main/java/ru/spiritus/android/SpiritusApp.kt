@@ -2,6 +2,11 @@ package ru.spiritus.android
 
 import android.app.Application
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import ru.spiritus.android.core.CacheCleaner
 import ru.spiritus.android.core.SessionStore
 import ru.spiritus.android.core.SettingsStore
 import ru.spiritus.android.core.outbox.OutboxWork
@@ -28,5 +33,8 @@ class SpiritusApp : Application() {
         container = AppContainer(this)
         // #31: строки, не отправленные до убийства процесса, доработает воркер (ждёт сети).
         OutboxWork.schedule(this)
+        // #24: автоочистка кэша старше N дней — на старте процесса (не чаще раза в 6 ч).
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            .launch { runCatching { CacheCleaner.autoClean(this@SpiritusApp, container.settings) } }
     }
 }

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #24: автозагрузка медиа и экран «Память». Отдельный файл, чтобы не конфликтовать в strings.xml. -->
+<resources>
+    <!-- Автозагрузка медиа -->
+    <string name="autodl_title">Автозагрузка медиа</string>
+    <string name="autodl_wifi">Wi-Fi</string>
+    <string name="autodl_wifi_hint">Что грузить само по Wi-Fi</string>
+    <string name="autodl_mobile">Мобильная сеть</string>
+    <string name="autodl_mobile_hint">Что грузить само по мобильной сети</string>
+    <string name="autodl_photo">Фото</string>
+    <string name="autodl_video">Видео</string>
+    <string name="autodl_file">Файлы</string>
+    <string name="autodl_limit">Лимит размера</string>
+    <string name="autodl_limit_hint">Файлы больше лимита не грузятся сами — их нужно скачать вручную</string>
+    <string name="autodl_limit_none">Без лимита</string>
+    <string name="autodl_limit_fmt">%1$d МБ</string>
+    <string name="autodl_hint">Миниатюры в ленте, стикеры и голосовые грузятся всегда — они мелкие. Автозагрузка управляет полноразмерным фото, видео и файлами.</string>
+    <string name="autodl_off_hint">Автозагрузка выключена</string>
+
+    <!-- Данные и память: разбивка кэша и автоочистка -->
+    <string name="data_auto_clean">Автоочистка кэша</string>
+    <string name="data_auto_clean_hint">Удалять файлы вложений старше выбранного срока при запуске приложения</string>
+    <string name="data_days_off">Выкл</string>
+    <string name="data_days_fmt">%1$d дн.</string>
+    <string name="data_clean_old">Очистить старый кэш</string>
+    <string name="data_cleaned_old">Старый кэш очищен</string>
+    <string name="data_cleaned_old_n">Удалено файлов: %1$d</string>
+    <string name="data_breakdown">По типам</string>
+    <string name="data_type_stickers">Стикеры</string>
+    <string name="data_type_video">Видео</string>
+    <string name="data_type_images">Изображения</string>
+    <string name="data_type_other">Другое</string>
+    <string name="data_by_chat">По чатам</string>
+    <string name="data_by_chat_other">Прочее: аватарки, миниатюры, старые файлы</string>
+</resources>

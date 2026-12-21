@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Done
@@ -156,6 +157,7 @@ fun MainTabsScreen(
     onGlobalSearch: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
     onOpenData: () -> Unit = {},
+    onOpenAutoDownload: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
     onCheckUpdates: () -> Unit = {}
 ) {
@@ -277,6 +279,7 @@ fun MainTabsScreen(
                     onOpenStickers = onOpenStickers,
                     onOpenNotifications = onOpenNotifications,
                     onOpenData = onOpenData,
+                    onOpenAutoDownload = onOpenAutoDownload,
                     onOpenProfile = { onTabChange(2) }
                 )
             }
@@ -1211,6 +1214,7 @@ fun SettingsScreen(
     onOpenStickers: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
     onOpenData: () -> Unit = {},
+    onOpenAutoDownload: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onOpenLanguage: () -> Unit,
     onOpenTheme: () -> Unit,
@@ -1340,6 +1344,13 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_data),
                 subtitle = "",
                 onClick = onOpenData
+            )
+            // #24: автозагрузка фото/видео/файлов по Wi-Fi и мобильной сети.
+            SettingsRow(
+                icon = { Icon(Icons.Filled.CloudDownload, contentDescription = null) },
+                title = stringResource(R.string.autodl_title),
+                subtitle = "",
+                onClick = onOpenAutoDownload
             )
             SettingsRow(
                 icon = { Icon(Icons.Filled.Folder, contentDescription = null) },

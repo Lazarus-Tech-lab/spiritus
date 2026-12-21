@@ -382,17 +382,6 @@
     <string name="data_clear_cache">Очистить кэш</string>
     <string name="data_cache_cleared">Кэш очищен</string>
     <string name="data_storage_note">Медиа-кэш на устройстве</string>
-    <string name="data_auto_clean">Автоочистка кэша</string>
-    <string name="data_auto_clean_hint">Удалять файлы вложений старше выбранного срока</string>
-    <string name="data_days_off">Выкл</string>
-    <string name="data_days_fmt">%1$d дн.</string>
-    <string name="data_clean_old">Очистить старый кэш</string>
-    <string name="data_cleaned_old">Старый кэш очищен</string>
-    <string name="data_breakdown">По типам</string>
-    <string name="data_type_stickers">Стикеры</string>
-    <string name="data_type_video">Видео</string>
-    <string name="data_type_images">Изображения</string>
-    <string name="data_type_other">Другое</string>
     <string name="about_title">О приложении</string>
     <string name="about_text">Мессенджер Spiritus %1$s\nСервер: %2$s</string>
     <string name="sessions_revoke_others">Завершить другие сеансы</string>

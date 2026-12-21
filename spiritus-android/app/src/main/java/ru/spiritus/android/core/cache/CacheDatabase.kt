@@ -105,6 +105,10 @@ interface CacheDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY seq")
     suspend fun messages(chatId: String): List<CachedMessage>
 
+    /** #24: все закэшированные сообщения — для разбивки кэша по чатам. */
+    @Query("SELECT * FROM messages ORDER BY chatId, seq")
+    suspend fun allMessages(): List<CachedMessage>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMessages(rows: List<CachedMessage>)
 

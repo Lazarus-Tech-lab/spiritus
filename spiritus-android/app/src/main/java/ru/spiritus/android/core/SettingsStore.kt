@@ -156,6 +156,31 @@ class SettingsStore(context: Context) {
     val mediaAutoCleanDays: Flow<Int> = ds.data.map { it[mediaAutoCleanDaysKey] ?: 0 }
     suspend fun setMediaAutoCleanDays(days: Int) = ds.edit { it[mediaAutoCleanDaysKey] = days.coerceAtLeast(0) }
 
+    // ---- #24: автозагрузка медиа (Wi-Fi / мобильная сеть × фото/видео/файлы + лимит) ----
+
+    private val adWifiKey = androidx.datastore.preferences.core.stringPreferencesKey("autodl_wifi")
+    private val adMobileKey = androidx.datastore.preferences.core.stringPreferencesKey("autodl_mobile")
+    private val adLimitKey = androidx.datastore.preferences.core.intPreferencesKey("autodl_limit_mb")
+
+    val autoDownload: Flow<AutoDownloadConfig> = ds.data.map { prefs ->
+        val def = AutoDownloadConfig.DEFAULT
+        AutoDownloadConfig(
+            wifi = prefs[adWifiKey]?.let { kindsOf(it) } ?: def.wifi,
+            mobile = prefs[adMobileKey]?.let { kindsOf(it) } ?: def.mobile,
+            limitMb = prefs[adLimitKey] ?: def.limitMb
+        )
+    }
+
+    suspend fun setAutoDownload(config: AutoDownloadConfig) = ds.edit {
+        it[adWifiKey] = config.wifi.joinToString(",") { k -> k.name }
+        it[adMobileKey] = config.mobile.joinToString(",") { k -> k.name }
+        it[adLimitKey] = config.limitMb.coerceAtLeast(0)
+    }
+
+    /** "PHOTO,VIDEO" → набор видов; мусор в ключе не должен ронять настройки. */
+    private fun kindsOf(raw: String): Set<MediaKind> =
+        raw.split(',').mapNotNull { name -> runCatching { MediaKind.valueOf(name) }.getOrNull() }.toSet()
+
     // ---- UnifiedPush (#11): push через дистрибьютора вместо вечного SSE-демона ----
 
     /** Пуш выключен по умолчанию: демон SSE остаётся страховкой. */

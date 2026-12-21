@@ -12,9 +12,12 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,11 +30,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -52,9 +58,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.AutoDownloadConfig
+import ru.spiritus.android.core.MediaKind
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.data.AttachmentResponse
+import ru.spiritus.android.ui.components.DiskImageCache
 import ru.spiritus.android.ui.components.RemoteImage
+import ru.spiritus.android.ui.components.formatFileSize
 import java.io.File
 
 /**
@@ -77,6 +87,10 @@ fun MediaViewer(
     var chromeVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // #24: полноразмерное фото грузится само, только если это разрешено для текущей сети
+    // и размер в лимите; иначе — кнопка «Скачать» (в кэше фото показывается всегда).
+    val autoConfig by vm.settings.autoDownload.collectAsState(initial = AutoDownloadConfig.DEFAULT)
+    val isWifi = rememberIsWifi()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -91,6 +105,8 @@ fun MediaViewer(
             ) { page ->
                 ZoomableImage(
                     path = "/api/attachments/${list[page].id}/content?variant=original",
+                    sizeBytes = list[page].sizeBytes,
+                    autoAllowed = autoConfig.allows(MediaKind.PHOTO, list[page].sizeBytes, isWifi),
                     secretKey = secretKey,
                     onZoomChanged = { if (page == pager.currentPage) zoomed = it },
                     onTap = { chromeVisible = !chromeVisible }
@@ -135,19 +151,33 @@ fun MediaViewer(
 @Composable
 private fun ZoomableImage(
     path: String,
+    sizeBytes: Long,
+    autoAllowed: Boolean,
     secretKey: ByteArray?,
     onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit
 ) {
+    val context = LocalContext.current
     var scale by remember(path) { mutableFloatStateOf(1f) }
     var offset by remember(path) { mutableStateOf(Offset.Zero) }
+    // #24: автозагрузка фото выключена — не качаем молча, показываем кнопку «Скачать».
+    // Уже скачанное (диск-кэш) показываем всегда — политика не должна прятать кэш.
+    var confirmed by remember(path) { mutableStateOf(false) }
+    val cached by produceState(initialValue = false, path) {
+        value = withContext(Dispatchers.IO) { DiskImageCache.has(context, path) }
+    }
+    val showImage = confirmed || cached || autoAllowed
     fun applyScale(s: Float) {
         scale = s.coerceIn(1f, 5f)
         if (scale == 1f) offset = Offset.Zero
         onZoomChanged(scale > 1f)
     }
-    Box(
+    // Жесты (тап/щипок/листание) вешаем только на само фото: кнопке загрузки они не нужны.
+    val gestures = if (!showImage) {
         Modifier.fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxSize()
             .pointerInput(path) {
                 detectTapGestures(
                     onTap = { onTap() },
@@ -178,20 +208,50 @@ private fun ZoomableImage(
                         }
                     } while (event.changes.any { it.pressed })
                 }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        RemoteImage(
-            path = path,
-            modifier = Modifier.fillMaxSize().graphicsLayer(
-                scaleX = scale, scaleY = scale,
-                translationX = offset.x, translationY = offset.y
-            ),
-            authenticated = true,
-            showPlaceholder = false,
-            contentScale = ContentScale.Fit,
-            transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
-        )
+            }
+    }
+
+    Box(gestures, contentAlignment = Alignment.Center) {
+        if (showImage) {
+            RemoteImage(
+                path = path,
+                modifier = Modifier.fillMaxSize().graphicsLayer(
+                    scaleX = scale, scaleY = scale,
+                    translationX = offset.x, translationY = offset.y
+                ),
+                authenticated = true,
+                showPlaceholder = false,
+                contentScale = ContentScale.Fit,
+                transformBytes = secretKey?.let { key -> { data -> SecretCrypto.decryptFile(key, data) } }
+            )
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Download, contentDescription = null,
+                    tint = Color.White, modifier = Modifier.size(48.dp)
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.action_download),
+                    color = Color.White, style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    formatFileSize(sizeBytes),
+                    color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    stringResource(R.string.autodl_off_hint),
+                    color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = { confirmed = true }) {
+                    Text(stringResource(R.string.action_download))
+                }
+            }
+        }
     }
 }
 

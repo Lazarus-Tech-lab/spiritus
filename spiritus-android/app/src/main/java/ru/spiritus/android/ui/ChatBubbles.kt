@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Lock
@@ -92,7 +93,9 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.core.AutoDownloadConfig
 import ru.spiritus.android.core.MediaAudioFocus
+import ru.spiritus.android.core.MediaKind
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.downloads.FileDownloads
 import ru.spiritus.android.ui.components.AttachmentAspectStore
@@ -414,6 +417,24 @@ internal fun AttachmentViewInner(
             val icon = if (att.isVideo) Icons.Filled.Movie else Icons.Filled.InsertDriveFile
             val downloads by FileDownloads.state.collectAsState()
             val dl = downloads[att.id]
+            // #24: файлы и документы грузятся сами, если это разрешено для текущей сети
+            // и размер файла не превышает лимит; иначе — по тапу, как раньше.
+            val autoConfig by vm.settings.autoDownload.collectAsState(initial = AutoDownloadConfig.DEFAULT)
+            val isWifi = rememberIsWifi()
+            val autoAllowed = autoConfig.allows(MediaKind.FILE, att.sizeBytes, isWifi)
+            LaunchedEffect(att.id, autoAllowed) {
+                if (!autoAllowed) return@LaunchedEffect
+                if (FileDownloads.state.value.containsKey(att.id)) return@LaunchedEffect
+                if (withContext(Dispatchers.IO) { isAttachmentCached(context, att.id) }) return@LaunchedEffect
+                FileDownloads.start(
+                    key = att.id,
+                    block = { report ->
+                        downloadPossiblyDecrypted(context, vm, att.id, att.fileName, secretKey, report)
+                    },
+                    onDone = { },
+                    cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -498,6 +519,84 @@ internal fun AttachmentViewInner(
                 }
             }
             Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+/** #24: прогресс ручной загрузки видео — на пузыре, с паузой и отменой (как у файла). */
+@Composable
+internal fun VideoDownloadProgress(
+    dl: FileDownloads.DownloadState,
+    onPauseResume: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val fraction = dl.fraction
+        if (fraction != null) {
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(0.7f))
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.7f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatFileSize(dl.read) +
+                    (if (dl.total > 0) " / ${formatFileSize(dl.total)}" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White
+            )
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = onPauseResume, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    if (dl.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = stringResource(
+                        if (dl.paused) R.string.download_resume else R.string.download_pause
+                    ),
+                    modifier = Modifier.size(16.dp),
+                    tint = Color.White
+                )
+            }
+            IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.download_cancel),
+                    modifier = Modifier.size(16.dp),
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}
+
+/** #24: видео не автозагружается (настройка/лимит/сбой) — кнопка «Скачать» с размером файла. */
+@Composable
+internal fun ManualVideoDownload(
+    att: AttachmentResponse,
+    hint: String?,
+    onDownload: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .combinedClickable(onClick = onDownload, onLongClick = onLongClick)
+            .padding(16.dp)
+    ) {
+        Icon(
+            Icons.Filled.Download,
+            contentDescription = stringResource(R.string.action_download),
+            tint = Color.White,
+            modifier = Modifier.size(36.dp)
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.action_download), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            formatFileSize(att.sizeBytes),
+            color = Color.White.copy(alpha = 0.75f),
+            style = MaterialTheme.typography.labelSmall
+        )
+        if (hint != null) {
+            Text(hint, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -762,13 +861,28 @@ internal fun VideoBubble(
     // #75: аудиофокус запрашивается только в момент реального воспроизведения.
     val audioFocus = remember(att.id) { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_MOVIE) { runCatching { playerRef?.pause() }; isPlayingUi = false } }
 
-    LaunchedEffect(att.id) {
-        val file = runCatching {
+    // #24: автозагрузка видео управляется настройками (Wi-Fi/мобильная сеть + лимит размера).
+    // Выключена — не качаем сами, но уже лежащее в кэше показываем всегда; запуск по тапу.
+    val autoConfig by vm.settings.autoDownload.collectAsState(initial = AutoDownloadConfig.DEFAULT)
+    val isWifi = rememberIsWifi()
+    val autoAllowed = autoConfig.allows(MediaKind.VIDEO, att.sizeBytes, isWifi)
+    var loadFailed by remember(att.id) { mutableStateOf(false) }
+
+    LaunchedEffect(att.id, autoAllowed) {
+        val cached = withContext(Dispatchers.IO) { isAttachmentCached(context, att.id) }
+        if (!autoAllowed && !cached) return@LaunchedEffect
+        loadFailed = false
+        val file = try {
             withContext(Dispatchers.IO) {
                 downloadPossiblyDecrypted(context, vm, att.id, "att_${att.id}.mp4", secretKey)
             }
-        }.getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         if (file != null && file.exists() && file.length() > 0) filePath = file.absolutePath
+        else loadFailed = true
     }
 
     // Poster: first frame extracted once and cached on disk (instant, no black flash).
@@ -991,7 +1105,40 @@ internal fun VideoBubble(
                     }
                 }
             } else {
-                CircularProgressIndicator(color = Color.White)
+                // #24: пока файла нет — либо идёт ручная загрузка (прогресс на пузыре),
+                // либо автозагрузка выключена/не удалась: показываем кнопку «Скачать».
+                val downloads by FileDownloads.state.collectAsState()
+                val dl = downloads[att.id]
+                when {
+                    dl != null -> VideoDownloadProgress(
+                        dl = dl,
+                        onPauseResume = {
+                            if (dl.paused) FileDownloads.resume(att.id) else FileDownloads.pause(att.id)
+                        },
+                        onCancel = { FileDownloads.cancel(att.id) }
+                    )
+                    !autoAllowed || loadFailed -> ManualVideoDownload(
+                        att = att,
+                        hint = if (!autoAllowed) stringResource(R.string.autodl_off_hint) else null,
+                        onDownload = {
+                            FileDownloads.start(
+                                key = att.id,
+                                block = { report ->
+                                    downloadPossiblyDecrypted(context, vm, att.id, "att_${att.id}.mp4", secretKey, report)
+                                },
+                                onDone = { file ->
+                                    if (file != null && file.exists() && file.length() > 0) {
+                                        filePath = file.absolutePath
+                                        loadFailed = false
+                                    } else loadFailed = true
+                                },
+                                cleanup = { AttachmentCache.file(context, "att_${att.id}.enc.part").delete() }
+                            )
+                        },
+                        onLongClick = onLongClick
+                    )
+                    else -> CircularProgressIndicator(color = Color.White)
+                }
             }
             if (isRound && expanded) {
                 // Перемотка по кругу (как обод записи), белая. Жест ловим только у края кольца,
