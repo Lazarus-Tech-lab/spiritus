@@ -58,7 +58,8 @@ internal fun Dest.encode(): String = when (this) {
     Dest.LanguagePicker -> "LanguagePicker"
     Dest.Permissions -> "Permissions"
     Dest.ServerManage -> "ServerManage"
-    is Dest.SearchInChat -> "SearchInChat$FIELD_SEP$chatId"
+    is Dest.SearchInChat ->
+        if (query.isBlank()) "SearchInChat$FIELD_SEP$chatId" else "SearchInChat$FIELD_SEP$chatId$FIELD_SEP$query"
     is Dest.ForwardPicker -> "ForwardPicker$FIELD_SEP$sourceChatId$FIELD_SEP${sourceMessageIds.joinToString(",")}"
     Dest.Stickers -> "Stickers"
     Dest.GlobalSearch -> "GlobalSearch"
@@ -90,7 +91,11 @@ internal fun destFromKey(s: String): Dest? {
         "LanguagePicker" -> Dest.LanguagePicker
         "Permissions" -> Dest.Permissions
         "ServerManage" -> Dest.ServerManage
-        "SearchInChat" -> if (parts.size == 2) Dest.SearchInChat(parts[1]) else null
+        "SearchInChat" -> when (parts.size) {
+            2 -> Dest.SearchInChat(parts[1])
+            3 -> Dest.SearchInChat(parts[1], parts[2])
+            else -> null
+        }
         "ForwardPicker" -> if (parts.size == 3) {
             Dest.ForwardPicker(parts[1], parts[2].split(",").filter { it.isNotEmpty() })
         } else null

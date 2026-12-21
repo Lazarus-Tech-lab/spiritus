@@ -67,7 +67,7 @@ sealed interface Dest {
     data object LanguagePicker : Dest
     data object Permissions : Dest
     data object ServerManage : Dest
-    data class SearchInChat(val chatId: String) : Dest
+    data class SearchInChat(val chatId: String, val query: String = "") : Dest
     data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
     data object Stickers : Dest
     data object GlobalSearch : Dest
@@ -258,6 +258,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                     onOpenComments = { postId, preview -> push(Dest.Comments(dest.chatId, postId, preview)) },
                     onOpenUser = { push(Dest.UserProfile(it)) },
                     onSearchInChat = { push(Dest.SearchInChat(dest.chatId)) },
+                    onSearchQuery = { q -> push(Dest.SearchInChat(dest.chatId, q)) },
                     onForward = { msgIds -> push(Dest.ForwardPicker(dest.chatId, msgIds)) },
                     onOpenStickerPack = { push(Dest.StickerPack(it)) },
                     initialShare = shareTarget?.takeIf { it.first == dest.chatId }?.second,
@@ -323,7 +324,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                     }
                 )
                 is Dest.SearchInChat -> SearchInChatScreen(
-                    vm = vm, chatId = dest.chatId, onBack = { pop() },
+                    vm = vm, chatId = dest.chatId, onBack = { pop() }, initialQuery = dest.query,
                     onJump = { messageId ->
                         pop()
                         val top = backstack.lastOrNull()
