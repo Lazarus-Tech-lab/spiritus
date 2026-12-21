@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gif_title">GIF</string>
+    <string name="gif_add">Add GIF from device</string>
+    <string name="gif_empty">No GIFs yet. Add a GIF from your device to reuse it here.</string>
+    <string name="gif_delete_title">Remove this GIF?</string>
+    <string name="gif_delete">Remove</string>
+</resources>

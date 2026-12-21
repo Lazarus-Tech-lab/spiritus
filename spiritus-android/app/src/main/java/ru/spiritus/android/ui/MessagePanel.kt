@@ -153,8 +153,13 @@ fun MessagePanel(
                 onClick = { tab = "stickers" },
                 label = { Text(stringResource(R.string.stickers_title)) }
             )
+            FilterChip(
+                selected = tab == "gif",
+                onClick = { tab = "gif" },
+                label = { Text(stringResource(R.string.gif_title)) }
+            )
         }
-        OutlinedTextField(
+        if (tab != "gif") OutlinedTextField(
             value = search, onValueChange = { search = it },
             placeholder = {
                 Text(
@@ -169,6 +174,8 @@ fun MessagePanel(
 
         if (tab == "emoji") {
             EmojiPanelTab(vm = vm, search = search, onEmojiPick = onEmojiPick)
+        } else if (tab == "gif") {
+            GifPanelTab(vm = vm, onGifPick = onStickerPick)
         } else {
             StickerPanelTab(
                 vm = vm, search = search,
