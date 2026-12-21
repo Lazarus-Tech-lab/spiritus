@@ -71,6 +71,19 @@ class MessageServiceTest {
     }
 
     @Test
+    void tooLongBodyIsRejected() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        String tooLong = "a".repeat(MessageService.MAX_BODY_LENGTH + 1);
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, tooLong, List.of(), null, null, null));
+        assertEquals("err_validation", ex.getCode());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
     void sendSavesClaimsAndPublishesAfterCommitHook() {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));

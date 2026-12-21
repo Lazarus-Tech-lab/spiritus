@@ -163,6 +163,13 @@ data class MessageResponse(
     /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
     val reactions: List<ReactionCount> = emptyList()
 ) {
+    /**
+     * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
+     * показать (новый тип от более свежего сервера/клиента) — рисуем заглушку (#153).
+     */
+    val isUnsupported: Boolean
+        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null
+
     /** Моя реакция на сообщение, если есть (у пользователя она одна). */
     val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
     val isSecret: Boolean get() = nonce != null

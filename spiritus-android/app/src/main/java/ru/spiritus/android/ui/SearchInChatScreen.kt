@@ -48,10 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
-import ru.spiritus.android.data.ChatResponse
-import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.core.TextStyles
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.ui.components.EmptyPlaceholder
 import ru.spiritus.android.ui.components.apiErrorText
 import ru.spiritus.android.ui.components.avatarColorFor
@@ -60,13 +61,17 @@ import ru.spiritus.android.ui.components.rememberLocale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchInChatScreen(vm: MainViewModel, chatId: String, onBack: () -> Unit, onJump: (String) -> Unit = {}) {
+fun SearchInChatScreen(
+    vm: MainViewModel, chatId: String, onBack: () -> Unit, onJump: (String) -> Unit = {},
+    /** #157: стартовый запрос (тап по #тегу). */
+    initialQuery: String = ""
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val locale = rememberLocale()
     // Filters (MEDIA/LINKS/DOCUMENTS) live here, in search — not in the timeline.
     var mode by remember(chatId) { mutableStateOf("TEXT") } // TEXT | MEDIA | LINKS | DOCUMENTS
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var results by remember(chatId) { mutableStateOf<List<MessageResponse>>(emptyList()) }
     var nextCursor by remember { mutableStateOf<String?>(null) }
     var endReached by remember { mutableStateOf(false) }
@@ -115,7 +120,8 @@ fun SearchInChatScreen(vm: MainViewModel, chatId: String, onBack: () -> Unit, on
                             if (m.nonce != null) m.copy(body = SecretCrypto.decryptText(key, m.nonce, m.body) ?: m.body) else m
                         }
                     } else raw0
-                    acc += raw.filter { it.body?.contains(q, ignoreCase = true) == true }
+                    // Поиск по тексту без разметки (#148): «**привет**» находится по «привет».
+                    acc += raw.filter { TextStyles.strip(it.body ?: "").contains(q, ignoreCase = true) }
                     fallbackBefore = raw.first().createdAt
                     if (raw.size < 100) { fallbackExhausted = true; break }
                     before = raw.first().createdAt
@@ -277,7 +283,12 @@ fun SearchInChatScreen(vm: MainViewModel, chatId: String, onBack: () -> Unit, on
                                             )
                                         }
                                         if (!msg.body.isNullOrBlank()) {
-                                            Text(msg.body, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                TextStyles.strip(msg.body),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 4,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                     Text(

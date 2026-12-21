@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.ReplyPreview
@@ -67,7 +68,7 @@ internal fun MessageResponse.toReplyPreview(senderName: String?): ReplyPreview =
 @Composable
 internal fun replySnippet(reply: ReplyPreview): String {
     if (reply.deleted) return stringResource(R.string.reply_deleted)
-    val text = reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+    val text = TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())
     if (text.isNotEmpty()) return text
     return stringResource(
         when (reply.kind) {

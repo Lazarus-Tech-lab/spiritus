@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,7 @@ import ru.spiritus.android.R
 import java.io.InputStream
 
 /** Элемент своей галереи: Uri из MediaStore.Images/Video (у них корректный getType). */
-data class GalleryItem(val uri: Uri, val isVideo: Boolean)
+data class GalleryItem(val uri: Uri, val isVideo: Boolean, val durationMs: Long = 0L)
 
 /**
  * Последние фото/видео устройства (MediaStore), новые сверху.
@@ -81,7 +82,13 @@ data class GalleryItem(val uri: Uri, val isVideo: Boolean)
 suspend fun loadRecentMedia(context: Context, limit: Int = 120): List<GalleryItem> =
     withContext(Dispatchers.IO) {
         val filesUri = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE)
+        // #167: длительность видео (колонка duration в Files есть с Android 10).
+        val withDuration = android.os.Build.VERSION.SDK_INT >= 29
+        val projection = if (withDuration) {
+            arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE, "duration")
+        } else {
+            arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE)
+        }
         val args = Bundle().apply {
             putString(
                 ContentResolver.QUERY_ARG_SQL_SELECTION,
@@ -105,12 +112,14 @@ suspend fun loadRecentMedia(context: Context, limit: Int = 120): List<GalleryIte
             context.contentResolver.query(filesUri, projection, args, null)?.use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
                 val typeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                val durIdx = if (withDuration) cursor.getColumnIndex("duration") else -1
                 while (cursor.moveToNext() && items.size < limit) {
                     val id = cursor.getLong(idIdx)
                     val video = cursor.getInt(typeIdx) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                     val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                     else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                    items += GalleryItem(ContentUris.withAppendedId(base, id), video)
+                    val duration = if (video && durIdx >= 0) cursor.getLong(durIdx) else 0L
+                    items += GalleryItem(ContentUris.withAppendedId(base, id), video, duration)
                 }
             }
         }
@@ -292,6 +301,7 @@ fun AttachGallerySheet(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryCell(item: GalleryItem, order: Int, onClick: () -> Unit) {
     val isSelected = order >= 0
@@ -302,7 +312,8 @@ private fun GalleryCell(item: GalleryItem, order: Int, onClick: () -> Unit) {
                 if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                 else Modifier
             )
-            .clickable(onClick = onClick)
+            // #167: долгое нажатие тоже выделяет медиа.
+            .combinedClickable(onClick = onClick, onLongClick = onClick)
     ) {
         val bmp = rememberMediaThumbnail(item.uri)
         if (bmp != null) {
@@ -316,6 +327,16 @@ private fun GalleryCell(item: GalleryItem, order: Int, onClick: () -> Unit) {
                 Icons.Filled.Videocam, contentDescription = null, tint = Color.White,
                 modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(18.dp)
             )
+            if (item.durationMs > 0) {
+                Text(
+                    formatGalleryDuration(item.durationMs),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp)
+                )
+            }
         }
         Surface(
             shape = CircleShape,
@@ -334,4 +355,13 @@ private fun GalleryCell(item: GalleryItem, order: Int, onClick: () -> Unit) {
             }
         }
     }
+}
+
+/** m:ss (или h:mm:ss) для длительности видео в галерее (#167). */
+internal fun formatGalleryDuration(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }

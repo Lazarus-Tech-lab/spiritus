@@ -108,12 +108,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -477,7 +480,29 @@ fun ChatListScreen(
             onRefresh = { refreshing = true; scope.launch { loadHead() } },
             modifier = Modifier.padding(padding).fillMaxSize()
         ) {
-            Column(Modifier.fillMaxSize()) {
+            // #158: горизонтальный свайп по списку переключает папки (Все → папки → «Без папки»).
+            val swipeThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+            var swipeDx by remember { mutableStateOf(0f) }
+            Column(
+                Modifier.fillMaxSize().pointerInput(folders) {
+                    if (folders.isEmpty()) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipeDx = 0f },
+                        onDragCancel = { swipeDx = 0f },
+                        onDragEnd = {
+                            val step = when {
+                                swipeDx <= -swipeThresholdPx -> +1
+                                swipeDx >= swipeThresholdPx -> -1
+                                else -> 0
+                            }
+                            if (step != 0) {
+                                selectedFolder = nextFolderKey(folderSwipeOrder(folders.map { it.id }), selectedFolder, step)
+                            }
+                            swipeDx = 0f
+                        }
+                    ) { _, amount -> swipeDx += amount }
+                }
+            ) {
                 // Папки показываем, только если пользователь их явно создал (#93-чистка).
                 if (folders.isNotEmpty()) {
                     LazyRow(
@@ -697,7 +722,7 @@ private fun ChatListItem(
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) {
                 stringResource(R.string.chat_you) + ": "
             } else ""
-            prefix + last.body
+            prefix + TextStyles.strip(last.body)
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> stringResource(R.string.stickers_title)
         last.attachments.isNotEmpty() -> mediaPreview(last)

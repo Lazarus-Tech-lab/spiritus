@@ -223,7 +223,20 @@ fun ProfileScreen(
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && context.contentResolver.getType(uri) == "image/gif") {
+            // #173: анимированная аватарка (GIF) уходит как есть — кадрирование убило бы анимацию.
+            busy = true
+            scope.launch {
+                try {
+                    vm.onProfileUpdated(vm.api.uploadAvatarFromUri(uri))
+                    errorText = null
+                } catch (e: Exception) {
+                    errorText = apiErrorText(context, e)
+                } finally {
+                    busy = false
+                }
+            }
+        } else if (uri != null) {
             scope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
                     runCatching {
@@ -306,6 +319,8 @@ fun ProfileScreen(
                         authenticated = false,
                         version = user.updatedAt
                     )
+                    // #173: в профиле аватарка анимированная, если файл — GIF/анимированный WebP.
+                    user.avatarUrl?.let { AnimatedAvatarOverlay(vm, vm.api.absoluteUrl(it), user.updatedAt, 120.dp) }
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(user.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -586,7 +601,20 @@ fun EditProfileScreen(vm: MainViewModel, onBack: () -> Unit) {
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && context.contentResolver.getType(uri) == "image/gif") {
+            // #173: анимированная аватарка (GIF) уходит как есть — кадрирование убило бы анимацию.
+            busy = true
+            scope.launch {
+                try {
+                    vm.onProfileUpdated(vm.api.uploadAvatarFromUri(uri))
+                    errorText = null
+                } catch (e: Exception) {
+                    errorText = apiErrorText(context, e)
+                } finally {
+                    busy = false
+                }
+            }
+        } else if (uri != null) {
             scope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
                     runCatching {

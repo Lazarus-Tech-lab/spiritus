@@ -97,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatResponse
@@ -1352,7 +1353,7 @@ fun UserProfileScreen(
                                     for (m in mediaMessages) {
                                         if (!m.body.isNullOrBlank()) {
                                             Text(
-                                                m.body,
+                                                TextStyles.strip(m.body),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                                 maxLines = 3

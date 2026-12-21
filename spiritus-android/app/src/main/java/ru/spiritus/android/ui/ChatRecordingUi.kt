@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -209,10 +210,17 @@ internal fun VideoNoteOverlay(video: VideoNoteRecorderState, holdCancelled: Bool
                         }
                     }
                 } else {
-                    AndroidView(
-                        factory = { video.previewView },
-                        modifier = Modifier.size(circleSize).clip(CircleShape).background(Color.DarkGray)
-                    )
+                    // #177: pinch-zoom двумя пальцами по кружку (тап и удержание не перехватываются).
+                    Box(
+                        Modifier.size(circleSize).pointerInput(Unit) {
+                            detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) video.pinchZoom(zoom) }
+                        }
+                    ) {
+                        AndroidView(
+                            factory = { video.previewView },
+                            modifier = Modifier.size(circleSize).clip(CircleShape).background(Color.DarkGray)
+                        )
+                    }
                     // Таймер-обод вокруг круга: заполняется к лимиту 3 минуты.
                     CircularProgressIndicator(
                         progress = { (video.sec / 180f).coerceIn(0f, 1f) },

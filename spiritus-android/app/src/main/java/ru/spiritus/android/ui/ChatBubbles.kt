@@ -121,6 +121,8 @@ internal fun MessageBubble(
     selected: Boolean = false,
     /** Тап по пузырю (в режиме выбора — переключить выбор). */
     onClick: () -> Unit = {},
+    /** #155: текст пузыря можно выделять (SelectionContainer) — включается повторным долгим нажатием. */
+    textSelectable: Boolean = false,
     autoPlayVoiceId: String? = null,
     onVoiceFinished: (String) -> Unit = {},
     onVoiceUserPlay: (String) -> Unit = {},
@@ -135,7 +137,9 @@ internal fun MessageBubble(
     /** Долгое нажатие на чип реакции (#59): показать, кто поставил. */
     onShowReactionUsers: ((String) -> Unit)? = null,
     /** Упоминание (#27): тап по @ник открывает профиль участника. */
-    onOpenUser: (String) -> Unit = {}
+    onOpenUser: (String) -> Unit = {},
+    /** #157: тап по #тегу (только Избранное и каналы); null — теги не подсвечиваются. */
+    onHashtag: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val locale = rememberLocale()
@@ -245,6 +249,12 @@ internal fun MessageBubble(
                                     style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            } else if (message.isUnsupported) {
+                                Text(
+                                    stringResource(R.string.chat_unsupported_message),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             } else if (message.stickerId != null || message.attachments.any { it.isSticker }) {
                                 val stickerAtt = message.attachments.firstOrNull { it.isSticker }
                                 if (stickerAtt != null) {
@@ -254,10 +264,20 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    SelectableBody(textSelectable) {
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser, onHashtag = onHashtag)
+                                    }
                                 }
                             } else {
+                                // #163: 2+ фото — сеткой, остальные вложения следом.
+                                val gridImages = message.attachments.filter { it.isImage && !it.isSticker }
+                                val useGrid = gridImages.size >= 2
+                                if (useGrid) {
+                                    ImageGrid(gridImages, secretKey, onImageClick)
+                                    Spacer(Modifier.height(6.dp))
+                                }
                                 for (att in message.attachments) {
+                                    if (useGrid && att in gridImages) continue
                                     AttachmentView(
                                         vm = vm, att = att, secretKey = secretKey,
                                         onLongClick = onLongClick,
@@ -269,7 +289,9 @@ internal fun MessageBubble(
                                     )
                                 }
                                 if (!message.body.isNullOrBlank()) {
-                                    MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                    SelectableBody(textSelectable) {
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser, onHashtag = onHashtag)
+                                    }
                                 }
                             }
                         }
@@ -1434,4 +1456,10 @@ private fun StickerSkeleton(modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
     )
+}
+
+/** #155: оборачивает текст в SelectionContainer только когда включено выделение. */
+@Composable
+private fun SelectableBody(enabled: Boolean, content: @Composable () -> Unit) {
+    if (enabled) androidx.compose.foundation.text.selection.SelectionContainer { content() } else content()
 }

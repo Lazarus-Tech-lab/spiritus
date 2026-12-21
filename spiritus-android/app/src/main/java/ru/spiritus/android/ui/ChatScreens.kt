@@ -79,6 +79,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
@@ -90,6 +91,13 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SendOutcome
 import ru.spiritus.android.data.SendSpec
 import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.core.ChatScrollStore
+import ru.spiritus.android.core.ScrollAnchor
+import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
+import ru.spiritus.android.core.splitMessage
+import androidx.compose.foundation.text.input.placeCursorAtEnd
+import ru.spiritus.android.core.MessageQuote
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
@@ -122,6 +130,8 @@ fun ChatScreen(
     onOpenComments: (postId: String, preview: String?) -> Unit,
     onOpenUser: (String) -> Unit,
     onSearchInChat: () -> Unit,
+    /** #157: тап по #тегу открывает поиск по чату с этим запросом. */
+    onSearchQuery: (String) -> Unit = {},
     onForward: (messageIds: List<String>) -> Unit,
     onOpenStickerPack: (String) -> Unit = {},
     initialShare: SharePayload? = null,
@@ -214,6 +224,9 @@ fun ChatScreen(
     var deleteChatConfirm by remember { mutableStateOf(false) }
     // Мультивыбор (#10): непустое множество = режим выбора; тап по пузырю переключает.
     var selectedIds by remember(chatId) { mutableStateOf<Set<String>>(emptySet()) }
+    // #155: id сообщения, в котором сейчас выделяется текст (SelectionContainer).
+    var textSelectId by remember(chatId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) textSelectId = null }
     var deleteSelectionConfirm by remember { mutableStateOf(false) }
     val selectionMode = selectedIds.isNotEmpty()
     val selectedMessages = timeline.displayMessages.filter { it.id in selectedIds }
@@ -473,6 +486,8 @@ fun ChatScreen(
     // Прокрутка вниз при первой загрузке и при новых сообщениях. Ключ — id последнего
     // сообщения, а не размер: подгрузка старых сверху не должна уводить к концу (#98).
     var lastMessageId by remember { mutableStateOf<String?>(null) }
+    val savedAnchor = remember(chatId) { ChatScrollStore.load(context, chatId) }
+    var positionRestored by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(timeline.displayMessages.lastOrNull()?.id) {
         val last = timeline.displayMessages.lastOrNull() ?: return@LaunchedEffect
         if (last.id == lastMessageId) return@LaunchedEffect
@@ -481,8 +496,35 @@ fun ChatScreen(
         val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
         val ownLast = last.senderId == selfId
-        if (firstLoad || ownLast || nearBottom) {
+        if (firstLoad) {
+            // #152: возвращаем позицию, на которой пользователь вышел из чата (или открыл «Инфо»).
+            val restoreIdx = savedAnchor?.let { a ->
+                timeline.displayMessages.indexOfFirst { it.id == a.messageId }.takeIf { it >= 0 }
+            }
+            if (restoreIdx != null) {
+                listState.scrollToItem(restoreIdx, savedAnchor!!.offset)
+            } else {
+                listState.scrollToItem(timeline.displayMessages.lastIndex)
+            }
+            positionRestored = true
+        } else if (ownLast || nearBottom) {
             listState.scrollToItem(timeline.displayMessages.lastIndex)
+        }
+    }
+
+    // #152: запоминаем позицию ленты. У самого низа позицию не храним — чат откроется внизу.
+    LaunchedEffect(listState, chatId) {
+        // Пишем не на каждый кадр прокрутки, а когда лента остановилась (collectLatest + пауза).
+        androidx.compose.runtime.snapshotFlow {
+            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
+        }.collectLatest { (idx, offset, canScrollForward) ->
+            if (!positionRestored) return@collectLatest
+            delay(400)
+            val anchorId = timeline.displayMessages.getOrNull(idx)?.id
+            ChatScrollStore.save(
+                context, chatId,
+                if (canScrollForward && anchorId != null) ScrollAnchor(anchorId, offset) else null
+            )
         }
     }
 
@@ -498,16 +540,18 @@ fun ChatScreen(
     // который может быть 0 при adjustResize в манифесте).
     // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
     // каждый раз, когда система сжимает окно под клавиатуру.
+    // #151: скроллим вниз только когда вьюпорт заметно сжался (клавиатура), а не при любом
+    // изменении высоты — смена шапки на панель выделения, панель ответа и т.п. меняют высоту
+    // на десятки dp и раньше сбрасывали ленту вниз.
+    var prevViewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(listState.layoutInfo.viewportSize.height) {
         val h = listState.layoutInfo.viewportSize.height
-        android.util.Log.d("ChatScroll71", "LaunchedEffect h=$h msgs=${timeline.displayMessages.size}")
-        if (h > 0 && timeline.displayMessages.isNotEmpty()) {
-            val fullSize = context.resources.displayMetrics.heightPixels
-            val keyboardOpenDp = 200
-            val keyboardOpenPx = keyboardOpenDp * context.resources.displayMetrics.density.toInt()
-            val maxPx = fullSize - keyboardOpenPx
-            if (h < maxPx) {
-                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h < max=$maxPx)")
+        val prev = prevViewportHeight
+        prevViewportHeight = h
+        if (prev > 0 && h > 0 && !selectionMode && timeline.displayMessages.isNotEmpty()) {
+            val keyboardShrinkPx = 120f * context.resources.displayMetrics.density
+            if (prev - h >= keyboardShrinkPx) {
+                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h prev=$prev)")
                 listState.scrollToItem(timeline.displayMessages.lastIndex)
             }
         }
@@ -628,8 +672,16 @@ fun ChatScreen(
                 else -> java.io.File(raw).let(Uri::fromFile)
             }
         }
+        val isImage = first?.contentType?.startsWith("image/") == true
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (preview != null) {
+            if (first != null && !isImage && first.kind == null) {
+                // #166: документы/видео — не картинка: строка с именем, прогрессом и отменой.
+                PendingFileBubble(
+                    name = if (attachments.size > 1) "${first.fileName} +${attachments.size - 1}" else first.fileName,
+                    progress = outboxProgress[row.id],
+                    onCancel = { scope.launch { vm.repo.deleteEntry(row.id) } }
+                )
+            } else if (preview != null && isImage) {
                 PendingImageBubble(
                     uri = preview,
                     progress = outboxProgress[row.id],
@@ -679,7 +731,13 @@ fun ChatScreen(
         val toSend = pendingUris
         scope.launch {
             try {
-                val ok = sendNow(body, toSend)
+                // #156: длинный текст делим на части; вложения уходят с первой.
+                val parts = splitMessage(body).ifEmpty { listOf("") }
+                var ok = true
+                for ((i, part) in parts.withIndex()) {
+                    ok = sendNow(part, if (i == 0) toSend else emptyList())
+                    if (!ok) break
+                }
                 if (ok) {
                     textState.clearText()
                     pendingUris = emptyList()
@@ -692,6 +750,23 @@ fun ChatScreen(
     }
 
 
+
+    // Отправка стикера по id: из панели стикеров и из окна пака по тапу (#170).
+    fun sendStickerById(stickerId: String) {
+        sending = true
+        scope.launch {
+            try {
+                val outcome = vm.repo.enqueue(SendSpec(
+                    chatId = chatId,
+                    stickerId = stickerId,
+                    replyToMessageId = replyTo?.id
+                ))
+                applySendOutcome(outcome)
+            } finally {
+                sending = false
+            }
+        }
+    }
 
     val chatInfo = timeline.chat
     val other = chatInfo?.otherParticipant(selfId)
@@ -1005,7 +1080,13 @@ fun ChatScreen(
                                     secretKey = if (timeline.isSecretChat) timeline.secretKey else null,
                                     highlighted = highlightedMessageId == message.id,
                                     selected = message.id in selectedIds,
-                                    onClick = { if (selectionMode) selectedIds = selectedIds.toggle(message.id) },
+                                    // #154: тап подсвечивает сообщение и открывает панель действий
+                                    // (реакции, ответ, переслать…), как одиночное выделение.
+                                    onClick = {
+                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
+                                        else selectedIds = setOf(message.id)
+                                    },
+                                    textSelectable = message.id == textSelectId,
                                     autoPlayVoiceId = autoPlayVoiceId,
                                     onVoiceFinished = { finishedId ->
                                         val idx = voiceOrder.indexOf(finishedId)
@@ -1019,15 +1100,22 @@ fun ChatScreen(
                                     onAutoPlayConsumed = { autoPlayVoiceId = null },
                                     onOpenStickerPack = { stickerPackSheetId = it },
                                     onLongClick = {
-                                        if (selectionMode) selectedIds = selectedIds.toggle(message.id)
-                                        else selectedIds = setOf(message.id)
+                                        when {
+                                            // #155: повторное долгое нажатие на единственном выбранном
+                                            // сообщении включает выделение текста внутри пузыря.
+                                            selectedIds == setOf(message.id) && !message.body.isNullOrBlank() ->
+                                                textSelectId = message.id
+                                            selectionMode -> selectedIds = selectedIds.toggle(message.id)
+                                            else -> selectedIds = setOf(message.id)
+                                        }
                                     },
                                     onImageClick = { previewImage = it },
                                     onComments = { onOpenComments(message.id, message.body) },
                                     onReplyClick = { jumpTo = it },
                                     onReact = { emoji -> react(message, emoji) },
                                     onShowReactionUsers = { emoji -> reactionUsersFor = message to emoji },
-                                    onOpenUser = onOpenUser
+                                    onOpenUser = onOpenUser,
+                                    onHashtag = if (!timeline.isSecretChat && (chatInfo?.type == "SELF" || chatInfo?.type == "CHANNEL")) onSearchQuery else null
                                 )
                                 }
                             }
@@ -1129,10 +1217,16 @@ fun ChatScreen(
                             selectedIds = emptySet()
                             when (action) {
                                 MessageAction.REPLY -> replyTo = msg
+                                MessageAction.QUOTE -> {
+                                    // #160: ответ на сообщение + цитата текста в поле ввода.
+                                    replyTo = msg
+                                    val q = MessageQuote.build(TextStyles.strip(msg.body.orEmpty()))
+                                    if (q.isNotEmpty()) textState.edit { append(q); placeCursorAtEnd() }
+                                }
                                 MessageAction.EDIT -> editingFor = msg
                                 MessageAction.COPY -> {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", msg.body))
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", ru.spiritus.android.core.TextStyles.strip(msg.body ?: "")))
                                     scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_copied)) }
                                 }
                                 MessageAction.PIN -> scope.launch {
@@ -1198,6 +1292,22 @@ fun ChatScreen(
                         onClick = { jumpTo = target.id },
                         onCancel = { replyTo = null }
                     )
+                }
+                if (textState.text.length > MAX_MESSAGE_LENGTH * 9 / 10) {
+                    // #156: счётчик, когда текст близок к лимиту или превышает его (уйдёт несколькими сообщениями).
+                    Text(
+                        stringResource(R.string.compose_length_counter, textState.text.length, MAX_MESSAGE_LENGTH),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                    )
+                }
+                // #169: ровно один эмодзи в поле → подсказки стикеров (кроме SECRET).
+                if (!timeline.isSecretChat) {
+                    StickerSuggestionsRow(vm, textState.text.toString()) { sticker ->
+                        textState.clearText()
+                        sendStickerById(sticker.id)
+                    }
                 }
                 ChatComposer(
                     state = textState,
@@ -1303,21 +1413,7 @@ fun ChatScreen(
                             placeCursorBeforeCharAt(at + emoji.length)
                         }
                     },
-                    onStickerPick = { packId, stickerId ->
-                        sending = true
-                        scope.launch {
-                            try {
-                                val outcome = vm.repo.enqueue(SendSpec(
-                                    chatId = chatId,
-                                    stickerId = stickerId,
-                                    replyToMessageId = replyTo?.id
-                                ))
-                                applySendOutcome(outcome)
-                            } finally {
-                                sending = false
-                            }
-                        }
-                    },
+                    onStickerPick = { _, stickerId -> sendStickerById(stickerId) },
                     onOpenStickerPack = { packId -> onOpenStickerPack(packId) }
                 )
             }
@@ -1363,8 +1459,8 @@ fun ChatScreen(
             onCompressChange = { compressImages = it },
             sending = sending,
             onDismiss = { previewUris = null },
-            onSend = {
-                val toSend = uris
+            onSend = { selectedUris ->
+                val toSend = selectedUris
                 val captionText = previewCaption.text.trim()
                 // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
                 previewUris = null
@@ -1569,6 +1665,11 @@ fun ChatScreen(
             vm = vm,
             packId = pid,
             onDismiss = { stickerPackSheetId = null },
+            // #170: тап по стикеру в окне пака отправляет его; в SECRET-чатах стикеры запрещены.
+            onSendSticker = if (timeline.isSecretChat) null else { stickerId ->
+                stickerPackSheetId = null
+                sendStickerById(stickerId)
+            },
             onOpenFull = {
                 stickerPackSheetId = null
                 onOpenStickerPack(pid)

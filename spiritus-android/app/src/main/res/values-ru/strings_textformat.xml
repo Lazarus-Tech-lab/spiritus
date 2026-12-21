@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Стили текста в сообщениях (#148): меню форматирования в поле ввода. -->
+<resources>
+    <string name="fmt_menu">Форматировать текст</string>
+    <string name="fmt_bold">Жирный</string>
+    <string name="fmt_italic">Курсив</string>
+    <string name="fmt_underline">Подчёркнутый</string>
+    <string name="fmt_strike">Зачёркнутый</string>
+    <string name="fmt_mono">Моноширинный</string>
+    <string name="fmt_code">Блок кода</string>
+    <string name="fmt_spoiler">Спойлер</string>
+    <string name="fmt_quote">Цитата</string>
+    <string name="fmt_link">Добавить ссылку</string>
+    <string name="fmt_select_text">Сначала выделите текст</string>
+    <string name="fmt_link_title">Добавить ссылку</string>
+    <string name="fmt_link_hint">Адрес ссылки</string>
+    <string name="fmt_link_apply">Применить</string>
+    <string name="fmt_copied">Скопировано</string>
+    <string name="fmt_clear">Очистить форматирование</string>
+</resources>
