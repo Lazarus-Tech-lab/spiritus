@@ -33,6 +33,11 @@ import java.util.UUID;
 /** MessageService: отправка (текст/вложения/стикеры/SECRET), пересылка, поиск и фильтры, read-receipts, cleanup SECRET. */
 @Service
 public class MessageService {
+    /** Максимальная длина текста одного сообщения (#156). Длинный текст клиент делит на части. */
+    public static final int MAX_BODY_LENGTH = 4096;
+    /** В SECRET-чате body — base64-шифротекст (до ~4/3 от UTF-8 байт ×4 на символ), поэтому лимит больше. */
+    public static final int MAX_SECRET_BODY_LENGTH = 24_576;
+
     private static final Logger log = LoggerFactory.getLogger(MessageService.class);
 
     /** Страница сообщений с курсором (поиск и комментарии). */
@@ -119,6 +124,7 @@ public class MessageService {
             throw ApiException.validation("send either attachmentIds or stickerId, not both");
         }
         String normalizedBody = body == null ? null : body.trim();
+        requireBodyLength(normalizedBody, secret);
         boolean hasContent = hasAttachments || stickerId != null;
         if ((normalizedBody == null || normalizedBody.isEmpty()) && !hasContent) {
             throw ApiException.validation("body must not be blank without attachments");
@@ -375,6 +381,7 @@ public class MessageService {
             throw ApiException.validation("secret messages cannot be edited");
         }
         String trimmed = newBody == null ? null : newBody.trim();
+        requireBodyLength(trimmed, false);
         if ((trimmed == null || trimmed.isEmpty())
                 && attachmentRepository.findByMessageId(messageId).isEmpty()) {
             throw ApiException.validation("body must not be blank without attachments");
@@ -499,6 +506,14 @@ public class MessageService {
      * Упоминания есть только в групповых чатах и каналах: в DIRECT/SECRET/SELF «@ник» — обычный текст,
      * старые строки при правке при этом очищаются (replace пустым набором).
      */
+    /** #156: отклоняем слишком длинный текст — защита от нагрузки на БД и ленту. */
+    private static void requireBodyLength(String body, boolean secret) {
+        int max = secret ? MAX_SECRET_BODY_LENGTH : MAX_BODY_LENGTH;
+        if (body != null && body.length() > max) {
+            throw ApiException.validation("body is too long (max " + max + " characters)");
+        }
+    }
+
     private void syncMentions(UUID messageId, Chat chat, UUID senderId, String body) {
         UUID chatId = chat.getId();
         if (!chat.isGroup() && !chat.isChannel()) {

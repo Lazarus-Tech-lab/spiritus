@@ -90,6 +90,8 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SendOutcome
 import ru.spiritus.android.data.SendSpec
 import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
+import ru.spiritus.android.core.splitMessage
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
@@ -679,7 +681,13 @@ fun ChatScreen(
         val toSend = pendingUris
         scope.launch {
             try {
-                val ok = sendNow(body, toSend)
+                // #156: длинный текст делим на части; вложения уходят с первой.
+                val parts = splitMessage(body).ifEmpty { listOf("") }
+                var ok = true
+                for ((i, part) in parts.withIndex()) {
+                    ok = sendNow(part, if (i == 0) toSend else emptyList())
+                    if (!ok) break
+                }
                 if (ok) {
                     textState.clearText()
                     pendingUris = emptyList()
@@ -1197,6 +1205,15 @@ fun ChatScreen(
                         target = target, chat = chatInfo, selfId = selfId,
                         onClick = { jumpTo = target.id },
                         onCancel = { replyTo = null }
+                    )
+                }
+                if (textState.text.length > MAX_MESSAGE_LENGTH * 9 / 10) {
+                    // #156: счётчик, когда текст близок к лимиту или превышает его (уйдёт несколькими сообщениями).
+                    Text(
+                        stringResource(R.string.compose_length_counter, textState.text.length, MAX_MESSAGE_LENGTH),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                     )
                 }
                 ChatComposer(
