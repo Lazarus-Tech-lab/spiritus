@@ -48,7 +48,7 @@
 - `ui/MessagePanel.kt` — интегрированная панель эмодзи/стикеров (помнит вкладку). `ui/AttachSheet.kt` — своя галерея (камера, частичный доступ). `ui/MediaViewer.kt` — просмотр фото. `ui/MediaCompress.kt` — сжатие фото и копирование чужих Uri в кэш.
 - `ui/Permissions.kt` — `rememberPermissionRequest` (запрос в момент действия + диалог «Открыть настройки»). `ui/OnboardingScreen.kt` — теперь только экран «Разрешения» в настройках (`PermissionsContent`); при старте ничего не спрашиваем, кроме уведомлений после входа (`ShareScreens.kt`).
 - `ui/ShareScreens.kt` — «Поделиться» в Spiritus (`SharePayload`, `SharePickerScreen`), `NotificationPermissionPrompt`.
-- `data/ApiClient.kt` — весь REST, refresh по 401. `data/SseClient.kt` — SSE с бэкоффом. `data/CertMonitor.kt` — TLS: TOFU-пиннинг fail-closed (с 1.1.0; описание «warn-only» в ревью §1.1 устарело), первое подключение закрепляет отпечаток молча — см. #150.
+- `data/ApiClient.kt` — весь REST, refresh по 401. `data/SseClient.kt` — SSE с бэкоффом. `data/CertMonitor.kt` — TLS: TOFU-пиннинг fail-closed (с 1.1.0; описание «warn-only» в ревью §1.1 устарело), первое подключение — диалог «Доверять этому серверу?» с отпечатком SHA-256, без подтверждения соединение не устанавливается (#150).
 - `service/SseDaemonService.kt` — foreground-сервис SSE + системные уведомления (`maybeNotify`), `BootReceiver`.
 - `core/SecretCrypto.kt` — E2EE (X25519 + HKDF + AES-256-GCM). `core/SettingsStore.kt` — DataStore-настройки.
 - Строки: `res/values/strings.xml` (en) и `res/values-ru/strings.xml` — **добавлять в оба**.

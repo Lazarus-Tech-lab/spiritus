@@ -58,6 +58,28 @@ class CertMonitor(context: Context? = null) {
         val isValid: Boolean get() = problems.isEmpty()
     }
 
+    /** #150: решение по недоверенному системой сертификату (чистая функция — для тестов). */
+    enum class Decision { NEEDS_CONFIRMATION, PINNED_OK, PIN_MISMATCH }
+
+    /** #150: сертификат ждёт подтверждения пользователем — соединение до этого не устанавливается. */
+    class UnconfirmedCertificateException(val info: CertInfo) :
+        CertificateException("Сертификат сервера ${info.host}:${info.port} не подтверждён (${info.fingerprintSha256})")
+
+    private val _pending = MutableStateFlow<CertInfo?>(null)
+    /** Первое подключение к серверу с недоверенным сертификатом — показать «Доверять этому серверу?». */
+    val pendingConfirmation: StateFlow<CertInfo?> = _pending.asStateFlow()
+
+    /** Пользователь сверил отпечаток и доверяет серверу: закрепляем пин, следующие подключения без вопроса. */
+    fun confirmPending(info: CertInfo) {
+        savePin(info.host, info.port, info.fingerprintSha256)
+        if (_pending.value?.fingerprintSha256 == info.fingerprintSha256) _pending.value = null
+    }
+
+    /** Отказ: ничего не закрепляем; при следующей попытке спросим снова. */
+    fun dismissPending() {
+        _pending.value = null
+    }
+
     private val _infos = MutableStateFlow<Map<String, CertInfo>>(emptyMap())
     val infos: StateFlow<Map<String, CertInfo>> = _infos.asStateFlow()
 
@@ -130,6 +152,12 @@ class CertMonitor(context: Context? = null) {
 
     // ---------- trust manager (системная проверка + TOFU-пиннинг) ----------
 
+    internal fun decide(pin: String?, fingerprint: String): Decision = when {
+        pin == null -> Decision.NEEDS_CONFIRMATION
+        pin.equals(fingerprint, ignoreCase = true) -> Decision.PINNED_OK
+        else -> Decision.PIN_MISMATCH
+    }
+
     private val defaultTrustManager: X509TrustManager by lazy {
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         factory.init(null as java.security.KeyStore?)
@@ -154,14 +182,17 @@ class CertMonitor(context: Context? = null) {
         if (host.isNullOrBlank()) throw systemError
         val effectivePort = if (port > 0) port else 443
         val pin = pinFor(host, effectivePort)
-        when {
-            pin == null -> {
-                // Первое подключение: закрепляем (TOFU). Баннер покажет проблемы один раз.
-                savePin(host, effectivePort, fp)
+        when (decide(pin, fp)) {
+            Decision.NEEDS_CONFIRMATION -> {
+                // #150: первое подключение — не закрепляем молча, а спрашиваем пользователя.
+                // Хендшейк обрывается; после подтверждения повтор пройдёт по пину.
                 lastPinnedFingerprint = null
+                val info = certInfo(host, effectivePort, leaf, fp, analyzeProblems(chain.toList()), pinned = false)
+                if (_pending.value?.fingerprintSha256 != fp) _pending.value = info
+                throw UnconfirmedCertificateException(info)
             }
-            pin.equals(fp, ignoreCase = true) -> lastPinnedFingerprint = fp
-            else -> {
+            Decision.PINNED_OK -> lastPinnedFingerprint = fp
+            Decision.PIN_MISMATCH -> {
                 lastPinnedFingerprint = null
                 val problems = analyzeProblems(chain.toList())
                 problems += Problem.PIN_MISMATCH
