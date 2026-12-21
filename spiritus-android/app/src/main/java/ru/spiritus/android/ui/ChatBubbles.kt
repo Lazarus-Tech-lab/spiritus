@@ -267,7 +267,15 @@ internal fun MessageBubble(
                                     }
                                 }
                             } else {
+                                // #163: 2+ фото — сеткой, остальные вложения следом.
+                                val gridImages = message.attachments.filter { it.isImage && !it.isSticker }
+                                val useGrid = gridImages.size >= 2
+                                if (useGrid) {
+                                    ImageGrid(gridImages, secretKey, onImageClick)
+                                    Spacer(Modifier.height(6.dp))
+                                }
                                 for (att in message.attachments) {
+                                    if (useGrid && att in gridImages) continue
                                     AttachmentView(
                                         vm = vm, att = att, secretKey = secretKey,
                                         onLongClick = onLongClick,
