@@ -90,6 +90,8 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SendOutcome
 import ru.spiritus.android.data.SendSpec
 import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.core.ChatScrollStore
+import ru.spiritus.android.core.ScrollAnchor
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
@@ -473,6 +475,8 @@ fun ChatScreen(
     // Прокрутка вниз при первой загрузке и при новых сообщениях. Ключ — id последнего
     // сообщения, а не размер: подгрузка старых сверху не должна уводить к концу (#98).
     var lastMessageId by remember { mutableStateOf<String?>(null) }
+    val savedAnchor = remember(chatId) { ChatScrollStore.load(context, chatId) }
+    var positionRestored by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(timeline.displayMessages.lastOrNull()?.id) {
         val last = timeline.displayMessages.lastOrNull() ?: return@LaunchedEffect
         if (last.id == lastMessageId) return@LaunchedEffect
@@ -481,8 +485,33 @@ fun ChatScreen(
         val nearBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             ?.let { it >= timeline.displayMessages.lastIndex - 2 } ?: true
         val ownLast = last.senderId == selfId
-        if (firstLoad || ownLast || nearBottom) {
+        if (firstLoad) {
+            // #152: возвращаем позицию, на которой пользователь вышел из чата (или открыл «Инфо»).
+            val restoreIdx = savedAnchor?.let { a ->
+                timeline.displayMessages.indexOfFirst { it.id == a.messageId }.takeIf { it >= 0 }
+            }
+            if (restoreIdx != null) {
+                listState.scrollToItem(restoreIdx, savedAnchor!!.offset)
+            } else {
+                listState.scrollToItem(timeline.displayMessages.lastIndex)
+            }
+            positionRestored = true
+        } else if (ownLast || nearBottom) {
             listState.scrollToItem(timeline.displayMessages.lastIndex)
+        }
+    }
+
+    // #152: запоминаем позицию ленты. У самого низа позицию не храним — чат откроется внизу.
+    LaunchedEffect(listState, chatId) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
+        }.collect { (idx, offset, canScrollForward) ->
+            if (!positionRestored) return@collect
+            val anchorId = timeline.displayMessages.getOrNull(idx)?.id
+            ChatScrollStore.save(
+                context, chatId,
+                if (canScrollForward && anchorId != null) ScrollAnchor(anchorId, offset) else null
+            )
         }
     }
 
