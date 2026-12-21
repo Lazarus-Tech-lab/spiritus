@@ -115,6 +115,8 @@ fun ChatComposer(
                 }
                 BasicTextField(
                     state = state,
+                    // Заглавная буква в начале предложения — как в системных полях ввода.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .weight(1f)
                         .padding(vertical = 14.dp)

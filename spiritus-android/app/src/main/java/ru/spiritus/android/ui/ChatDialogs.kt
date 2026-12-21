@@ -58,6 +58,7 @@ internal fun EditMessageDialog(msg: MessageResponse, onDismiss: () -> Unit, onSa
             OutlinedTextField(
                 value = editText, onValueChange = { editText = it },
                 visualTransformation = spellTransformation,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                 placeholder = { Text(stringResource(R.string.chat_edit_hint)) },
                 modifier = Modifier.fillMaxWidth()
             )

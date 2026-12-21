@@ -437,6 +437,7 @@ internal fun AttachPreviewDialog(
                 OutlinedTextField(
                     value = caption,
                     onValueChange = onCaptionChange,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                     placeholder = { Text(stringResource(R.string.chat_message_hint)) },
                     modifier = Modifier.weight(1f),
                     maxLines = 3

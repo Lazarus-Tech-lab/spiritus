@@ -236,6 +236,7 @@ fun CommentsScreen(
             text = {
                 OutlinedTextField(
                     value = commentsEditText, onValueChange = { commentsEditText = it },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                     placeholder = { Text(stringResource(R.string.chat_edit_hint)) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -370,6 +371,7 @@ fun CommentsScreen(
                     }
                     OutlinedTextField(
                         value = text, onValueChange = { text = it },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                         placeholder = { Text(stringResource(R.string.chat_add_comment)) },
                         modifier = Modifier.weight(1f), maxLines = 4
                     )
