@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
@@ -360,6 +361,29 @@ internal fun AttachPreviewDialog(
                             contentDescription = stringResource(R.string.video_trim), tint = Color.White
                         )
                     }
+                }
+                // #167: редактор фото (поворот, кадр, кисть).
+                val currentIsImage = remember(uri) {
+                    (context.contentResolver.getType(uri) ?: "").let { it.startsWith("image/") && it != "image/gif" }
+                }
+                var editing by remember { mutableStateOf(false) }
+                if (onReplace != null && currentIsImage) {
+                    IconButton(onClick = { editing = true }, enabled = !sending) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.photo_edit), tint = Color.White
+                        )
+                    }
+                }
+                if (editing && onReplace != null) {
+                    PhotoEditorDialog(
+                        uri = uri,
+                        onDismiss = { editing = false },
+                        onEdited = { edited ->
+                            editing = false
+                            onReplace(safeIndex, edited)
+                        }
+                    )
                 }
                 if (trimming && onReplace != null) {
                     VideoTrimDialog(
