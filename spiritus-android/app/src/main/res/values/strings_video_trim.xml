@@ -3,5 +3,4 @@
     <string name="video_trim_range">%1$s – %2$s (%3$s)</string>
     <string name="video_trim_failed">Could not trim this video</string>
     <string name="video_trim_apply">Done</string>
-    <string name="video_trim">Trim</string>
 </resources>

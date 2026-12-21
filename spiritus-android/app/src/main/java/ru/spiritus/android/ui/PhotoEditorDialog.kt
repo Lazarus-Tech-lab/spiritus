@@ -24,6 +24,11 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatColorFill
@@ -169,7 +174,22 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
     val labels = remember(uri) { mutableStateListOf<EditLabel>() }
     var selectedLabel by remember(uri) { mutableStateOf<Int?>(null) }
     // Диалог ввода: null — закрыт; index == null — новая надпись в точке (x, y).
-    var labelInput by remember { mutableStateOf<Triple<Int?, Float, Float>?>(null) }
+    // Живой набор надписи: индекс редактируемой (клавиатура поднята, текст рисуется поверх фото).
+    var editingLabel by remember(uri) { mutableStateOf<Int?>(null) }
+    val labelFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var caretOn by remember { mutableStateOf(true) }
+    LaunchedEffect(editingLabel) {
+        caretOn = true
+        while (editingLabel != null) { kotlinx.coroutines.delay(530); caretOn = !caretOn }
+    }
+    fun finishEditing() {
+        val i = editingLabel ?: return
+        editingLabel = null
+        if (i in labels.indices && labels[i].text.isBlank()) {
+            labels.removeAt(i)
+            selectedLabel = null
+        }
+    }
     var live by remember { mutableStateOf<EditStroke?>(null) }
     var mode by remember { mutableStateOf(EditMode.CROP) }
     var color by remember { mutableStateOf(brushColors[2]) }
@@ -221,7 +241,7 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                         if (s.points.size == 1) path.lineTo(s.points[0].x * b.width + 0.1f, s.points[0].y * b.height)
                         c.drawPath(path, paint)
                     }
-                    for (l in labels) drawLabel(c, l, b.width.toFloat(), b.height.toFloat())
+                    for (l in labels) if (l.text.isNotBlank()) drawLabel(c, l, b.width.toFloat(), b.height.toFloat())
                     val x = (crop.left * b.width).toInt().coerceIn(0, b.width - 1)
                     val y = (crop.top * b.height).toInt().coerceIn(0, b.height - 1)
                     val w = (crop.width * b.width).toInt().coerceIn(1, b.width - x)
@@ -239,14 +259,15 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
         }
     }
 
-    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Dialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        // Отступы под системные панели и клавиатуру: при наборе надписи фото ужимается над клавиатурой.
+        Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.common_cancel), color = Color.White) }
                 Box(Modifier.weight(1f))
-                TextButton(onClick = { save() }, enabled = !saving && base != null) {
-                    Text(stringResource(R.string.video_trim_apply), color = Color.White)
-                }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 val b = base
@@ -304,10 +325,14 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                                                 }
                                                 if (!dragged) {
                                                     if (hit != null) {
-                                                        if (selectedLabel == hit) labelInput = Triple(hit, 0f, 0f) else selectedLabel = hit
+                                                        if (editingLabel != null && editingLabel != hit) finishEditing()
+                                                        if (selectedLabel == hit) editingLabel = hit else selectedLabel = hit
+                                                    } else if (editingLabel != null) {
+                                                        finishEditing() // тап мимо — закончить набор
                                                     } else if (start.x in 0f..1f && start.y in 0f..1f) {
-                                                        selectedLabel = null
-                                                        labelInput = Triple(null, start.x, start.y)
+                                                        labels.add(EditLabel("", start.x, start.y, 0.08f, color, background = false))
+                                                        selectedLabel = labels.lastIndex
+                                                        editingLabel = labels.lastIndex
                                                     }
                                                 }
                                             }
@@ -365,7 +390,9 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                                 drawPath(path, s.color, style = Stroke(s.width * sz.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
                             }
                             drawIntoCanvas { cv ->
-                                labels.forEachIndexed { i, l ->
+                                labels.forEachIndexed { i, l0 ->
+                                    // Набираемая надпись — с курсором (пустая — только курсор).
+                                    val l = if (i == editingLabel) l0.copy(text = l0.text + if (caretOn) "|" else "\u200A") else l0
                                     drawLabel(cv.nativeCanvas, l, sz.width, sz.height, o.x, o.y)
                                     if (mode == EditMode.TEXT && i == selectedLabel) {
                                         val r = labelLayout(l, sz.width, sz.height).second.apply { offset(o.x, o.y) }
@@ -410,7 +437,7 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                             Icon(Icons.Filled.FormatColorFill, stringResource(R.string.photo_edit_text_bg),
                                 tint = if (l.background) Color.White else Color.Gray)
                         }
-                        IconButton(onClick = { labelInput = Triple(sel, 0f, 0f) }) {
+                        IconButton(onClick = { editingLabel = sel }) {
                             Icon(Icons.Filled.Edit, stringResource(R.string.photo_edit_text_edit), tint = Color.White)
                         }
                         IconButton(onClick = { labels.removeAt(sel); selectedLabel = null }) {
@@ -440,11 +467,27 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { mode = EditMode.CROP }) {
+            // Скрытое поле: держит клавиатуру и пишет текст в редактируемую надпись (видна на фото).
+            val editIdx = editingLabel?.takeIf { it in labels.indices }
+            if (editIdx != null) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = labels[editIdx].text,
+                    onValueChange = { v -> if (editIdx in labels.indices) labels[editIdx] = labels[editIdx].copy(text = v.take(200)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { finishEditing() }),
+                    modifier = Modifier.size(1.dp).alpha(0f).focusRequester(labelFocus)
+                )
+                LaunchedEffect(editIdx) { labelFocus.requestFocus() }
+            }
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onClick = { finishEditing(); mode = EditMode.CROP }) {
                     Icon(Icons.Filled.Crop, stringResource(R.string.photo_edit_crop), tint = if (mode == EditMode.CROP) Color.White else Color.Gray)
                 }
-                IconButton(onClick = { mode = EditMode.DRAW }) {
+                IconButton(onClick = { finishEditing(); mode = EditMode.DRAW }) {
                     Icon(Icons.Filled.Brush, stringResource(R.string.photo_edit_draw), tint = if (mode == EditMode.DRAW) Color.White else Color.Gray)
                 }
                 IconButton(onClick = { mode = EditMode.TEXT }) {
@@ -457,37 +500,15 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                     Icon(Icons.Filled.Undo, stringResource(R.string.photo_edit_undo), tint = if (strokes.isNotEmpty()) Color.White else Color.Gray)
                 }
             }
+            // «Готово» — круглая кнопка в правом нижнем углу (как в Telegram).
+            androidx.compose.material3.FilledIconButton(
+                onClick = { finishEditing(); save() },
+                enabled = !saving && base != null,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Icon(Icons.Filled.Check, stringResource(R.string.video_trim_apply))
+            }
+            }
         }
-    labelInput?.let { (index, x, y) ->
-        var value by remember(index) { mutableStateOf(index?.let { labels.getOrNull(it)?.text } ?: "") }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { labelInput = null },
-            title = { Text(stringResource(R.string.photo_edit_text)) },
-            text = {
-                androidx.compose.material3.OutlinedTextField(
-                    value = value, onValueChange = { value = it.take(200) },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences
-                    ),
-                    maxLines = 4
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val t = value.trim()
-                    when {
-                        index == null && t.isNotEmpty() -> {
-                            labels.add(EditLabel(t, x, y, 0.08f, color, background = false))
-                            selectedLabel = labels.lastIndex
-                        }
-                        index != null && t.isEmpty() -> { labels.removeAt(index); selectedLabel = null }
-                        index != null -> labels[index] = labels[index].copy(text = t)
-                    }
-                    labelInput = null
-                }) { Text(stringResource(R.string.video_trim_apply)) }
-            },
-            dismissButton = { TextButton(onClick = { labelInput = null }) { Text(stringResource(R.string.common_cancel)) } }
-        )
-    }
     }
 }

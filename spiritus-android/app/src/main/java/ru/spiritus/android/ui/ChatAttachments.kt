@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import android.media.MediaScannerConnection
@@ -265,21 +264,35 @@ internal suspend fun downloadPossiblyDecrypted(
 
 /** Одна страница предпросмотра: видео, картинка или иконка файла (#167). */
 @Composable
-private fun AttachPreviewPage(uri: Uri) {
+private fun AttachPreviewPage(uri: Uri, trim: Pair<Long, Long>? = null) {
     val context = LocalContext.current
     val mime = remember(uri) { context.contentResolver.getType(uri) ?: "" }
     val isVideo = mime.startsWith("video")
     if (isVideo) {
+        var view by remember { mutableStateOf<android.widget.VideoView?>(null) }
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
                 android.widget.VideoView(ctx).apply {
                     setVideoURI(uri)
                     setOnPreparedListener { it.start() }
                     setOnCompletionListener { seekTo(0); start() }
+                    view = this
                 }
             },
+            onRelease = { it.stopPlayback() },
             modifier = Modifier.fillMaxSize()
         )
+        // #167: превью крутит выбранный для обрезки отрезок.
+        androidx.compose.runtime.LaunchedEffect(view, trim) {
+            val v = view ?: return@LaunchedEffect
+            val (s, e) = trim ?: return@LaunchedEffect
+            v.seekTo(s.toInt())
+            v.start()
+            while (true) {
+                kotlinx.coroutines.delay(150)
+                if (v.currentPosition >= e || v.currentPosition < s - 500) v.seekTo(s.toInt())
+            }
+        }
     } else if (mime.startsWith("image")) {
         val bitmapState by produceState<android.graphics.Bitmap?>(null, uri) {
             value = withContext(Dispatchers.IO) {
@@ -333,6 +346,43 @@ internal fun AttachPreviewDialog(
     val safeIndex = index.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
     val uri = uris.getOrNull(safeIndex) ?: return
     var removed by remember(uris) { mutableStateOf<Set<Uri>>(emptySet()) }
+    // #167: обрезка видео — диапазон на каждое видео; режем при отправке.
+    var durations by remember(uris) { mutableStateOf<Map<Uri, Long>>(emptyMap()) }
+    var trims by remember(uris) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
+    var trimming by remember { mutableStateOf(false) }
+    val trimScope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentIsVideoForTrim = remember(uri) { (context.contentResolver.getType(uri) ?: "").startsWith("video/") }
+    androidx.compose.runtime.LaunchedEffect(uri) {
+        if (currentIsVideoForTrim && uri !in durations) {
+            val d = withContext(Dispatchers.IO) { ru.spiritus.android.core.VideoTrim.durationMs(context, uri) }
+            durations = durations + (uri to d)
+        }
+    }
+    /** Применить обрезки к выбранным видео и передать итоговый список дальше. */
+    fun withTrims(selected: List<Uri>, then: (List<Uri>) -> Unit) {
+        val pending = selected.filter { u ->
+            val r = trims[u]; val d = durations[u]
+            r != null && d != null && !ru.spiritus.android.core.VideoTrim.isFullRange(r.first, r.second, d)
+        }
+        if (pending.isEmpty()) { then(selected); return }
+        trimming = true
+        trimScope.launch {
+            val mapped = selected.map { u ->
+                if (u !in pending) return@map u
+                val (s0, e0) = trims.getValue(u)
+                val out = java.io.File(context.cacheDir, "shared/${System.nanoTime()}/trimmed.mp4")
+                val ok = withContext(Dispatchers.IO) { ru.spiritus.android.core.VideoTrim.trim(context, u, s0, e0, out) }
+                if (ok) androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out)
+                else null
+            }
+            trimming = false
+            if (mapped.any { it == null }) {
+                android.widget.Toast.makeText(context, context.getString(R.string.video_trim_failed), android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                then(mapped.filterNotNull())
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -351,17 +401,6 @@ internal fun AttachPreviewDialog(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
-                // #167: обрезка текущего видео.
-                val currentIsVideo = remember(uri) { (context.contentResolver.getType(uri) ?: "").startsWith("video/") }
-                var trimming by remember { mutableStateOf(false) }
-                if (onReplace != null && currentIsVideo) {
-                    IconButton(onClick = { trimming = true }, enabled = !sending) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Filled.ContentCut,
-                            contentDescription = stringResource(R.string.video_trim), tint = Color.White
-                        )
-                    }
-                }
                 // #167: редактор фото (поворот, кадр, кисть).
                 val currentIsImage = remember(uri) {
                     (context.contentResolver.getType(uri) ?: "").let { it.startsWith("image/") && it != "image/gif" }
@@ -385,16 +424,6 @@ internal fun AttachPreviewDialog(
                         }
                     )
                 }
-                if (trimming && onReplace != null) {
-                    VideoTrimDialog(
-                        uri = uri,
-                        onDismiss = { trimming = false },
-                        onTrimmed = { trimmed ->
-                            trimming = false
-                            onReplace(safeIndex, trimmed)
-                        }
-                    )
-                }
                 if (onSendAsFiles != null) {
                     var moreOpen by remember { mutableStateOf(false) }
                     Box {
@@ -412,7 +441,7 @@ internal fun AttachPreviewDialog(
                                 },
                                 onClick = {
                                     moreOpen = false
-                                    onSendAsFiles(uris.filter { it !in removed })
+                                    withTrims(uris.filter { it !in removed }, onSendAsFiles)
                                 }
                             )
                         }
@@ -438,7 +467,7 @@ internal fun AttachPreviewDialog(
                     key = { uris[it].toString() }
                 ) { page ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AttachPreviewPage(uris[page])
+                        AttachPreviewPage(uris[page], trims[uris[page]])
                     }
                 }
                 // Кружок выбора в углу: выключенное медиа в отправку не попадает (минимум одно).
@@ -458,6 +487,17 @@ internal fun AttachPreviewDialog(
                         if (included) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+            val trimDuration = durations[uri]
+            if (currentIsVideoForTrim && trimDuration != null) {
+                VideoTrimBar(
+                    uri = uri,
+                    durationMs = trimDuration,
+                    range = trims[uri] ?: (0L to trimDuration),
+                    onRangeChange = { r -> trims = trims + (uri to r) },
+                    enabled = !sending && !trimming,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
             if (uris.size > 1) {
                 LazyRow(
@@ -517,13 +557,13 @@ internal fun AttachPreviewDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    onClick = { onSend(uris.filter { it !in removed }) },
-                    enabled = !sending,
+                    onClick = { withTrims(uris.filter { it !in removed }, onSend) },
+                    enabled = !sending && !trimming,
                     shape = CircleShape,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                     modifier = Modifier.size(52.dp)
                 ) {
-                    if (sending) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
+                    if (sending || trimming) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White)
                     else Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.common_send))
                 }
             }
