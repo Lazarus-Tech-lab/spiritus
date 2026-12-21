@@ -71,6 +71,22 @@ class MessageServiceTest {
     }
 
     @Test
+    void replyTargetsAreLoadedInOneQueryAndFilteredByChat() {
+        UUID otherChat = UUID.randomUUID();
+        Message sameChatTarget = Message.create(chatId, bob, "target");
+        Message foreignTarget = Message.create(otherChat, bob, "foreign");
+        Message r1 = Message.create(chatId, alice, "r1", null, sameChatTarget.getId());
+        Message r2 = Message.create(chatId, alice, "r2", null, foreignTarget.getId());
+        when(messageRepository.findAllById(any())).thenReturn(List.of(sameChatTarget, foreignTarget));
+
+        var targets = service.findReplyTargets(List.of(r1, r2));
+
+        assertEquals(java.util.Set.of(sameChatTarget.getId()), targets.keySet());
+        verify(messageRepository, times(1)).findAllById(any());
+        verify(messageRepository, never()).findById(any());
+    }
+
+    @Test
     void tooLongBodyIsRejected() {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
