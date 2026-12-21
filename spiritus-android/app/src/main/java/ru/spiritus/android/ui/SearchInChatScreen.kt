@@ -61,13 +61,17 @@ import ru.spiritus.android.ui.components.rememberLocale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchInChatScreen(vm: MainViewModel, chatId: String, onBack: () -> Unit, onJump: (String) -> Unit = {}) {
+fun SearchInChatScreen(
+    vm: MainViewModel, chatId: String, onBack: () -> Unit, onJump: (String) -> Unit = {},
+    /** #157: стартовый запрос (тап по #тегу). */
+    initialQuery: String = ""
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val locale = rememberLocale()
     // Filters (MEDIA/LINKS/DOCUMENTS) live here, in search — not in the timeline.
     var mode by remember(chatId) { mutableStateOf("TEXT") } // TEXT | MEDIA | LINKS | DOCUMENTS
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var results by remember(chatId) { mutableStateOf<List<MessageResponse>>(emptyList()) }
     var nextCursor by remember { mutableStateOf<String?>(null) }
     var endReached by remember { mutableStateOf(false) }

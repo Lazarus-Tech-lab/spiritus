@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.spiritus.android.R
 import ru.spiritus.android.core.CodeHighlight
+import ru.spiritus.android.core.Hashtags
 import ru.spiritus.android.core.collapseQuotes
 import ru.spiritus.android.core.CodeTokenKind
 import ru.spiritus.android.core.StyleKind
@@ -60,7 +61,9 @@ internal fun MessageBodyText(
     body: String,
     participants: List<ParticipantResponse>,
     onOpenUser: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** #157: тап по #тегу; null — теги остаются обычным текстом. */
+    onHashtag: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     // Разметка стилей (#148): plain — текст без маркеров, span'ы — по plain.
@@ -70,6 +73,14 @@ internal fun MessageBodyText(
     val collapse = remember(parsedFull, expandedQuotes) { collapseQuotes(parsedFull, expandedQuotes) }
     val parsed = collapse.parsed
     val mentionSpans = remember(parsed, participants) { findMentionSpans(parsed.plain, participants) }
+    // #157: #теги — вне кода и ссылок.
+    val hashtagSpans = remember(parsed, onHashtag != null) {
+        if (onHashtag == null) emptyList() else Hashtags.find(
+            parsed.plain,
+            parsed.spans.filter { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE || it.kind == StyleKind.LINK }
+                .map { it.start until it.end }
+        )
+    }
     // Раскрытые спойлеры — по ключу start, пока сообщение отображается.
     var revealed by remember(body) { mutableStateOf<Set<Int>>(emptySet()) }
 
@@ -83,7 +94,7 @@ internal fun MessageBodyText(
     val commentColor = MaterialTheme.colorScheme.outline
     val numColor = MaterialTheme.colorScheme.primary
 
-    val annotated = remember(parsed, mentionSpans, revealed, mentionColor, linkColor, codeBg, quoteBg, kwColor, strColor, commentColor, numColor) {
+    val annotated = remember(parsed, mentionSpans, hashtagSpans, revealed, mentionColor, linkColor, codeBg, quoteBg, kwColor, strColor, commentColor, numColor) {
         buildAnnotatedString {
             append(parsed.plain)
             // Цитата — подложка по строкам блока (отдельного layout у Text нет).
@@ -137,20 +148,21 @@ internal fun MessageBodyText(
                     addStyle(st, pre.start + t.start, pre.start + t.end)
                 }
             }
+            hashtagSpans.forEach { h -> addStyle(SpanStyle(color = linkColor), h.start, h.end) }
             mentionSpans.forEach { span ->
                 addStyle(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold), span.start, span.end)
             }
         }
     }
 
-    val plainFastPath = parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentionSpans.isEmpty()
+    val plainFastPath = parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentionSpans.isEmpty() && hashtagSpans.isEmpty()
     var layout by remember(body) { mutableStateOf<TextLayoutResult?>(null) }
     val currentOnOpenUser by rememberUpdatedState(onOpenUser)
 
     // Тапы: ссылка → открыть, спойлер → раскрыть, код → копировать, @ник → профиль.
     val hasTaps = parsed.links.isNotEmpty() || parsed.spoilers.isNotEmpty() || collapse.longQuotes.isNotEmpty() ||
-        mentionSpans.isNotEmpty() || parsed.spans.any { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE }
-    val baseModifier = if (!hasTaps) modifier else modifier.pointerInput(parsed, mentionSpans, revealed, collapse) {
+        mentionSpans.isNotEmpty() || hashtagSpans.isNotEmpty() || parsed.spans.any { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE }
+    val baseModifier = if (!hasTaps) modifier else modifier.pointerInput(parsed, mentionSpans, hashtagSpans, revealed, collapse) {
         awaitPointerEventScope {
             while (true) {
                 val down = awaitPointerEvent(PointerEventPass.Initial)
@@ -197,6 +209,12 @@ internal fun MessageBodyText(
                         )
                     )
                     Toast.makeText(context, context.getString(R.string.fmt_copied), Toast.LENGTH_SHORT).show()
+                    continue
+                }
+                val hashtag = hashtagSpans.firstOrNull { offset in it.start until it.end }
+                if (hashtag != null) {
+                    up.consume()
+                    onHashtag?.invoke(hashtag.tag)
                     continue
                 }
                 val mention = mentionSpans.firstOrNull { offset in it.start until it.end }

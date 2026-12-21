@@ -128,6 +128,8 @@ fun ChatScreen(
     onOpenComments: (postId: String, preview: String?) -> Unit,
     onOpenUser: (String) -> Unit,
     onSearchInChat: () -> Unit,
+    /** #157: тап по #тегу открывает поиск по чату с этим запросом. */
+    onSearchQuery: (String) -> Unit = {},
     onForward: (messageIds: List<String>) -> Unit,
     onOpenStickerPack: (String) -> Unit = {},
     initialShare: SharePayload? = null,
@@ -1108,7 +1110,8 @@ fun ChatScreen(
                                     onReplyClick = { jumpTo = it },
                                     onReact = { emoji -> react(message, emoji) },
                                     onShowReactionUsers = { emoji -> reactionUsersFor = message to emoji },
-                                    onOpenUser = onOpenUser
+                                    onOpenUser = onOpenUser,
+                                    onHashtag = if (!timeline.isSecretChat && (chatInfo?.type == "SELF" || chatInfo?.type == "CHANNEL")) onSearchQuery else null
                                 )
                                 }
                             }

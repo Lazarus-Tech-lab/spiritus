@@ -137,7 +137,9 @@ internal fun MessageBubble(
     /** Долгое нажатие на чип реакции (#59): показать, кто поставил. */
     onShowReactionUsers: ((String) -> Unit)? = null,
     /** Упоминание (#27): тап по @ник открывает профиль участника. */
-    onOpenUser: (String) -> Unit = {}
+    onOpenUser: (String) -> Unit = {},
+    /** #157: тап по #тегу (только Избранное и каналы); null — теги не подсвечиваются. */
+    onHashtag: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val locale = rememberLocale()
@@ -263,7 +265,7 @@ internal fun MessageBubble(
                                 }
                                 if (!message.body.isNullOrBlank()) {
                                     SelectableBody(textSelectable) {
-                                        MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser, onHashtag = onHashtag)
                                     }
                                 }
                             } else {
@@ -288,7 +290,7 @@ internal fun MessageBubble(
                                 }
                                 if (!message.body.isNullOrBlank()) {
                                     SelectableBody(textSelectable) {
-                                        MessageBodyText(message.body, mentionParticipants, onOpenUser)
+                                        MessageBodyText(message.body, mentionParticipants, onOpenUser, onHashtag = onHashtag)
                                     }
                                 }
                             }

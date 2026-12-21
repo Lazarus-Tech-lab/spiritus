@@ -68,6 +68,7 @@ class MainNavTest {
             Dest.Permissions,
             Dest.ServerManage,
             Dest.SearchInChat("c1"),
+            Dest.SearchInChat("c1", "#tag"),
             Dest.ForwardPicker("c1", listOf("m1", "m2")),
             Dest.ForwardPicker("c1", emptyList()),
             Dest.Stickers,
