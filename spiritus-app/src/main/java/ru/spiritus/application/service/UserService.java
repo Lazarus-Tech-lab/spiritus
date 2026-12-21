@@ -67,6 +67,17 @@ public class UserService {
                 .orElseThrow(() -> ApiException.notFound("user"));
     }
 
+    /** #204: профили пачкой (один запрос в БД + один MGET presence). Отсутствующие пропускаются. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, ProfileView> getProfileViews(java.util.Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) return java.util.Map.of();
+        java.util.List<User> users = userRepository.findAllById(new java.util.HashSet<>(userIds));
+        java.util.Set<UUID> online = presencePort.onlineAmong(users.stream().map(User::getId).toList());
+        java.util.Map<UUID, ProfileView> result = new java.util.HashMap<>();
+        for (User u : users) result.put(u.getId(), new ProfileView(u, online.contains(u.getId())));
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public ProfileView getProfileView(UUID userId) {
         User user = getProfile(userId);

@@ -16,6 +16,9 @@ public interface MessageRepository {
 
     Message save(Message message);
     Optional<Message> findById(UUID id);
+
+    /** #204: батч по id (порядок не гарантирован, отсутствующие пропускаются). */
+    List<Message> findAllById(java.util.Collection<UUID> ids);
     /** История: after — возрастающе после момента; before/без курсора — последние N по возрастанию. */
     List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter);
     /** Подстрока по body без учёта регистра, новейшие первыми; курсор — (createdAt,id) последнего результата. */

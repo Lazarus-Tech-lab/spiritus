@@ -494,6 +494,24 @@ public class MessageService {
      * Цитата для ответа (#8): сообщение, на которое отвечают, если оно ещё есть. Удалённое возвращается
      * как есть (клиент покажет «Сообщение удалено»), физически удалённое/истёкшее — пусто.
      */
+    /**
+     * #204: цели ответов для страницы сообщений одним запросом: replyToMessageId → сообщение
+     * (только из того же чата и не истёкшие — те же правила, что у findReplyTarget).
+     */
+    public java.util.Map<UUID, Message> findReplyTargets(java.util.Collection<Message> messages) {
+        java.util.Map<UUID, UUID> chatByReply = new java.util.HashMap<>();
+        for (Message m : messages) {
+            if (m.getReplyToMessageId() != null) chatByReply.putIfAbsent(m.getReplyToMessageId(), m.getChatId());
+        }
+        if (chatByReply.isEmpty()) return java.util.Map.of();
+        Instant now = Instant.now();
+        java.util.Map<UUID, Message> result = new java.util.HashMap<>();
+        for (Message t : messageRepository.findAllById(chatByReply.keySet())) {
+            if (t.getChatId().equals(chatByReply.get(t.getId())) && !t.isExpired(now)) result.put(t.getId(), t);
+        }
+        return result;
+    }
+
     public java.util.Optional<Message> findReplyTarget(Message message) {
         if (message.getReplyToMessageId() == null) return java.util.Optional.empty();
         return messageRepository.findById(message.getReplyToMessageId())

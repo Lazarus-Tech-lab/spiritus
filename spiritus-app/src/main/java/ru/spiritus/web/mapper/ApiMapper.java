@@ -78,7 +78,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         long unreadComments = viewer == null ? 0
                 : messageService.unreadCommentsByPostIds(viewer, List.of(message.getId())).getOrDefault(message.getId(), 0L);
-        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message));
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null);
     }
 
     /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
@@ -97,6 +97,8 @@ public class ApiMapper {
         java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
                 viewer == null ? java.util.Map.of() : reactionService.summaries(ids, viewer);
         // Участники нужны для статистики прочтений; на страницу обычно один чат, но запрос на каждый уникальный.
+        // #204: превью ответов страницы — тремя запросами на всю страницу, а не по 3–4 на сообщение.
+        java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(messages);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
                     .collect(java.util.stream.Collectors.toMap(id -> id, messageService::getParticipants));
@@ -111,13 +113,14 @@ public class ApiMapper {
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(message, participants, viewer);
-            return toMessageResponse(message, attachments, comments, unread, stats, reactions);
+            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies);
         }).toList();
     }
 
     private MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments,
                                                              long commentCount, long unreadCommentCount, MessageService.ReadStats stats,
-                                                             List<MessageWebDtos.ReactionResponse> reactions) {
+                                                             List<MessageWebDtos.ReactionResponse> reactions,
+                                                             java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
         List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
@@ -137,7 +140,8 @@ public class ApiMapper {
                 stats.readByMe(), stats.readCount(), stats.isReadByAll(),
                 safeAttachments,
                 message.getReplyToMessageId(),
-                deleted ? null : toReplyPreview(message),
+                deleted ? null : (preloadedReplies != null && preloadedReplies.containsKey(message.getId())
+                        ? preloadedReplies.get(message.getId()) : toReplyPreview(message)),
                 deleted ? List.of() : reactions);
     }
 
@@ -156,21 +160,59 @@ public class ApiMapper {
 
     private MessageWebDtos.ReplyPreview toReplyPreview(Message message) {
         return messageService.findReplyTarget(message).map(target -> {
-            boolean targetDeleted = target.isDeleted();
-            String kind = targetDeleted ? null : attachmentService.forMessage(target.getId()).stream()
-                    .map(a -> a.getKind() == null ? null : a.getKind().name())
-                    .filter(java.util.Objects::nonNull)
-                    .findFirst().orElse(null);
+            String kind = target.isDeleted() ? null : firstKind(attachmentService.forMessage(target.getId()));
             String name;
             try {
                 name = userService.getProfileView(target.getSenderId()).user().getDisplayName();
             } catch (RuntimeException e) {
                 name = null;
             }
-            return new MessageWebDtos.ReplyPreview(target.getId(), target.getSenderId(), name,
-                    targetDeleted ? null : target.getBody(), targetDeleted ? null : target.getNonce(),
-                    kind, targetDeleted);
+            return replyPreview(target, name, kind);
         }).orElse(null);
+    }
+
+    private static MessageWebDtos.ReplyPreview replyPreview(Message target, String senderName, String kind) {
+        boolean targetDeleted = target.isDeleted();
+        return new MessageWebDtos.ReplyPreview(target.getId(), target.getSenderId(), senderName,
+                targetDeleted ? null : target.getBody(), targetDeleted ? null : target.getNonce(),
+                targetDeleted ? null : kind, targetDeleted);
+    }
+
+    private static String firstKind(List<Attachment> attachments) {
+        return attachments.stream()
+                .map(a -> a.getKind() == null ? null : a.getKind().name())
+                .filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * #204: превью ответов для пачки сообщений: цели — одним запросом, их вложения — одним,
+     * имена авторов — одним. Ключ — id ОТВЕЧАЮЩЕГО сообщения; значение null — цель исчезла.
+     */
+    private java.util.Map<UUID, MessageWebDtos.ReplyPreview> replyPreviews(List<Message> messages) {
+        List<Message> replying = messages.stream()
+                .filter(m -> !m.isDeleted() && m.getReplyToMessageId() != null).toList();
+        if (replying.isEmpty()) return java.util.Map.of();
+        java.util.Map<UUID, Message> targets = messageService.findReplyTargets(replying);
+        List<UUID> liveTargetIds = targets.values().stream().filter(t -> !t.isDeleted()).map(Message::getId).toList();
+        java.util.Map<UUID, List<Attachment>> attsByTarget = liveTargetIds.isEmpty() ? java.util.Map.of()
+                : attachmentService.forMessages(liveTargetIds).stream()
+                    .collect(java.util.stream.Collectors.groupingBy(Attachment::getMessageId));
+        java.util.Map<UUID, UserService.ProfileView> senders = userService.getProfileViews(
+                targets.values().stream().map(Message::getSenderId).collect(java.util.stream.Collectors.toSet()));
+        java.util.Map<UUID, MessageWebDtos.ReplyPreview> result = new java.util.HashMap<>();
+        for (Message m : replying) {
+            Message target = targets.get(m.getReplyToMessageId());
+            if (target == null) {
+                result.put(m.getId(), null);
+                continue;
+            }
+            UserService.ProfileView sender = senders.get(target.getSenderId());
+            result.put(m.getId(), replyPreview(target,
+                    sender == null ? null : sender.user().getDisplayName(),
+                    firstKind(attsByTarget.getOrDefault(target.getId(), List.of()))));
+        }
+        return result;
     }
 
     public MessageWebDtos.MessageResponse toLastMessageResponse(Message message) {
@@ -181,7 +223,11 @@ public class ApiMapper {
     }
 
     public ChatWebDtos.ParticipantResponse toParticipantResponse(ChatParticipant participant) {
-        UserService.ProfileView view = userService.getProfileView(participant.getUserId());
+        return toParticipantResponse(participant, userService.getProfileView(participant.getUserId()));
+    }
+
+    /** #204: участник с заранее загруженным профилем (батч в списке чатов). */
+    private ChatWebDtos.ParticipantResponse toParticipantResponse(ChatParticipant participant, UserService.ProfileView view) {
         User user = view.user();
         return new ChatWebDtos.ParticipantResponse(
                 participant.getUserId(), user.getUsername(), user.getDisplayName(),
@@ -250,7 +296,7 @@ public class ApiMapper {
     }
 
     public ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view) {
-        return toChatResponse(view, java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), currentUserId());
+        return toChatResponse(view, java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), currentUserId(), null, null);
     }
 
     /** Батч-маппинг списка чатов: вложения/комментарии/реакции последних сообщений — одним заходом (#12). */
@@ -265,14 +311,22 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
                 (viewer == null || lastIds.isEmpty()) ? java.util.Map.of() : reactionService.summaries(lastIds, viewer);
-        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer)).toList();
+        // #204: превью ответов последних сообщений и профили всех участников — пачкой на весь список.
+        java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(views.stream().map(ChatService.ChatView::lastMessage)
+                .filter(java.util.Objects::nonNull).toList());
+        java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(views.stream()
+                .flatMap(v -> v.participants().stream()).map(ChatParticipant::getUserId)
+                .collect(java.util.stream.Collectors.toSet()));
+        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles)).toList();
     }
 
     private ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view,
                                                     java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> preloadedAtts,
                                                     java.util.Map<UUID, Long> preloadedCommentCounts,
                                                     java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> preloadedReactions,
-                                                    UUID viewer) {
+                                                    UUID viewer,
+                                                    java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies,
+                                                    java.util.Map<UUID, UserService.ProfileView> preloadedProfiles) {
         MessageWebDtos.MessageResponse last = null;
         Message lastMsg = view.lastMessage();
         if (lastMsg != null) {
@@ -290,7 +344,7 @@ public class ApiMapper {
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
             // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
-            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions);
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }
@@ -305,7 +359,10 @@ public class ApiMapper {
                 view.chat().getDescription(), chatAvatarUrl(view.chat()),
                 view.chat().isAllowComments(),
                 view.chat().getCreatedAt(), view.chat().getUpdatedAt(),
-                view.participants().stream().map(this::toParticipantResponse).toList(),
+                view.participants().stream().map(p -> {
+                    UserService.ProfileView pv = preloadedProfiles == null ? null : preloadedProfiles.get(p.getUserId());
+                    return pv != null ? toParticipantResponse(p, pv) : toParticipantResponse(p);
+                }).toList(),
                 last,
                 view.unreadCount(),
                 view.mentionUnreadCount(),
