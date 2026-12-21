@@ -107,6 +107,26 @@ object ChatCache {
         }
     }
 
+    /**
+     * #24: сообщения всех чатов, сгруппированные по чату — для разбивки кэша по чатам.
+     * Раскодывается только то, что может нести вложения (см. CacheUsageReader).
+     */
+    suspend fun loadAllMessages(context: Context): Map<String, List<MessageResponse>> = runCatching {
+        withContext(Dispatchers.IO) {
+            CacheDatabase.get(context).cacheDao().allMessages()
+                .mapNotNull { row ->
+                    // Дешёвый отсев: текстовые сообщения вложений не несут, JSON не раскодируем.
+                    if (!row.raw.contains("\"attachments\":[") && !row.raw.contains("\"stickerId\"")) {
+                        null
+                    } else {
+                        runCatching { ChatCacheCodec.decodeMessage(row.raw) }.getOrNull()
+                            ?.let { row.chatId to it }
+                    }
+                }
+                .groupBy({ it.first }, { it.second })
+        }
+    }.getOrDefault(emptyMap())
+
     suspend fun loadChatInfo(context: Context, chatId: String): ChatResponse? = runCatching {
         withContext(Dispatchers.IO) {
             CacheDatabase.get(context).cacheDao().chatInfo(chatId)

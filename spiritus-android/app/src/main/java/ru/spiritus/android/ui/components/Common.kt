@@ -197,6 +197,12 @@ object DiskImageCache {
         return java.io.File(dir, name)
     }
 
+    /** #24: лежит ли картинка уже в кэше — без чтения байтов (нужно для политики автозагрузки). */
+    fun has(context: android.content.Context, path: String): Boolean {
+        val file = fileFor(context, path)
+        return file.exists() && file.length() > 0L
+    }
+
     fun read(context: android.content.Context, path: String): ByteArray? {
         val file = fileFor(context, path)
         if (!file.exists() || file.length() == 0L) return null

@@ -154,20 +154,17 @@ fun MessagePanel(
                 label = { Text(stringResource(R.string.stickers_title)) }
             )
         }
-        // Компактный поиск (~вдвое ниже стандартного OutlinedTextField).
         OutlinedTextField(
             value = search, onValueChange = { search = it },
             placeholder = {
                 Text(
                     stringResource(
                         if (tab == "emoji") R.string.global_search_hint else R.string.stickers_search_hint
-                    ),
-                    style = MaterialTheme.typography.bodySmall
+                    )
                 )
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            singleLine = true
         )
 
         if (tab == "emoji") {

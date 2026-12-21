@@ -73,6 +73,8 @@ sealed interface Dest {
     data object GlobalSearch : Dest
     data object Notifications : Dest
     data object DataStorage : Dest
+    /** #24: автозагрузка фото/видео/файлов по Wi-Fi и мобильной сети + лимит размера. */
+    data object AutoDownload : Dest
     data object EditProfile : Dest
     data class StickerPack(val packId: String) : Dest
     /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
@@ -243,6 +245,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                     onGlobalSearch = { push(Dest.GlobalSearch) },
                     onOpenNotifications = { push(Dest.Notifications) },
                     onOpenData = { push(Dest.DataStorage) },
+                    onOpenAutoDownload = { push(Dest.AutoDownload) },
                     onOpenEditProfile = { push(Dest.EditProfile) },
                     onCheckUpdates = onCheckUpdates
                 )
@@ -349,6 +352,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                 )
                 is Dest.Notifications -> NotificationSettingsScreen(vm = vm, onBack = { pop() })
                 is Dest.DataStorage -> DataStorageScreen(vm = vm, onBack = { pop() })
+                is Dest.AutoDownload -> AutoDownloadSettingsScreen(vm = vm, onBack = { pop() })
                 is Dest.EditProfile -> EditProfileScreen(vm = vm, onBack = { pop() })
                 is Dest.ForwardPicker -> ForwardPickerScreen(
                     vm = vm, sourceMessageIds = dest.sourceMessageIds,
