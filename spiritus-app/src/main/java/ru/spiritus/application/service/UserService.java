@@ -40,6 +40,7 @@ public class UserService {
     static final Map<String, String> AVATAR_TYPES = Map.of(
             "image/jpeg", "jpg",
             "image/png", "png",
+            "image/gif", "gif",
             "image/webp", "webp");
 
     private final UserRepository userRepository;
@@ -110,7 +111,7 @@ public class UserService {
         String normalizedType = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT).trim();
         String extension = AVATAR_TYPES.get(normalizedType);
         if (extension == null) {
-            throw ApiException.validation("avatar must be JPEG, PNG or WebP");
+            throw ApiException.validation("avatar must be JPEG, PNG, GIF or WebP");
         }
         User user = getProfile(userId);
         String oldKey = user.getAvatarStorageKey();
@@ -315,6 +316,7 @@ public class UserService {
         String lower = storageKey.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".webp")) return "image/webp";
         return "application/octet-stream";
     }
