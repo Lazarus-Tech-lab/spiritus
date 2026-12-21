@@ -60,4 +60,17 @@ object PhotoEditLogic {
 
     fun rotatedSize(w: Int, h: Int, degrees: Int): Pair<Int, Int> =
         if ((degrees / 90) % 2 == 0) w to h else h to w
+
+    /** Верхний (последний нарисованный) слой, под точкой; null — мимо всех. */
+    fun hitTop(rects: List<NRect>, x: Float, y: Float, slop: Float = 0f): Int? {
+        for (i in rects.indices.reversed()) {
+            val r = rects[i]
+            if (x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop) return i
+        }
+        return null
+    }
+
+    /** Центр слоя после сдвига — не уводим за изображение. */
+    fun moveCenter(x: Float, y: Float, dx: Float, dy: Float): Pair<Float, Float> =
+        (x + dx).coerceIn(0f, 1f) to (y + dy).coerceIn(0f, 1f)
 }
