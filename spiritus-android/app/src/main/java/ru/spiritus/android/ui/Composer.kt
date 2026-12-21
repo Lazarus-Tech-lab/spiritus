@@ -113,6 +113,32 @@ fun ChatComposer(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                // #217: форматирование — в системном меню выделения (⋮), а не боковой кнопкой.
+                val formatLabels = listOf(
+                    FormatAction.BOLD to stringResource(R.string.fmt_bold),
+                    FormatAction.ITALIC to stringResource(R.string.fmt_italic),
+                    FormatAction.UNDERLINE to stringResource(R.string.fmt_underline),
+                    FormatAction.STRIKE to stringResource(R.string.fmt_strike),
+                    FormatAction.MONO to stringResource(R.string.fmt_mono),
+                    FormatAction.CODE to stringResource(R.string.fmt_code),
+                    FormatAction.SPOILER to stringResource(R.string.fmt_spoiler),
+                    FormatAction.QUOTE to stringResource(R.string.fmt_quote),
+                    FormatAction.LINK to stringResource(R.string.fmt_link),
+                    null to stringResource(R.string.fmt_clear)
+                )
+                val hostView = androidx.compose.ui.platform.LocalView.current
+                val selectionToolbar = remember(hostView, formatLabels) {
+                    FormatTextToolbar(hostView, formatLabels) { action ->
+                        if (action == FormatAction.LINK) {
+                            if (!state.selection.collapsed) linkRequest = state.selection
+                        } else {
+                            applyFormatFromMenu(action, state)
+                        }
+                    }
+                }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalTextToolbar provides selectionToolbar
+                ) {
                 BasicTextField(
                     state = state,
                     // Заглавная буква в начале предложения — как в системных полях ввода.
@@ -160,6 +186,7 @@ fun ChatComposer(
                         }
                     }
                 )
+                }
                 IconButton(onClick = onAttach) {
                     Icon(
                         Icons.Filled.AttachFile,
@@ -167,8 +194,8 @@ fun ChatComposer(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                // Стили текста (#148): выделить → «Жирный» и т.д.
-                FormatMenuButton(state, linkRequest, { linkRequest = it }, Modifier.padding(bottom = 2.dp))
+                // Стили текста (#148/#217): кнопки нет — пункты в меню выделения; здесь остаётся диалог ссылки.
+                FormatMenuButton(state, linkRequest, { linkRequest = it }, Modifier.padding(bottom = 2.dp), showButton = false)
             }
         }
         Spacer(Modifier.width(6.dp))
