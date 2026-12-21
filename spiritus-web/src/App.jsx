@@ -225,7 +225,8 @@ function mergeMessages(prev, incoming) {
 function AttachmentChip({ attachment, onError }) {
   const [thumbUrl, setThumbUrl] = useState(null);
   const [busy, setBusy] = useState(false);
-  const isImage = (attachment.contentType || '').startsWith('image/');
+  // #167: отправлено «как файл» (kind DOCUMENT) — чип файла, без миниатюры.
+  const isImage = attachment.kind !== 'DOCUMENT' && (attachment.contentType || '').startsWith('image/');
 
   useEffect(() => {
     if (!isImage) return undefined;

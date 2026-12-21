@@ -321,7 +321,9 @@ internal fun AttachPreviewDialog(
     sending: Boolean,
     onDismiss: () -> Unit,
     /** Отправить выбранные медиа (исключённые кружком не входят). */
-    onSend: (List<Uri>) -> Unit
+    onSend: (List<Uri>) -> Unit,
+    /** #167: «⋮ → Отправить как файлы» — без сжатия, документом. */
+    onSendAsFiles: ((List<Uri>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val safeIndex = index.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
@@ -345,6 +347,29 @@ internal fun AttachPreviewDialog(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
+                if (onSendAsFiles != null) {
+                    var moreOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { moreOpen = true }, enabled = !sending) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.MoreVert,
+                                contentDescription = null, tint = Color.White
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(R.string.attach_send_as_files)) },
+                                leadingIcon = {
+                                    Icon(androidx.compose.material.icons.Icons.Filled.InsertDriveFile, contentDescription = null)
+                                },
+                                onClick = {
+                                    moreOpen = false
+                                    onSendAsFiles(uris.filter { it !in removed })
+                                }
+                            )
+                        }
+                    }
+                }
             }
             // #167: листание медиа свайпом (HorizontalPager) + исключение отдельных медиа из отправки.
             val pagerState = androidx.compose.foundation.pager.rememberPagerState(

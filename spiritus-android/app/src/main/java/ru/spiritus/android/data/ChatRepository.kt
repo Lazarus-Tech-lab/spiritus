@@ -71,7 +71,9 @@ data class SendSpec(
     /** Не-null = SECRET-чат: шифруем текст и файлы при постановке в очередь. */
     val secretKey: ByteArray? = null,
     /** Сжимать изображения перед постановкой (#73). */
-    val compress: Boolean = true
+    val compress: Boolean = true,
+    /** #167: «Отправить как файлы» — без сжатия, вложения уходят документом (kind=DOCUMENT). */
+    val asFiles: Boolean = false
 )
 
 /**
@@ -412,11 +414,14 @@ class ChatRepository(
         val dir = File(appContext.filesDir, "outbox/$rowId")
         return spec.attachments.mapIndexed { index, att ->
             val source = uriOf(att.uri)
-            val prepared = if (spec.compress) MediaCompress.prepare(appContext, source) else source
+            val prepared = if (spec.compress && !spec.asFiles) MediaCompress.prepare(appContext, source) else source
             val stable = stabilize(rowId, index, prepared, att, dir)
             val name = att.fileName.ifBlank { displayNameOf(stable) ?: "file$index" }
             val mime = att.contentType.ifBlank { mimeTypeOf(stable) ?: "application/octet-stream" }
-            val base = att.copy(uri = stable.toString(), fileName = name, contentType = mime)
+            val base = att.copy(
+                uri = stable.toString(), fileName = name, contentType = mime,
+                kind = if (spec.asFiles) "DOCUMENT" else att.kind
+            )
             val key = spec.secretKey
             if (key != null) {
                 val enc = SecretCrypto.encryptFile(key, readBytes(stable))
