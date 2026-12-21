@@ -634,7 +634,7 @@ fun ChatScreen(
      * отправка — сразу же, а при отсутствии сети WorkManager'ом при появлении связи.
      * false — только при ошибке сервера/подготовки (строка тогда видна в ленте как «Не отправлено»).
      */
-    suspend fun sendNow(bodyText: String, rawUris: List<Uri>, compress: Boolean = true): Boolean {
+    suspend fun sendNow(bodyText: String, rawUris: List<Uri>, compress: Boolean = true, asFiles: Boolean = false): Boolean {
         val secret = timeline.chat?.type == "SECRET"
         val key = timeline.secretKey
         if (secret && key == null) {
@@ -647,7 +647,8 @@ fun ChatScreen(
             attachments = rawUris.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") },
             replyToMessageId = replyTo?.id,
             secretKey = if (secret) key else null,
-            compress = compress
+            compress = compress,
+            asFiles = asFiles
         ))
         applySendOutcome(outcome)
         return outcome !is SendOutcome.Failed
@@ -1495,6 +1496,24 @@ fun ChatScreen(
         )
     }
 
+    fun sendFromPreview(selectedUris: List<Uri>, asFiles: Boolean) {
+        val captionText = previewCaption.text.trim()
+        // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
+        previewUris = null
+        sending = true
+        scope.launch {
+            try {
+                val ok = sendNow(captionText, selectedUris, compressImages, asFiles)
+                if (shouldClearInputAfterAttachSend(ok)) {
+                    textState.clearText()
+                }
+                // Неудача: строка уже в очереди со статусом error — ретрай из ленты (#31).
+            } finally {
+                sending = false
+            }
+        }
+    }
+
     previewUris?.let { uris ->
         AttachPreviewDialog(
             uris = uris,
@@ -1506,24 +1525,8 @@ fun ChatScreen(
             onCompressChange = { compressImages = it },
             sending = sending,
             onDismiss = { previewUris = null },
-            onSend = { selectedUris ->
-                val toSend = selectedUris
-                val captionText = previewCaption.text.trim()
-                // Окно закрываем сразу: прогресс и отмена показываются в ленте (комментарий к #84).
-                previewUris = null
-                sending = true
-                scope.launch {
-                    try {
-                        val ok = sendNow(captionText, toSend, compressImages)
-                        if (shouldClearInputAfterAttachSend(ok)) {
-                            textState.clearText()
-                        }
-                        // Неудача: строка уже в очереди со статусом error — ретрай из ленты (#31).
-                    } finally {
-                        sending = false
-                    }
-                }
-            }
+            onSend = { selectedUris -> sendFromPreview(selectedUris, asFiles = false) },
+            onSendAsFiles = { selectedUris -> sendFromPreview(selectedUris, asFiles = true) }
         )
     }
 

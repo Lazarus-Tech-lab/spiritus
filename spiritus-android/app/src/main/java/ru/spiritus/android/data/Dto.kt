@@ -125,10 +125,12 @@ data class AttachmentResponse(
     /** Форма волны голосового: base64 от ≤100 байт громкости 0..255 (с бэкенда 1.2.0). */
     val waveform: String? = null
 ) {
-    val isImage: Boolean get() = kind == "IMAGE" || contentType.startsWith("image/")
+    /** #167: отправлено «как файл» — показываем документом, даже если внутри картинка/видео. */
+    val isDocument: Boolean get() = kind == "DOCUMENT"
+    val isImage: Boolean get() = kind == "IMAGE" || (!isDocument && contentType.startsWith("image/"))
     val isVoice: Boolean get() = kind == "VOICE"
-    val isAudio: Boolean get() = kind == "AUDIO" || kind == "VOICE" || contentType.startsWith("audio/")
-    val isVideo: Boolean get() = kind == "VIDEO" || kind == "VIDEO_MESSAGE" || contentType.startsWith("video/")
+    val isAudio: Boolean get() = kind == "AUDIO" || kind == "VOICE" || (!isDocument && contentType.startsWith("audio/"))
+    val isVideo: Boolean get() = kind == "VIDEO" || kind == "VIDEO_MESSAGE" || (!isDocument && contentType.startsWith("video/"))
     val isSticker: Boolean get() = kind == "STICKER" || stickerId != null
 }
 
