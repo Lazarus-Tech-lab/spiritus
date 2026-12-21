@@ -90,6 +90,8 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SendOutcome
 import ru.spiritus.android.data.SendSpec
 import ru.spiritus.android.data.SseHub
+import androidx.compose.foundation.text.input.placeCursorAtEnd
+import ru.spiritus.android.core.MessageQuote
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
@@ -1129,6 +1131,12 @@ fun ChatScreen(
                             selectedIds = emptySet()
                             when (action) {
                                 MessageAction.REPLY -> replyTo = msg
+                                MessageAction.QUOTE -> {
+                                    // #160: ответ на сообщение + цитата текста в поле ввода.
+                                    replyTo = msg
+                                    val q = MessageQuote.build(msg.body.orEmpty())
+                                    if (q.isNotEmpty()) textState.edit { append(q); placeCursorAtEnd() }
+                                }
                                 MessageAction.EDIT -> editingFor = msg
                                 MessageAction.COPY -> {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
