@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Forward
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.OpenInNew
@@ -75,7 +76,7 @@ internal fun SelectionTopBar(
 }
 
 /** #101: действия над одним выбранным сообщением в нижней панели. */
-internal enum class MessageAction { REPLY, EDIT, COPY, PIN, RECEIPTS, REACTIONS, SAVE_MEDIA, OPEN_MEDIA }
+internal enum class MessageAction { REPLY, QUOTE, EDIT, COPY, PIN, RECEIPTS, REACTIONS, SAVE_MEDIA, OPEN_MEDIA }
 
 /** #101: контекст доступности действий (кто автор, тип чата, права, закрепление, одно вложение). */
 internal data class MessageActionContext(
@@ -91,6 +92,8 @@ internal fun availableMessageActions(msg: MessageResponse, context: MessageActio
     if (msg.deleted) return emptyList()
     val actions = mutableListOf<MessageAction>()
     if (context.canPost) actions += MessageAction.REPLY
+    // #160: цитата чужого сообщения — ответ + цитируемый текст в поле ввода.
+    if (context.canPost && !context.isOwn && !msg.body.isNullOrBlank()) actions += MessageAction.QUOTE
     if (context.isOwn && context.chatType != "SECRET") actions += MessageAction.EDIT
     if (!msg.body.isNullOrBlank()) actions += MessageAction.COPY
     if (context.canPost) actions += MessageAction.PIN
@@ -125,6 +128,7 @@ internal fun SelectionActionBar(
                     for (action in actions) {
                         val label = when (action) {
                             MessageAction.REPLY -> stringResource(R.string.chat_reply)
+                            MessageAction.QUOTE -> stringResource(R.string.chat_quote)
                             MessageAction.EDIT -> stringResource(R.string.common_edit)
                             MessageAction.COPY -> stringResource(R.string.chat_copy)
                             MessageAction.PIN -> stringResource(
@@ -139,6 +143,7 @@ internal fun SelectionActionBar(
                         }
                         val icon = when (action) {
                             MessageAction.REPLY -> Icons.AutoMirrored.Filled.Reply
+                            MessageAction.QUOTE -> Icons.Filled.FormatQuote
                             MessageAction.EDIT -> Icons.Filled.Edit
                             MessageAction.COPY -> Icons.Filled.Send
                             MessageAction.PIN -> Icons.Filled.PushPin
