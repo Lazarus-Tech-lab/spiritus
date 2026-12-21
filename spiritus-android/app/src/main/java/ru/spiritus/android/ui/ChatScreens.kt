@@ -96,6 +96,7 @@ import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
 import ru.spiritus.android.core.splitMessage
 import androidx.compose.foundation.text.input.placeCursorAtEnd
 import ru.spiritus.android.core.MessageQuote
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.ui.components.AvatarCircle
 import ru.spiritus.android.ui.components.ConfirmDialog
@@ -1216,7 +1217,7 @@ fun ChatScreen(
                                 MessageAction.QUOTE -> {
                                     // #160: ответ на сообщение + цитата текста в поле ввода.
                                     replyTo = msg
-                                    val q = MessageQuote.build(msg.body.orEmpty())
+                                    val q = MessageQuote.build(TextStyles.strip(msg.body.orEmpty()))
                                     if (q.isNotEmpty()) textState.edit { append(q); placeCursorAtEnd() }
                                 }
                                 MessageAction.EDIT -> editingFor = msg

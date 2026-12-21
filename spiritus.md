@@ -212,7 +212,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
@@ -873,6 +873,7 @@ _Генерация артефактов не требуется._
 
 ## 7. История изменений
 
+- 2026-12-21 18:00:00 — backend 1.21.0: лимит длины body сообщения (#156, 4096 / 24576 для SECRET, при отправке и правке) и GIF для аватарок пользователя и чата (#173, image/gif хранится как есть).
 - 2026-12-19 23:50:00 — #31 (B8): офлайн-кэш и очередь исходящих. POST /api/chats/{chatId}/messages принимает clientNonce — ключ идемпотентности для повторов из очереди клиента (новая таблица message_send_dedup, миграция V20261219_1, unique sender+chat+clientNonce; повтор возвращает уже созданное сообщение). Android: ChatRepository с cache-first чтением (чаты, лента, шапка, профили) и очередь исходящих outbox (сжатие/шифрование SECRET при постановке, flush или WorkManager); статусы очереди в Room, ретрай/удаление из пузыря; «Очистить кэш» outbox не трогает. Версии не менялись.
 
 - 2026-12-14 18:52:52 — Создан проект «spiritus»: архитектура, компоненты и схема БД мессенджера.
