@@ -34,6 +34,7 @@ public class StickerPackService {
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
+    private static final byte[] WEBM_SIGNATURE = {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
     private static final byte[] GIF_SIGNATURE = {'G', 'I', 'F'}; // GIF87a / GIF89a
 
     private final StickerPackRepository repository;
@@ -267,16 +268,19 @@ public class StickerPackService {
     }
 
     /**
-     * PNG, WebP или GIF по сигнатуре, иначе — по заявленному типу (#13: редактор на Android сохраняет
+     * PNG, WebP, GIF или WebM по сигнатуре, иначе — по заявленному типу (#13: редактор на Android сохраняет
      * 512×512 WebP с прозрачностью; PNG оставлен для старых клиентов и API; GIF — анимированные стикеры).
      */
     static boolean isSupportedImage(byte[] data, String declaredContentType) {
         if (data != null && data.length >= PNG_SIGNATURE.length && matches(data, PNG_SIGNATURE)) return true;
         if (data != null && data.length >= 12 && matches(data, 0, RIFF) && matches(data, 8, WEBP)) return true;
         if (data != null && data.length >= GIF_SIGNATURE.length && matches(data, GIF_SIGNATURE)) return true;
+        // WebM (видеостикеры VP9/VP8) — по сигнатуре EBML; конвертируется в анимированный WebP.
+        if (data != null && data.length >= WEBM_SIGNATURE.length && matches(data, WEBM_SIGNATURE)) return true;
         if (declaredContentType != null) {
             String type = declaredContentType.toLowerCase(java.util.Locale.ROOT);
-            return type.startsWith("image/png") || type.startsWith("image/webp") || type.startsWith("image/gif");
+            return type.startsWith("image/png") || type.startsWith("image/webp") || type.startsWith("image/gif")
+                    || type.startsWith("video/webm");
         }
         return false;
     }

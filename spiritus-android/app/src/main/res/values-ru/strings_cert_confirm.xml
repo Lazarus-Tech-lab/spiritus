@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="cert_confirm_title">Доверять этому серверу?</string>
-    <string name="cert_confirm_body">Сертификат %1$s не доверен системой (например, самоподписанный). Сверьте отпечаток с тем, что дал владелец сервера. Доверяйте, только если он совпадает.</string>
-    <string name="cert_confirm_fingerprint">Отпечаток SHA-256</string>
-    <string name="cert_confirm_details">%1$s · действует %2$s – %3$s</string>
-    <string name="cert_confirm_trust">Доверять</string>
-</resources>

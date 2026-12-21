@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autocorrect_revert">Undo: %1$s</string>
+</resources>

@@ -96,8 +96,13 @@ fun ChatComposer(
     // Диалог «Добавить ссылку» — общий для меню форматирования и Ctrl+K (#148).
     var linkRequest by remember { mutableStateOf<TextRange?>(null) }
 
+    // Откат автокоррекции: тап по исправленному слову → «↶ исходное» над полем.
+    val autoCorrect = rememberAutoCorrectRevert(state)
+    val correctedColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+    androidx.compose.foundation.layout.Column(modifier.fillMaxWidth()) {
+    AutoCorrectRevertChip(autoCorrect)
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         Surface(
@@ -105,8 +110,14 @@ fun ChatComposer(
             color = MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.weight(1f)
         ) {
+            // Кнопки по центру первой строки поля: строка = lineHeight + 2×14 dp, кнопка — 48 dp,
+            // ряд выровнен по низу (многострочный ввод растёт вверх) — добираем разницу снизу.
+            val fieldLineHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+                MaterialTheme.typography.bodyLarge.lineHeight.toDp()
+            }
+            val iconBottomPad = ((fieldLineHeight + 28.dp - 48.dp) / 2).coerceAtLeast(0.dp)
             Row(verticalAlignment = Alignment.Bottom) {
-                IconButton(onClick = onTogglePanel) {
+                IconButton(onClick = onTogglePanel, modifier = Modifier.padding(bottom = iconBottomPad)) {
                     Icon(
                         if (panelOpen) Icons.Filled.Keyboard else Icons.Filled.EmojiEmotions,
                         contentDescription = stringResource(R.string.emoji_picker),
@@ -173,6 +184,13 @@ fun ChatComposer(
                             Modifier.drawBehind {
                                 val layout = textLayout ?: return@drawBehind
                                 drawSpellUnderlines(layout, spell.ranges, spell.checkedText, spellError)
+                                // Исправленные клавиатурой слова — тонкое серое подчёркивание (как у EditText).
+                                drawSpellUnderlines(
+                                    layout,
+                                    autoCorrect.corrections.map { SpellRange(it.start, it.end) },
+                                    state.text.toString(),
+                                    correctedColor
+                                )
                             }
                         ) {
                             if (state.text.isEmpty()) {
@@ -187,7 +205,7 @@ fun ChatComposer(
                     }
                 )
                 }
-                IconButton(onClick = onAttach) {
+                IconButton(onClick = onAttach, modifier = Modifier.padding(bottom = iconBottomPad)) {
                     Icon(
                         Icons.Filled.AttachFile,
                         contentDescription = stringResource(R.string.chat_attach),
@@ -195,7 +213,7 @@ fun ChatComposer(
                     )
                 }
                 // Стили текста (#148/#217): кнопки нет — пункты в меню выделения; здесь остаётся диалог ссылки.
-                FormatMenuButton(state, linkRequest, { linkRequest = it }, Modifier.padding(bottom = 2.dp), showButton = false)
+                FormatMenuButton(state, linkRequest, { linkRequest = it }, Modifier.padding(bottom = iconBottomPad), showButton = false)
             }
         }
         Spacer(Modifier.width(6.dp))
@@ -218,6 +236,7 @@ fun ChatComposer(
                 recordButton()
             }
         }
+    }
     }
 }
 

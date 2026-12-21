@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sticker_editor_pick_webm">Видеостикер (WebM)</string>
+    <string name="sticker_editor_webm_hint">WebM загружается как есть: сервер сделает анимированный стикер (512 px, до 6 с). В превью первый кадр без прозрачности.</string>
+</resources>

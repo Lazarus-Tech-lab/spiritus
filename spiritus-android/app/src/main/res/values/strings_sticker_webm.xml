@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sticker_editor_pick_webm">Video sticker (WebM)</string>
+    <string name="sticker_editor_webm_hint">WebM is uploaded as is: the server makes an animated sticker (512 px, up to 6 s). Preview shows the first frame without transparency.</string>
+</resources>
