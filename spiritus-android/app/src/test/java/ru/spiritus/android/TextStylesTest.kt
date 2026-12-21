@@ -146,3 +146,48 @@ class TextStylesTest {
         assertEquals(1, p.quotes.size)
     }
 }
+
+class TextStylesMarkdownTest {
+    private fun kinds(src: String) = ru.spiritus.android.core.TextStyles.parse(src).spans.map { it.kind }
+
+    @org.junit.Test fun dashUnderline() {
+        val p = ru.spiritus.android.core.TextStyles.parse("a --подчёркнуто-- b")
+        org.junit.Assert.assertEquals("a подчёркнуто b", p.plain)
+        org.junit.Assert.assertEquals(listOf(ru.spiritus.android.core.StyleKind.UNDERLINE), p.spans.map { it.kind })
+    }
+
+    @org.junit.Test fun dashesInPlainTextStayLiteral() {
+        org.junit.Assert.assertEquals("a -- b", ru.spiritus.android.core.TextStyles.strip("a -- b"))
+        org.junit.Assert.assertEquals("---", ru.spiritus.android.core.TextStyles.strip("---"))
+        org.junit.Assert.assertEquals("a--b", ru.spiritus.android.core.TextStyles.strip("a--b"))
+        org.junit.Assert.assertEquals("-->", ru.spiritus.android.core.TextStyles.strip("-->"))
+    }
+
+    @org.junit.Test fun escapesKeepMarkersAsText() {
+        org.junit.Assert.assertEquals("**не жирный**", ru.spiritus.android.core.TextStyles.strip("\\**не жирный\\**"))
+        org.junit.Assert.assertEquals("a_b", ru.spiritus.android.core.TextStyles.strip("a\\_b"))
+        org.junit.Assert.assertEquals("> не цитата", ru.spiritus.android.core.TextStyles.strip("\\> не цитата"))
+    }
+
+    @org.junit.Test fun backslashBeforeOrdinaryCharStaysLiteral() {
+        org.junit.Assert.assertEquals("C:\\dir\\file", ru.spiritus.android.core.TextStyles.strip("C:\\dir\\file"))
+    }
+
+    @org.junit.Test fun codeBlockKeepsDeclaredLanguage() {
+        val p = ru.spiritus.android.core.TextStyles.parse("```python\nprint(1)\n```")
+        val pre = p.spans.single { it.kind == ru.spiritus.android.core.StyleKind.PRE }
+        org.junit.Assert.assertEquals("python", pre.lang)
+        org.junit.Assert.assertEquals("print(1)", p.plain)
+    }
+
+    @org.junit.Test fun codeBlockWithoutLanguage() {
+        val p = ru.spiritus.android.core.TextStyles.parse("```\nx = 1\n```")
+        org.junit.Assert.assertNull(p.spans.single().lang)
+    }
+
+    @org.junit.Test fun clearFormattingRemovesMarkers() {
+        val patch = ru.spiritus.android.core.TextFormatOps.clear("**bold** and __it__", 0, 19)!!
+        org.junit.Assert.assertEquals("bold and it", patch.text)
+        org.junit.Assert.assertNull(ru.spiritus.android.core.TextFormatOps.clear("plain", 0, 5))
+    }
+}

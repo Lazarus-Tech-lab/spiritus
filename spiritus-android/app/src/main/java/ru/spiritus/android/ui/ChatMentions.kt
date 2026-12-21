@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
 import ru.spiritus.android.R
+import ru.spiritus.android.core.CodeHighlight
+import ru.spiritus.android.core.collapseQuotes
+import ru.spiritus.android.core.CodeTokenKind
 import ru.spiritus.android.core.StyleKind
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ParticipantResponse
@@ -61,7 +64,11 @@ internal fun MessageBodyText(
 ) {
     val context = LocalContext.current
     // Разметка стилей (#148): plain — текст без маркеров, span'ы — по plain.
-    val parsed = remember(body) { TextStyles.parse(body) }
+    val parsedFull = remember(body) { TextStyles.parse(body) }
+    // #160: длинные цитаты свёрнуты, раскрытие по тапу (ключ — начало цитаты в исходном тексте).
+    var expandedQuotes by remember(body) { mutableStateOf<Set<Int>>(emptySet()) }
+    val collapse = remember(parsedFull, expandedQuotes) { collapseQuotes(parsedFull, expandedQuotes) }
+    val parsed = collapse.parsed
     val mentionSpans = remember(parsed, participants) { findMentionSpans(parsed.plain, participants) }
     // Раскрытые спойлеры — по ключу start, пока сообщение отображается.
     var revealed by remember(body) { mutableStateOf<Set<Int>>(emptySet()) }
@@ -70,8 +77,13 @@ internal fun MessageBodyText(
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val quoteBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    // #161: цвета подсветки кода.
+    val kwColor = MaterialTheme.colorScheme.tertiary
+    val strColor = MaterialTheme.colorScheme.secondary
+    val commentColor = MaterialTheme.colorScheme.outline
+    val numColor = MaterialTheme.colorScheme.primary
 
-    val annotated = remember(parsed, mentionSpans, revealed, mentionColor, linkColor, codeBg, quoteBg) {
+    val annotated = remember(parsed, mentionSpans, revealed, mentionColor, linkColor, codeBg, quoteBg, kwColor, strColor, commentColor, numColor) {
         buildAnnotatedString {
             append(parsed.plain)
             // Цитата — подложка по строкам блока (отдельного layout у Text нет).
@@ -110,6 +122,21 @@ internal fun MessageBodyText(
                         addStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline), s.start, s.end)
                 }
             }
+            // #161: подсветка блоков кода — язык автора или автодетект; иначе без подсветки.
+            parsed.spans.filter { it.kind == StyleKind.PRE }.forEach { pre ->
+                val code = parsed.plain.substring(pre.start, pre.end)
+                val lang = CodeHighlight.resolveLanguage(pre.lang, code)
+                CodeHighlight.tokenize(code, lang).forEach { t ->
+                    val st = when (t.kind) {
+                        CodeTokenKind.KEYWORD -> SpanStyle(color = kwColor, fontWeight = FontWeight.SemiBold)
+                        CodeTokenKind.STRING -> SpanStyle(color = strColor)
+                        CodeTokenKind.COMMENT -> SpanStyle(color = commentColor, fontStyle = FontStyle.Italic)
+                        CodeTokenKind.NUMBER -> SpanStyle(color = numColor)
+                        CodeTokenKind.HEADING -> SpanStyle(color = kwColor, fontWeight = FontWeight.Bold)
+                    }
+                    addStyle(st, pre.start + t.start, pre.start + t.end)
+                }
+            }
             mentionSpans.forEach { span ->
                 addStyle(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold), span.start, span.end)
             }
@@ -121,9 +148,9 @@ internal fun MessageBodyText(
     val currentOnOpenUser by rememberUpdatedState(onOpenUser)
 
     // Тапы: ссылка → открыть, спойлер → раскрыть, код → копировать, @ник → профиль.
-    val hasTaps = parsed.links.isNotEmpty() || parsed.spoilers.isNotEmpty() ||
+    val hasTaps = parsed.links.isNotEmpty() || parsed.spoilers.isNotEmpty() || collapse.longQuotes.isNotEmpty() ||
         mentionSpans.isNotEmpty() || parsed.spans.any { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE }
-    val baseModifier = if (!hasTaps) modifier else modifier.pointerInput(parsed, mentionSpans, revealed) {
+    val baseModifier = if (!hasTaps) modifier else modifier.pointerInput(parsed, mentionSpans, revealed, collapse) {
         awaitPointerEventScope {
             while (true) {
                 val down = awaitPointerEvent(PointerEventPass.Initial)
@@ -176,6 +203,14 @@ internal fun MessageBodyText(
                 if (mention != null) {
                     up.consume()
                     currentOnOpenUser(mention.userId)
+                    continue
+                }
+                // Тап по длинной цитате — свернуть/раскрыть (#160).
+                val quote = collapse.longQuotes.firstOrNull { offset in it.start until it.end }
+                if (quote != null) {
+                    up.consume()
+                    expandedQuotes =
+                        if (quote.key in expandedQuotes) expandedQuotes - quote.key else expandedQuotes + quote.key
                 }
             }
         }

@@ -16,4 +16,5 @@
     <string name="fmt_link_hint">Link address</string>
     <string name="fmt_link_apply">Apply</string>
     <string name="fmt_copied">Copied</string>
+    <string name="fmt_clear">Clear formatting</string>
 </resources>
