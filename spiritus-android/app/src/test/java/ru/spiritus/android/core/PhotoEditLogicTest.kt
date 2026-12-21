@@ -34,4 +34,13 @@ class PhotoEditLogicTest {
     }
 
     @Test fun rotatedSizeSwaps() = assertEquals(300 to 400, PhotoEditLogic.rotatedSize(400, 300, 90))
+
+    @Test fun hitTopPrefersLastLayer() {
+        val rects = listOf(NRect(0f, 0f, 0.5f, 0.5f), NRect(0.2f, 0.2f, 0.6f, 0.6f))
+        assertEquals(1, PhotoEditLogic.hitTop(rects, 0.3f, 0.3f))
+        assertEquals(0, PhotoEditLogic.hitTop(rects, 0.1f, 0.1f))
+        assertNull(PhotoEditLogic.hitTop(rects, 0.9f, 0.9f))
+    }
+
+    @Test fun moveCenterClamps() = assertEquals(1f to 0f, PhotoEditLogic.moveCenter(0.9f, 0.1f, 0.5f, -0.5f))
 }

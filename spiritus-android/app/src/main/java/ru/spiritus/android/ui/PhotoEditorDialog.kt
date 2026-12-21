@@ -24,6 +24,14 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,7 +78,52 @@ import java.io.FileOutputStream
 /** Штрих кисти: точки в долях текущего (повёрнутого) изображения, толщина — доля ширины. */
 private data class EditStroke(val color: Color, val width: Float, val points: List<Offset>)
 
-private enum class EditMode { CROP, DRAW }
+/** Надпись: центр в долях изображения, размер — доля ширины, подложка для читаемости. */
+private data class EditLabel(
+    val text: String, val x: Float, val y: Float, val size: Float, val color: Color, val background: Boolean
+)
+
+private enum class EditMode { CROP, DRAW, TEXT }
+
+/** Paint надписи для изображения шириной [imageWidthPx] — один и тот же на экране и при экспорте. */
+private fun labelPaint(l: EditLabel, imageWidthPx: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    color = l.color.toArgb()
+    textSize = l.size * imageWidthPx
+    typeface = android.graphics.Typeface.DEFAULT_BOLD
+    textAlign = android.graphics.Paint.Align.CENTER
+    if (!l.background) setShadowLayer(textSize * 0.08f, 0f, 0f, android.graphics.Color.argb(160, 0, 0, 0))
+}
+
+/** Строки надписи и её прямоугольник (в пикселях изображения шириной w и высотой h). */
+private fun labelLayout(l: EditLabel, w: Float, h: Float): Pair<List<String>, android.graphics.RectF> {
+    val paint = labelPaint(l, w)
+    val lines = l.text.split('\n')
+    val lineH = paint.fontSpacing
+    val width = lines.maxOf { paint.measureText(it) }
+    val pad = paint.textSize * 0.25f
+    val cx = l.x * w; val cy = l.y * h
+    val total = lineH * lines.size
+    return lines to android.graphics.RectF(cx - width / 2 - pad, cy - total / 2 - pad, cx + width / 2 + pad, cy + total / 2 + pad)
+}
+
+private fun drawLabel(c: android.graphics.Canvas, l: EditLabel, w: Float, h: Float, offX: Float = 0f, offY: Float = 0f) {
+    val paint = labelPaint(l, w)
+    val (lines, rect) = labelLayout(l, w, h)
+    rect.offset(offX, offY)
+    if (l.background) {
+        val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (l.color == Color.White || l.color == Color(0xFFFFC107)) android.graphics.Color.argb(170, 0, 0, 0)
+            else android.graphics.Color.argb(220, 255, 255, 255)
+        }
+        c.drawRoundRect(rect, paint.textSize * 0.25f, paint.textSize * 0.25f, bg)
+    }
+    val lineH = paint.fontSpacing
+    var baseline = rect.top + paint.textSize * 0.25f - paint.fontMetrics.ascent
+    for (line in lines) {
+        c.drawText(line, rect.centerX(), baseline, paint)
+        baseline += lineH
+    }
+}
 
 private val brushColors = listOf(Color.White, Color.Black, Color(0xFFE53935), Color(0xFFFFC107), Color(0xFF43A047), Color(0xFF1E88E5))
 
@@ -113,6 +166,10 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
     var failed by remember(uri) { mutableStateOf(false) }
     var crop by remember(uri) { mutableStateOf(PhotoEditLogic.FULL) }
     val strokes = remember(uri) { mutableStateListOf<EditStroke>() }
+    val labels = remember(uri) { mutableStateListOf<EditLabel>() }
+    var selectedLabel by remember(uri) { mutableStateOf<Int?>(null) }
+    // Диалог ввода: null — закрыт; index == null — новая надпись в точке (x, y).
+    var labelInput by remember { mutableStateOf<Triple<Int?, Float, Float>?>(null) }
     var live by remember { mutableStateOf<EditStroke?>(null) }
     var mode by remember { mutableStateOf(EditMode.CROP) }
     var color by remember { mutableStateOf(brushColors[2]) }
@@ -133,6 +190,12 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                 width = s.width * b.width / b.height)
         }
         strokes.clear(); strokes.addAll(rotated)
+        val rotatedLabels = labels.map { l ->
+            val (x, y) = PhotoEditLogic.rotatePoint(l.x, l.y)
+            // Надпись остаётся горизонтальной; размер — доля новой ширины.
+            l.copy(x = x, y = y, size = l.size * b.width / b.height)
+        }
+        labels.clear(); labels.addAll(rotatedLabels)
     }
 
     fun save() {
@@ -158,6 +221,7 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                         if (s.points.size == 1) path.lineTo(s.points[0].x * b.width + 0.1f, s.points[0].y * b.height)
                         c.drawPath(path, paint)
                     }
+                    for (l in labels) drawLabel(c, l, b.width.toFloat(), b.height.toFloat())
                     val x = (crop.left * b.width).toInt().coerceIn(0, b.width - 1)
                     val y = (crop.top * b.height).toInt().coerceIn(0, b.height - 1)
                     val w = (crop.width * b.width).toInt().coerceIn(1, b.width - x)
@@ -208,6 +272,48 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                                 .pointerInput(mode, b) {
                                     var corner: PhotoEditLogic.Corner? = null
                                     var moving = false
+                                    if (mode == EditMode.TEXT) {
+                                        // Тап: по надписи — выделить, мимо — новая надпись; перетаскивание — сдвиг.
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val down = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: continue
+                                                val (_, sz) = fit()
+                                                val start = toNorm(down.position)
+                                                val rects = labels.map { l ->
+                                                    labelLayout(l, sz.width, sz.height).second.let {
+                                                        NRect(it.left / sz.width, it.top / sz.height, it.right / sz.width, it.bottom / sz.height)
+                                                    }
+                                                }
+                                                val hit = PhotoEditLogic.hitTop(rects, start.x, start.y)
+                                                var dragged = false
+                                                var last = down.position
+                                                while (true) {
+                                                    val ev = awaitPointerEvent()
+                                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!ch.pressed) break
+                                                    val d = ch.position - last
+                                                    if (!dragged && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) dragged = true
+                                                    if (dragged && hit != null) {
+                                                        ch.consume()
+                                                        val l = labels[hit]
+                                                        val (nx, ny) = PhotoEditLogic.moveCenter(l.x, l.y, d.x / sz.width, d.y / sz.height)
+                                                        labels[hit] = l.copy(x = nx, y = ny)
+                                                        selectedLabel = hit
+                                                    }
+                                                    last = ch.position
+                                                }
+                                                if (!dragged) {
+                                                    if (hit != null) {
+                                                        if (selectedLabel == hit) labelInput = Triple(hit, 0f, 0f) else selectedLabel = hit
+                                                    } else if (start.x in 0f..1f && start.y in 0f..1f) {
+                                                        selectedLabel = null
+                                                        labelInput = Triple(null, start.x, start.y)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        return@pointerInput
+                                    }
                                     detectDragGestures(
                                         onDragStart = { pos ->
                                             val n = toNorm(pos)
@@ -258,6 +364,20 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                                 }
                                 drawPath(path, s.color, style = Stroke(s.width * sz.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
                             }
+                            drawIntoCanvas { cv ->
+                                labels.forEachIndexed { i, l ->
+                                    drawLabel(cv.nativeCanvas, l, sz.width, sz.height, o.x, o.y)
+                                    if (mode == EditMode.TEXT && i == selectedLabel) {
+                                        val r = labelLayout(l, sz.width, sz.height).second.apply { offset(o.x, o.y) }
+                                        cv.nativeCanvas.drawRect(r, android.graphics.Paint().apply {
+                                            style = android.graphics.Paint.Style.STROKE
+                                            strokeWidth = 2.dp.toPx()
+                                            this.color = android.graphics.Color.WHITE
+                                            pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                        })
+                                    }
+                                }
+                            }
                             // Затемнение вне рамки и сама рамка с углами.
                             val l = o.x + crop.left * sz.width; val t = o.y + crop.top * sz.height
                             val r = o.x + crop.right * sz.width; val btm = o.y + crop.bottom * sz.height
@@ -276,13 +396,46 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                     }
                 }
             }
-            if (mode == EditMode.DRAW) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val sel = selectedLabel?.takeIf { it in labels.indices && mode == EditMode.TEXT }
+            if (mode == EditMode.TEXT) {
+                if (sel != null) {
+                    val l = labels[sel]
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Slider(
+                            value = l.size, onValueChange = { v -> labels[sel] = labels[sel].copy(size = v) },
+                            valueRange = 0.03f..0.25f, modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White)
+                        )
+                        IconButton(onClick = { labels[sel] = l.copy(background = !l.background) }) {
+                            Icon(Icons.Filled.FormatColorFill, stringResource(R.string.photo_edit_text_bg),
+                                tint = if (l.background) Color.White else Color.Gray)
+                        }
+                        IconButton(onClick = { labelInput = Triple(sel, 0f, 0f) }) {
+                            Icon(Icons.Filled.Edit, stringResource(R.string.photo_edit_text_edit), tint = Color.White)
+                        }
+                        IconButton(onClick = { labels.removeAt(sel); selectedLabel = null }) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.photo_edit_text_delete), tint = Color.White)
+                        }
+                    }
+                } else {
+                    Text(
+                        stringResource(R.string.photo_edit_text_hint), color = Color.Gray,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    )
+                }
+            }
+            if (mode == EditMode.DRAW || mode == EditMode.TEXT) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     for (c in brushColors) {
+                        val active = if (sel != null) labels[sel].color == c else c == color
                         Box(
                             Modifier.size(30.dp).clip(CircleShape).background(c)
-                                .border(if (c == color) 3.dp else 1.dp, if (c == color) Color.White else Color.Gray, CircleShape)
-                                .clickable { color = c }
+                                .border(if (active) 3.dp else 1.dp, if (active) Color.White else Color.Gray, CircleShape)
+                                .clickable {
+                                    color = c
+                                    if (sel != null) labels[sel] = labels[sel].copy(color = c)
+                                }
                         )
                     }
                 }
@@ -294,6 +447,9 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                 IconButton(onClick = { mode = EditMode.DRAW }) {
                     Icon(Icons.Filled.Brush, stringResource(R.string.photo_edit_draw), tint = if (mode == EditMode.DRAW) Color.White else Color.Gray)
                 }
+                IconButton(onClick = { mode = EditMode.TEXT }) {
+                    Icon(Icons.Filled.TextFields, stringResource(R.string.photo_edit_text), tint = if (mode == EditMode.TEXT) Color.White else Color.Gray)
+                }
                 IconButton(onClick = { rotate() }, enabled = base != null && !saving) {
                     Icon(Icons.Filled.RotateRight, stringResource(R.string.photo_edit_rotate), tint = Color.White)
                 }
@@ -302,5 +458,36 @@ internal fun PhotoEditorDialog(uri: Uri, onDismiss: () -> Unit, onEdited: (Uri) 
                 }
             }
         }
+    labelInput?.let { (index, x, y) ->
+        var value by remember(index) { mutableStateOf(index?.let { labels.getOrNull(it)?.text } ?: "") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { labelInput = null },
+            title = { Text(stringResource(R.string.photo_edit_text)) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = value, onValueChange = { value = it.take(200) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences
+                    ),
+                    maxLines = 4
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = value.trim()
+                    when {
+                        index == null && t.isNotEmpty() -> {
+                            labels.add(EditLabel(t, x, y, 0.08f, color, background = false))
+                            selectedLabel = labels.lastIndex
+                        }
+                        index != null && t.isEmpty() -> { labels.removeAt(index); selectedLabel = null }
+                        index != null -> labels[index] = labels[index].copy(text = t)
+                    }
+                    labelInput = null
+                }) { Text(stringResource(R.string.video_trim_apply)) }
+            },
+            dismissButton = { TextButton(onClick = { labelInput = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     }
 }

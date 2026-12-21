@@ -6,4 +6,9 @@
     <string name="photo_edit_rotate">Повернуть</string>
     <string name="photo_edit_undo">Отменить</string>
     <string name="photo_edit_failed">Не удалось открыть изображение</string>
+    <string name="photo_edit_text">Текст</string>
+    <string name="photo_edit_text_bg">Подложка</string>
+    <string name="photo_edit_text_edit">Изменить текст</string>
+    <string name="photo_edit_text_delete">Удалить текст</string>
+    <string name="photo_edit_text_hint">Тап по фото — добавить надпись. Тап по надписи — выбрать, ещё тап — изменить, перетаскивание — сдвинуть.</string>
 </resources>
