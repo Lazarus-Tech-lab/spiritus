@@ -1132,7 +1132,7 @@ fun ChatScreen(
                                 MessageAction.EDIT -> editingFor = msg
                                 MessageAction.COPY -> {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", msg.body))
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", ru.spiritus.android.core.TextStyles.strip(msg.body ?: "")))
                                     scope.launch { snackbar.showSnackbar(context.getString(R.string.chat_copied)) }
                                 }
                                 MessageAction.PIN -> scope.launch {

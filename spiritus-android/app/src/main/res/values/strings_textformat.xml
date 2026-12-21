@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Стили текста в сообщениях (#148): меню форматирования в поле ввода. -->
+<resources>
+    <string name="fmt_menu">Format text</string>
+    <string name="fmt_bold">Bold</string>
+    <string name="fmt_italic">Italic</string>
+    <string name="fmt_underline">Underline</string>
+    <string name="fmt_strike">Strikethrough</string>
+    <string name="fmt_mono">Monospace</string>
+    <string name="fmt_code">Code block</string>
+    <string name="fmt_spoiler">Spoiler</string>
+    <string name="fmt_quote">Quote</string>
+    <string name="fmt_link">Add link</string>
+    <string name="fmt_select_text">Select some text first</string>
+    <string name="fmt_link_title">Add link</string>
+    <string name="fmt_link_hint">Link address</string>
+    <string name="fmt_link_apply">Apply</string>
+    <string name="fmt_copied">Copied</string>
+</resources>

@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.core.CacheCleaner
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.cache.CacheUsageReader
 import ru.spiritus.android.core.cache.StorageBreakdown
 import ru.spiritus.android.core.cache.StorageStats
@@ -413,7 +414,7 @@ fun GlobalSearchScreen(
                             ListItem(
                                 modifier = Modifier.clickable { onOpenChat(chat.id) },
                                 headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
-                                supportingContent = { Text(chat.lastMessage?.body ?: "") },
+                                supportingContent = { Text(TextStyles.strip(chat.lastMessage?.body ?: "")) },
                                 leadingContent = {
                                     val other = chat.otherParticipant(selfId)
                                     AvatarCircle(

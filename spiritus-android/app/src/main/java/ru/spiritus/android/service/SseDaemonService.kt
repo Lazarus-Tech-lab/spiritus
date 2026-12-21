@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
 import ru.spiritus.android.SpiritusApp
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.NotificationPayload
 import ru.spiritus.android.data.SseClient
 import ru.spiritus.android.data.SseConnectionState
@@ -250,7 +251,7 @@ class SseDaemonService : Service() {
             chat?.type == "SECRET" -> getString(R.string.secret_placeholder)
             message == null -> getString(R.string.notif_tap_to_open)
             message.deleted -> getString(R.string.chat_deleted_message)
-            !message.body.isNullOrBlank() && showTextPref -> message.body
+            !message.body.isNullOrBlank() && showTextPref -> TextStyles.strip(message.body)
             !message.body.isNullOrBlank() -> getString(R.string.notif_new_message)
             message.attachments.isNotEmpty() -> {
                 val att = message.attachments.first()
