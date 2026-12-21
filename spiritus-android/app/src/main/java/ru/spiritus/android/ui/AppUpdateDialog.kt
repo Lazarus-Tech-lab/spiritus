@@ -1,6 +1,7 @@
 package ru.spiritus.android.ui
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +43,8 @@ import java.io.File
  * respectPostpone = false) и интервал.
  */
 class AppUpdateState(context: Context) {
-    val updater = AppUpdater(context.applicationContext)
+    private val app = context.applicationContext
+    val updater = AppUpdater(app)
     var update by mutableStateOf<AppUpdater.UpdateInfo?>(null)
     var progress by mutableStateOf<Float?>(null)
     var downloaded by mutableStateOf<File?>(null)
@@ -50,12 +52,23 @@ class AppUpdateState(context: Context) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Ручная проверка обновлений: [AppUpdater.check] с respectPostpone = false. */
+    /**
+     * Ручная проверка обновлений: [AppUpdater.checkDetailed] с respectPostpone = false.
+     * Если обновлений нет — тост «Обновлений нет»; если проверить не удалось (нет сети) —
+     * свой тост, иначе молчание было бы неотличимо от «всё актуально» (#127).
+     */
     fun requestManualCheck() {
         scope.launch {
-            val info = updater.check(respectPostpone = false)
-            if (info != null) update = info
+            when (val result = updater.checkDetailed(respectPostpone = false)) {
+                is AppUpdater.CheckResult.Update -> update = result.info
+                AppUpdater.CheckResult.UpToDate -> showToast(R.string.update_none)
+                AppUpdater.CheckResult.Failed -> showToast(R.string.update_check_failed)
+            }
         }
+    }
+
+    private fun showToast(resId: Int) {
+        Toast.makeText(app, app.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
     /** Авто-проверка по интервалу; результат сохраняется в [update]. */

@@ -1,9 +1,11 @@
 package ru.spiritus.android.ui
 
+import android.view.textservice.SuggestionsInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,5 +61,36 @@ class SpellCheckLogicTest {
     fun withSpellErrorsKeepsTextWhenNoRanges() {
         val text = AnnotatedString("привет")
         assertEquals(text, text.withSpellErrors(emptyList(), Color.Red))
+    }
+
+    // Правило подсветки — как у системного TextView: помечено ошибкой и не в словаре.
+    private val typo = SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO
+    private val grammar = SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_GRAMMAR_ERROR
+    private val recommended = SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS
+    private val inDictionary = SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY
+
+    @Test
+    fun flaggedAndUnknownWordIsMisspelled() {
+        assertTrue(isMisspelled(typo))
+        assertTrue(isMisspelled(grammar))
+        // предложенные варианты — значит, слово неверное
+        assertTrue(isMisspelled(recommended))
+        assertTrue(isMisspelled(typo or recommended))
+    }
+
+    @Test
+    fun wordInDictionaryIsNeverMisspelled() {
+        assertFalse(isMisspelled(inDictionary))
+        // словарное слово с флагом опечатки (противоречивый ответ) — не подсвечиваем
+        assertFalse(isMisspelled(inDictionary or typo))
+    }
+
+    @Test
+    fun silentSpellCheckerAnswerIsNotHighlighted() {
+        // проверяющий не высказался (attrs == 0) — подсвечивать нечего, иначе
+        // залитало бы всё подряд
+        assertFalse(isMisspelled(0))
+        // посторонние флаги без «ошибки» тоже не дают подчёркивания
+        assertFalse(isMisspelled(SuggestionsInfo.RESULT_ATTR_DONT_SHOW_UI_FOR_SUGGESTIONS))
     }
 }

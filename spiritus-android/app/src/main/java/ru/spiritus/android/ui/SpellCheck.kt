@@ -1,6 +1,8 @@
 package ru.spiritus.android.ui
 
 import android.content.Context
+import android.os.Looper
+import android.util.Log
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.SuggestionsInfo
@@ -14,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
@@ -30,34 +33,53 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
 import kotlin.coroutines.resume
+
+private const val SPELL_TAG = "SpellCheck"
 
 /** Слово (диапазон символов) с ошибкой правописания в проверенном тексте. */
 data class SpellRange(val start: Int, val end: Int)
+
+/** Ответ системного проверяющего: диапазоны ошибок и текст, для которого они получены. */
+internal data class SpellAnswer(val text: String, val ranges: List<SpellRange>)
 
 /** Дебаунс: проверяем только «устоявшийся» текст, а не каждый символ. */
 private const val SPELL_DEBOUNCE_MS = 400L
 /** Сколько вариантов предлагает система на слово. */
 private const val SPELL_SUGGESTIONS_LIMIT = 5
-/** Системный проверяющий может молча не ответить — не держим поле ввода. */
+/** Системный проверяющий может молча не ответить — не держим проверку вечно. */
 private const val SPELL_TIMEOUT_MS = 3_000L
 
 /**
- * Проверка правописания через системный SpellChecker (#): Compose не умеет рисовать
+ * Проверка правописания через системный SpellChecker (#182): Compose не умеет рисовать
  * системные подчёркивания, поэтому ошибки подсвечиваем сами — красным подчёркиванием
  * слова. Если на устройстве нет включённого проверяющего — молча ничего не делает.
  *
- * [ranges] применяются только когда [checkedText] совпадает с текущим текстом поля.
+ * Устройство работы (всё важнее, чем кажется):
+ *  - сессия создаётся **на потоке с Looper**: устаревший перегруз
+ *    `TextServicesManager.newSpellCheckerSession` делает `new HandlerExecutor(new Handler())`
+ *    на вызывающем потоке, а на `Dispatchers.IO` луппера нет — фреймворк бросает
+ *    `RuntimeException`, и сессия никогда не создаётся;
+ *  - язык берётся из настроек проверяющего (`locale = null` при
+ *    `referToSpellCheckerLanguageSettings = true`), как у системного TextView, а не из
+ *    `Locale.getDefault()` — иначе при несовпадении языков сессия тоже возвращается `null`;
+ *  - проверки выполняются строго последовательно (очередь + один запрос в полёте), чтобы
+ *    ответ на один текст не был подставлен вместо результата другого.
+ *
+ * [SpellCheckState.ranges] применяются только когда [SpellCheckState.checkedText]
+ * совпадает с текущим текстом поля.
  */
-class SpellCheckState internal constructor(context: Context) {
+class SpellCheckState internal constructor(context: Context, scope: CoroutineScope) {
     /** Диапазоны ошибок в [checkedText]. */
     var ranges by mutableStateOf<List<SpellRange>>(emptyList())
         private set
@@ -67,67 +89,136 @@ class SpellCheckState internal constructor(context: Context) {
         private set
 
     private val manager = context.getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager
+
+    @Volatile
     private var session: SpellCheckerSession? = null
-    private var pending: CancellableContinuation<List<SpellRange>?>? = null
+
+    @Volatile
+    private var pending: CancellableContinuation<SpellAnswer?>? = null
+
+    /** Текст запроса, который сейчас в полёте (нужен, чтобы не принять чужой ответ за свой). */
+    @Volatile
+    private var pendingText: String? = null
+
+    private var warnedNoSession = false
 
     private val listener = object : SpellCheckerSession.SpellCheckerSessionListener {
         override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) = Unit
 
         override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
             val continuation = pending ?: return
+            val text = pendingText
             pending = null
-            if (continuation.isActive) continuation.resume(parseSpellRanges(results))
+            pendingText = null
+            if (continuation.isActive) {
+                continuation.resume(text?.let { SpellAnswer(it, parseSpellRanges(results)) })
+            }
+        }
+    }
+
+    /** Очередь текстов на проверку: конфликтные вводы схлопываются до последнего. */
+    private val texts = Channel<String>(Channel.CONFLATED)
+    private val worker: Job = scope.launch {
+        for (text in texts) {
+            delay(SPELL_DEBOUNCE_MS)
+            checkOne(text)
         }
     }
 
     /**
-     * Проверяет [text] и обновляет [ranges]/[checkedText]. Дебаунс (перезапуск эффекта
-     * поля на новом символе отменяет ожидание) — на стороне вызывающего.
+     * Ставит [text] в очередь проверки. Пустой текст сбрасывает подсветку сразу,
+     * не дожидаясь очереди.
      */
-    suspend fun check(text: String) {
+    fun submit(text: String) {
+        if (text.isBlank()) {
+            checkedText = text
+            ranges = emptyList()
+        }
+        texts.trySend(text)
+    }
+
+    /** Проверяет текст из очереди: запрос к проверяющему и применение результата. */
+    private suspend fun checkOne(text: String) {
         if (text.isBlank()) {
             checkedText = text
             ranges = emptyList()
             return
         }
-        val found = withTimeoutOrNull(SPELL_TIMEOUT_MS) { requestSuggestions(text) } ?: return
+        val answer = withTimeoutOrNull(SPELL_TIMEOUT_MS) { requestSuggestions(text) } ?: return
+        // Ответ на устаревший запрос — не применяем (текст уже изменили).
+        if (answer.text != text) return
         checkedText = text
-        ranges = found
+        ranges = answer.ranges
     }
 
-    /** Закрывает системную сессию (покинули экран). */
+    /** Закрывает системную сессию и останавливает обработку (покинули экран). */
     fun close() {
         pending?.cancel()
         pending = null
+        pendingText = null
         session?.close()
         session = null
+        worker.cancel()
     }
 
-    private suspend fun requestSuggestions(text: String): List<SpellRange>? = withContext(Dispatchers.IO) {
-        val current = sessionOrNull() ?: return@withContext null
-        suspendCancellableCoroutine { cont ->
+    private suspend fun requestSuggestions(text: String): SpellAnswer? {
+        val current = sessionOrNull() ?: return null
+        // Без withContext(IO): и сессия, и запрос должны жить на потоке с Looper.
+        return suspendCancellableCoroutine { cont ->
             pending = cont
-            cont.invokeOnCancellation { if (pending === cont) pending = null }
+            pendingText = text
+            cont.invokeOnCancellation {
+                if (pending === cont) {
+                    pending = null
+                    pendingText = null
+                }
+            }
             try {
                 current.getSentenceSuggestions(arrayOf(TextInfo(text)), SPELL_SUGGESTIONS_LIMIT)
             } catch (e: RuntimeException) {
-                if (pending === cont) pending = null
+                if (pending === cont) {
+                    pending = null
+                    pendingText = null
+                }
                 if (cont.isActive) cont.resume(null)
             }
         }
     }
 
-    private fun sessionOrNull(): SpellCheckerSession? {
+    private suspend fun sessionOrNull(): SpellCheckerSession? {
         session?.let { return it }
-        val manager = manager ?: return null
-        // referToSpellCheckerLanguageSettings = true: проверяем на языках из настроек устройства
-        val created = try {
-            manager.newSpellCheckerSession(null, Locale.getDefault(), listener, true)
-        } catch (e: RuntimeException) {
-            null
-        } ?: return null
+        val manager = manager ?: run {
+            warnNoSession("TextServicesManager недоступен")
+            return null
+        }
+        // newSpellCheckerSession создаёт Handler на вызывающем потоке — нужен Looper.
+        val created = if (Looper.myLooper() != null) {
+            createSession(manager)
+        } else {
+            withContext(Dispatchers.Main.immediate) { createSession(manager) }
+        }
+        if (created == null) {
+            warnNoSession("сессия не создана: проверяющий выключен или его язык не совпадает с настройками")
+            return null
+        }
         session = created
         return created
+    }
+
+    private fun createSession(manager: TextServicesManager): SpellCheckerSession? = try {
+        // locale = null + referToSpellCheckerLanguageSettings = true — фреймворк сам возьмёт
+        // текущий язык проверяющего (getCurrentSpellCheckerSubtype), как системный TextView.
+        manager.newSpellCheckerSession(null, null, listener, true)
+    } catch (e: RuntimeException) {
+        warnNoSession("newSpellCheckerSession упал: ${e.message}")
+        null
+    }
+
+    /** Причина отказа логируется один раз — иначе поле ввода молчит без единой зацепки. */
+    private fun warnNoSession(reason: String) {
+        if (warnedNoSession) return
+        warnedNoSession = true
+        Log.w(SPELL_TAG, "проверка правописания недоступна ($reason) — подчёркивания не будут показаны")
     }
 
     private fun parseSpellRanges(results: Array<out SentenceSuggestionsInfo>?): List<SpellRange> {
@@ -137,11 +228,7 @@ class SpellCheckState internal constructor(context: Context) {
             val count = sentence.suggestionsCount
             for (index in 0 until count) {
                 val info = sentence.getSuggestionsInfoAt(index) ?: continue
-                // Слово уже в словаре (не опечатка/грамматика) — не подсвечиваем.
-                val attrs = info.suggestionsAttributes
-                val flagged = attrs and (SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or
-                        SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_GRAMMAR_ERROR) != 0
-                if (!flagged && attrs and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0) continue
+                if (!isMisspelled(info.suggestionsAttributes)) continue
                 val start = sentence.getOffsetAt(index)
                 val end = start + sentence.getLengthAt(index)
                 if (end > start) raw += SpellRange(start, end)
@@ -155,14 +242,12 @@ class SpellCheckState internal constructor(context: Context) {
 @Composable
 fun rememberSpellCheck(state: TextFieldState): SpellCheckState {
     val context = LocalContext.current
-    val spell = remember { SpellCheckState(context) }
+    val scope = rememberCoroutineScope()
+    val spell = remember { SpellCheckState(context, scope) }
     LaunchedEffect(spell, state) {
         snapshotFlow { state.text.toString() }
             .distinctUntilChanged()
-            .collectLatest {
-                delay(SPELL_DEBOUNCE_MS)
-                spell.check(it)
-            }
+            .collect { spell.submit(it) }
     }
     DisposableEffect(spell) { onDispose { spell.close() } }
     return spell
@@ -172,13 +257,25 @@ fun rememberSpellCheck(state: TextFieldState): SpellCheckState {
 @Composable
 fun rememberSpellCheck(text: String): SpellCheckState {
     val context = LocalContext.current
-    val spell = remember { SpellCheckState(context) }
-    LaunchedEffect(spell, text) {
-        delay(SPELL_DEBOUNCE_MS)
-        spell.check(text)
-    }
+    val scope = rememberCoroutineScope()
+    val spell = remember { SpellCheckState(context, scope) }
+    LaunchedEffect(spell, text) { spell.submit(text) }
     DisposableEffect(spell) { onDispose { spell.close() } }
     return spell
+}
+
+/**
+ * Слово — опечатка, если проверяющий не признал его словарным и при этом пометил ошибкой.
+ * Правило системного TextView (`android.widget.SpellChecker`): подсвечиваем только когда
+ * `!IN_THE_DICTIONARY && (LOOKS_LIKE_TYPO || LOOKS_LIKE_GRAMMAR_ERROR)`; сюда же относим
+ * `HAS_RECOMMENDED_SUGGESTIONS` — предложенные варианты означают, что слово неверное.
+ * `attrs == 0` — проверяющий не высказался, подсвечивать нечего.
+ */
+internal fun isMisspelled(attributes: Int): Boolean {
+    if (attributes and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0) return false
+    return attributes and (SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO or
+            SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_GRAMMAR_ERROR or
+            SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS) != 0
 }
 
 /** Диапазоны, приведённые к границам [textLength]: без вылезания за текст, без пустых, без пересечений. */
