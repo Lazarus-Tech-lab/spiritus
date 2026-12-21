@@ -60,7 +60,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +67,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,7 +96,6 @@ import ru.spiritus.android.core.ChatScrollStore
 import ru.spiritus.android.core.ScrollAnchor
 import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
 import ru.spiritus.android.core.splitMessage
-import androidx.compose.foundation.text.input.placeCursorAtEnd
 import ru.spiritus.android.core.MessageQuote
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.SecretCrypto
@@ -113,6 +110,9 @@ import ru.spiritus.android.ui.components.rememberLocale
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 
 // #31: FailedSend/PendingSend убраны — статусы «отправляется/ошибка» теперь живут в очереди
 // исходящих (Room, таблица outbox) и переживают пересоздание экрана и перезапуск приложения.
@@ -193,7 +193,8 @@ fun ChatScreen(
     var jumpTo by remember(chatId) { mutableStateOf<String?>(null) }
     var receiptsFor by remember { mutableStateOf<MessageResponse?>(null) }
 
-    val textState = remember(chatId) { androidx.compose.foundation.text.input.TextFieldState() }
+    // #243: поле ввода на EditText — видимый текст в textState.text, на сервер — textState.markdown().
+    val textState = remember(chatId) { RichComposerState() }
     var panelOpen by remember { mutableStateOf(false) }
     var headerMenuOpen by remember { mutableStateOf(false) }
     var compressImages by remember { mutableStateOf(true) }
@@ -213,7 +214,7 @@ fun ChatScreen(
         previewUris = uris
         previewIndex = 0
         previewCaption = androidx.compose.ui.text.input.TextFieldValue(
-            previewCaptionFromInput(textState.text.toString())
+            previewCaptionFromInput(textState.markdown())
         )
     }
 
@@ -768,7 +769,7 @@ fun ChatScreen(
     }
 
     fun sendText() {
-        val body = textState.text.toString().trim()
+        val body = textState.markdown().trim()
         if ((body.isEmpty() && pendingUris.isEmpty()) || textSending) return
         textSending = true
         val toSend = pendingUris
@@ -1274,7 +1275,7 @@ fun ChatScreen(
                                     // #160: ответ на сообщение + цитата текста в поле ввода.
                                     replyTo = msg
                                     val q = MessageQuote.build(TextStyles.strip(msg.body.orEmpty()))
-                                    if (q.isNotEmpty()) textState.edit { append(q); placeCursorAtEnd() }
+                                    if (q.isNotEmpty()) textState.appendMarkdown(q)
                                 }
                                 MessageAction.EDIT -> editingFor = msg
                                 MessageAction.COPY -> {
@@ -1346,10 +1347,12 @@ fun ChatScreen(
                         onCancel = { replyTo = null }
                     )
                 }
-                if (textState.text.length > MAX_MESSAGE_LENGTH * 9 / 10) {
+                // Лимит — по разметке (её длину видит сервер), а не по видимому тексту.
+                val bodyLength = remember(textState.version) { textState.markdown().length }
+                if (bodyLength > MAX_MESSAGE_LENGTH * 9 / 10) {
                     // #156: счётчик, когда текст близок к лимиту или превышает его (уйдёт несколькими сообщениями).
                     Text(
-                        stringResource(R.string.compose_length_counter, textState.text.length, MAX_MESSAGE_LENGTH),
+                        stringResource(R.string.compose_length_counter, bodyLength, MAX_MESSAGE_LENGTH),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
@@ -1368,15 +1371,17 @@ fun ChatScreen(
                     onTogglePanel = {
                         if (panelOpen) {
                             panelOpen = false
-                            keyboardController?.show()
+                            textState.requestFocusAndShowKeyboard()
                         } else {
                             panelOpen = true
+                            textState.hideKeyboard()
                             keyboardController?.hide()
                         }
                     },
                     onFieldFocused = { if (panelOpen) panelOpen = false },
                     onAttach = {
                         panelOpen = false
+                        textState.hideKeyboard()
                         keyboardController?.hide()
                         showAttachSheet = true
                     },
@@ -1401,10 +1406,10 @@ fun ChatScreen(
                                         .getOrNull()
                                 } else null
                                 if (stickerId != null) sendStickerById(stickerId)
-                                else openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                                else openPreviewFor(received, previewCaptionFromInput(textState.markdown()))
                             }
                         } else {
-                            openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                            openPreviewFor(received, previewCaptionFromInput(textState.markdown()))
                         }
                     },
                     canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),

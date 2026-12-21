@@ -119,7 +119,12 @@ object TextStyles {
                 val body = if (close < 0) src.substring(i + 3) else src.substring(i + 3, close)
                 val nl = body.indexOf('\n')
                 val hasLang = nl > 0 && looksLikeLang(body.substring(0, nl))
-                val content = if (hasLang) body.substring(nl + 1) else body
+                // «```\nкод»: перевод строки сразу после ``` — не часть кода (иначе блок начинается пустой строкой).
+                val content = when {
+                    hasLang -> body.substring(nl + 1)
+                    body.startsWith("\n") -> body.substring(1)
+                    else -> body
+                }
                 val start = plain.length
                 plain.append(content.trimEnd('\n'))
                 if (plain.length > start) {

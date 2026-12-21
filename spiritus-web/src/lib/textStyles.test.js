@@ -47,3 +47,7 @@ test('segments cover plain', () => {
   const p = parseTextStyles('x **y** #tag');
   assert.equal(segmentText(p).map((s) => s.text).join(''), p.plain);
 });
+test('code block without lang drops leading newline', () => {
+  const p = parseTextStyles('```\nls -la\n```');
+  assert.equal(p.plain, 'ls -la');
+});

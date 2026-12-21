@@ -54,7 +54,8 @@ export function parseTextStyles(src0) {
       const body = close < 0 ? src.slice(i + 3) : src.slice(i + 3, close);
       const nl = body.indexOf('\n');
       const hasLang = nl > 0 && looksLikeLang(body.slice(0, nl));
-      const content = (hasLang ? body.slice(nl + 1) : body).replace(/\n+$/, '');
+      // «```\nкод»: перевод строки сразу после ``` — не часть кода (как на Android).
+      const content = (hasLang ? body.slice(nl + 1) : body.startsWith('\n') ? body.slice(1) : body).replace(/\n+$/, '');
       const start = plain.length;
       plain += content;
       if (plain.length > start) spans.push({ start, end: plain.length, kind: 'PRE', lang: hasLang ? body.slice(0, nl).trim() : null });
