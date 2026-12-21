@@ -1526,7 +1526,10 @@ fun ChatScreen(
             sending = sending,
             onDismiss = { previewUris = null },
             onSend = { selectedUris -> sendFromPreview(selectedUris, asFiles = false) },
-            onSendAsFiles = { selectedUris -> sendFromPreview(selectedUris, asFiles = true) }
+            onSendAsFiles = { selectedUris -> sendFromPreview(selectedUris, asFiles = true) },
+            onReplace = { i, newUri ->
+                previewUris = previewUris?.toMutableList()?.also { list -> if (i in list.indices) list[i] = newUri }
+            }
         )
     }
 
