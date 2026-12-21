@@ -1199,6 +1199,23 @@ fun ChatScreen(
                         onCancel = { replyTo = null }
                     )
                 }
+                // #169: ровно один эмодзи в поле → подсказки стикеров (кроме SECRET).
+                if (!timeline.isSecretChat) {
+                    StickerSuggestionsRow(vm, textState.text.toString()) { sticker ->
+                        textState.clearText()
+                        sending = true
+                        scope.launch {
+                            try {
+                                val outcome = vm.repo.enqueue(SendSpec(
+                                    chatId = chatId, stickerId = sticker.id, replyToMessageId = replyTo?.id
+                                ))
+                                applySendOutcome(outcome)
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    }
+                }
                 ChatComposer(
                     state = textState,
                     panelOpen = panelOpen,
