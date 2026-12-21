@@ -222,6 +222,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
 
     Column(modifier = Modifier.fillMaxSize()) {
         CertWarningBanner(vm)
+        CertConfirmDialog(vm)
         Column(modifier = Modifier.weight(1f)) {
             // #213: свайп вправо из чата — назад в ленту; предыдущий экран рисуется под чатом.
             val renderDest: @Composable (Dest) -> Unit = { d ->
@@ -596,5 +597,52 @@ fun ServerManageHostScreen(
         onServerReady = onServerSwitched,
         showBack = true,
         onBack = onBack
+    )
+}
+
+/**
+ * #150: первое подключение к серверу с недоверенным системой сертификатом — пользователь сверяет
+ * отпечаток SHA-256 (например, с тем, что владелец сервера прислал отдельно) и решает, доверять ли.
+ */
+@Composable
+private fun CertConfirmDialog(vm: MainViewModel) {
+    val pending by vm.api.certMonitor.pendingConfirmation.collectAsState()
+    val info = pending ?: return
+    val fmt = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+    AlertDialog(
+        onDismissRequest = { vm.api.certMonitor.dismissPending() },
+        title = { Text(stringResource(R.string.cert_confirm_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.cert_confirm_body, "${info.host}:${info.port}"))
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
+                Text(stringResource(R.string.cert_confirm_fingerprint), style = MaterialTheme.typography.labelMedium)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        info.fingerprintSha256,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+                Text(
+                    stringResource(
+                        R.string.cert_confirm_details, info.subject,
+                        fmt.format(java.util.Date(info.notBeforeEpochMs)), fmt.format(java.util.Date(info.notAfterEpochMs))
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.api.certMonitor.confirmPending(info) }) {
+                Text(stringResource(R.string.cert_confirm_trust))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { vm.api.certMonitor.dismissPending() }) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
     )
 }

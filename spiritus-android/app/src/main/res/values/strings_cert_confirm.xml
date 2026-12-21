@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cert_confirm_title">Trust this server?</string>
+    <string name="cert_confirm_body">The certificate of %1$s is not trusted by the system (for example, self-signed). Compare the fingerprint with the one the server owner gave you. Trust only if it matches.</string>
+    <string name="cert_confirm_fingerprint">SHA-256 fingerprint</string>
+    <string name="cert_confirm_details">%1$s · valid %2$s – %3$s</string>
+    <string name="cert_confirm_trust">Trust</string>
+</resources>
