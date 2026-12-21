@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="photo_edit">Редактировать</string>
+    <string name="photo_edit_crop">Кадрировать</string>
+    <string name="photo_edit_draw">Рисовать</string>
+    <string name="photo_edit_rotate">Повернуть</string>
+    <string name="photo_edit_undo">Отменить</string>
+    <string name="photo_edit_failed">Не удалось открыть изображение</string>
+</resources>
