@@ -693,6 +693,23 @@ fun ChatScreen(
 
 
 
+    // Отправка стикера по id: из панели стикеров и из окна пака по тапу (#170).
+    fun sendStickerById(stickerId: String) {
+        sending = true
+        scope.launch {
+            try {
+                val outcome = vm.repo.enqueue(SendSpec(
+                    chatId = chatId,
+                    stickerId = stickerId,
+                    replyToMessageId = replyTo?.id
+                ))
+                applySendOutcome(outcome)
+            } finally {
+                sending = false
+            }
+        }
+    }
+
     val chatInfo = timeline.chat
     val other = chatInfo?.otherParticipant(selfId)
     val title = when (chatInfo?.type) {
@@ -1303,21 +1320,7 @@ fun ChatScreen(
                             placeCursorBeforeCharAt(at + emoji.length)
                         }
                     },
-                    onStickerPick = { packId, stickerId ->
-                        sending = true
-                        scope.launch {
-                            try {
-                                val outcome = vm.repo.enqueue(SendSpec(
-                                    chatId = chatId,
-                                    stickerId = stickerId,
-                                    replyToMessageId = replyTo?.id
-                                ))
-                                applySendOutcome(outcome)
-                            } finally {
-                                sending = false
-                            }
-                        }
-                    },
+                    onStickerPick = { _, stickerId -> sendStickerById(stickerId) },
                     onOpenStickerPack = { packId -> onOpenStickerPack(packId) }
                 )
             }
@@ -1569,6 +1572,11 @@ fun ChatScreen(
             vm = vm,
             packId = pid,
             onDismiss = { stickerPackSheetId = null },
+            // #170: тап по стикеру в окне пака отправляет его; в SECRET-чатах стикеры запрещены.
+            onSendSticker = if (timeline.isSecretChat) null else { stickerId ->
+                stickerPackSheetId = null
+                sendStickerById(stickerId)
+            },
             onOpenFull = {
                 stickerPackSheetId = null
                 onOpenStickerPack(pid)
