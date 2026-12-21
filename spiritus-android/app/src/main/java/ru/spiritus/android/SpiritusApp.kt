@@ -30,6 +30,8 @@ class SpiritusApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // #87: журнал для отладки (файл с ротацией + падения процесса).
+        ru.spiritus.android.core.AppLog.init(this)
         container = AppContainer(this)
         // #31: строки, не отправленные до убийства процесса, доработает воркер (ждёт сети).
         OutboxWork.schedule(this)
