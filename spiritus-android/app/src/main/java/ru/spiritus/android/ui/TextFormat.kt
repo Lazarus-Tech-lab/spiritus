@@ -57,7 +57,8 @@ internal fun FormatMenuButton(
     state: TextFieldState,
     linkRequest: TextRange?,
     onLinkRequestChange: (TextRange?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showButton: Boolean = true
 ) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
@@ -89,8 +90,10 @@ internal fun FormatMenuButton(
     }
 
     Box(modifier) {
+        if (showButton) {
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Filled.TextFormat, contentDescription = stringResource(R.string.fmt_menu))
+        }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             @Composable
@@ -239,3 +242,20 @@ internal fun Modifier.formatShortcuts(state: TextFieldState, onLink: (TextRange)
             applyFormatAction(action, state)
         }
     }
+
+/** #217: стиль из плавающего меню выделения (кроме LINK — его ведёт диалог). */
+internal fun applyFormatFromMenu(action: FormatAction?, state: TextFieldState): Boolean {
+    val sel = state.selection
+    if (sel.collapsed) return false
+    val patch = when (action) {
+        null -> TextFormatOps.clear(state.text.toString(), sel.start, sel.end)
+        FormatAction.QUOTE -> TextFormatOps.prefixLines(state.text.toString(), sel.start, sel.end, "> ")
+        FormatAction.LINK -> return false
+        else -> return applyFormatAction(action, state)
+    } ?: return false
+    state.edit {
+        replace(patch.start, patch.end, patch.text)
+        selection = TextRange(patch.selectionStart, patch.selectionEnd)
+    }
+    return true
+}
