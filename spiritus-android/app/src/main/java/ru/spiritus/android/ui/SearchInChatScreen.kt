@@ -276,7 +276,8 @@ fun SearchInChatScreen(
                                     } else {
                                         for (att in msg.attachments) {
                                             Text(
-                                                att.fileName,
+                                                // #171: у стикера имя файла не показываем.
+                                                if (att.isSticker) stringResource(R.string.chat_preview_sticker) else att.fileName,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
