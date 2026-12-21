@@ -245,6 +245,12 @@ internal fun MessageBubble(
                                     style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            } else if (message.isUnsupported) {
+                                Text(
+                                    stringResource(R.string.chat_unsupported_message),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             } else if (message.stickerId != null || message.attachments.any { it.isSticker }) {
                                 val stickerAtt = message.attachments.firstOrNull { it.isSticker }
                                 if (stickerAtt != null) {
