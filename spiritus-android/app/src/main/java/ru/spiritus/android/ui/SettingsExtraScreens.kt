@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -44,12 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
+import ru.spiritus.android.core.CacheCleaner
+import ru.spiritus.android.core.cache.CacheUsageReader
+import ru.spiritus.android.core.cache.StorageBreakdown
+import ru.spiritus.android.core.cache.StorageStats
 import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.components.AttachmentCache
@@ -62,7 +71,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExtraTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+internal fun ExtraTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     TopAppBar(
         title = { Text(title) },
         navigationIcon = {
@@ -159,16 +168,21 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableStateOf(0) }
+    val autoCleanDays by vm.settings.mediaAutoCleanDays.collectAsState(initial = 0)
+    val selfUser by vm.selfUser.collectAsState()
+    val selfId = selfUser?.id
 
-    // #100: кэш теперь не только cacheDir — плюс файлы вложений (стикеры) и Room-кэш чатов/ленты.
-    val cacheSize by produceState(0L, refreshTick) {
-        value = withContext(Dispatchers.IO) {
-            directorySize(context.cacheDir) + directorySize(AttachmentCache.dir(context))
-        }
+    // #100 + #24: размер кэша и разбивка по типам и по чатам — файлы на диске + Room-кэш ленты.
+    val stats by produceState<StorageBreakdown?>(initialValue = null, selfId, refreshTick) {
+        value = CacheUsageReader.compute(context, selfId)
     }
+    val data = stats
 
     Scaffold(topBar = { ExtraTopBar(stringResource(R.string.data_title), onBack) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -179,9 +193,116 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(formatFileSize(cacheSize), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (data == null) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    } else {
+                        Text(formatFileSize(data.total), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
+
+            if (data != null && data.byType.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.data_breakdown), style = MaterialTheme.typography.titleSmall)
+                        listOf(
+                            StorageStats.TYPE_STICKERS,
+                            StorageStats.TYPE_VIDEO,
+                            StorageStats.TYPE_IMAGES,
+                            StorageStats.TYPE_OTHER
+                        ).forEach { bucket ->
+                            val size = data.byType[bucket] ?: return@forEach
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(bucketLabel(bucket), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(formatFileSize(size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // #24: размер кэша по чатам (топ-12 + всё, что не привязано к чату).
+            if (data != null && (data.byChat.isNotEmpty() || data.other > 0)) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.data_by_chat), style = MaterialTheme.typography.titleSmall)
+                        data.byChat.take(12).forEach { usage ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    usage.title.ifBlank { stringResource(R.string.chat_attachment) },
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    formatFileSize(usage.size),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (data.other > 0 || data.byChat.size > 12) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    stringResource(R.string.data_by_chat_other),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatFileSize(data.other),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.data_auto_clean), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.data_auto_clean_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 7, 30, 90).forEach { d ->
+                            FilterChip(
+                                selected = autoCleanDays == d,
+                                onClick = { scope.launch { vm.settings.setMediaAutoCleanDays(d) } },
+                                label = {
+                                    Text(if (d == 0) stringResource(R.string.data_days_off) else stringResource(R.string.data_days_fmt, d))
+                                }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val removed = withContext(Dispatchers.IO) {
+                                    CacheCleaner.autoClean(context, vm.settings, force = true)
+                                }
+                                refreshTick++
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (removed > 0) R.string.data_cleaned_old_n else R.string.data_cleaned_old,
+                                        removed
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        enabled = autoCleanDays > 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.data_clean_old)) }
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     scope.launch {
@@ -200,10 +321,15 @@ fun DataStorageScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-private fun directorySize(dir: File): Long {
-    if (!dir.exists()) return 0
-    return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-}
+@Composable
+private fun bucketLabel(bucket: String): String = stringResource(
+    when (bucket) {
+        StorageStats.TYPE_STICKERS -> R.string.data_type_stickers
+        StorageStats.TYPE_VIDEO -> R.string.data_type_video
+        StorageStats.TYPE_IMAGES -> R.string.data_type_images
+        else -> R.string.data_type_other
+    }
+)
 
 private fun clearDirectory(dir: File) {
     dir.listFiles()?.forEach { child ->

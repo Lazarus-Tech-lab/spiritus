@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #24: auto-download media and the Storage screen. Separate file to avoid conflicts in strings.xml. -->
+<resources>
+    <!-- Auto-download media -->
+    <string name="autodl_title">Auto-download media</string>
+    <string name="autodl_wifi">Wi-Fi</string>
+    <string name="autodl_wifi_hint">What to download automatically on Wi-Fi</string>
+    <string name="autodl_mobile">Mobile data</string>
+    <string name="autodl_mobile_hint">What to download automatically on mobile data</string>
+    <string name="autodl_photo">Photos</string>
+    <string name="autodl_video">Videos</string>
+    <string name="autodl_file">Files</string>
+    <string name="autodl_limit">Size limit</string>
+    <string name="autodl_limit_hint">Files larger than the limit are never downloaded automatically</string>
+    <string name="autodl_limit_none">No limit</string>
+    <string name="autodl_limit_fmt">%1$d MB</string>
+    <string name="autodl_hint">Feed thumbnails, stickers and voice messages are always downloaded — they are small. Auto-download controls full-size photos, videos and files.</string>
+    <string name="autodl_off_hint">Auto-download is off</string>
+
+    <!-- Data and storage: cache breakdown and auto-clean -->
+    <string name="data_auto_clean">Cache auto-clean</string>
+    <string name="data_auto_clean_hint">Delete attachment files older than the selected age on app start</string>
+    <string name="data_days_off">Off</string>
+    <string name="data_days_fmt">%1$d days</string>
+    <string name="data_clean_old">Clean old cache</string>
+    <string name="data_cleaned_old">Old cache cleaned</string>
+    <string name="data_cleaned_old_n">Removed files: %1$d</string>
+    <string name="data_breakdown">By type</string>
+    <string name="data_type_stickers">Stickers</string>
+    <string name="data_type_video">Videos</string>
+    <string name="data_type_images">Images</string>
+    <string name="data_type_other">Other</string>
+    <string name="data_by_chat">By chat</string>
+    <string name="data_by_chat_other">Other: avatars, thumbnails, older files</string>
+</resources>

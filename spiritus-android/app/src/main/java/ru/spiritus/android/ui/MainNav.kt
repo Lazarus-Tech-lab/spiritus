@@ -64,6 +64,7 @@ internal fun Dest.encode(): String = when (this) {
     Dest.GlobalSearch -> "GlobalSearch"
     Dest.Notifications -> "Notifications"
     Dest.DataStorage -> "DataStorage"
+    Dest.AutoDownload -> "AutoDownload"
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
@@ -97,6 +98,7 @@ internal fun destFromKey(s: String): Dest? {
         "GlobalSearch" -> Dest.GlobalSearch
         "Notifications" -> Dest.Notifications
         "DataStorage" -> Dest.DataStorage
+        "AutoDownload" -> Dest.AutoDownload
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
