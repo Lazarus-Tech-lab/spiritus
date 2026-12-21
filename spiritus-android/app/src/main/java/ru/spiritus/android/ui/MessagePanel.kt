@@ -303,10 +303,6 @@ private fun StickerPanelTab(
     }
 
     val q = search.trim().lowercase()
-    val filteredPacks = if (q.isEmpty()) packs else packs.filter { p ->
-        p.title.contains(q, ignoreCase = true) ||
-            (details[p.id]?.any { (it.emoji ?: "").contains(q, ignoreCase = true) } == true)
-    }
     // Недавние: отдельный первый пункт (🕑). Разворачиваем пары "packId:stickerId" в реальные стикеры.
     val recentStickers: List<Pair<String, StickerResponse>> = remember(recents, details) {
         recents.mapNotNull { pair ->
@@ -317,15 +313,38 @@ private fun StickerPanelTab(
             packId to sticker
         }
     }
-    val isRecentsSelected = selectedPackId == STICKER_RECENTS_ID
-    val selectedStickers: List<Pair<String, StickerResponse>> = when {
-        isRecentsSelected -> recentStickers
-        else -> (selectedPackId?.let { details[it] ?: emptyList() } ?: emptyList()).map { (selectedPackId ?: "") to it }
+    // #170: одна лента всех паков с заголовками (как в Telegram): «Недавние», затем паки.
+    // В поиске — только паки с совпадением по названию (целиком) или по эмодзи (совпавшие стикеры).
+    data class Section(val id: String, val title: String, val stickers: List<Pair<String, StickerResponse>>)
+    val recentsTitle = stringResource(R.string.stickers_recent)
+    val sections: List<Section> = remember(packs, details, recentStickers, q, recentsTitle) {
+        val list = mutableListOf<Section>()
+        if (recentStickers.isNotEmpty() && q.isEmpty()) list += Section(STICKER_RECENTS_ID, recentsTitle, recentStickers)
+        for (pack in packs) {
+            val all = (details[pack.id] ?: emptyList()).map { pack.id to it }
+            val shown = when {
+                q.isEmpty() || pack.title.contains(q, ignoreCase = true) -> all
+                else -> all.filter { (_, st) -> (st.emoji ?: "").contains(q, ignoreCase = true) }
+            }
+            if (shown.isNotEmpty()) list += Section(pack.id, pack.title, shown)
+        }
+        list
     }
-    val visibleStickers = if (q.isEmpty()) selectedStickers else selectedStickers.filter { (_, s) ->
-        (s.emoji ?: "").contains(q, ignoreCase = true) ||
-            // при поиске показываем совпадения из выбранного пака/недавних
-            filteredPacks.any { it.id == s.packId }
+    val starts = remember(sections) { stickerSectionStarts(sections.map { it.stickers.size }) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val currentSection by remember(sections, starts) {
+        androidx.compose.runtime.derivedStateOf {
+            sections.getOrNull(stickerSectionAt(gridState.firstVisibleItemIndex, starts))?.id
+        }
+    }
+    // Запоминаем секцию, на которой остановились, и открываемся на ней в следующий раз.
+    LaunchedEffect(currentSection) { currentSection?.let { selectedPackId = it } }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(sections) {
+        if (restored || sections.isEmpty()) return@LaunchedEffect
+        restored = true
+        val idx = sections.indexOfFirst { it.id == selectedPackId }
+        if (idx > 0) gridState.scrollToItem(starts[idx])
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -338,66 +357,73 @@ private fun StickerPanelTab(
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
+                    state = gridState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(visibleStickers, key = { (pid, s) -> "$pid:${s.id}" }) { (packId, sticker) ->
-                        Box(
-                            Modifier.aspectRatio(1f).combinedClickable(
-                                onClick = { onStickerPick(packId, sticker.id) },
-                                onLongClick = { previewSticker = packId to sticker }
-                            )
+                    for (section in sections) {
+                        item(
+                            key = "h-${section.id}",
+                            span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+                            contentType = "header"
                         ) {
-                            StickerPreviewThumb(
-                                vm = vm, packId = packId, sticker = sticker,
-                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                            Text(
+                                section.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                             )
+                        }
+                        items(
+                            section.stickers,
+                            key = { (pid, st) -> "${section.id}/$pid:${st.id}" },
+                            contentType = { "sticker" }
+                        ) { (packId, sticker) ->
+                            Box(
+                                Modifier.aspectRatio(1f).combinedClickable(
+                                    onClick = { onStickerPick(packId, sticker.id) },
+                                    onLongClick = { previewSticker = packId to sticker }
+                                )
+                            ) {
+                                StickerPreviewThumb(
+                                    vm = vm, packId = packId, sticker = sticker,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                                )
+                            }
                         }
                     }
                 }
-                // Нижняя полоса паков: первый пункт — «Недавние» (🕑), далее паки.
+                // Нижняя полоса: тап прокручивает ленту к секции пака, текущая секция подсвечена.
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (recentStickers.isNotEmpty() && q.isEmpty()) {
-                        item(key = STICKER_RECENTS_ID) {
-                            Box(
-                                Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isRecentsSelected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    .clickable { selectedPackId = STICKER_RECENTS_ID },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("🕑", style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                    items(filteredPacks, key = { it.id }) { pack ->
-                        val preview = pack.previewStickerId?.let { pid ->
-                            StickerResponse(id = pid, packId = pack.id)
-                        }
+                    items(sections, key = { it.id }) { section ->
+                        val selected = currentSection == section.id
+                        val pack = packs.firstOrNull { it.id == section.id }
                         Box(
                             Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (selectedPackId == pack.id) MaterialTheme.colorScheme.primaryContainer
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceVariant
                                 )
-                                .clickable { selectedPackId = pack.id },
+                                .clickable {
+                                    val idx = sections.indexOfFirst { it.id == section.id }
+                                    if (idx >= 0) scope.launch { gridState.animateScrollToItem(starts[idx]) }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (preview != null) {
-                                StickerPreviewThumb(
+                            val preview = pack?.previewStickerId?.let { pid -> StickerResponse(id = pid, packId = pack.id) }
+                            when {
+                                section.id == STICKER_RECENTS_ID -> Text("🕑", style = MaterialTheme.typography.titleMedium)
+                                preview != null -> StickerPreviewThumb(
                                     vm = vm, packId = pack.id, sticker = preview,
                                     modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
                                 )
-                            } else {
-                                Text(pack.title.take(1).uppercase(), fontWeight = FontWeight.Bold)
+                                else -> Text(section.title.take(1).uppercase(), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
