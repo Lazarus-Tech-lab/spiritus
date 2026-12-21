@@ -239,7 +239,9 @@ fun RemoteImage(
     showPlaceholder: Boolean = true,
     transformBytes: ((ByteArray) -> ByteArray?)? = null,
     contentScale: ContentScale = ContentScale.Crop,
-    fitWidth: Boolean = false
+    fitWidth: Boolean = false,
+    /** #164: на тёмном фоне (просмотрщик) пока нет картинки — показываем загрузку/ошибку белым. */
+    indicatorOnDark: Boolean = false
 ) {
     val context = LocalContext.current
     val api = remember(context) { (context.applicationContext as SpiritusApp).container.api }
@@ -314,7 +316,18 @@ fun RemoteImage(
             }
         }
     } else {
-        Box(modifier = modifier)
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            if (indicatorOnDark) {
+                if (failed) {
+                    Icon(
+                        Icons.Filled.BrokenImage, contentDescription = null,
+                        tint = Color.White, modifier = Modifier.size(40.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
+                }
+            }
+        }
     }
 }
 
