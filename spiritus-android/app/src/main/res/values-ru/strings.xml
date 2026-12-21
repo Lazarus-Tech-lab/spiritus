@@ -12,6 +12,8 @@
     <string name="update_install">Обновить</string>
     <string name="update_later">Позже</string>
     <string name="update_failed">Не удалось скачать: %1$s</string>
+    <string name="update_none">Обновлений нет</string>
+    <string name="update_check_failed">Не удалось проверить обновления</string>
     <string name="common_close">Закрыть</string>
     <string name="common_retry">Повторить</string>
     <string name="common_loading">Загрузка…</string>
