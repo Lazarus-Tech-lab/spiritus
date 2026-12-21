@@ -84,29 +84,48 @@ class AppUpdater(private val context: Context) {
      * Найти обновление новее установленного. [respectPostpone] = false для ручной проверки.
      * Возвращает null, если обновления нет (или сеть недоступна — тихо).
      */
-    suspend fun check(respectPostpone: Boolean = true): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun check(respectPostpone: Boolean = true): UpdateInfo? =
+        (checkDetailed(respectPostpone) as? CheckResult.Update)?.info
+
+    /** Итог проверки: есть обновление, обновлений нет или проверить не удалось. */
+    sealed interface CheckResult {
+        data class Update(val info: UpdateInfo) : CheckResult
+        data object UpToDate : CheckResult
+        data object Failed : CheckResult
+    }
+
+    /**
+     * То же, что [check], но с различением «обновлений нет» и «сеть недоступна» —
+     * нужно ручной проверке из настроек (#127), чтобы не писать «Обновлений нет» при ошибке.
+     */
+    suspend fun checkDetailed(respectPostpone: Boolean = true): CheckResult = withContext(Dispatchers.IO) {
         val repo = BuildConfig.UPDATE_REPO
-        if (repo.isBlank()) return@withContext null
+        if (repo.isBlank()) return@withContext CheckResult.UpToDate
         val request = Request.Builder()
             .url("https://api.github.com/repos/$repo/releases?per_page=15")
             .header("Accept", "application/vnd.github+json")
             .build()
-        val releases = runCatching {
+        val releases: List<GhRelease>? = try {
             http.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@use emptyList()
-                json.decodeFromString<List<GhRelease>>(resp.body?.string().orEmpty())
+                if (!resp.isSuccessful) null
+                else json.decodeFromString<List<GhRelease>>(resp.body?.string().orEmpty())
             }
-        }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            null
+        }
         prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+        if (releases == null) return@withContext CheckResult.Failed
 
         val best = releases.asSequence()
             .filter { !it.draft && !it.prerelease }
             .flatMap { rel -> rel.assets.asSequence().mapNotNull { a -> parseApk(a, rel) } }
             .maxByOrNull { it.versionCode }
-            ?: return@withContext null
-        if (best.versionCode <= installedVersionCode) return@withContext null
-        if (respectPostpone && prefs.getInt(KEY_POSTPONED, 0) >= best.versionCode) return@withContext null
-        best
+            ?: return@withContext CheckResult.UpToDate
+        if (best.versionCode <= installedVersionCode) return@withContext CheckResult.UpToDate
+        if (respectPostpone && prefs.getInt(KEY_POSTPONED, 0) >= best.versionCode) {
+            return@withContext CheckResult.UpToDate
+        }
+        CheckResult.Update(best)
     }
 
     private fun parseApk(asset: GhAsset, rel: GhRelease): UpdateInfo? {
