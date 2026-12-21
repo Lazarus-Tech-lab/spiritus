@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import MessageBody from './MessageBody.jsx';
+import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText, isUuid } from './lib/api.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
@@ -196,7 +198,8 @@ function lastMessagePreview(chat) {
   const msg = chat?.lastMessage;
   if (!msg) return 'Нет сообщений';
   if (msg.deleted) return 'Сообщение удалено';
-  if (msg.body) return msg.body;
+  // #148: превью без разметки (в SECRET тело — шифротекст, его не трогаем).
+  if (msg.body) return msg.nonce ? msg.body : stripTextStyles(msg.body);
   if (msg.attachments?.length) return `Вложение: ${msg.attachments[0].fileName}`;
   return '';
 }
@@ -222,7 +225,7 @@ function mergeMessages(prev, incoming) {
 
 // ---------------- Вложения ----------------
 
-function AttachmentChip({ attachment, onError }) {
+function AttachmentChip({ attachment, onError, compact = false }) {
   const [thumbUrl, setThumbUrl] = useState(null);
   const [busy, setBusy] = useState(false);
   // #167: отправлено «как файл» (kind DOCUMENT) — чип файла, без миниатюры.
@@ -266,7 +269,7 @@ function AttachmentChip({ attachment, onError }) {
   };
 
   return (
-    <button type="button" className="attachment-chip" onClick={download} disabled={busy} title="Скачать файл">
+    <button type="button" className={`attachment-chip ${compact && thumbUrl ? 'compact' : ''}`} onClick={download} disabled={busy} title="Скачать файл">
       {isImage && thumbUrl ? (
         <img className="attachment-thumb" src={thumbUrl} alt={attachment.fileName} />
       ) : (
@@ -699,6 +702,8 @@ export default function App() {
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [chatDetail, setChatDetail] = useState(null);
   const [messages, setMessages] = useState([]);
+  // #157: фильтр ленты по хэштегу (тап по #тегу) — по уже загруженным сообщениям чата.
+  const [hashtagFilter, setHashtagFilter] = useState(null);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState(null);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
@@ -1708,9 +1713,20 @@ export default function App() {
                 </button>
               )}
 
-              {messages.map((message, index) => {
+              {hashtagFilter && (
+                <div className="hashtag-filter">
+                  <span>Сообщения с {hashtagFilter}</span>
+                  <button type="button" className="link-button" onClick={() => setHashtagFilter(null)}>✕</button>
+                </div>
+              )}
+
+              {(hashtagFilter
+                ? messages.filter((m) => !m.deleted && !m.nonce && m.body &&
+                    stripTextStyles(m.body).toLowerCase().split(/[^\p{L}\p{N}_#]+/u).includes(hashtagFilter.toLowerCase()))
+                : messages
+              ).map((message, index, shown) => {
                 const own = message.senderId === meId;
-                const prev = messages[index - 1];
+                const prev = shown[index - 1];
                 const showDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
                 const sender = usersById[message.senderId];
                 return (
@@ -1735,14 +1751,26 @@ export default function App() {
                           </span>
                         ) : (
                           <>
-                            {message.body && <span className="message-body">{message.body}</span>}
-                            {!!message.attachments?.length && (
-                              <span className="message-attachments">
-                                {message.attachments.map((a) => (
-                                  <AttachmentChip key={a.id} attachment={a} onError={showToast} />
-                                ))}
-                              </span>
+                            {message.body && (
+                              <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
                             )}
+                            {!!message.attachments?.length && (() => {
+                              // #163: 2+ фото — сеткой миниатюр, остальное (и «как файл», #167) — списком.
+                              const isPhoto = (a) => a.kind !== 'DOCUMENT' && (a.contentType || '').startsWith('image/');
+                              const photos = message.attachments.filter(isPhoto);
+                              const grid = photos.length >= 2 ? photos : [];
+                              const rest = message.attachments.filter((a) => !grid.includes(a));
+                              return (
+                                <span className="message-attachments">
+                                  {!!grid.length && (
+                                    <span className={`image-grid n${Math.min(grid.length, 4)}`}>
+                                      {grid.map((a) => <AttachmentChip key={a.id} attachment={a} onError={showToast} compact />)}
+                                    </span>
+                                  )}
+                                  {rest.map((a) => <AttachmentChip key={a.id} attachment={a} onError={showToast} />)}
+                                </span>
+                              );
+                            })()}
                           </>
                         )}
 
