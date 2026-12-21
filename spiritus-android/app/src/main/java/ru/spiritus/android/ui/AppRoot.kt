@@ -223,7 +223,9 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
     Column(modifier = Modifier.fillMaxSize()) {
         CertWarningBanner(vm)
         Column(modifier = Modifier.weight(1f)) {
-            when (val dest = currentDest) {
+            // #213: свайп вправо из чата — назад в ленту; предыдущий экран рисуется под чатом.
+            val renderDest: @Composable (Dest) -> Unit = { d ->
+            when (val dest = d) {
                 is Dest.Main -> MainTabsScreen(
                     vm = vm,
                     tab = nav.tab,
@@ -365,6 +367,15 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                     }
                 )
             }
+            }
+            val previousDest = backstack.getOrNull(backstack.lastIndex - 1)
+            SwipeBackHost(
+                enabled = currentDest is Dest.Chat && previousDest != null,
+                current = currentDest,
+                previous = previousDest,
+                onBack = { pop() },
+                content = renderDest
+            )
         }
     }
 
