@@ -317,6 +317,8 @@ fun StickerEditorScreen(
      * Для анимации доступна только обрезка — инструменты рисования скрыты.
      */
     var gifBytes by remember { mutableStateOf<ByteArray?>(null) }
+    // Видеостикер WebM: грузится как есть, сервер приводит к анимированному WebP 512 px ≤ 6 с.
+    var webmBytes by remember { mutableStateOf<ByteArray?>(null) }
     var gifTimes by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     fun commit(next: StickerContent) {
@@ -360,6 +362,7 @@ fun StickerEditorScreen(
                 } else {
                     source = bitmap
                     gifBytes = if (timeline != null) bytes else null
+                    webmBytes = null
                     gifTimes = timeline?.timesMs ?: emptyList()
                     content = StickerContent()
                     history = emptyList()
@@ -375,6 +378,46 @@ fun StickerEditorScreen(
         }
     }
 
+    val webmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            decoding = true
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                }
+                val isWebm = bytes != null && bytes.size >= 4 && bytes[0] == 0x1A.toByte() &&
+                    bytes[1] == 0x45.toByte() && bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte()
+                // Превью — первый кадр (альфу MediaMetadataRetriever не отдаёт — фон будет непрозрачным).
+                val frame = if (isWebm) withContext(Dispatchers.IO) {
+                    val r = android.media.MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(context, uri)
+                        r.getFrameAtTime(0)
+                    } catch (e: Exception) {
+                        null
+                    } finally {
+                        runCatching { r.release() }
+                    }
+                } else null
+                decoding = false
+                if (!isWebm) {
+                    errorText = pickError
+                } else {
+                    webmBytes = bytes
+                    gifBytes = null
+                    gifTimes = emptyList()
+                    source = frame ?: android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                    content = StickerContent()
+                    history = emptyList()
+                    zoom = 1f; panX = 0f; panY = 0f
+                    selectedText = null
+                    tool = StickerEditorTool.MOVE
+                    errorText = null
+                }
+            }
+        }
+    }
+
     fun save() {
         val bitmap = source ?: return
         busy = true
@@ -382,7 +425,10 @@ fun StickerEditorScreen(
         scope.launch {
             try {
                 val gif = gifBytes
-                if (gif != null) {
+                val webm = webmBytes
+                if (webm != null) {
+                    vm.api.addStickerBytes(packId, webm, "sticker.webm", "video/webm", stickerEmoji)
+                } else if (gif != null) {
                     val bytes = withContext(Dispatchers.Default) {
                         exportStickerGif(gif, gifTimes, zoom, panX, panY)
                     } ?: run {
@@ -439,6 +485,22 @@ fun StickerEditorScreen(
                     stringResource(
                         if (src == null) R.string.sticker_editor_pick else R.string.sticker_editor_change
                     )
+                )
+            }
+            // Видеостикер: WebM (например, из Telegram) — без редактирования, обрезку делает сервер.
+            OutlinedButton(
+                onClick = { webmLauncher.launch("video/webm") },
+                enabled = !busy && !decoding,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Text(stringResource(R.string.sticker_editor_pick_webm))
+            }
+            if (webmBytes != null) {
+                Text(
+                    stringResource(R.string.sticker_editor_webm_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
                 )
             }
 

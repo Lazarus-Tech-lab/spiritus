@@ -64,6 +64,11 @@ class StickerPackServiceTest {
         assertTrue(StickerPackService.isSupportedImage(gif, "image/gif"));
         assertTrue(StickerPackService.isSupportedImage(gif, null));
         assertTrue(StickerPackService.isSupportedImage(new byte[32], "image/gif"));
+        // WebM — видеостикеры: по сигнатуре EBML и по заявленному типу
+        byte[] webm = new byte[32];
+        webm[0] = 0x1A; webm[1] = 0x45; webm[2] = (byte) 0xDF; webm[3] = (byte) 0xA3;
+        assertTrue(StickerPackService.isSupportedImage(webm, null));
+        assertTrue(StickerPackService.isSupportedImage(new byte[32], "video/webm"));
     }
 
     @Test

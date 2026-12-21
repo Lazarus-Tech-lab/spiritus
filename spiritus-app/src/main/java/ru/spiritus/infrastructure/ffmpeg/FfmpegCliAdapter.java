@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 public class FfmpegCliAdapter implements FfmpegPort {
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
+    private static final byte[] EBML = {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
     private static final byte[] GIF87 = {'G', 'I', 'F', '8', '7', 'a'};
     private static final byte[] GIF89 = {'G', 'I', 'F', '8', '9', 'a'};
     private static final byte[] VP8X = {'V', 'P', '8', 'X'};
@@ -46,10 +47,24 @@ public class FfmpegCliAdapter implements FfmpegPort {
             // расширением убирает неоднозначность (#13 принимает WebP, GIF).
             boolean webp = isWebp(imageData);
             boolean gif = isGif(imageData);
-            boolean animated = gif || (webp && isAnimatedWebp(imageData));
-            Path input = dir.resolve(webp ? "in.webp" : gif ? "in.gif" : "in.png");
+            boolean webm = isWebm(imageData);
+            boolean animated = gif || webm || (webp && isAnimatedWebp(imageData));
+            Path input = dir.resolve(webp ? "in.webp" : gif ? "in.gif" : webm ? "in.webm" : "in.png");
             Path output = dir.resolve("out.webp");
             Files.write(input, imageData);
+            if (webm) {
+                // Видеостикеры (Telegram и др.) — VP9 с альфой: штатный декодер ffmpeg альфу теряет,
+                // нужен libvpx-vp9. VP8 этим декодером не читается — повтор со штатным.
+                int exit = runSticker(buildStickerCommand(input, output, true, "libvpx-vp9"));
+                if (exit != 0 || !Files.exists(output)) {
+                    Files.deleteIfExists(output);
+                    exit = runSticker(buildStickerCommand(input, output, true, null));
+                }
+                if (exit != 0 || !Files.exists(output)) {
+                    throw new IllegalStateException("ffmpeg webm sticker conversion failed with exit code " + exit);
+                }
+                return new Converted(Files.readAllBytes(output), "image/webp");
+            }
             List<String> cmd = new ArrayList<>();
             cmd.add("ffmpeg");
             cmd.add("-y");
@@ -101,6 +116,43 @@ public class FfmpegCliAdapter implements FfmpegPort {
         } finally {
             deleteQuietly(dir);
         }
+    }
+
+    /** Команда конвертации анимированного стикера в WebP; [decoder] — явный декодер входа или null. */
+    private List<String> buildStickerCommand(Path input, Path output, boolean animated, String decoder) {
+        List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-y"));
+        if (decoder != null) {
+            cmd.add("-c:v");
+            cmd.add(decoder);
+        }
+        cmd.addAll(List.of("-i", input.toString(), "-vf", SCALE_PAD,
+                "-c:v", "libwebp", "-lossless", "0", "-q:v", "90"));
+        if (animated) {
+            cmd.addAll(List.of("-loop", "0", "-t", String.valueOf(MAX_ANIM_SECONDS), "-r", String.valueOf(MAX_ANIM_FPS)));
+        } else {
+            cmd.addAll(List.of("-frames:v", "1"));
+        }
+        cmd.add("-an");
+        cmd.add(output.toString());
+        return cmd;
+    }
+
+    /** Запуск ffmpeg с таймаутом; код выхода. */
+    private int runSticker(List<String> cmd) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(cmd)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("ffmpeg sticker conversion timed out");
+        }
+        return process.exitValue();
+    }
+
+    /** WebM/Matroska: сигнатура EBML 1A 45 DF A3. */
+    static boolean isWebm(byte[] data) {
+        return data != null && data.length >= 4 && matches(data, 0, EBML);
     }
 
     /** RIFF....WEBP: полная сигнатура WebP (достаточно первых 12 байт). */

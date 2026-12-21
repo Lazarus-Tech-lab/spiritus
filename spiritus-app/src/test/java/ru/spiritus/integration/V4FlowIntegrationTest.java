@@ -165,6 +165,41 @@ class V4FlowIntegrationTest {
 
     /** GIF принимается и превращается в WebP; многокадровый GIF — в анимированный WebP (VP8X + флаг Animation). */
     @Test
+    void stickerWebmFlowConvertsToAnimatedWebp() throws Exception {
+        Assumptions.assumeTrue(ffmpegAvailable(), "ffmpeg not found in PATH — skipping webm conversion flow");
+        Auth owner = register("v4wowner");
+        MvcResult packRes = mockMvc.perform(post("/api/sticker-packs")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Webm\",\"isPublic\":true}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String packId = json(packRes).get("id").asText();
+        // VP9 с альфой, как видеостикеры Telegram (генерируем настоящим ffmpeg)
+        java.nio.file.Path webm = java.nio.file.Files.createTempFile("sp-anim", ".webm");
+        try {
+            Process gen = new ProcessBuilder("ffmpeg", "-y", "-f", "lavfi",
+                    "-i", "testsrc=duration=0.6:size=64x64:rate=5",
+                    "-vf", "format=yuva420p", "-c:v", "libvpx-vp9", "-auto-alt-ref", "0", webm.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            assertTrue(gen.waitFor(60, java.util.concurrent.TimeUnit.SECONDS) && gen.exitValue() == 0,
+                    "ffmpeg must generate the test webm");
+            MvcResult res = mockMvc.perform(multipart("/api/sticker-packs/{packId}/stickers", packId)
+                            .file(new MockMultipartFile("file", "anim.webm", "video/webm",
+                                    java.nio.file.Files.readAllBytes(webm)))
+                            .header("Authorization", bearer(owner.token())))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.contentType").value("image/webp"))
+                    .andReturn();
+            assertTrue(json(res).get("sizeBytes").asLong() > 0);
+        } finally {
+            java.nio.file.Files.deleteIfExists(webm);
+        }
+    }
+
+    @Test
     void stickerGifFlowConvertsToAnimatedWebp() throws Exception {
         Assumptions.assumeTrue(ffmpegAvailable(), "ffmpeg not found in PATH — skipping gif conversion flow");
         Auth owner = register("v4gowner");
