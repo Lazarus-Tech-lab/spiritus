@@ -110,8 +110,16 @@ class SpellCheckState internal constructor(context: Context, scope: CoroutineSco
             val text = pendingText
             pending = null
             pendingText = null
+            // Системный колбэк в главном потоке: любое исключение здесь роняет приложение.
+            // Проверяющий Samsung на тексте с эмодзи отдаёт null-элементы в массиве.
+            val ranges = try {
+                parseSpellRanges(results)
+            } catch (e: RuntimeException) {
+                ru.spiritus.android.core.AppLog.w("SpellCheck", "bad suggestions from spell checker", e)
+                emptyList()
+            }
             if (continuation.isActive) {
-                continuation.resume(text?.let { SpellAnswer(it, parseSpellRanges(results)) })
+                continuation.resume(text?.let { SpellAnswer(it, ranges) })
             }
         }
     }
@@ -221,10 +229,12 @@ class SpellCheckState internal constructor(context: Context, scope: CoroutineSco
         Log.w(SPELL_TAG, "проверка правописания недоступна ($reason) — подчёркивания не будут показаны")
     }
 
-    private fun parseSpellRanges(results: Array<out SentenceSuggestionsInfo>?): List<SpellRange> {
+    private fun parseSpellRanges(results: Array<out SentenceSuggestionsInfo?>?): List<SpellRange> {
         if (results == null) return emptyList()
         val raw = mutableListOf<SpellRange>()
         for (sentence in results) {
+            // #231: элементы массива бывают null (Samsung, текст с эмодзи) — пропускаем.
+            if (sentence == null) continue
             val count = sentence.suggestionsCount
             for (index in 0 until count) {
                 val info = sentence.getSuggestionsInfoAt(index) ?: continue

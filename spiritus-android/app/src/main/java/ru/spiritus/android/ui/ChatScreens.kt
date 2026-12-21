@@ -64,6 +64,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -549,27 +552,50 @@ fun ChatScreen(
     // который может быть 0 при adjustResize в манифесте).
     // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
     // каждый раз, когда система сжимает окно под клавиатуру.
-    // #151/#211: при открытии клавиатуры прокручиваем к последнему сообщению. Сравниваем с высотой
-    // ленты БЕЗ клавиатуры (максимум за сессию), а не с прошлым кадром: клавиатура открывается
-    // анимацией мелкими шагами. Небольшие изменения (шапка выделения, панель ответа) порог 120 dp
-    // не проходят. Опция — в настройках (по умолчанию включено).
+    // #151/#211/#232: прокрутка при открытии клавиатуры и рост поля ввода — раздельно.
+    // Клавиатуру ловим по высоте всего содержимого экрана под imePadding (лента + низ): её меняет
+    // только IME, а рост поля ввода, счётчик и панель ответа лишь перераспределяют место внутри.
+    // Сжалось на ≥ 120 dp против максимума → клавиатура открылась → к последнему (если включено).
     val scrollOnKeyboard by vm.settings.scrollOnKeyboard.collectAsState(initial = true)
-    var fullViewportHeight by remember { mutableIntStateOf(0) }
-    var lastViewportHeight by remember { mutableIntStateOf(0) }
-    LaunchedEffect(listState.layoutInfo.viewportSize.height) {
-        val h = listState.layoutInfo.viewportSize.height
+    var contentHeight by remember { mutableIntStateOf(0) }
+    var fullContentHeight by remember { mutableIntStateOf(0) }
+    var lastContentHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(contentHeight) {
+        val h = contentHeight
         if (h <= 0) return@LaunchedEffect
-        val shrinking = lastViewportHeight > 0 && h < lastViewportHeight
-        lastViewportHeight = h
-        if (h >= fullViewportHeight) {
-            fullViewportHeight = h
+        val shrinking = lastContentHeight > 0 && h < lastContentHeight
+        lastContentHeight = h
+        if (h >= fullContentHeight) {
+            fullContentHeight = h
             return@LaunchedEffect
         }
         val keyboardShrinkPx = 120f * context.resources.displayMetrics.density
         if (scrollOnKeyboard && shrinking && !selectionMode && timeline.displayMessages.isNotEmpty() &&
-            fullViewportHeight - h >= keyboardShrinkPx
+            fullContentHeight - h >= keyboardShrinkPx
         ) {
             listState.scrollToItem(timeline.displayMessages.lastIndex)
+        }
+    }
+    // Рост поля ввода (и прочего низа) при той же высоте экрана: позицию не сбрасываем. Был у самого
+    // низа — сдвигаем ленту ровно на прирост, чтобы последнее сообщение не ушло под поле; листал
+    // историю — ничего не делаем (LazyColumn держит верх, позиция не меняется).
+    var wasAtBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        // Обновляется только от прокрутки (индекс/смещение), а не от смены высоты ленты.
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { wasAtBottom = !listState.canScrollForward }
+    }
+    var lastViewport by remember { mutableIntStateOf(0) }
+    var lastViewportContent by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState.layoutInfo.viewportSize.height) {
+        val v = listState.layoutInfo.viewportSize.height
+        if (v <= 0) return@LaunchedEffect
+        val delta = lastViewport - v
+        val sameScreen = lastViewportContent == contentHeight
+        lastViewport = v
+        lastViewportContent = contentHeight
+        if (delta > 0 && sameScreen && wasAtBottom && !selectionMode) {
+            listState.scrollBy(delta.toFloat())
         }
     }
 
@@ -992,7 +1018,10 @@ fun ChatScreen(
             )
         }
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().imePadding()
+                .onSizeChanged { contentHeight = it.height }
+        ) {
 
             // #7: закреплённое сообщение над лентой.
             chatInfo?.pinnedMessage?.let { pinned ->
