@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import android.media.MediaScannerConnection
@@ -323,7 +324,9 @@ internal fun AttachPreviewDialog(
     /** Отправить выбранные медиа (исключённые кружком не входят). */
     onSend: (List<Uri>) -> Unit,
     /** #167: «⋮ → Отправить как файлы» — без сжатия, документом. */
-    onSendAsFiles: ((List<Uri>) -> Unit)? = null
+    onSendAsFiles: ((List<Uri>) -> Unit)? = null,
+    /** #167: заменить медиа на позиции (обрезанное видео). */
+    onReplace: ((Int, Uri) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val safeIndex = index.coerceIn(0, (uris.size - 1).coerceAtLeast(0))
@@ -347,6 +350,27 @@ internal fun AttachPreviewDialog(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
+                // #167: обрезка текущего видео.
+                val currentIsVideo = remember(uri) { (context.contentResolver.getType(uri) ?: "").startsWith("video/") }
+                var trimming by remember { mutableStateOf(false) }
+                if (onReplace != null && currentIsVideo) {
+                    IconButton(onClick = { trimming = true }, enabled = !sending) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.ContentCut,
+                            contentDescription = stringResource(R.string.video_trim), tint = Color.White
+                        )
+                    }
+                }
+                if (trimming && onReplace != null) {
+                    VideoTrimDialog(
+                        uri = uri,
+                        onDismiss = { trimming = false },
+                        onTrimmed = { trimmed ->
+                            trimming = false
+                            onReplace(safeIndex, trimmed)
+                        }
+                    )
+                }
                 if (onSendAsFiles != null) {
                     var moreOpen by remember { mutableStateOf(false) }
                     Box {
