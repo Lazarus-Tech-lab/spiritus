@@ -293,6 +293,7 @@ internal fun rememberVoiceRecorder(snackbar: SnackbarHostState): VoiceRecorderSt
 
 /** Кружок: удержание → (замок) → предпросмотр с обрезкой → отправка; камера CameraX. */
 @Stable
+@androidx.annotation.OptIn(androidx.camera.video.ExperimentalPersistentRecording::class)
 internal class VideoNoteRecorderState(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -302,6 +303,8 @@ internal class VideoNoteRecorderState(
     var lensFacing by mutableIntStateOf(CameraSelector.LENS_FACING_FRONT)
     var provider by mutableStateOf<ProcessCameraProvider?>(null); internal set
     var capture by mutableStateOf<VideoCapture<Recorder>?>(null); internal set
+    private var camera: androidx.camera.core.Camera? = null
+    private var zoomRatio = 1f
     var recording by mutableStateOf<Recording?>(null); private set
     var file by mutableStateOf<File?>(null); private set
     private var pendingAction by mutableStateOf<String?>(null) // preview|send|discard|reshoot|switch, run on Finalize
@@ -338,7 +341,9 @@ internal class VideoNoteRecorderState(
             val dir = File(context.cacheDir, "video").apply { mkdirs() }
             val out = File(dir, "vmsg_${System.currentTimeMillis()}.mp4")
             val options = androidx.camera.video.FileOutputOptions.Builder(out).build()
-            val prepared = cap.output.prepareRecording(context, options)
+            // #176: persistent-запись переживает отвязку VideoCapture, поэтому камеру можно
+            // сменить прямо во время записи — запись не прерывается и не теряется.
+            val prepared = cap.output.prepareRecording(context, options).asPersistentRecording()
             val pending = if (hasMicPermission()) prepared.withAudioEnabled() else prepared
             recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
                 if (event is VideoRecordEvent.Finalize) {
@@ -455,13 +460,9 @@ internal class VideoNoteRecorderState(
     fun switchCamera() {
         val next = if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.LENS_FACING_BACK
         else CameraSelector.LENS_FACING_FRONT
-        if ((state == "holding" || state == "locked") && recording != null) {
-            pendingLens = next
-            pendingAction = "switch"
-            stopRecording()
-        } else {
-            lensFacing = next
-        }
+        // Во время записи просто перепривязываем камеру: bindCamera переиспользует тот же
+        // VideoCapture, а persistent-запись продолжается (на стыке возможен короткий стоп-кадр).
+        lensFacing = next
     }
 
     /** «Пересъёмка»: удалить записанное и сразу начать новую запись, не закрывая оверлей. */
@@ -548,22 +549,40 @@ internal class VideoNoteRecorderState(
             p.unbindAll()
             // Кружок не должен весить десятки мегабайт: ограничиваем качество (SD),
             // иначе 12 с уходят в 28 МБ и сервер режет загрузку по лимиту.
-            val recorder = Recorder.Builder()
-                .setQualitySelector(
-                    QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
-                )
-                .build()
-            val cap = VideoCapture.withOutput(recorder)
+            // Идёт запись (смена камеры, #176) — переиспользуем тот же VideoCapture, иначе
+            // persistent-запись потеряет свой источник.
+            val existing = capture
+            val cap = if (recording != null && existing != null) {
+                existing
+            } else {
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(
+                        QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+                    )
+                    .build()
+                VideoCapture.withOutput(recorder)
+            }
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider
             }
             val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            p.bindToLifecycle(lifecycleOwner, selector, preview, cap)
+            camera = p.bindToLifecycle(lifecycleOwner, selector, preview, cap)
+            zoomRatio = 1f
             capture = cap
         }
     }
 
+    /** Pinch-zoom при записи (#177): множитель жеста применяем к текущему зуму камеры. */
+    fun pinchZoom(factor: Float) {
+        val cam = camera ?: return
+        val info = cam.cameraInfo.zoomState.value ?: return
+        val target = (zoomRatio * factor).coerceIn(info.minZoomRatio, info.maxZoomRatio)
+        zoomRatio = target
+        cam.cameraControl.setZoomRatio(target)
+    }
+
     internal fun unbindCamera() {
+        camera = null
         capture = null
         runCatching { provider?.unbindAll() }
     }
