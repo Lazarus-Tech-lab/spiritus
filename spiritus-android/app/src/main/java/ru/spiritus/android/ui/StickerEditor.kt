@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -288,6 +289,8 @@ fun StickerEditorScreen(
 
     var source by remember { mutableStateOf<Bitmap?>(null) }
     var tool by remember { mutableStateOf(StickerEditorTool.MOVE) }
+    // #169: эмодзи стикера — по нему в чате появляются подсказки стикеров.
+    var stickerEmoji by remember { mutableStateOf("") }
     var zoom by remember { mutableStateOf(1f) }
     var panX by remember { mutableStateOf(0f) }
     var panY by remember { mutableStateOf(0f) }
@@ -386,7 +389,7 @@ fun StickerEditorScreen(
                         errorText = pickError
                         return@launch
                     }
-                    vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif")
+                    vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif", stickerEmoji)
                 } else {
                     val bytes = withContext(Dispatchers.Default) {
                         val exported = exportSticker(bitmap, zoom, panX, panY, content)
@@ -394,7 +397,7 @@ fun StickerEditorScreen(
                         exported.recycle()
                         out
                     }
-                    vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp")
+                    vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp", stickerEmoji)
                 }
                 vm.notifyStickerPacksChanged()
                 onBack()
@@ -763,6 +766,14 @@ fun StickerEditorScreen(
                 ) {
                     Icon(Icons.Filled.Undo, contentDescription = stringResource(R.string.sticker_editor_undo))
                 }
+                OutlinedTextField(
+                    value = stickerEmoji,
+                    onValueChange = { stickerEmoji = it.take(8) },
+                    placeholder = { Text("😀") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.width(88.dp)
+                )
                 Button(
                     onClick = { save() },
                     enabled = src != null && !busy && !decoding,

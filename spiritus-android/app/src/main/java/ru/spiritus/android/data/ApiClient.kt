@@ -957,10 +957,13 @@ class ApiClient(
             .requireSuccess("/api/sticker-packs/$packId").close()
     }
 
-    suspend fun addStickerBytes(packId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
+    suspend fun addStickerBytes(
+        packId: String, bytes: ByteArray, fileName: String, mime: String, emoji: String? = null
+    ): StickerResponse {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .apply { if (!emoji.isNullOrBlank()) addFormDataPart("emoji", emoji.trim().take(32)) }
             .build()
         return requestJson(
             builder("/api/sticker-packs/$packId/stickers").post(multipart).build(),

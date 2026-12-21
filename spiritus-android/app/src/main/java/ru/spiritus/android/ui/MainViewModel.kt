@@ -77,6 +77,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val stickerPacksChanged: StateFlow<Unit> = _stickerPacksChanged.asStateFlow()
 
     fun notifyStickerPacksChanged() {
+        StickerEmojiIndex.invalidate()
         _stickerPacksChanged.value = Unit
     }
 

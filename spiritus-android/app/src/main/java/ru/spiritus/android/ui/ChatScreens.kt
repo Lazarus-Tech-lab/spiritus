@@ -1279,6 +1279,13 @@ fun ChatScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                     )
                 }
+                // #169: ровно один эмодзи в поле → подсказки стикеров (кроме SECRET).
+                if (!timeline.isSecretChat) {
+                    StickerSuggestionsRow(vm, textState.text.toString()) { sticker ->
+                        textState.clearText()
+                        sendStickerById(sticker.id)
+                    }
+                }
                 ChatComposer(
                     state = textState,
                     panelOpen = panelOpen,
