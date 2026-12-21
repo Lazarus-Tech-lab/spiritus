@@ -44,6 +44,11 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return jpa.findById(id).map(MessageRepositoryAdapter::toDomain);
     }
 
+    @Override public List<Message> findAllById(java.util.Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        return jpa.findAllById(ids).stream().map(MessageRepositoryAdapter::toDomain).toList();
+    }
+
     @Override public List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter) {
         String filterName = filter.name();
         List<MessageJpaEntity> rows;

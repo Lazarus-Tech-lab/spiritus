@@ -41,6 +41,24 @@ public class RedisPresenceAdapter implements PresencePort {
         }
     }
 
+    /** #204: MGET по всем ключам presence вместо hasKey на каждого пользователя. */
+    @Override
+    public java.util.Set<UUID> onlineAmong(java.util.Collection<UUID> userIds) {
+        java.util.Set<UUID> online = new java.util.HashSet<>();
+        if (userIds == null || userIds.isEmpty()) return online;
+        java.util.List<UUID> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(userIds));
+        try {
+            java.util.List<String> values = redis.opsForValue().multiGet(ids.stream().map(id -> "presence:" + id).toList());
+            if (values == null) return online;
+            for (int i = 0; i < ids.size() && i < values.size(); i++) {
+                if (values.get(i) != null) online.add(ids.get(i));
+            }
+        } catch (RuntimeException e) {
+            log.warn("presence batch check failed: {}", e.getMessage());
+        }
+        return online;
+    }
+
     @Override
     public boolean isOnline(UUID userId) {
         try {

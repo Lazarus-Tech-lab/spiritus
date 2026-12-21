@@ -69,16 +69,30 @@ internal class ChatTimelineState(
 
     val isSecretChat: Boolean get() = requiresSecureFlag(chat?.type)
 
+    // #206: расшифрованные тела по (ключ сессии, nonce, шифротекст) — повторно не расшифровываем
+    // всю ленту на каждое изменение messages (SSE, подгрузка страниц, реакции).
+    private val decrypted = ru.spiritus.android.core.LruMemo<String, String?>(2_000)
+    private var decryptedFor: ByteArray? = null
+
+    private fun decryptCached(key: ByteArray, nonce: String?, body: String?): String? {
+        if (decryptedFor !== key) {
+            decrypted.clear()
+            decryptedFor = key
+        }
+        if (nonce == null || body == null) return SecretCrypto.decryptText(key, nonce, body)
+        return decrypted.getOrPut(nonce + "|" + body) { SecretCrypto.decryptText(key, nonce, body) }
+    }
+
     /** Лента для показа: в SECRET тела расшифрованы, служебные hello и удалённые сообщения скрыты. */
     val displayMessages: List<MessageResponse> by derivedStateOf {
         val key = secretKey
         if (isSecretChat && key != null) {
             messages.filter { !it.deleted && it.nonce?.startsWith("v1.hello.") != true }
                 .map { m ->
-                    val plain = SecretCrypto.decryptText(key, m.nonce, m.body)
+                    val plain = decryptCached(key, m.nonce, m.body)
                     // Цитата ответа (#8) тоже зашифрована — своим nonce.
                     val reply = m.replyTo?.let { r ->
-                        if (r.nonce != null && r.body != null) r.copy(body = SecretCrypto.decryptText(key, r.nonce, r.body) ?: "") else r
+                        if (r.nonce != null && r.body != null) r.copy(body = decryptCached(key, r.nonce, r.body) ?: "") else r
                     }
                     (if (plain != null) m.copy(body = plain) else m).copy(replyTo = reply)
                 }

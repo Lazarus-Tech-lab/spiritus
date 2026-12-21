@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 96,
+      "spec_version": 98,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 95,
+        "expected_version": 96,
         "expected_files": []
       },
       "arch_nginx": {
@@ -79,7 +79,7 @@
       "arch_svc_user": {
         "element_id": "arch_svc_user",
         "kind": "service",
-        "expected_version": 6,
+        "expected_version": 7,
         "expected_files": []
       },
       "arch_svc_chat": {
@@ -91,7 +91,7 @@
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 11,
+        "expected_version": 12,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -199,13 +199,13 @@
       "arch_db": {
         "element_id": "arch_db",
         "kind": "database",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_cache": {
         "element_id": "arch_cache",
         "kind": "cache",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "arch_queue": {

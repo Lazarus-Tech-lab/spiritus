@@ -11,6 +11,8 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+    # docs/TEAM.md: миграции по дате (V2026MMDD_N) — более ранняя, смёрженная позже, тоже применяется.
+    out-of-order: true
   data:
     redis:
       host: ${REDIS_HOST:localhost}

@@ -229,8 +229,13 @@ fun ChatScreen(
     LaunchedEffect(selectedIds) { if (selectedIds.isEmpty()) textSelectId = null }
     var deleteSelectionConfirm by remember { mutableStateOf(false) }
     val selectionMode = selectedIds.isNotEmpty()
-    val selectedMessages = timeline.displayMessages.filter { it.id in selectedIds }
-    val deletableSelected = selectedMessages.filter { it.senderId == selfId && !it.deleted }
+    // #206: пересчёт только при изменении ленты/выбора, а не на каждую рекомпозицию экрана.
+    val selectedMessages by remember(timeline) {
+        androidx.compose.runtime.derivedStateOf { timeline.displayMessages.filter { it.id in selectedIds } }
+    }
+    val deletableSelected by remember(timeline, selfId) {
+        androidx.compose.runtime.derivedStateOf { selectedMessages.filter { it.senderId == selfId && !it.deleted } }
+    }
     // Кто поставил реакцию (#59): сообщение + выбранный эмодзи (null — вкладка «Все»).
     var reactionUsersFor by remember { mutableStateOf<Pair<MessageResponse, String?>?>(null) }
     var previewImage by remember { mutableStateOf<AttachmentResponse?>(null) }
@@ -446,6 +451,10 @@ fun ChatScreen(
     // вьюпорт продолжает сжиматься и последнее сообщение снова уходит под клавиатуру.
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     val isImeVisible = imeBottom > 0
+
+    val dayKeys = remember(timeline.displayMessages) { timeline.displayMessages.map { dayKeyOf(it.createdAt) } }
+    val sendingRows = remember(outboxRows) { outboxRows.filter { it.status != OutboxEntry.STATUS_ERROR } }
+    val failedRows = remember(outboxRows) { outboxRows.filter { it.status == OutboxEntry.STATUS_ERROR } }
 
     val voiceOrder = remember(timeline.displayMessages) {
         timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isAudio }.map { it.id } }
@@ -1048,9 +1057,14 @@ fun ChatScreen(
                                     }
                                 }
                             }
-                            itemsIndexed(timeline.displayMessages, key = { _, m -> m.id }) { index, message ->
-                                val prevDay = if (index > 0) dayKeyOf(timeline.displayMessages[index - 1].createdAt) else null
-                                val curDay = dayKeyOf(message.createdAt)
+                            itemsIndexed(
+                                timeline.displayMessages,
+                                key = { _, m -> m.id },
+                                contentType = { _, _ -> "message" }
+                            ) { index, message ->
+                                // #206: дни посчитаны один раз на ленту, а не дважды на каждый элемент.
+                                val prevDay = if (index > 0) dayKeys.getOrNull(index - 1) else null
+                                val curDay = dayKeys.getOrNull(index)
                                 if (curDay != null && curDay != prevDay) {
                                     Row(
                                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -1121,14 +1135,16 @@ fun ChatScreen(
                             }
                             // #31: статусы из очереди исходящих — «отправляется» и «Не отправлено».
                             items(
-                                outboxRows.filter { it.status != OutboxEntry.STATUS_ERROR },
-                                key = { "sending-${it.id}" }
+                                sendingRows,
+                                key = { "sending-${it.id}" },
+                                contentType = { "outbox" }
                             ) { row ->
                                 OutboxRowBubble(row = row, sending = true)
                             }
                             items(
-                                outboxRows.filter { it.status == OutboxEntry.STATUS_ERROR },
-                                key = { "failed-${it.id}" }
+                                failedRows,
+                                key = { "failed-${it.id}" },
+                                contentType = { "outbox" }
                             ) { row ->
                                 OutboxRowBubble(row = row, sending = false)
                             }
