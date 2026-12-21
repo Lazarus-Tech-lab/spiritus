@@ -549,20 +549,27 @@ fun ChatScreen(
     // который может быть 0 при adjustResize в манифесте).
     // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
     // каждый раз, когда система сжимает окно под клавиатуру.
-    // #151: скроллим вниз только когда вьюпорт заметно сжался (клавиатура), а не при любом
-    // изменении высоты — смена шапки на панель выделения, панель ответа и т.п. меняют высоту
-    // на десятки dp и раньше сбрасывали ленту вниз.
-    var prevViewportHeight by remember { mutableIntStateOf(0) }
+    // #151/#211: при открытии клавиатуры прокручиваем к последнему сообщению. Сравниваем с высотой
+    // ленты БЕЗ клавиатуры (максимум за сессию), а не с прошлым кадром: клавиатура открывается
+    // анимацией мелкими шагами. Небольшие изменения (шапка выделения, панель ответа) порог 120 dp
+    // не проходят. Опция — в настройках (по умолчанию включено).
+    val scrollOnKeyboard by vm.settings.scrollOnKeyboard.collectAsState(initial = true)
+    var fullViewportHeight by remember { mutableIntStateOf(0) }
+    var lastViewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(listState.layoutInfo.viewportSize.height) {
         val h = listState.layoutInfo.viewportSize.height
-        val prev = prevViewportHeight
-        prevViewportHeight = h
-        if (prev > 0 && h > 0 && !selectionMode && timeline.displayMessages.isNotEmpty()) {
-            val keyboardShrinkPx = 120f * context.resources.displayMetrics.density
-            if (prev - h >= keyboardShrinkPx) {
-                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h prev=$prev)")
-                listState.scrollToItem(timeline.displayMessages.lastIndex)
-            }
+        if (h <= 0) return@LaunchedEffect
+        val shrinking = lastViewportHeight > 0 && h < lastViewportHeight
+        lastViewportHeight = h
+        if (h >= fullViewportHeight) {
+            fullViewportHeight = h
+            return@LaunchedEffect
+        }
+        val keyboardShrinkPx = 120f * context.resources.displayMetrics.density
+        if (scrollOnKeyboard && shrinking && !selectionMode && timeline.displayMessages.isNotEmpty() &&
+            fullViewportHeight - h >= keyboardShrinkPx
+        ) {
+            listState.scrollToItem(timeline.displayMessages.lastIndex)
         }
     }
 

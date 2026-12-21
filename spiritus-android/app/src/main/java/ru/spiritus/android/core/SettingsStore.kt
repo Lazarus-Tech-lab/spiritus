@@ -63,6 +63,8 @@ class SettingsStore(context: Context) {
     private val stickerFavoritesKey = stringPreferencesKey("sticker_favorites")
     // UnifiedPush (#11)
     private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
+    /** #211: прокручивать ленту к последнему сообщению при открытии клавиатуры. */
+    private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
     private val pushEndpointIdKey = stringPreferencesKey("push_endpoint_id")
     private val pushDistributorKey = stringPreferencesKey("push_distributor")
     private val pushEndpointUrlKey = stringPreferencesKey("push_endpoint_url")
@@ -86,6 +88,7 @@ class SettingsStore(context: Context) {
     val onboardingDone: Flow<Boolean> = ds.data.map { it[onboardingDoneKey] ?: false }
     /** Keep the background SSE daemon running (default on). */
     val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
+    val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
 
     suspend fun serversOnce(): List<ServerConfig> = servers.first()
     suspend fun currentServerOnce(): ServerConfig? {
@@ -133,6 +136,7 @@ class SettingsStore(context: Context) {
     suspend fun setLanguage(lang: String) = ds.edit { it[languageKey] = lang }
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
+    suspend fun setScrollOnKeyboard(enabled: Boolean) = ds.edit { it[scrollOnKeyboardKey] = enabled }
 
     /** "voice" or "video" — remembered record button mode (spec section 11). */
     val recordMode: Flow<String> = ds.data.map { it[recordModeKey] ?: "voice" }

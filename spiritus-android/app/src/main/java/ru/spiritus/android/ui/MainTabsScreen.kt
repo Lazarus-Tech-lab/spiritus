@@ -1346,6 +1346,25 @@ fun SettingsScreen(
                 subtitle = "",
                 onClick = onOpenPermissions
             )
+            // #211: прокрутка к последнему сообщению при открытии клавиатуры — по желанию.
+            val scrollOnKeyboard by vm.settings.scrollOnKeyboard.collectAsState(initial = true)
+            val prefScope = rememberCoroutineScope()
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_scroll_on_keyboard), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.settings_scroll_on_keyboard_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = scrollOnKeyboard,
+                        onCheckedChange = { v -> prefScope.launch { vm.settings.setScrollOnKeyboard(v) } }
+                    )
+                }
+            }
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

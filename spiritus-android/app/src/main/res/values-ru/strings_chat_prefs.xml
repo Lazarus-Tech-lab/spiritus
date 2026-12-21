@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_scroll_on_keyboard">Прокручивать вниз при открытии клавиатуры</string>
+    <string name="settings_scroll_on_keyboard_desc">При наборе текста лента переходит к последнему сообщению</string>
+</resources>
