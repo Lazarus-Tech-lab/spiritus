@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gif_title">GIF</string>
+    <string name="gif_add">Добавить GIF с устройства</string>
+    <string name="gif_empty">GIF пока нет. Добавьте GIF с устройства, чтобы использовать её здесь снова.</string>
+    <string name="gif_delete_title">Удалить эту GIF?</string>
+    <string name="gif_delete">Удалить</string>
+</resources>
