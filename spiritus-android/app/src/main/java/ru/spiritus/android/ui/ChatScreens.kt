@@ -628,8 +628,16 @@ fun ChatScreen(
                 else -> java.io.File(raw).let(Uri::fromFile)
             }
         }
+        val isImage = first?.contentType?.startsWith("image/") == true
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (preview != null) {
+            if (first != null && !isImage && first.kind == null) {
+                // #166: документы/видео — не картинка: строка с именем, прогрессом и отменой.
+                PendingFileBubble(
+                    name = if (attachments.size > 1) "${first.fileName} +${attachments.size - 1}" else first.fileName,
+                    progress = outboxProgress[row.id],
+                    onCancel = { scope.launch { vm.repo.deleteEntry(row.id) } }
+                )
+            } else if (preview != null && isImage) {
                 PendingImageBubble(
                     uri = preview,
                     progress = outboxProgress[row.id],
