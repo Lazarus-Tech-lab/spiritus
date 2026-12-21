@@ -463,7 +463,7 @@ public class ChatService {
         String normalizedType = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT).trim();
         String extension = UserService.AVATAR_TYPES.get(normalizedType);
         if (extension == null) {
-            throw ApiException.validation("avatar must be JPEG, PNG or WebP");
+            throw ApiException.validation("avatar must be JPEG, PNG, GIF or WebP");
         }
         String oldKey = chat.getAvatarStorageKey();
         String newKey = "chat-avatars/" + UUID.randomUUID() + "." + extension;

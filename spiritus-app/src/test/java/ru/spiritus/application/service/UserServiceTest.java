@@ -97,6 +97,15 @@ class UserServiceTest {
     }
 
     @Test
+    void animatedGifAvatarIsAcceptedAndKeepsGifExtension() {
+        // #173: GIF-аватарка сохраняется как есть (анимация не теряется).
+        User saved = service.setAvatar(aliceId, "image/gif", 4,
+                new ByteArrayInputStream("GIF8".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(saved.getAvatarStorageKey().endsWith(".gif"));
+        assertEquals("image/gif", UserService.contentTypeOf(saved.getAvatarStorageKey()));
+    }
+
+    @Test
     void deleteAvatarClearsKeyAndDeletesOldFile() {
         alice.setAvatarStorageKey("avatars/old.jpg");
         User saved = service.deleteAvatar(aliceId);
