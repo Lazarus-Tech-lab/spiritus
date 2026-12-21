@@ -274,7 +274,7 @@
     <string name="settings_permissions">Разрешения</string>
     <string name="settings_check_updates">Проверить обновления</string>
     <string name="settings_notifications_daemon">Фоновое соединение</string>
-    <string name="settings_notifications_daemon_desc">Держать SSE-соединение в фоне для получения сообщений и статусов. Показывается постоянное уведомление.</string>
+    <string name="settings_notifications_daemon_desc">Держать SSE-соединение в фоне: сообщения и статусы приходят сразу, в шторке постоянное уведомление. Выключено — соединение только пока приложение открыто, в фоне уведомления через UnifiedPush (нужно приложение-дистрибьютор, например ntfy).</string>
     <string name="settings_folders">Папки чатов</string>
     <string name="settings_sessions">Активные сессии</string>
     <string name="settings_admin">Настройки платформы</string>

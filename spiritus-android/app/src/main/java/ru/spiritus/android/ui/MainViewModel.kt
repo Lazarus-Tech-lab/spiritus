@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.data.SseClient
 import ru.spiritus.android.ui.theme.ThemeIds
 import ru.spiritus.android.ui.theme.ThemeMode
 import ru.spiritus.android.ui.theme.ThemePrefs
@@ -27,6 +28,7 @@ import ru.spiritus.android.service.SseDaemonService
 
 /** Как часто клиент на переднем плане продлевает presence (TTL на сервере ~150 с, #93). */
 private const val PRESENCE_PING_MS = 60_000L
+private const val IN_APP_SSE_GRACE_MS = 30_000L
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -169,11 +171,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (shouldRun && api.server?.id == server.id) {
                 SseDaemonService.start(context)
             }
+            syncInAppSse()
         }
     }
 
     fun stopDaemon() {
         SseDaemonService.stop(getApplication<Application>().applicationContext)
+        stopInAppSse()
+    }
+
+    // ---- #178: SSE без демона — пока приложение на экране ----
+    // Фоновое соединение выключено: поток событий (новые сообщения, «печатает…», прочтения,
+    // синхронизация между устройствами) держим в процессе, пока экран впереди, и гасим через
+    // 30 с после ухода в фон. В фоне уведомления — через UnifiedPush (если есть дистрибьютор).
+    private var inAppSseJob: Job? = null
+    private var inAppSseStopJob: Job? = null
+
+    private fun syncInAppSse() {
+        viewModelScope.launch {
+            val server = api.server
+            val shouldRun = appInForeground && _loggedIn.value && server != null &&
+                !settings.daemonEnabled.first() && settings.onboardingDone.first()
+            if (shouldRun) {
+                inAppSseStopJob?.cancel(); inAppSseStopJob = null
+                if (inAppSseJob == null) {
+                    val sse = SseClient(
+                        api = api,
+                        accessTokenProvider = { api.server?.let { api.sessions.accessToken(it.id) } },
+                        onUnauthorized = { api.refreshSession() }
+                    )
+                    ru.spiritus.android.core.AppLog.i("sse", "in-app stream start (daemon off)")
+                    inAppSseJob = viewModelScope.launch {
+                        sse.stream(server!!).collect { event -> SseHub.events.tryEmit(event) }
+                    }
+                }
+            } else if (inAppSseJob != null && inAppSseStopJob == null) {
+                inAppSseStopJob = viewModelScope.launch {
+                    if (!appInForeground) delay(IN_APP_SSE_GRACE_MS)
+                    stopInAppSse()
+                }
+            }
+        }
+    }
+
+    private fun stopInAppSse() {
+        inAppSseStopJob?.cancel(); inAppSseStopJob = null
+        inAppSseJob?.let {
+            it.cancel()
+            ru.spiritus.android.core.AppLog.i("sse", "in-app stream stop")
+        }
+        inAppSseJob = null
     }
 
     // ---- presence (#93): online держим, только пока экран на переднем плане ----
@@ -183,11 +230,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppForeground() {
         appInForeground = true
         syncPresence()
+        syncInAppSse()
     }
 
     fun onAppBackground() {
         appInForeground = false
         syncPresence()
+        syncInAppSse()
     }
 
     /** Продлеваем online раз в минуту (TTL на сервере ~150 с), пока впереди экран и есть сессия. */
