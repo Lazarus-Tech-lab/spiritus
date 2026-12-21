@@ -1351,7 +1351,31 @@ fun ChatScreen(
                         showAttachSheet = true
                     },
                     onMediaReceived = { received ->
-                        openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                        // #168: одиночная картинка-стикер из клавиатуры (WebP / PNG с альфой) —
+                        // в приватный пак «Из клавиатуры» и отправка стикером. В SECRET не грузим
+                        // на сервер (содержимое ушло бы открыто) — там прежнее превью медиа.
+                        val serverId = vm.api.server?.id
+                        val uid = selfId
+                        if (received.size == 1 && !timeline.isSecretChat && serverId != null && uid != null) {
+                            val uri = received.first()
+                            scope.launch {
+                                val bytes = withContext(Dispatchers.IO) {
+                                    runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                                }
+                                val stickerId = if (bytes != null && ru.spiritus.android.core.KeyboardStickers.looksLikeSticker(bytes)) {
+                                    val mime = context.contentResolver.getType(uri) ?: "image/webp"
+                                    runCatching {
+                                        ru.spiritus.android.data.KeyboardStickerImporter(context, vm.api, serverId, uid)
+                                            .import(bytes, mime, context.getString(R.string.keyboard_sticker_pack))
+                                    }.onFailure { ru.spiritus.android.core.AppLog.w("kb-sticker", "import failed", it) }
+                                        .getOrNull()
+                                } else null
+                                if (stickerId != null) sendStickerById(stickerId)
+                                else openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                            }
+                        } else {
+                            openPreviewFor(received, previewCaptionFromInput(textState.text.toString()))
+                        }
                     },
                     canSend = textState.text.isNotBlank() || pendingUris.isNotEmpty(),
                     sending = textSending,
