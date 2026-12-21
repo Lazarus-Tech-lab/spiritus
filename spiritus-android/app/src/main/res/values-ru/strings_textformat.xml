@@ -16,4 +16,5 @@
     <string name="fmt_link_hint">Адрес ссылки</string>
     <string name="fmt_link_apply">Применить</string>
     <string name="fmt_copied">Скопировано</string>
+    <string name="fmt_clear">Очистить форматирование</string>
 </resources>

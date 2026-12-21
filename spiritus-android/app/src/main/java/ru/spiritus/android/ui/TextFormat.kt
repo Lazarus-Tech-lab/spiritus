@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatClear
 import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatStrikethrough
@@ -102,7 +103,7 @@ internal fun FormatMenuButton(
             }
             item(Icons.Filled.FormatBold, stringResource(R.string.fmt_bold)) { wrapSelection("**", "**") }
             item(Icons.Filled.FormatItalic, stringResource(R.string.fmt_italic)) { wrapSelection("__", "__") }
-            item(Icons.Filled.FormatUnderlined, stringResource(R.string.fmt_underline)) { wrapSelection("<u>", "</u>") }
+            item(Icons.Filled.FormatUnderlined, stringResource(R.string.fmt_underline)) { wrapSelection("--", "--") }
             item(Icons.Filled.FormatStrikethrough, stringResource(R.string.fmt_strike)) { wrapSelection("~~", "~~") }
             item(Icons.Filled.TextFields, stringResource(R.string.fmt_mono)) { wrapSelection("`", "`") }
             item(Icons.Filled.Code, stringResource(R.string.fmt_code)) { wrapSelection("```\n", "\n```") }
@@ -114,6 +115,15 @@ internal fun FormatMenuButton(
                     return@item
                 }
                 apply(TextFormatOps.prefixLines(state.text.toString(), sel.start, sel.end, "> "))
+            }
+            item(Icons.Filled.FormatClear, stringResource(R.string.fmt_clear)) {
+                val sel = selected()
+                if (sel == null) {
+                    toast(R.string.fmt_select_text)
+                    return@item
+                }
+                // #159: убрать разметку с выделения; нечего очищать — ничего не меняем.
+                TextFormatOps.clear(state.text.toString(), sel.start, sel.end)?.let { apply(it) }
             }
             item(Icons.Filled.Link, stringResource(R.string.fmt_link)) {
                 val sel = selected()
@@ -201,7 +211,7 @@ internal fun applyFormatAction(action: FormatAction, state: TextFieldState): Boo
     val (open, close) = when (action) {
         FormatAction.BOLD -> "**" to "**"
         FormatAction.ITALIC -> "__" to "__"
-        FormatAction.UNDERLINE -> "<u>" to "</u>"
+        FormatAction.UNDERLINE -> "--" to "--"
         FormatAction.STRIKE -> "~~" to "~~"
         FormatAction.MONO -> "`" to "`"
         FormatAction.CODE -> "```\n" to "\n```"

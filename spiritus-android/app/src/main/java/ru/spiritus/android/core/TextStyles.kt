@@ -4,7 +4,8 @@ package ru.spiritus.android.core
  * #148 (A19): стили текста сообщений — разметка в духе Markdown + TDLib.
  *
  * Синтаксис (вставка из поля ввода — `ui/TextFormat.kt`):
- *  - `**жирный**`, `__курсив__`, `<u>подчёркнутый</u>`, `~~зачёркнутый~~`,
+ *  - `**жирный**`, `__курсив__`, `--подчёркнутый--` (или `<u>…</u>`), `~~зачёркнутый~~`,
+ *  - экранирование: `\*`, `\_`, `\~`, `\|`, `` \` ``, `\[`, `\>`, `\-`, `\\` — символ остаётся текстом (#159),
  *  - `` `код` `` и блок кода ` ```lang … ``` ` (язык отбрасывается, подсветки пока нет),
  *  - `||спойлер||` — прячется до тапа,
  *  - `> цитата` в начале строки (соседние строки склеиваются в блок),
@@ -25,7 +26,9 @@ data class StyleSpan(
     val end: Int,
     val kind: StyleKind,
     /** Адрес для [StyleKind.LINK]. */
-    val url: String? = null
+    val url: String? = null,
+    /** Метка языка для [StyleKind.PRE] (```kotlin), как написал автор; null — не указан (#161). */
+    val lang: String? = null
 )
 
 /** Диапазон строк-цитат в [ParsedText.plain]; завершающий `\n` строки включён. */
@@ -93,6 +96,13 @@ object TextStyles {
                 continue
             }
 
+            // Экранирование (#159): '\\' перед символом разметки оставляет его обычным текстом.
+            if (c == '\\' && i + 1 < src.length && src[i + 1] in ESCAPABLE) {
+                plain.append(src[i + 1])
+                i += 2
+                continue
+            }
+
             // Цитата: '>' в начале строки (+ один пробел).
             if (lineStart(i) && c == '>') {
                 if (quoteStart < 0) quoteStart = plain.length
@@ -108,10 +118,13 @@ object TextStyles {
                 val close = src.indexOf("```", i + 3)
                 val body = if (close < 0) src.substring(i + 3) else src.substring(i + 3, close)
                 val nl = body.indexOf('\n')
-                val content = if (nl > 0 && looksLikeLang(body.substring(0, nl))) body.substring(nl + 1) else body
+                val hasLang = nl > 0 && looksLikeLang(body.substring(0, nl))
+                val content = if (hasLang) body.substring(nl + 1) else body
                 val start = plain.length
                 plain.append(content.trimEnd('\n'))
-                if (plain.length > start) spans += StyleSpan(start, plain.length, StyleKind.PRE)
+                if (plain.length > start) {
+                    spans += StyleSpan(start, plain.length, StyleKind.PRE, lang = if (hasLang) body.substring(0, nl).trim() else null)
+                }
                 i = if (close < 0) src.length else close + 3
                 continue
             }
@@ -140,13 +153,18 @@ object TextStyles {
                 src.startsWith("~~", i) -> StyleKind.STRIKE to 2
                 src.startsWith("||", i) -> StyleKind.SPOILER to 2
                 src.startsWith("<u>", i) -> StyleKind.UNDERLINE to 3
+                src.startsWith("--", i) -> StyleKind.UNDERLINE to 2
                 else -> null
             }
             if (open != null) {
                 val (kind, len) = open
                 val next = src.getOrNull(i + len)
+                val isDash = src[i] == '-'
                 when {
                     stack.lastOrNull()?.kind == kind -> closeTop(kind)
+                    // «--»: открывается только перед буквой/цифрой и не после слова («a--b», «---», «->»).
+                    isDash && !(next != null && next.isLetterOrDigit() && (i == 0 || !src[i - 1].isLetterOrDigit())) ->
+                        plain.append(src, i, i + len)
                     // «цена ** 100»: маркер без слова после него — не открывается, остаётся текстом.
                     next == null || next.isWhitespace() -> plain.append(src, i, i + len)
                     else -> stack.addLast(StyleSpan(plain.length, plain.length, kind))
@@ -198,6 +216,9 @@ object TextStyles {
         closeAllInline()
         return ParsedText(plain.toString(), spans, quotes)
     }
+
+    /** Символы, которые можно экранировать обратной косой чертой (#159). */
+    private const val ESCAPABLE = "\\*_~|`[]()<>-#"
 
     /** Первая строка блока кода — метка языка (`kotlin`, `c++`), а не код. */
     private fun looksLikeLang(token: String): Boolean =

@@ -48,6 +48,24 @@ object TextFormatOps {
         )
     }
 
+    /**
+     * «Очистить форматирование» (#159): убирает маркеры разметки внутри выделения
+     * (жирный, курсив, ссылки, цитаты и т.д.), оставляя текст. null — нечего очищать.
+     */
+    fun clear(text: String, start: Int, end: Int): TextPatch? {
+        val (s, e) = normalize(text, start, end) ?: return null
+        val selected = text.substring(s, e)
+        val cleaned = TextStyles.strip(selected)
+        if (cleaned == selected) return null
+        return TextPatch(
+            start = s,
+            end = e,
+            text = cleaned,
+            selectionStart = s,
+            selectionEnd = s + cleaned.length
+        )
+    }
+
     /** Перевернутое выделение (конец до начала) и пустое — не форматируются. */
     private fun normalize(text: String, start: Int, end: Int): Pair<Int, Int>? {
         val s = start.coerceIn(0, text.length)
