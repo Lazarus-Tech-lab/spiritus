@@ -498,16 +498,18 @@ fun ChatScreen(
     // который может быть 0 при adjustResize в манифесте).
     // LaunchedEffect получает новый ключ при изменении viewportSize.height — перезапускается
     // каждый раз, когда система сжимает окно под клавиатуру.
+    // #151: скроллим вниз только когда вьюпорт заметно сжался (клавиатура), а не при любом
+    // изменении высоты — смена шапки на панель выделения, панель ответа и т.п. меняют высоту
+    // на десятки dp и раньше сбрасывали ленту вниз.
+    var prevViewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(listState.layoutInfo.viewportSize.height) {
         val h = listState.layoutInfo.viewportSize.height
-        android.util.Log.d("ChatScroll71", "LaunchedEffect h=$h msgs=${timeline.displayMessages.size}")
-        if (h > 0 && timeline.displayMessages.isNotEmpty()) {
-            val fullSize = context.resources.displayMetrics.heightPixels
-            val keyboardOpenDp = 200
-            val keyboardOpenPx = keyboardOpenDp * context.resources.displayMetrics.density.toInt()
-            val maxPx = fullSize - keyboardOpenPx
-            if (h < maxPx) {
-                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h < max=$maxPx)")
+        val prev = prevViewportHeight
+        prevViewportHeight = h
+        if (prev > 0 && h > 0 && !selectionMode && timeline.displayMessages.isNotEmpty()) {
+            val keyboardShrinkPx = 120f * context.resources.displayMetrics.density
+            if (prev - h >= keyboardShrinkPx) {
+                android.util.Log.d("ChatScroll71", "SCROLL AUTO to ${timeline.displayMessages.lastIndex} (h=$h prev=$prev)")
                 listState.scrollToItem(timeline.displayMessages.lastIndex)
             }
         }
