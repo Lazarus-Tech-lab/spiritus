@@ -299,6 +299,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     if (state == RecyclerView.SCROLL_STATE_IDLE) saveAnchor()
                 }
             })
+            // #302: тап по ленте сворачивает панель смайлов/стикеров (касание дальше идёт сообщениям как обычно).
+            val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapUp(e: android.view.MotionEvent): Boolean { if (panelOpen) setPanel(false); return false }
+            })
+            addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean { tapDetector.onTouchEvent(e); return false }
+            })
             // #71/#211: открылась клавиатура (лента сжалась ≥120 dp) — к последнему сообщению.
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 val h = bottom - top; val old = oldBottom - oldTop

@@ -24,6 +24,9 @@ class OverlayHost(private val root: FrameLayout) {
     val isEmpty: Boolean get() = stack.isEmpty()
 
     fun show(o: Overlay) {
+        // #302: просмотр фото/видео, меню, листы и диалоги открываются без клавиатуры (диалог с полем
+        // ввода откроет её сам после показа).
+        hideKeyboard(root)
         stack += o
         o.host = this
         root.addView(o.view, FrameLayout.LayoutParams(MATCH, MATCH))
