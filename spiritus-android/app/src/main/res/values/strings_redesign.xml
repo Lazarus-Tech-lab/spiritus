@@ -32,4 +32,28 @@
     <string name="redesign_search_people">Find by @username</string>
     <string name="redesign_secret_short">Secret</string>
     <string name="redesign_attachments">Attachments</string>
+    <string name="redesign_today">Today</string>
+    <string name="redesign_yesterday">Yesterday</string>
+    <string name="redesign_favorites">Favorites</string>
+    <string name="redesign_favorite">Add to favorites</string>
+    <string name="redesign_unfavorite">Remove from favorites</string>
+    <string name="redesign_channel_comments">Channel comments</string>
+    <string name="redesign_channel_comments_sub">%1$s · visible to admins</string>
+    <string name="redesign_post_open">Post · open in channel</string>
+    <string name="redesign_reply_under">Reply under post: %1$s</string>
+    <string name="redesign_comment_hint">Comment</string>
+    <string name="redesign_new_post">New post</string>
+    <string name="redesign_all_reactions">All reactions</string>
+    <string name="redesign_select">Select</string>
+    <string name="redesign_select_text">Select text</string>
+    <string name="redesign_no_channel_comments">No comments in this channel yet</string>
+    <string name="redesign_pick_post">Tap “Reply” on a comment to write under its post</string>
+    <plurals name="redesign_comments">
+        <item quantity="one">%1$d comment</item>
+        <item quantity="other">%1$d comments</item>
+    </plurals>
+    <plurals name="redesign_comments_new">
+        <item quantity="one">%1$d new</item>
+        <item quantity="other">%1$d new</item>
+    </plurals>
 </resources>

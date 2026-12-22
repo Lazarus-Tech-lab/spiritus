@@ -585,6 +585,25 @@ class ApiClient(
         return requestJson(builder(path).get().build(), "/api/chats/$chatId/messages/$postId/comments")
     }
 
+    /** #253: каналы, где я владелец или админ, с последним комментарием и числом непрочитанных. */
+    suspend fun commentThreads(): List<CommentThreadResponse> =
+        requestJson(builder("/api/chats/comment-threads").get().build(), "/api/chats/comment-threads")
+
+    /** #253: комментарии ко всем постам канала (только владелец и админы). */
+    suspend fun channelComments(chatId: String, cursor: String? = null, limit: Int = 50): ChannelCommentsResponse {
+        val path = buildString {
+            append("/api/chats/$chatId/comments?limit=$limit")
+            if (!cursor.isNullOrBlank()) append("&cursor=${java.net.URLEncoder.encode(cursor, "UTF-8")}")
+        }
+        return requestJson(builder(path).get().build(), "/api/chats/$chatId/comments")
+    }
+
+    /** #253: отметить прочитанными комментарии под всеми постами канала. */
+    suspend fun markChannelCommentsRead(chatId: String) {
+        execute(builder("/api/chats/$chatId/comments/read").post(ByteArray(0).toRequestBody(null)).build())
+            .requireSuccess("/api/chats/$chatId/comments/read").close()
+    }
+
     suspend fun editMessage(chatId: String, messageId: String, body: String): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages/$messageId").patch(jsonBody(EditMessageRequest(body))).build(),
