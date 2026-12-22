@@ -602,7 +602,9 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         val frame = withContext(Dispatchers.IO) { posterFor(a.id, path) }
         if (att?.id == a.id) poster.setImageBitmap(frame)
         updateUi()
-        if (texture.isAvailable) preparePlayer(texture.surfaceTexture!!, texture.width, texture.height)
+        // #284: MediaPlayer готовим только по тапу — до него виден постер. Раньше плеер (и аппаратный
+        // декодер) создавался для каждого видимого видео: на Samsung декодеров не хватало, плеер падал с ошибкой.
+        if (playing && texture.isAvailable) preparePlayer(texture.surfaceTexture!!, texture.width, texture.height)
     }
 
     private fun posterFor(id: String, path: String): Bitmap? = runCatching {
@@ -618,7 +620,7 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
     }.getOrNull()
 
     private val surfaceListener: TextureView.SurfaceTextureListener by lazy { object : TextureView.SurfaceTextureListener {
-        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { if (filePath != null) preparePlayer(st, w, h) }
+        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { if (filePath != null && playing) preparePlayer(st, w, h) }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
             player?.let { if (it.videoWidth > 0) applyVideoTransform(texture, it.videoWidth, it.videoHeight, w, h, round) }
         }
@@ -626,13 +628,17 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
     } }
 
+    /** Плеер, который ещё готовится (prepareAsync) — второй не создаём. */
+    private var preparing: MediaPlayer? = null
+
     private fun preparePlayer(st: SurfaceTexture, w: Int, h: Int) {
-        if (player != null) return
+        if (player != null || preparing != null) return
         val path = filePath ?: return
         val f = focus ?: MediaAudioFocus(context.applicationContext, AudioAttributes.CONTENT_TYPE_MOVIE) { pausePlayer() }.also { focus = it }
         val mp = MediaPlayer()
         mp.setAudioAttributes(f.audioAttributes())
-        runCatching { mp.setDataSource(path); mp.setSurface(Surface(st)); mp.prepareAsync() }.onFailure { return }
+        preparing = mp
+        runCatching { mp.setDataSource(path); mp.setSurface(Surface(st)); mp.prepareAsync() }.onFailure { onPlayerError(mp, -1, -1, it); return }
         mp.setOnPreparedListener { media ->
             val a = att ?: return@setOnPreparedListener
             if (media.videoWidth > 0 && media.videoHeight > 0) {
@@ -640,9 +646,8 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
                 applyVideoTransform(texture, media.videoWidth, media.videoHeight, texture.width, texture.height, round)
                 if (!round) requestLayout()
             }
+            preparing = null
             player = media
-            // #14: кружки и видео не играют сами — до тапа виден постер.
-            media.setVolume(0f, 0f)
             if (playing) startPlayer()
         }
         mp.setOnCompletionListener {
@@ -652,12 +657,32 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
             if (round) setExpanded(false)
             updateUi()
         }
-        mp.setOnErrorListener { _, _, _ -> filePath?.let { p -> att?.let { a -> openFile(context, File(p), a.contentType) } }; true }
+        mp.setOnErrorListener { m, what, extra -> onPlayerError(m, what, extra, null); true }
+    }
+
+    /** #284: ошибка плеера — в журнал и тост, плеер освобождаем (следующий тап создаст новый). Внешнее приложение не открываем. */
+    private fun onPlayerError(mp: MediaPlayer, what: Int, extra: Int, t: Throwable?) {
+        ru.spiritus.android.core.AppLog.w("video", "MediaPlayer error what=$what extra=$extra kind=${att?.kind}", t)
+        if (preparing === mp) preparing = null
+        if (player === mp) player = null
+        runCatching { mp.release() }
+        progressJob?.cancel()
+        focus?.abandon()
+        playing = false
+        if (round && expanded) setExpanded(false)
+        updateUi()
+        android.widget.Toast.makeText(context, context.getString(R.string.video_play_error), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun togglePlay() {
         if (filePath == null) { if (att != null && download.visibility == View.VISIBLE) manualDownload(); return }
-        if (playing) pausePlayer() else { playing = true; startPlayer() }
+        if (playing) pausePlayer()
+        else {
+            playing = true
+            // Плеер создаётся по первому тапу и стартует, когда подготовится.
+            if (player == null) { if (texture.isAvailable) preparePlayer(texture.surfaceTexture!!, texture.width, texture.height) }
+            else startPlayer()
+        }
         updateUi()
     }
 
@@ -722,7 +747,9 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         progressJob?.cancel()
         focus?.abandon()
         runCatching { player?.release() }
+        runCatching { preparing?.release() }
         player = null
+        preparing = null
         if (playing) { playing = false; post { updateUi() } }
     }
 
