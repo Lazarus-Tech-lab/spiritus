@@ -61,4 +61,5 @@
     <string name="redesign_selected">выбрано</string>
     <string name="redesign_search_people">Поиск людей</string>
     <string name="redesign_people">Люди</string>
+    <string name="redesign_post_open">Пост · открыть в канале</string>
 </resources>

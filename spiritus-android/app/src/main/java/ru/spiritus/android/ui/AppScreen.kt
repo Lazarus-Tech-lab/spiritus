@@ -50,6 +50,7 @@ fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
     Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
     Dest.NewChat -> ru.spiritus.android.ui.newchat.NewChatScreen()
+    is Dest.Comments -> ru.spiritus.android.ui.chat.CommentsScreen(dest.chatId, dest.postId, dest.postPreview)
     Dest.CreateGroup -> ru.spiritus.android.ui.newchat.CreateChatScreen(channel = false)
     Dest.CreateChannel -> ru.spiritus.android.ui.newchat.CreateChatScreen(channel = true)
     else -> null
