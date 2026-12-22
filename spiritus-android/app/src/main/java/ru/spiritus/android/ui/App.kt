@@ -24,10 +24,7 @@ import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
 import ru.spiritus.android.legacy.AppUpdateState
 import ru.spiritus.android.legacy.LegacyShare
-import ru.spiritus.android.legacy.legacyAuthScreen
 import ru.spiritus.android.legacy.legacyOverlay
-import ru.spiritus.android.legacy.legacyServerScreen
-import ru.spiritus.android.legacy.legacyWelcomeScreen
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
@@ -198,13 +195,13 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         }
         when (next) {
             Phase.LOADING -> showPre(null)
-            Phase.SERVER -> showPre(legacyServerScreen(
+            Phase.SERVER -> showPre(ru.spiritus.android.ui.auth.ServerScreen(
                 showBack = showServerPicker && vm.currentServer.value != null,
                 onReady = { showServerPicker = false; updatePhase() },
                 onBack = { showServerPicker = false; updatePhase() },
             ))
-            Phase.WELCOME -> showPre(legacyWelcomeScreen { welcomeDone = true; updatePhase() })
-            Phase.AUTH -> showPre(legacyAuthScreen(
+            Phase.WELCOME -> showPre(ru.spiritus.android.ui.auth.WelcomeScreen { welcomeDone = true; updatePhase() })
+            Phase.AUTH -> showPre(ru.spiritus.android.ui.auth.AuthScreen(
                 onChangeServer = { showServerPicker = true; updatePhase() },
                 onCertProblems = { showCertDetails() },
             ))

@@ -52,6 +52,7 @@ fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     Dest.ThemePicker -> ru.spiritus.android.ui.settings.ThemePickerScreen()
     Dest.Notifications -> ru.spiritus.android.ui.settings.NotificationSettingsScreen()
     Dest.Folders -> ru.spiritus.android.ui.settings.FoldersScreen()
+    Dest.ServerManage -> ru.spiritus.android.ui.auth.ServerScreen(showBack = true, onReady = {}, onBack = {})
     Dest.Permissions -> ru.spiritus.android.ui.settings.PermissionsScreen()
     Dest.EditProfile -> ru.spiritus.android.ui.settings.EditProfileScreen()
     Dest.Sessions -> ru.spiritus.android.ui.settings.SessionsScreen()
