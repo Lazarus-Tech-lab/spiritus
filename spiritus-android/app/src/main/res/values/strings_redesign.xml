@@ -33,4 +33,21 @@
         <item quantity="one">%1$d comments · %2$d new</item>
         <item quantity="other">%1$d comments · %2$d new</item>
     </plurals>
+    <string name="redesign_emoji_stickers">Emoji and stickers</string>
+    <string name="redesign_all_reactions">All reactions</string>
+    <string name="redesign_chat_menu">Chat menu</string>
+    <string name="redesign_search_in_chat">Search in chat</string>
+    <string name="redesign_attachments">Attachments</string>
+    <string name="redesign_connecting">Connecting…</string>
+    <string name="redesign_updating">Updating…</string>
+    <string name="redesign_select">Select</string>
+    <string name="redesign_new_post">New post</string>
+    <string name="redesign_profile">Profile</string>
+    <string name="redesign_save_media">Save to device</string>
+    <string name="redesign_close_panel">Close panel</string>
+    <string name="redesign_stickers_panel">Stickers</string>
+    <string name="redesign_media_tab">Media</string>
+    <string name="redesign_files_tab">Files</string>
+    <string name="redesign_links_tab">Links</string>
+    <string name="redesign_link_title">Add link</string>
 </resources>

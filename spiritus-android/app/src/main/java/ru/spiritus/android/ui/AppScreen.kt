@@ -28,6 +28,15 @@ interface AppHost : ScreenHost {
     fun checkUpdates()
     /** Показать экран в модальном окне (планшет) или обычным экраном (телефон). */
     fun openModal(dest: Dest, from: Screen?)
+
+    /** Запустить контракт ActivityResult (выбор медиа, камера, файлы) с разовым колбэком. */
+    fun <I, O> launch(contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, onResult: (O) -> Unit)
+
+    /**
+     * Запросить разрешения в момент действия (ROADMAP 3.1). Отказ навсегда — диалог
+     * «Открыть настройки» с текстом [deniedText]. [onResult] — выданы ли (по [isGranted]).
+     */
+    fun requestPermissions(permissions: Array<String>, deniedText: Int, isGranted: () -> Boolean, onResult: (Boolean) -> Unit)
 }
 
 /** Экран для места назначения: перенесённый на View или временный мост на Compose. */

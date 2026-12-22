@@ -2,7 +2,6 @@ package ru.spiritus.android.ui.chats
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -43,6 +42,7 @@ import ru.spiritus.android.ui.kit.emptyState
 import ru.spiritus.android.ui.kit.frame
 import ru.spiritus.android.ui.kit.hbox
 import ru.spiritus.android.ui.kit.icon
+import ru.spiritus.android.ui.kit.insetsPadding
 import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.layoutGravity
 import ru.spiritus.android.ui.kit.margins
@@ -117,10 +117,12 @@ class ChatListPane(
     private val placeholder = FrameLayout(context)
     private val fab: ImageView
     private val adapter = Adapter()
+    private lateinit var swipe: FolderSwipeFrame
     private var lastRenderedChats: List<ChatResponse>? = null
 
     init {
-        val column = context.vbox {}
+        // Отступ под строку состояния (#261): окно рисуется edge-to-edge.
+        val column = context.vbox { insetsPadding(top = true) }
         addView(column, LayoutParams(MATCH, MATCH))
 
         buildHeader()
@@ -152,7 +154,8 @@ class ChatListPane(
             setProgressBackgroundColorSchemeColor(p.bg)
         }
         val body = FrameLayout(context)
-        body.addView(FolderSwipeFrame(context).apply { addView(refresh, LayoutParams(MATCH, MATCH)) }, LayoutParams(MATCH, MATCH))
+        swipe = FolderSwipeFrame(context).apply { addView(refresh, LayoutParams(MATCH, MATCH)) }
+        body.addView(swipe, LayoutParams(MATCH, MATCH))
         body.addView(placeholder, LayoutParams(MATCH, MATCH))
         column.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
@@ -275,9 +278,15 @@ class ChatListPane(
         tabs.removeAllViews()
         keys.forEachIndexed { i, key ->
             val active = st.selectedFolder == key
-            tabs.addView(tabView(labels[i], active) { st.selectedFolder = key; list.scrollToPosition(0) })
+            tabs.addView(tabView(labels[i], active) {
+                val from = keys.indexOf(st.selectedFolder)
+                if (key != st.selectedFolder) swipe.switchTo(key, i > from)
+            })
         }
         Theme.apply(tabs)
+        // Выбранная вкладка — в зоне видимости.
+        val sel = keys.indexOf(st.selectedFolder)
+        tabs.post { tabs.getChildAt(sel)?.let { v -> tabsScroll.smoothScrollTo((v.left - 24.dp).coerceAtLeast(0), 0) } }
     }
 
     private fun tabView(label: String, active: Boolean, onClick: () -> Unit): View = context.vbox {
@@ -386,22 +395,96 @@ class ChatListPane(
         row.contentDescription = row.title.text
     }
 
-    /** #158: горизонтальный свайп по ленте переключает папки (Все → папки → «Без папки»). */
+    /**
+     * #158/#261: горизонтальный свайп по ленте переключает папки (Все → папки → «Без папки»).
+     * Лента едет за пальцем; хватает четверти ширины или быстрого жеста. Новая папка въезжает
+     * с той стороны, куда тянули; у крайней папки лента пружинит обратно.
+     */
     private inner class FolderSwipeFrame(context: Context) : FrameLayout(context) {
-        private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                if (e1 == null || !showTabs || state.folders.isEmpty() || mode == ChatListMode.COLLAPSED) return false
-                val dx = e2.x - e1.x
-                if (abs(dx) < 72.dp || abs(dx) < abs(e2.y - e1.y) * 1.5f) return false
-                val order = folderSwipeOrder(state.folders.map { it.id })
-                state.selectedFolder = nextFolderKey(order, state.selectedFolder, if (dx < 0) +1 else -1)
-                return true
+        private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        private var velocity: android.view.VelocityTracker? = null
+
+        private fun enabled() = showTabs && state.folders.isNotEmpty() && mode != ChatListMode.COLLAPSED
+        private fun target(step: Int): String? {
+            val order = folderSwipeOrder(state.folders.map { it.id })
+            val next = nextFolderKey(order, state.selectedFolder, step)
+            return if (next == state.selectedFolder) UNCHANGED else next
+        }
+        private val content: View get() = getChildAt(0)
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (!enabled()) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x; downY = ev.y; dragging = false
+                    velocity?.recycle(); velocity = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
+                    content.animate().cancel()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    velocity?.addMovement(ev)
+                    val dx = ev.x - downX
+                    if (abs(dx) > slop && abs(dx) > abs(ev.y - downY) * 1.5f) {
+                        dragging = true
+                        downX = ev.x - dx
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
             }
-        })
-        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean { detector.onTouchEvent(ev); return false }
+            return false
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (!dragging) return super.onTouchEvent(ev)
+            velocity?.addMovement(ev)
+            val dx = ev.x - downX
+            val step = if (dx < 0) +1 else -1
+            val hasNext = target(step) !== UNCHANGED
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    content.translationX = if (hasNext) dx else dx * 0.25f
+                    content.alpha = 1f - (abs(content.translationX) / width.coerceAtLeast(1)) * 0.4f
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    velocity?.computeCurrentVelocity(1000)
+                    val vx = velocity?.xVelocity ?: 0f
+                    velocity?.recycle(); velocity = null
+                    val commit = ev.actionMasked == MotionEvent.ACTION_UP && hasNext &&
+                        (abs(dx) > width / 4f || (abs(vx) > 800f && abs(dx) > slop * 2 && (vx < 0) == (dx < 0)))
+                    if (commit) switchAnimated(step) else content.animate().translationX(0f).alpha(1f).setDuration(160).start()
+                }
+            }
+            return true
+        }
+
+        /** Уехать в сторону жеста, сменить папку и въехать с другой стороны. */
+        fun switchAnimated(step: Int) {
+            val next = target(step)
+            if (next === UNCHANGED) return
+            switchTo(next, step > 0)
+        }
+
+        fun switchTo(next: String?, forward: Boolean) {
+            val step = if (forward) 1 else -1
+            val w = width.toFloat()
+            content.animate().translationX(if (step > 0) -w else w).alpha(0.6f).setDuration(140).withEndAction {
+                state.selectedFolder = next
+                list.scrollToPosition(0)
+                content.translationX = if (step > 0) w * 0.35f else -w * 0.35f
+                content.animate().translationX(0f).alpha(1f).setDuration(180)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+            }.start()
+        }
     }
 
     companion object {
+        /** Маркер «соседней папки нет» (null — валидный ключ «Все»). */
+        private val UNCHANGED: String? = String(charArrayOf('\u0000'))
         private const val PAYLOAD_TYPING = "typing"
         private const val PAYLOAD_SELECTION = "selection"
         private val DIFF = object : DiffUtil.ItemCallback<ChatResponse>() {

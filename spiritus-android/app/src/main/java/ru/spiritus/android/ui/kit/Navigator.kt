@@ -52,7 +52,7 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
         val prev = top
         stack += screen
         val v = screen.view
-        if (v.parent == null) addView(v, LayoutParams(MATCH, MATCH))
+        if (v.parent == null) { addView(v, LayoutParams(MATCH, MATCH)); v.requestApplyInsetsWhenAttached() }
         if (prev == null || !animate || width == 0) {
             prev?.let { hideBelow(it) }
             if (active) screen.dispatchShown()
@@ -115,6 +115,7 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
             s.attach(host, this)
             stack += s
             addView(s.view, LayoutParams(MATCH, MATCH))
+            s.view.requestApplyInsetsWhenAttached()
             if (i < screens.lastIndex) s.view.visibility = View.INVISIBLE
         }
         if (active) top?.dispatchShown()

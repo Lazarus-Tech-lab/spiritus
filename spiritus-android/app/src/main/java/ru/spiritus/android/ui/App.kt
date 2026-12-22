@@ -321,6 +321,32 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     override fun toast(text: CharSequence) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
+    private var resultKey = 0
+
+    override fun <I, O> launch(contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, onResult: (O) -> Unit) {
+        var launcher: androidx.activity.result.ActivityResultLauncher<I>? = null
+        launcher = activity.activityResultRegistry.register("spiritus_${resultKey++}", contract) { out ->
+            launcher?.unregister()
+            onResult(out)
+        }
+        runCatching { launcher.launch(input) }.onFailure { launcher.unregister() }
+    }
+
+    override fun requestPermissions(permissions: Array<String>, deniedText: Int, isGranted: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (isGranted()) { onResult(true); return }
+        launch(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(), permissions) {
+            val ok = isGranted()
+            if (!ok && permissions.none { p -> activity.shouldShowRequestPermissionRationale(p) }) {
+                // Отказ «навсегда» — системный диалог больше не появится, ведём в настройки.
+                overlays.show(ru.spiritus.android.ui.kit.Dialog(activity, null, activity.getString(deniedText), buttons = listOf(
+                    activity.getString(R.string.common_cancel) to { true },
+                    activity.getString(R.string.perm_open_settings) to { AppPermissions.openAppSettings(activity); true },
+                )))
+            }
+            onResult(ok)
+        }
+    }
+
     companion object {
         private const val KEY_STACK = "nav_stack"
         private const val KEY_WELCOME = "welcome_done"

@@ -24,6 +24,7 @@ import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.dp
 import ru.spiritus.android.ui.kit.roundRect
+import ru.spiritus.android.ui.kit.rippleBg
 import ru.spiritus.android.ui.kit.singleLine
 import ru.spiritus.android.ui.kit.textView
 import ru.spiritus.android.ui.kit.typefaceFor
@@ -86,6 +87,11 @@ class MessageBindState(
  */
 @SuppressLint("ViewConstructor")
 class MessageView(context: Context, private val env: BubbleEnv, private val actions: MessageActions) : FrameLayout(context) {
+    private val outer = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    /** Пост канала: аватар канала и угловая линия иерархии вниз к «Комментариям» (#261). */
+    private val avatarCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+    private val channelAvatar = ru.spiritus.android.ui.widgets.AvatarView(context, 34.dp)
+    private val treeLine = TreeLineView(context)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val bubble = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val forwarded: TextView = context.textView(null, Type.CaptionBold)
@@ -114,7 +120,13 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     init {
         clipChildren = false
         setPadding(12.dp, 3.dp, 12.dp, 3.dp)
-        addView(column, LayoutParams(WRAP, WRAP))
+        addView(outer, LayoutParams(WRAP, WRAP))
+        outer.clipChildren = false
+        avatarCol.clipChildren = false
+        avatarCol.addView(channelAvatar, LinearLayout.LayoutParams(34.dp, 34.dp))
+        avatarCol.addView(treeLine, LinearLayout.LayoutParams(34.dp, 0, 1f))
+        outer.addView(avatarCol, LinearLayout.LayoutParams(34.dp, MATCH).apply { marginEnd = 8.dp })
+        outer.addView(column, LinearLayout.LayoutParams(WRAP, WRAP))
         column.addView(bubble, LinearLayout.LayoutParams(WRAP, WRAP))
         bubble.addView(forwarded)
         bubble.addView(sender, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 2.dp })
@@ -137,9 +149,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         comments.addView(commentsArrow, LinearLayout.LayoutParams(18.dp, 18.dp))
         commentsIcon.setImageResource(R.drawable.ic_comment)
         commentsArrow.setImageResource(R.drawable.ic_arrow_right)
-        bubble.addView(comments, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(bareMeta, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 2.dp })
         column.addView(reactions, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 4.dp })
+        column.addView(comments, LinearLayout.LayoutParams(WRAP, WRAP))
 
         val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
@@ -165,10 +177,16 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val noteAtt = m.attachments.firstOrNull { it.kind == "VIDEO_MESSAGE" }
         val bodyBlank = m.body.isNullOrBlank()
         val bare = !m.deleted && bodyBlank && (stickerAtt != null || m.stickerId != null || noteAtt != null) && !channelPost
-        val maxW = if (channelPost) minOf(480.dp, s.listWidth - 24.dp) else ((s.listWidth - 24.dp) * 0.78f).toInt()
+        // #261: посты канала не растягиваются на всю ширину — как обычные пузыри (минус колонка аватара).
+        val maxW = if (channelPost) minOf(480.dp, ((s.listWidth - 24.dp - 42.dp) * 0.86f).toInt()) else ((s.listWidth - 24.dp) * 0.78f).toInt()
 
         // Выравнивание и подсветка строки (#43: вся строка — зона нажатия).
-        (column.layoutParams as LayoutParams).gravity = if (own && !channelPost) Gravity.END else Gravity.START
+        (outer.layoutParams as LayoutParams).gravity = if (own && !channelPost) Gravity.END else Gravity.START
+        avatarCol.visibility = if (channelPost) View.VISIBLE else View.GONE
+        if (channelPost && chat != null) {
+            channelAvatar.set(chat.title ?: "", chat.id, ru.spiritus.android.ui.Images.versioned(chat.avatarUrl?.let { env.vm.api.absoluteUrl(it) }, chat.updatedAt), env.scope)
+            treeLine.color = p.line.let { ru.spiritus.android.ui.kit.blend(it, p.muted, 0.5f) }
+        }
         column.gravity = if (own && !channelPost) Gravity.END else Gravity.START
         setBackgroundColor(if (s.highlighted || s.selected) withAlpha(p.accent, 0.14f) else 0)
 
@@ -183,7 +201,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         }
         val padH = if (channelPost) 16.dp else 12.dp
         bubble.setPadding(if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp, if (bare) 0 else padH, if (bare || channelPost) 0 else 8.dp)
-        bubble.layoutParams = (bubble.layoutParams as LinearLayout.LayoutParams).apply { width = if (channelPost) maxW else WRAP }
+        bubble.layoutParams = (bubble.layoutParams as LinearLayout.LayoutParams).apply { width = WRAP }
+        // #261: цитата ответа в узком пузыре выглядела плохо — минимальная ширина; у поста — чуть шире.
+        bubble.minimumWidth = when { bare -> 0; channelPost -> 220.dp; m.replyTo != null && !m.deleted -> 190.dp; else -> 0 }
         text.maxWidthPx = maxW - padH * 2
 
         // Переслано / автор в группе.
@@ -278,9 +298,10 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // Комментарии поста канала (#83: непрочитанные — акцентом).
         comments.visibility = if (channelPost) View.VISIBLE else View.GONE
         if (channelPost) {
-            comments.background = android.graphics.drawable.LayerDrawable(arrayOf(roundRect(p.line, 0f), roundRect(bg, 0f))).apply { setLayerInset(1, 0, 1, 0, 0) }
-            (comments.layoutParams as LinearLayout.LayoutParams).apply { topMargin = 8.dp; marginStart = -16.dp; marginEnd = -16.dp }
-            comments.setPadding(16.dp, 0, 16.dp, 0)
+            comments.background = null
+            comments.minimumHeight = 36.dp
+            comments.setPadding(4.dp, 0, 8.dp, 0)
+            treeLine.cornerFromBottom = 18.dp
             commentsLabel.text = when {
                 m.unreadCommentCount > 0 -> context.resources.getQuantityString(R.plurals.redesign_comments_new, m.unreadCommentCount.toInt(), m.commentCount.toInt(), m.unreadCommentCount.toInt())
                 m.commentCount > 0 -> context.resources.getQuantityString(R.plurals.redesign_comments, m.commentCount.toInt(), m.commentCount.toInt())
@@ -289,6 +310,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             commentsLabel.setTextColor(p.link)
             commentsIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.link)
             commentsArrow.imageTintList = android.content.res.ColorStateList.valueOf(p.link)
+            comments.background = rippleBg(null, 18f.dp)
         }
 
         // Реакции (#9): чипы под пузырём; моя — акцентной подложкой. Тап — поставить/снять, долгое — кто поставил.
@@ -381,7 +403,9 @@ class FlowLayout(context: Context, private val gap: Int) : ViewGroup(context) {
         var x = 0; var y = 0; var rowH = 0; var w = 0
         for (i in 0 until childCount) {
             val c = getChildAt(i)
-            c.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            val lp = c.layoutParams
+            fun spec(v: Int?) = if (v != null && v > 0) MeasureSpec.makeMeasureSpec(v, MeasureSpec.EXACTLY) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            c.measure(spec(lp?.width), spec(lp?.height))
             if (x > 0 && x + c.measuredWidth > max) { y += rowH + gap; x = 0; rowH = 0 }
             x += c.measuredWidth + gap
             rowH = maxOf(rowH, c.measuredHeight)
@@ -403,3 +427,25 @@ class FlowLayout(context: Context, private val gap: Int) : ViewGroup(context) {
     }
 }
 
+
+/** Угловая линия иерархии (как в проводнике): от аватара канала вниз и вправо к «Комментариям». */
+class TreeLineView(context: Context) : View(context) {
+    var color: Int = 0; set(v) { field = v; paint.color = v; invalidate() }
+    var cornerFromBottom: Int = 0; set(v) { field = v; invalidate() }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f.dp; strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    private val path = android.graphics.Path()
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val x = width / 2f
+        val y = (height - cornerFromBottom).toFloat().coerceAtLeast(6f.dp)
+        val r = 8f.dp
+        path.reset()
+        path.moveTo(x, 4f.dp)
+        path.lineTo(x, y - r)
+        path.quadTo(x, y, x + r, y)
+        path.lineTo(width.toFloat() + 8f.dp, y)
+        canvas.drawPath(path, paint)
+    }
+}

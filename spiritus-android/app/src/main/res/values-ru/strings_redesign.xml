@@ -37,4 +37,21 @@
         <item quantity="many">%1$d комм. · %2$d новых</item>
         <item quantity="other">%1$d комм. · %2$d новых</item>
     </plurals>
+    <string name="redesign_emoji_stickers">Эмодзи и стикеры</string>
+    <string name="redesign_all_reactions">Все реакции</string>
+    <string name="redesign_chat_menu">Меню чата</string>
+    <string name="redesign_search_in_chat">Поиск в чате</string>
+    <string name="redesign_attachments">Вложения</string>
+    <string name="redesign_connecting">Подключение…</string>
+    <string name="redesign_updating">Обновление…</string>
+    <string name="redesign_select">Выбрать</string>
+    <string name="redesign_new_post">Новый пост</string>
+    <string name="redesign_profile">Профиль</string>
+    <string name="redesign_save_media">Сохранить на устройство</string>
+    <string name="redesign_close_panel">Закрыть панель</string>
+    <string name="redesign_stickers_panel">Стикеры</string>
+    <string name="redesign_media_tab">Медиа</string>
+    <string name="redesign_files_tab">Файлы</string>
+    <string name="redesign_links_tab">Ссылки</string>
+    <string name="redesign_link_title">Добавить ссылку</string>
 </resources>
