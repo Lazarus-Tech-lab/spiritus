@@ -15,7 +15,7 @@ import kotlinx.coroutines.delay
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.UserResponse
-import ru.spiritus.android.legacy.LegacyShare
+import ru.spiritus.android.ui.PendingShare
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.Images
@@ -221,13 +221,13 @@ class SharePickerScreen : ListPickerScreen() {
     override fun onQuery(q: String) = show(matchChats(q).map { PickRow.Chat(it) }, string(R.string.chat_no_results))
 
     override fun onPickChat(chat: ChatResponse) {
-        val share = LegacyShare.pending ?: run { close(); return }
-        LegacyShare.target = chat.id to share
-        LegacyShare.pending = null
+        val share = PendingShare.pending ?: run { close(); return }
+        PendingShare.target = chat.id to share
+        PendingShare.pending = null
         app.replaceRoot(Dest.Chat(chat.id))
     }
 
-    override fun onDestroy() { if (LegacyShare.target == null) LegacyShare.pending = null }
+    override fun onDestroy() { if (PendingShare.target == null) PendingShare.pending = null }
 
 }
 

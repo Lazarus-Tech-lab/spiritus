@@ -95,7 +95,7 @@ import ru.spiritus.android.ui.typingLabel
 import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
-import ru.spiritus.android.legacy.LegacyShare
+import ru.spiritus.android.ui.PendingShare
 import ru.spiritus.android.legacy.legacyPhotoEditor
 import java.io.File
 import java.time.LocalDate
@@ -362,7 +362,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             if (now - lastTyping >= 4_000) { lastTyping = now; launch { runCatching { vm.api.sendTyping(chatId) } } }
         }
         // «Поделиться» в этот чат (#2.3): медиа — в окно отправки, текст — в поле.
-        LegacyShare.takeFor(chatId)?.let { share ->
+        PendingShare.takeFor(chatId)?.let { share ->
             if (share.uris.isNotEmpty()) openPreview(share.uris, share.text ?: "")
             else if (!share.text.isNullOrBlank()) input.setPlain(share.text)
         }

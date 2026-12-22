@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
-import ru.spiritus.android.legacy.LegacyShare
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
@@ -265,7 +264,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         val share = activity.pendingShare.value ?: return
         if (phase != Phase.MAIN) return
         activity.pendingShare.value = null
-        LegacyShare.pending = share
+        PendingShare.pending = share
         openDest(Dest.SharePicker, null)
     }
 

@@ -1,5 +1,6 @@
 package ru.spiritus.android.legacy
 
+import ru.spiritus.android.ui.PendingShare
 import android.view.View
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -74,7 +75,7 @@ fun legacyScreen(dest: Dest): AppScreen? = when (dest) {
             onSearchQuery = { q -> nav.push(Dest.SearchInChat(dest.chatId, q)) },
             onForward = { ids -> nav.push(Dest.ForwardPicker(dest.chatId, ids)) },
             onOpenStickerPack = { nav.push(Dest.StickerPack(it)) },
-            initialShare = LegacyShare.takeFor(dest.chatId),
+            initialShare = PendingShare.takeFor(dest.chatId),
             onShareConsumed = {},
         )
     }
@@ -121,10 +122,10 @@ fun legacyScreen(dest: Dest): AppScreen? = when (dest) {
         ForwardPickerScreen(vm, dest.sourceMessageIds, nav::pop) { target -> nav.replaceRoot(Dest.Chat(target)) }
     }
     Dest.SharePicker -> LegacyScreen(dest) { vm, nav ->
-        val share = LegacyShare.pending
-        if (share != null) SharePickerScreen(vm, share, onBack = { LegacyShare.pending = null; nav.pop() }) { chatId ->
-            LegacyShare.target = chatId to share
-            LegacyShare.pending = null
+        val share = PendingShare.pending
+        if (share != null) SharePickerScreen(vm, share, onBack = { PendingShare.pending = null; nav.pop() }) { chatId ->
+            PendingShare.target = chatId to share
+            PendingShare.pending = null
             nav.replaceRoot(Dest.Chat(chatId))
         }
     }
@@ -135,11 +136,6 @@ fun legacyScreen(dest: Dest): AppScreen? = when (dest) {
 }
 
 /** «Поделиться» из другого приложения: ждёт выбора чата, потом отдаётся экрану чата. */
-object LegacyShare {
-    var pending: SharePayload? = null
-    var target: Pair<String, SharePayload>? = null
-    fun takeFor(chatId: String): SharePayload? = target?.takeIf { it.first == chatId }?.second.also { if (it != null) target = null }
-}
 
 /** Диалоги уровня приложения, ещё живущие на Compose: обновление, сертификат, разрешение на уведомления. */
 fun legacyOverlay(
