@@ -160,6 +160,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var lastStartAskedPermission = false
     private var outboxRows: List<OutboxEntry> = emptyList()
     private var outboxProgress: Map<String, Float> = emptyMap()
+    /** #259: строки, ушедшие на сервер, — до появления сообщения в ленте (не дольше [SENT_ROW_HOLD_MS]). */
+    private val sentRows = LinkedHashMap<String, Pair<OutboxEntry, Long>>()
+    /** Отменённые и удалённые вручную — не держим. */
+    private val cancelledRows = HashSet<String>()
     private var lastMessageId: String? = null
     private var positionRestored = false
     private var fullListHeight = 0
@@ -366,7 +370,16 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         watch(input) { onInputChanged() }
         watch(voice) { renderComposer() }
         watch(video) { renderVideo() }
-        vm.repo.outboxVersion.watch { outboxRows = vm.repo.outboxForChat(chatId); renderList() }
+        vm.repo.outboxVersion.watch {
+            val fresh = vm.repo.outboxForChat(chatId)
+            // #259: ушедшая на сервер строка держит место, пока в ленте не появится само сообщение
+            // (источники обновляются независимо — иначе на кадр пропадали оба и лента «подпрыгивала»).
+            val now = System.currentTimeMillis()
+            for (old in outboxRows) if (fresh.none { it.id == old.id } && old.status != OutboxEntry.STATUS_ERROR && old.id !in cancelledRows) sentRows[old.id] = old to now
+            outboxRows = fresh
+            renderList()
+            launch { kotlinx.coroutines.delay(SENT_ROW_HOLD_MS + 50); renderList() }
+        }
         vm.repo.uploadProgress.watch { outboxProgress = it; renderList() }
         vm.recordMode.watch { recordMode = it; renderComposer() }
         vm.settings.reactionRecents.watch { reactionRecents = it }
@@ -520,6 +533,19 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             items += ChatItem.Msg(m, highlighted == m.id, m.id in selectedIds)
         }
         for (row in outboxRows) items += ChatItem.Outbox(row, outboxBody(row), outboxProgress[row.id])
+        // Отправленные строки, чьих сообщений ещё нет в ленте (#259).
+        val now = System.currentTimeMillis()
+        val iter = sentRows.entries.iterator()
+        while (iter.hasNext()) {
+            val (row, at) = iter.next().value
+            val body = outboxBody(row)?.trim()
+            val arrived = msgs.any { m ->
+                m.senderId == selfId && (ru.spiritus.android.ui.parseInstant(m.createdAt)?.toEpochMilli() ?: 0) >= row.createdAt - 60_000 &&
+                    (body.isNullOrEmpty() || m.body?.trim() == body)
+            }
+            if (arrived || now - at > SENT_ROW_HOLD_MS) iter.remove()
+            else items += ChatItem.Outbox(row, outboxBody(row), null)
+        }
         val wasAtBottom = !list.canScrollVertically(1)
         adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
         placeholder.removeAllViews()
@@ -1020,7 +1046,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private val outboxActions = object : OutboxActions {
         override fun retry(id: String) { launch { applyOutcome(vm.repo.retryEntry(id)) } }
-        override fun delete(id: String) { launch { vm.repo.deleteEntry(id) } }
+        override fun delete(id: String) { cancelledRows += id; launch { vm.repo.deleteEntry(id) } }
+        override fun askCancel(id: String) {
+            app.overlays.confirm(context, string(R.string.chat_cancel_sending), null, string(R.string.common_cancel_sending_yes), danger = true) {
+                cancelledRows += id
+                launch { vm.repo.deleteEntry(id) }
+            }
+        }
     }
 
     private fun playNextVoice(finished: String) {
@@ -1231,3 +1263,6 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
 }
+
+/** #259: сколько держим ушедшую на сервер строку очереди, ожидая сообщение в ленте. */
+private const val SENT_ROW_HOLD_MS = 2000L
