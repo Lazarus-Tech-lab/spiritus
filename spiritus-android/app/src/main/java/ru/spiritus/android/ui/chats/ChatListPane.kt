@@ -401,8 +401,15 @@ class ChatListPane(
         row.bindBackground(chat.type == "SELF", chat.id == selectedChatId)
         val names = typingNames(state.typingUntil[chat.id].orEmpty().keys.toList(), chat.participants)
         val typing = typingLabel(names, chat.type == "DIRECT" || chat.type == "SECRET", state.typingStrings)
-        row.preview.text = typing ?: chatPreview(context, chat, selfId)
         val p = Theme.palette
+        // #258: черновик — вместо превью последнего сообщения («Черновик:» — красным, как в Telegram).
+        val draft = if (typing == null && chat.type != "SECRET") ru.spiritus.android.core.Drafts.get(context, vm.api.server?.id, chat.id) else null
+        if (draft != null) {
+            val label = context.getString(R.string.chat_draft_label)
+            row.preview.text = android.text.SpannableStringBuilder(label).append(' ').append(draftPreview(draft)).apply {
+                setSpan(android.text.style.ForegroundColorSpan(p.danger), 0, label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else row.preview.text = typing ?: chatPreview(context, chat, selfId)
         row.preview.setTextColor(if (typing != null) p.link else p.muted)
         if (!full) return
         val other = chat.otherParticipant(selfId)

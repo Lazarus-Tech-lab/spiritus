@@ -29,6 +29,8 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
     var refreshing by state(false); private set
     var loadingMore by state(false); private set
     var errorText by state<String?>(null); private set
+    /** #258: счётчик изменений черновиков — строки ленты перерисовывают «Черновик: …». */
+    var draftsVersion by state(0L); private set
     /** #253: ленты комментариев каналов, где я владелец или администратор. */
     var threads by state<List<CommentThreadResponse>>(emptyList()); private set
     /** null — «Все», [NO_FOLDER] — «Без папки», иначе id папки. */
@@ -67,6 +69,7 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
     }
 
     fun start() {
+        scope.launch { ru.spiritus.android.core.Drafts.changes.collect { draftsVersion = it } }
         scope.launch {
             folders = vm.repo.cachedFolders()
             val cached = vm.repo.cachedChats()

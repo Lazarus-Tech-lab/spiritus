@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import ru.spiritus.android.core.Drafts
 import ru.spiritus.android.ui.stickers.bindSticker
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -337,6 +338,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun start() {
         started = true
+        // #258: черновик этого чата — в поле ввода (если там ничего не набрано).
+        if (input.markdown().isBlank()) Drafts.get(context, vm.api.server?.id, chatId)?.let { input.setMarkdown(it) }
         timeline.start()
         voice.attachEffects()
         video.attachEffects(context as LifecycleOwner)
@@ -384,10 +387,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     override fun onHidden() {
         saveAnchor()
+        saveDraftNow()
         if (VoicePlayer.onFinished != null) VoicePlayer.onFinished = null
     }
 
     override fun onDestroy() {
+        saveDraftNow()
         setSecureWindow(context as? android.app.Activity, false)
         VoicePlayer.stop()
         voice.release()
@@ -594,7 +599,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun MessageResponse.toPreview() = ru.spiritus.android.data.ReplyPreview(id, senderId,
         chat?.participants?.firstOrNull { it.userId == senderId }?.displayName, body, null, attachments.firstOrNull()?.kind, deleted)
 
+    // ---------- Черновик (#258) ----------
+
+    private var draftJob: kotlinx.coroutines.Job? = null
+
+    /** Сохранить черновик через паузу в наборе (каждая буква не пишет на диск). */
+    private fun scheduleDraftSave() {
+        if (!started) return
+        draftJob?.cancel()
+        draftJob = launch { kotlinx.coroutines.delay(400); saveDraftNow() }
+    }
+
+    private fun saveDraftNow() {
+        if (!started) return
+        draftJob?.cancel()
+        val md = if (timeline.isSecretChat) "" else input.markdown()
+        Drafts.set(context, vm.api.server?.id, chatId, md)
+    }
+
     private fun onInputChanged() {
+        scheduleDraftSave()
         renderComposer()
         renderMentions()
         renderStickerHints()
