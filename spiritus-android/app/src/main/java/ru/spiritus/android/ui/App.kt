@@ -26,9 +26,6 @@ import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
 import ru.spiritus.android.ui.kit.Screen
-import ru.spiritus.android.ui.screens.AuthScreen
-import ru.spiritus.android.ui.screens.ServerScreen
-import ru.spiritus.android.ui.screens.WelcomeScreen
 import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.bg
@@ -57,7 +54,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     }
     override val overlays = ru.spiritus.android.ui.kit.OverlayHost(overlayLayer)
     private val certBanner = CertBanner(activity, vm) { showCertDetails() }
-    private val updates by lazy { AppUpdateController(activity, overlays) }
+    private val updates = AppUpdates(this)
+    /** Корутины уровня Activity (диалоги приложения). */
+    val scope get() = activity.lifecycleScope
 
     private enum class Phase { LOADING, SERVER, WELCOME, AUTH, MAIN }
     private var phase: Phase? = null
@@ -97,7 +96,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { vm.onAppForeground(); setActive(true) }
-            override fun onResume(owner: LifecycleOwner) = updates.onResume()
+            override fun onResume(owner: LifecycleOwner) { updates.onResume() }
             override fun onStop(owner: LifecycleOwner) { vm.onAppBackground(); setActive(false) }
             override fun onDestroy(owner: LifecycleOwner) {
                 Theme.unregister(root)
@@ -191,17 +190,19 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH
         if (next != Phase.MAIN) {
             shell?.destroy(); shell = null
-            updateSecure()
         }
         when (next) {
             Phase.LOADING -> showPre(null)
-            Phase.SERVER -> {
-                val done = { showServerPicker = false; updatePhase() }
-                val back: ((ServerScreen) -> Unit)? = if (showServerPicker && vm.currentServer.value != null) { _ -> done() } else null
-                showPre(ServerScreen(null, back, done))
-            }
-            Phase.WELCOME -> showPre(WelcomeScreen { welcomeDone = true; updatePhase() })
-            Phase.AUTH -> showPre(AuthScreen { showServerPicker = true; updatePhase() })
+            Phase.SERVER -> showPre(ru.spiritus.android.ui.auth.ServerScreen(
+                showBack = showServerPicker && vm.currentServer.value != null,
+                onReady = { showServerPicker = false; updatePhase() },
+                onBack = { showServerPicker = false; updatePhase() },
+            ))
+            Phase.WELCOME -> showPre(ru.spiritus.android.ui.auth.WelcomeScreen { welcomeDone = true; updatePhase() })
+            Phase.AUTH -> showPre(ru.spiritus.android.ui.auth.AuthScreen(
+                onChangeServer = { showServerPicker = true; updatePhase() },
+                onCertProblems = { showCertDetails() },
+            ))
             Phase.MAIN -> showMain()
         }
     }
@@ -242,7 +243,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         s.setActive(activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         consumePendingChat()
         consumePendingShare()
-        askNotificationPermissionOnce(activity, overlays)
+        maybeAskNotifications(this)
     }
 
     // ---------- Уведомления, «Поделиться», язык ----------
@@ -280,16 +281,6 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     fun onNavigationChanged() {
         vm.setOpenChat(shell?.openChatId())
-        updateSecure()
-    }
-
-    /**
-     * #69: пока виден экран с открытым текстом SECRET-чата, окно помечено FLAG_SECURE. При сворачивании
-     * флаг остаётся — иначе переписка попала бы в превью «Недавних».
-     */
-    override fun updateSecure() {
-        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
-        if (shell?.visibleScreen?.secure == true) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
     // ---------- AppHost ----------
@@ -303,6 +294,8 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         if (dest == Dest.Main) { clearToMain(); return }
         open(screenFor(dest), from)
     }
+
+    override fun showSidePanel(content: android.view.View?) { (shell as? TabletShell)?.showSidePanel(content) }
 
     override fun openModal(dest: Dest, from: Screen?) {
         val s = screenFor(dest)
@@ -320,13 +313,37 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         nav.push(next, animate = false)
     }
 
-    override fun showCertDetails() = showCertDialog(activity, vm, overlays, activity.lifecycleScope)
+    override fun showCertDetails() { vm.currentServer.value?.let { showCertDetails(this, it) } }
 
-    override fun checkUpdates() = updates.requestManualCheck()
-
-    override fun showSidePanel(content: View?) { (shell as? TabletShell)?.showSidePanel(content) }
+    override fun checkUpdates() { updates.manualCheck() }
 
     override fun toast(text: CharSequence) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+
+    private var resultKey = 0
+
+    override fun <I, O> launch(contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, onResult: (O) -> Unit) {
+        var launcher: androidx.activity.result.ActivityResultLauncher<I>? = null
+        launcher = activity.activityResultRegistry.register("spiritus_${resultKey++}", contract) { out ->
+            launcher?.unregister()
+            onResult(out)
+        }
+        runCatching { launcher.launch(input) }.onFailure { launcher.unregister() }
+    }
+
+    override fun requestPermissions(permissions: Array<String>, deniedText: Int, isGranted: () -> Boolean, onResult: (Boolean) -> Unit) {
+        if (isGranted()) { onResult(true); return }
+        launch(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(), permissions) {
+            val ok = isGranted()
+            if (!ok && permissions.none { p -> activity.shouldShowRequestPermissionRationale(p) }) {
+                // Отказ «навсегда» — системный диалог больше не появится, ведём в настройки.
+                overlays.show(ru.spiritus.android.ui.kit.Dialog(activity, null, activity.getString(deniedText), buttons = listOf(
+                    activity.getString(R.string.common_cancel) to { true },
+                    activity.getString(R.string.perm_open_settings) to { AppPermissions.openAppSettings(activity); true },
+                )))
+            }
+            onResult(ok)
+        }
+    }
 
     companion object {
         private const val KEY_STACK = "nav_stack"

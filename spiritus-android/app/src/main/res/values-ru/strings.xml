@@ -345,7 +345,7 @@
     <string name="secret_placeholder">Секретное сообщение</string>
     <string name="secret_undecryptable">🔒 Зашифрованное сообщение</string>
     <string name="secret_hint_expires">Сквозное шифрование · сервер хранит шифротекст 24 часа</string>
-    <string name="read_receipts_title">Кто прочитал</string>
+    <string name="read_receipts_title">Просмотры</string>
     <string name="read_by_section">Прочитали</string>
     <string name="read_not_section">Ещё не прочитали</string>
     <string name="sticker_send_desc">Отправить стикер</string>

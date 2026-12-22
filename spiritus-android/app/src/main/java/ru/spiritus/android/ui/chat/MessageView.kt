@@ -1,0 +1,451 @@
+package ru.spiritus.android.ui.chat
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
+import ru.spiritus.android.data.AttachmentResponse
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ReplyPreview
+import ru.spiritus.android.ui.formatTimeOfDay
+import ru.spiritus.android.ui.kit.MATCH
+import ru.spiritus.android.ui.kit.Theme
+import ru.spiritus.android.ui.kit.Type
+import ru.spiritus.android.ui.kit.WRAP
+import ru.spiritus.android.ui.kit.dp
+import ru.spiritus.android.ui.kit.roundRect
+import ru.spiritus.android.ui.kit.rippleBg
+import ru.spiritus.android.ui.kit.singleLine
+import ru.spiritus.android.ui.kit.textView
+import ru.spiritus.android.ui.kit.typefaceFor
+import ru.spiritus.android.ui.kit.withAlpha
+import ru.spiritus.android.ui.localeOf
+import ru.spiritus.android.ui.widgets.avatarColor
+
+/** Подпись цитаты: первая строка текста, а без текста — вид вложения. */
+fun replySnippet(context: Context, reply: ReplyPreview): String {
+    if (reply.deleted) return context.getString(R.string.reply_deleted)
+    val text = TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())
+    if (text.isNotEmpty()) return text
+    return context.getString(when (reply.kind) {
+        "IMAGE" -> R.string.reply_kind_photo
+        "VIDEO" -> R.string.reply_kind_video
+        "VOICE" -> R.string.reply_kind_voice
+        "VIDEO_MESSAGE" -> R.string.reply_kind_video_note
+        "AUDIO" -> R.string.reply_kind_audio
+        "STICKER" -> R.string.reply_kind_sticker
+        "DOCUMENT" -> R.string.reply_kind_file
+        else -> R.string.reply_kind_message
+    })
+}
+
+fun replyAuthor(context: Context, reply: ReplyPreview, chat: ChatResponse?, selfId: String?): String =
+    if (reply.senderId == selfId) context.getString(R.string.reply_you)
+    else reply.senderDisplayName ?: chat?.participants?.firstOrNull { it.userId == reply.senderId }?.displayName ?: ""
+
+/** Действия строки сообщения — их обрабатывает экран чата. */
+interface MessageActions {
+    fun onTap(m: MessageResponse, anchor: View)
+    fun onLongPress(m: MessageResponse, anchor: View)
+    fun onDoubleTap(m: MessageResponse)
+    fun onReplyClick(messageId: String)
+    fun onReact(m: MessageResponse, emoji: String)
+    fun onReactionUsers(m: MessageResponse, emoji: String)
+    fun onComments(m: MessageResponse)
+    fun onOpenUser(userId: String)
+    fun onHashtag(tag: String)
+    fun onVoicePlay(attId: String)
+}
+
+/** Что нужно строке из состояния экрана. */
+class MessageBindState(
+    val chat: ChatResponse?,
+    val selfId: String?,
+    val highlighted: Boolean,
+    val selected: Boolean,
+    val selectionMode: Boolean,
+    val textSelectable: Boolean,
+    /** Ширина ленты, px: пузырь — до 78% (макет), пост канала — до 480 dp. */
+    val listWidth: Int,
+    val hashtags: Boolean,
+)
+
+/**
+ * Строка сообщения (#253, макет §2.2): пузырь входящих слева (белый, хвост внизу слева), своих справа
+ * (фирменный цвет, хвост внизу справа), время в конце последней строки. Пост канала — карточка
+ * с кнопкой «N комментариев» (§2.4). Стикер и кружок — без пузыря.
+ */
+@SuppressLint("ViewConstructor")
+class MessageView(context: Context, private val env: BubbleEnv, private val actions: MessageActions) : FrameLayout(context) {
+    private val outer = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    /** Пост канала: аватар канала и угловая линия иерархии вниз к «Комментариям» (#261). */
+    private val avatarCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+    private val channelAvatar = ru.spiritus.android.ui.widgets.AvatarView(context, 34.dp)
+    private val treeLine = TreeLineView(context)
+    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val bubble = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val forwarded: TextView = context.textView(null, Type.CaptionBold)
+    private val sender: TextView = context.textView(null, Type.Tab)
+    private val reply = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    private val replyStripe = View(context)
+    private val replyAuthor: TextView = context.textView(null, Type.CaptionBold).apply { singleLine() }
+    private val replyText: TextView = context.textView(null, Type.Preview).apply { singleLine() }
+    private val sticker = StickerView(context, env)
+    private val video = VideoView(context, env)
+    private val grid = ImageGridView(context, env)
+    private val attachments = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val text = BubbleTextLayout(context)
+    private val meta: TextView = context.textView(null, Type.Time)
+    private val reactions = FlowLayout(context, 6.dp)
+    private val comments = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    private val commentsLabel: TextView = context.textView(null, Type.Tab)
+    private val commentsIcon = ImageView(context)
+    private val commentsArrow = ImageView(context)
+    private val bareMeta: TextView = context.textView(null, Type.Time)
+
+    private var msg: MessageResponse? = null
+    private var own = false
+    private val messageText = MessageText(text.body, { actions.onOpenUser(it) }, { actions.onHashtag(it) })
+
+    init {
+        clipChildren = false
+        setPadding(12.dp, 3.dp, 12.dp, 3.dp)
+        addView(outer, LayoutParams(WRAP, WRAP))
+        outer.clipChildren = false
+        avatarCol.clipChildren = false
+        avatarCol.addView(channelAvatar, LinearLayout.LayoutParams(34.dp, 34.dp))
+        avatarCol.addView(treeLine, LinearLayout.LayoutParams(34.dp, 0, 1f))
+        outer.addView(avatarCol, LinearLayout.LayoutParams(34.dp, MATCH).apply { marginEnd = 8.dp })
+        outer.addView(column, LinearLayout.LayoutParams(WRAP, WRAP))
+        column.addView(bubble, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.addView(forwarded)
+        bubble.addView(sender, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 2.dp })
+        reply.addView(replyStripe, LinearLayout.LayoutParams(3.dp, MATCH))
+        val replyCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(8.dp, 2.dp, 8.dp, 2.dp) }
+        replyCol.addView(replyAuthor); replyCol.addView(replyText)
+        reply.addView(replyCol, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.addView(reply, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
+        bubble.addView(sticker, LinearLayout.LayoutParams(170.dp, 170.dp))
+        bubble.addView(video, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 4.dp })
+        bubble.addView(grid, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
+        bubble.addView(attachments, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        text.meta = meta
+        // Кнопка комментариев поста канала (макет §2.4): граница сверху, значок, «N комментариев», стрелка.
+        comments.gravity = Gravity.CENTER_VERTICAL
+        comments.minimumHeight = 46.dp
+        comments.addView(commentsIcon, LinearLayout.LayoutParams(20.dp, 20.dp))
+        comments.addView(commentsLabel, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = 10.dp })
+        comments.addView(commentsArrow, LinearLayout.LayoutParams(18.dp, 18.dp))
+        commentsIcon.setImageResource(R.drawable.ic_comment)
+        commentsArrow.setImageResource(R.drawable.ic_arrow_right)
+        column.addView(bareMeta, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 2.dp })
+        column.addView(reactions, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 4.dp })
+        column.addView(comments, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { msg?.let { actions.onTap(it, bubble) }; return true }
+            override fun onDoubleTap(e: MotionEvent): Boolean { msg?.let { actions.onDoubleTap(it) }; return true }
+            override fun onLongPress(e: MotionEvent) { msg?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); actions.onLongPress(it, bubble) } }
+        })
+        val touch = OnTouchListener { _, e -> detector.onTouchEvent(e) }
+        setOnTouchListener(touch)
+        bubble.setOnTouchListener(touch)
+        text.body.setOnLongClickListener(null)
+        reply.setOnClickListener { msg?.replyTo?.let { actions.onReplyClick(it.id) } }
+        comments.setOnClickListener { msg?.let { actions.onComments(it) } }
+    }
+
+    fun bind(m: MessageResponse, s: MessageBindState) {
+        msg = m
+        val p = Theme.palette
+        own = m.senderId == s.selfId
+        val chat = s.chat
+        val channelPost = chat?.type == "CHANNEL" && m.parentMessageId == null && !m.deleted
+        val stickerAtt = m.attachments.firstOrNull { it.isSticker }
+        val noteAtt = m.attachments.firstOrNull { it.kind == "VIDEO_MESSAGE" }
+        val bodyBlank = m.body.isNullOrBlank()
+        val bare = !m.deleted && bodyBlank && (stickerAtt != null || m.stickerId != null || noteAtt != null) && !channelPost
+        // #261: посты канала не растягиваются на всю ширину — как обычные пузыри (минус колонка аватара).
+        val maxW = if (channelPost) minOf(480.dp, ((s.listWidth - 24.dp - 42.dp) * 0.86f).toInt()) else ((s.listWidth - 24.dp) * 0.78f).toInt()
+
+        // Выравнивание и подсветка строки (#43: вся строка — зона нажатия).
+        (outer.layoutParams as LayoutParams).gravity = if (own && !channelPost) Gravity.END else Gravity.START
+        avatarCol.visibility = if (channelPost) View.VISIBLE else View.GONE
+        if (channelPost && chat != null) {
+            channelAvatar.set(chat.title ?: "", chat.id, ru.spiritus.android.ui.Images.versioned(chat.avatarUrl?.let { u -> env.vmOrNull?.api?.absoluteUrl(u) }, chat.updatedAt), env.scope)
+            treeLine.color = p.line.let { ru.spiritus.android.ui.kit.blend(it, p.muted, 0.5f) }
+        }
+        column.gravity = if (own && !channelPost) Gravity.END else Gravity.START
+        setBackgroundColor(if (s.highlighted || s.selected) withAlpha(p.accent, 0.14f) else 0)
+
+        val fg = if (own && !channelPost) p.onBubbleOut else p.onBubbleIn
+        val bg = if (own && !channelPost) p.bubbleOut else p.bubbleIn
+        val r = 18f.dp; val tail = 4f.dp
+        bubble.background = when {
+            bare -> null
+            channelPost -> roundRect(bg, r)
+            own -> roundRect(bg, floatArrayOf(r, r, r, r, tail, tail, r, r))
+            else -> roundRect(bg, floatArrayOf(r, r, r, r, r, r, tail, tail))
+        }
+        val padH = if (channelPost) 16.dp else 12.dp
+        bubble.setPadding(if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp, if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp)
+        bubble.layoutParams = (bubble.layoutParams as LinearLayout.LayoutParams).apply { width = WRAP }
+        // #261: цитата ответа в узком пузыре выглядела плохо — минимальная ширина; у поста — чуть шире.
+        bubble.minimumWidth = when { bare -> 0; channelPost -> 220.dp; m.replyTo != null && !m.deleted -> 190.dp; else -> 0 }
+        text.maxWidthPx = maxW - padH * 2
+
+        // Переслано / автор в группе.
+        forwarded.visibility = if (!m.forwardedFromNickname.isNullOrBlank()) View.VISIBLE else View.GONE
+        forwarded.text = context.getString(R.string.chat_forwarded_from, m.forwardedFromNickname ?: "")
+        forwarded.setTextColor(if (own && !channelPost) fg else p.link)
+        val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted && !bare
+        val participant = chat?.participants?.firstOrNull { it.userId == m.senderId }
+        sender.visibility = if (showName && participant != null) View.VISIBLE else View.GONE
+        sender.text = participant?.displayName
+        sender.setTextColor(avatarColor(m.senderId))
+        sender.setOnClickListener { actions.onOpenUser(m.senderId) }
+
+        // Цитата ответа (#8).
+        val rp = m.replyTo?.takeIf { !m.deleted }
+        reply.visibility = if (rp != null) View.VISIBLE else View.GONE
+        if (rp != null) {
+            replyStripe.background = roundRect(if (own && !channelPost) fg else p.brand, 2f.dp)
+            reply.background = roundRect(withAlpha(if (own && !channelPost) fg else p.brand, 0.12f), 8f.dp)
+            replyAuthor.text = replyAuthor(context, rp, chat, s.selfId)
+            replyAuthor.setTextColor(if (own && !channelPost) fg else p.link)
+            replyText.text = replySnippet(context, rp)
+            replyText.setTextColor(fg)
+            replyText.maxWidth = maxW - 40.dp
+        }
+
+        // Содержимое.
+        sticker.visibility = View.GONE; video.visibility = View.GONE; grid.visibility = View.GONE
+        attachments.removeAllViews()
+        attachments.visibility = View.GONE
+        if (!m.deleted && !m.isUnsupported) {
+            if (stickerAtt != null || m.stickerId != null) {
+                sticker.visibility = View.VISIBLE
+                sticker.bind(stickerAtt)
+            } else {
+                val images = m.attachments.filter { it.isImage && !it.isSticker }
+                if (images.isNotEmpty()) {
+                    grid.visibility = View.VISIBLE
+                    grid.bind(images, maxW - (if (bare) 0 else padH * 2))
+                    (grid.layoutParams as LinearLayout.LayoutParams).width = maxW - padH * 2
+                }
+                val videos = m.attachments.filter { it.isVideo && !it.isImage }
+                videos.firstOrNull()?.let { v ->
+                    video.visibility = View.VISIBLE
+                    video.maxWidth = if (v.kind == "VIDEO_MESSAGE") 280.dp else maxW - padH * 2
+                    video.bind(v)
+                }
+                for (att in m.attachments) {
+                    if (att in images || att in videos) continue
+                    addAttachment(att, maxW - padH * 2)
+                }
+            }
+        }
+
+        // Текст и время.
+        val bodyText: String? = when {
+            m.deleted -> context.getString(R.string.chat_deleted_message)
+            m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
+            else -> m.body?.takeIf { it.isNotBlank() }
+        }
+        val metaText = buildString {
+            if (m.editedAt != null && !m.deleted) append(context.getString(R.string.chat_edited)).append(" ")
+            append(formatTimeOfDay(m.createdAt, localeOf(context)))
+        }
+        val ticks = own && !m.deleted && chat?.type != "SELF"
+        val tickIcon = when { !ticks -> 0; m.readCount > 0 -> R.drawable.ic_done_all; else -> R.drawable.ic_check }
+        val metaColor = withAlpha(fg, 0.7f)
+        text.body.setTextColor(fg)
+        text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
+        text.body.setTextIsSelectable(s.textSelectable)
+        if (bodyText != null && !m.deleted && !m.isUnsupported) {
+            val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
+            messageText.set(bodyText, mentionParticipants, p, fg)
+        } else text.body.text = bodyText
+        if (bare) {
+            text.visibility = View.GONE
+            bareMeta.visibility = View.VISIBLE
+            bareMeta.text = metaText
+            bareMeta.setTextColor(p.onChip)
+            bareMeta.background = roundRect(withAlpha(p.chip, 0.9f), 8f.dp)
+            bareMeta.setPadding(6.dp, 1.dp, 6.dp, 1.dp)
+            setTickIcon(bareMeta, tickIcon, p.onChip)
+        } else {
+            bareMeta.visibility = View.GONE
+            text.visibility = View.VISIBLE
+            text.body.visibility = if (bodyText != null) View.VISIBLE else View.GONE
+            meta.text = metaText
+            meta.setTextColor(metaColor)
+            setTickIcon(meta, tickIcon, if (own && m.isReadByAll) fg else metaColor)
+        }
+
+        // Комментарии поста канала (#83: непрочитанные — акцентом).
+        comments.visibility = if (channelPost) View.VISIBLE else View.GONE
+        if (channelPost) {
+            comments.background = null
+            comments.minimumHeight = 36.dp
+            comments.setPadding(4.dp, 0, 8.dp, 0)
+            treeLine.cornerFromBottom = 18.dp
+            commentsLabel.text = when {
+                m.unreadCommentCount > 0 -> context.resources.getQuantityString(R.plurals.redesign_comments_new, m.unreadCommentCount.toInt(), m.commentCount.toInt(), m.unreadCommentCount.toInt())
+                m.commentCount > 0 -> context.resources.getQuantityString(R.plurals.redesign_comments, m.commentCount.toInt(), m.commentCount.toInt())
+                else -> context.getString(R.string.redesign_comment_action)
+            }
+            commentsLabel.setTextColor(p.link)
+            commentsIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.link)
+            commentsArrow.imageTintList = android.content.res.ColorStateList.valueOf(p.link)
+            comments.background = rippleBg(null, 18f.dp)
+        }
+
+        // Реакции (#9): чипы под пузырём; моя — акцентной подложкой. Тап — поставить/снять, долгое — кто поставил.
+        reactions.removeAllViews()
+        reactions.visibility = if (!m.deleted && m.reactions.isNotEmpty()) View.VISIBLE else View.GONE
+        for (rc in m.reactions) {
+            val chip = context.textView("${rc.emoji} ${rc.count}", Type.Tab)
+            chip.setPadding(10.dp, 4.dp, 10.dp, 4.dp)
+            chip.background = roundRect(if (rc.mine) p.soft else withAlpha(p.bubbleIn, 0.9f), 14f.dp, if (rc.mine) p.accent else p.line, 1.dp)
+            chip.setTextColor(if (rc.mine) p.link else p.text)
+            chip.setOnClickListener { actions.onReact(m, rc.emoji) }
+            chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
+            reactions.addView(chip)
+        }
+        contentDescription = (participant?.displayName?.let { "$it: " } ?: "") + (bodyText ?: "") + ", " + metaText
+    }
+
+    private fun setTickIcon(tv: TextView, icon: Int, color: Int) {
+        if (icon == 0) { tv.setCompoundDrawables(null, null, null, null); return }
+        val d = context.getDrawable(icon)!!.mutate()
+        d.setBounds(0, 0, 15.dp, 15.dp)
+        d.setTint(color)
+        tv.setCompoundDrawables(null, null, d, null)
+        tv.compoundDrawablePadding = 3.dp
+    }
+
+    private fun addAttachment(att: AttachmentResponse, width: Int) {
+        attachments.visibility = View.VISIBLE
+        val v: View = if (att.isAudio) VoiceView(context, env).apply {
+            bind(att, own)
+            onUserPlay = { actions.onVoicePlay(it) }
+        } else FileView(context, env).apply { bind(att, own) }
+        attachments.addView(v, LinearLayout.LayoutParams(if (att.isAudio) WRAP else width.coerceAtMost(280.dp), WRAP).apply { bottomMargin = 4.dp })
+    }
+
+}
+
+/**
+ * Текст пузыря со временем «в хвосте» последней строки (как в Telegram): если время помещается
+ * справа от последней строки — оно там, иначе — на отдельной строке справа.
+ */
+class BubbleTextLayout(context: Context) : ViewGroup(context) {
+    val body: TextView = context.textView(null, Type.Bubble)
+    var meta: TextView? = null
+        set(v) { field?.let { removeView(it) }; field = v; v?.let { addView(it) } }
+    var maxWidthPx = Int.MAX_VALUE
+
+    init { addView(body) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val limit = minOf(MeasureSpec.getSize(widthMeasureSpec).let { if (it == 0) Int.MAX_VALUE else it }, maxWidthPx)
+        val m = meta
+        m?.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val mw = (m?.measuredWidth ?: 0) + 6.dp
+        val mh = m?.measuredHeight ?: 0
+        if (body.visibility == View.GONE) { setMeasuredDimension(mw, mh); return }
+        body.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val layout = body.layout
+        val lastLineW = if (layout != null && layout.lineCount > 0) layout.getLineWidth(layout.lineCount - 1).toInt() else body.measuredWidth
+        val rtl = layout != null && layout.lineCount > 0 && layout.getParagraphDirection(layout.lineCount - 1) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        inline = !rtl && lastLineW + mw <= limit
+        val w: Int; val h: Int
+        if (inline) {
+            w = maxOf(body.measuredWidth, lastLineW + mw)
+            h = body.measuredHeight
+        } else {
+            w = maxOf(body.measuredWidth, mw)
+            h = body.measuredHeight + mh
+        }
+        setMeasuredDimension(w, h)
+    }
+
+    private var inline = true
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val m = meta
+        val w = r - l
+        if (body.visibility != View.GONE) body.layout(0, 0, body.measuredWidth, body.measuredHeight)
+        if (m != null) {
+            val top = if (body.visibility == View.GONE) 0 else if (inline) body.measuredHeight - m.measuredHeight else body.measuredHeight
+            m.layout(w - m.measuredWidth, top, w, top + m.measuredHeight)
+        }
+    }
+}
+
+/** Перенос дочерних элементов по строкам (чипы реакций). */
+class FlowLayout(context: Context, private val gap: Int) : ViewGroup(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val max = MeasureSpec.getSize(widthMeasureSpec).let { if (it == 0) Int.MAX_VALUE else it }
+        var x = 0; var y = 0; var rowH = 0; var w = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            val lp = c.layoutParams
+            fun spec(v: Int?) = if (v != null && v > 0) MeasureSpec.makeMeasureSpec(v, MeasureSpec.EXACTLY) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            c.measure(spec(lp?.width), spec(lp?.height))
+            if (x > 0 && x + c.measuredWidth > max) { y += rowH + gap; x = 0; rowH = 0 }
+            x += c.measuredWidth + gap
+            rowH = maxOf(rowH, c.measuredHeight)
+            w = maxOf(w, x - gap)
+        }
+        setMeasuredDimension(w, y + rowH)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val max = r - l
+        var x = 0; var y = 0; var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (x > 0 && x + c.measuredWidth > max) { y += rowH + gap; x = 0; rowH = 0 }
+            c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+            x += c.measuredWidth + gap
+            rowH = maxOf(rowH, c.measuredHeight)
+        }
+    }
+}
+
+
+/** Угловая линия иерархии (как в проводнике): от аватара канала вниз и вправо к «Комментариям». */
+class TreeLineView(context: Context) : View(context) {
+    var color: Int = 0; set(v) { field = v; paint.color = v; invalidate() }
+    var cornerFromBottom: Int = 0; set(v) { field = v; invalidate() }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f.dp; strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    private val path = android.graphics.Path()
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val x = width / 2f
+        val y = (height - cornerFromBottom).toFloat().coerceAtLeast(6f.dp)
+        val r = 8f.dp
+        path.reset()
+        path.moveTo(x, 4f.dp)
+        path.lineTo(x, y - r)
+        path.quadTo(x, y, x + r, y)
+        path.lineTo(width.toFloat() + 8f.dp, y)
+        canvas.drawPath(path, paint)
+    }
+}

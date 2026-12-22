@@ -59,6 +59,8 @@ class SettingsStore(context: Context) {
     private val mediaAutoCleanDaysKey = androidx.datastore.preferences.core.intPreferencesKey("media_auto_clean_days")
     private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
     private val reactionRecentsKey = stringPreferencesKey("reaction_recents")
+    // #261: какие реакции показывать в быстром ряду меню сообщения (пусто — набор по умолчанию).
+    private val reactionSetKey = stringPreferencesKey("reaction_set")
     private val stickerRecentsKey = stringPreferencesKey("sticker_recents")
     private val stickerFavoritesKey = stringPreferencesKey("sticker_favorites")
     // UnifiedPush (#11)
@@ -241,6 +243,8 @@ class SettingsStore(context: Context) {
 
     /** Недавние реакции (#77): новые первыми, для быстрой панели выбранного сообщения. */
     val reactionRecents: Flow<List<String>> = ds.data.map { splitIds(it[reactionRecentsKey]) }
+    val reactionSet: Flow<List<String>> = ds.data.map { splitIds(it[reactionSetKey]) }
+    suspend fun setReactionSet(emojis: List<String>) = ds.edit { it[reactionSetKey] = emojis.joinToString("|") }
     suspend fun pushReactionRecent(emoji: String) {
         val current = reactionRecents.first()
         val updated = (listOf(emoji) + current.filter { it != emoji }).take(24)

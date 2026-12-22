@@ -14,7 +14,7 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 
 /** Решение по отпусканию свайпа назад (#213): дальше трети ширины или быстрый жест вправо. */
-internal fun shouldCompleteSwipeBack(offsetPx: Float, widthPx: Float, velocityPxPerSec: Float): Boolean =
+fun shouldCompleteSwipeBack(offsetPx: Float, widthPx: Float, velocityPxPerSec: Float): Boolean =
     widthPx > 0 && (offsetPx > widthPx / 3f || (velocityPxPerSec > 1200f && offsetPx > widthPx * 0.08f))
 
 /**
@@ -52,7 +52,7 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
         val prev = top
         stack += screen
         val v = screen.view
-        if (v.parent == null) addView(v, LayoutParams(MATCH, MATCH))
+        if (v.parent == null) { addView(v, LayoutParams(MATCH, MATCH)); v.requestApplyInsetsWhenAttached() }
         if (prev == null || !animate || width == 0) {
             prev?.let { hideBelow(it) }
             if (active) screen.dispatchShown()
@@ -115,6 +115,7 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
             s.attach(host, this)
             stack += s
             addView(s.view, LayoutParams(MATCH, MATCH))
+            s.view.requestApplyInsetsWhenAttached()
             if (i < screens.lastIndex) s.view.visibility = View.INVISIBLE
         }
         if (active) top?.dispatchShown()

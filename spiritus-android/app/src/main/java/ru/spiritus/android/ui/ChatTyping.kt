@@ -1,6 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.ui.chat.*
 
 import ru.spiritus.android.data.ParticipantResponse
 
@@ -16,7 +15,7 @@ const val TYPING_SHOW_MS = 6_000L
  */
 
 /**
- * Готовые строки/формы. Собираются один раз через [typingStrings] — из @Composable-контекста
+ * Готовые строки/формы. Собираются один раз через [typingStrings] — из контекста экрана
  * (stringResource/plurals нельзя прятать в лямбду: компилятор ругается на вложенный composable-вызов).
  */
 class TypingStrings(

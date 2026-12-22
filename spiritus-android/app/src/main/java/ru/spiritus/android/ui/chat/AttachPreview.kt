@@ -2,386 +2,351 @@ package ru.spiritus.android.ui.chat
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import android.widget.VideoView
 import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
-import java.io.File
-import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.core.VideoTrim
-import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.MediaCompress
+import ru.spiritus.android.ui.decodeSampled
+import ru.spiritus.android.ui.formatDuration
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.Overlay
-import ru.spiritus.android.ui.kit.Sheet
+import ru.spiritus.android.ui.kit.PopupMenu
 import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
-import ru.spiritus.android.ui.kit.add
-import ru.spiritus.android.ui.kit.color
 import ru.spiritus.android.ui.kit.dp
-import ru.spiritus.android.ui.kit.hbox
-import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.insetsPadding
-import ru.spiritus.android.ui.kit.margins
 import ru.spiritus.android.ui.kit.oval
-import ru.spiritus.android.ui.kit.pad
 import ru.spiritus.android.ui.kit.roundRect
-import ru.spiritus.android.ui.kit.text
-import ru.spiritus.android.ui.kit.vbox
-import ru.spiritus.android.ui.kit.visible
-import ru.spiritus.android.ui.kit.weight
+import ru.spiritus.android.ui.kit.textView
+import ru.spiritus.android.ui.loadThumbnail
+import ru.spiritus.android.ui.readUriParts
+import java.io.File
+
+/** Результат окна отправки: выбранные (уже обрезанные) Uri, подпись, сжатие, «как файлы». */
+class AttachSendRequest(val uris: List<Uri>, val caption: String, val compress: Boolean, val asFiles: Boolean)
 
 /**
- * Предпросмотр перед отправкой (#167): листание, исключение отдельных медиа, миниатюры, сжатие,
- * подпись, редактор фото, обрезка видео под роликом, «Отправить как файлы» в меню.
+ * Окно перед отправкой вложений (перенос `AttachPreviewDialog`, #167/#253): листание медиа,
+ * исключение отдельных (кружок в углу), миниатюры, обрезка видео (режется при отправке),
+ * «Сжимать фото и видео», подпись (переносится из поля ввода, #74), ⋮ → «Отправить как файлы»,
+ * редактор фото. Окно закрывается сразу по «Отправить» — прогресс виден в ленте (#84).
  */
 @SuppressLint("ViewConstructor")
 class AttachPreview(
-    private val screen: AppScreen, uris: List<Uri>, private val caption: String,
-    /** (медиа, подпись, сжимать, как файлы). */
-    private val onSend: (List<Uri>, String, Boolean, Boolean) -> Unit,
-) : Overlay(screen.context) {
-    private val uris = uris.toMutableList()
+    context: Context,
+    private val scope: CoroutineScope,
+    initial: List<Uri>,
+    private val initialCaption: String,
+    private val onEditPhoto: (Uri, (Uri) -> Unit) -> Unit,
+    private val onSend: (AttachSendRequest) -> Unit,
+) : Overlay(context) {
+    override val cancelable: Boolean get() = true
+    private val uris = initial.toMutableList()
     private val removed = HashSet<Uri>()
     private val durations = HashMap<Uri, Long>()
     private val trims = HashMap<Uri, Pair<Long, Long>>()
     private var index = 0
     private var compress = true
-    private var busy = false
+    private var trimming = false
 
     private lateinit var counter: TextView
-    private lateinit var edit: View
-    private lateinit var include: ImageView
-    private lateinit var pages: RecyclerView
-    private lateinit var trimBar: VideoTrimBar
+    private lateinit var pager: RecyclerView
+    private lateinit var include: TextView
     private lateinit var thumbs: LinearLayout
-    private lateinit var field: EditText
-    private lateinit var send: ImageView
-    private lateinit var compressBox: LinearLayout
+    private lateinit var trimBar: RangeBar
+    private lateinit var trimLabel: TextView
+    private lateinit var caption: EditText
+    private lateinit var editBtn: ImageView
+    private lateinit var sendBtn: FrameLayout
 
-    override val cancelable: Boolean get() = !busy
-    override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
-    private fun mime(u: Uri) = context.contentResolver.getType(u).orEmpty()
-
-    override fun buildContent(): View = context.vbox {
-        setBackgroundColor(Color.BLACK)
-        insetsPadding(top = true, bottom = true)
-        hbox(MATCH, 56.dp) {
-            iconButton(R.drawable.ic_close, context.getString(R.string.common_cancel), { Color.WHITE }) { if (!busy) dismiss() }
-            counter = text("", Type.Toolbar, 0) { weight = 1f; color { Color.WHITE } }
-            edit = iconButton(R.drawable.ic_edit, context.getString(R.string.photo_edit), { Color.WHITE }) {
-                val i = index
-                screen.app.overlays.show(PhotoEditor(screen, uris[i]) { edited -> uris[i] = edited; pages.adapter?.notifyItemChanged(i); buildThumbs(); select(i) })
-            }
-            iconButton(R.drawable.ic_more, context.getString(R.string.chat_menu), { Color.WHITE }) {
-                screen.app.overlays.show(Sheet(context, null, listOf(MenuItem(context.getString(R.string.attach_send_as_files), R.drawable.ic_file) { submit(asFiles = true) })))
-            }
+    override fun buildContent(): View {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF000000.toInt())
+            setPadding(8.dp, 8.dp, 8.dp, 8.dp)
+            insetsPadding(top = true, bottom = true, ime = true)
+            isClickable = true
         }
-        val frame = FrameLayout(context)
-        val lm = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
-        pages = RecyclerView(context).apply {
-            layoutManager = lm
-            itemAnimator = null
-            adapter = Pages()
+        val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(whiteIcon(R.drawable.ic_close, R.string.common_cancel) { dismiss() }, LinearLayout.LayoutParams(48.dp, 48.dp))
+        counter = context.textView(null, Type.RowTitle).apply { setTextColor(0xFFFFFFFF.toInt()) }
+        top.addView(counter, LinearLayout.LayoutParams(0, WRAP, 1f))
+        editBtn = whiteIcon(R.drawable.ic_edit, R.string.photo_edit) { editCurrent() }
+        top.addView(editBtn, LinearLayout.LayoutParams(48.dp, 48.dp))
+        top.addView(whiteIcon(R.drawable.ic_more, R.string.redesign_more) { v -> showMore(v) }, LinearLayout.LayoutParams(48.dp, 48.dp))
+        root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val pagerBox = FrameLayout(context)
+        pager = RecyclerView(context).apply {
+            layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+            adapter = PageAdapter()
             PagerSnapHelper().attachToRecyclerView(this)
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                    val i = lm.findFirstCompletelyVisibleItemPosition()
-                    if (i >= 0 && i != index) select(i)
+                override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+                    if (state == RecyclerView.SCROLL_STATE_IDLE) {
+                        val pos = (rv.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition()
+                        if (pos >= 0 && pos != index) { index = pos; render() }
+                    }
                 }
             })
         }
-        frame.addView(pages, FrameLayout.LayoutParams(MATCH, MATCH))
-        include = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            pad(6.dp)
-            setImageResource(R.drawable.ic_check)
-            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            contentDescription = context.getString(R.string.redesign_select)
-            setOnClickListener {
-                val u = uris[index]
-                if (u in removed) removed -= u else if (uris.size - removed.size > 1) removed += u
-                render()
-            }
-        }
-        frame.addView(include, FrameLayout.LayoutParams(36.dp, 36.dp, Gravity.TOP or Gravity.END).apply { setMargins(12.dp, 12.dp, 12.dp, 12.dp) })
-        add(frame, MATCH, 0) { weight = 1f }
-        trimBar = add(VideoTrimBar(screen), MATCH, WRAP) { pad(16.dp, 8.dp, 16.dp, 0) }
-        trimBar.onRange = { a, b -> trims[uris[index]] = a to b }
-        thumbs = LinearLayout(context)
-        add(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(thumbs); visible = uris.size > 1 }, MATCH, WRAP) { pad(12.dp, 8.dp, 12.dp, 0) }
-        compressBox = hbox(MATCH, 48.dp) {
-            pad(12.dp, 0)
-            val box = add(android.widget.CheckBox(context).apply {
-                isChecked = compress
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-                setTextColor(Color.WHITE)
+        pagerBox.addView(pager, FrameLayout.LayoutParams(MATCH, MATCH))
+        include = context.textView(null, Type.Badge).apply { gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt()) }
+        include.setOnClickListener { toggleInclude() }
+        pagerBox.addView(include, FrameLayout.LayoutParams(32.dp, 32.dp, Gravity.TOP or Gravity.END).apply { setMargins(8.dp, 8.dp, 8.dp, 8.dp) })
+        root.addView(pagerBox, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        trimBar = RangeBar(context) { s, e -> trims[uris[index]] = s to e; renderTrim() }
+        root.addView(trimBar, LinearLayout.LayoutParams(MATCH, 44.dp).apply { topMargin = 8.dp })
+        trimLabel = context.textView(null, Type.Caption).apply { setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER }
+        root.addView(trimLabel, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        thumbs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        scroll.addView(thumbs)
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp })
+
+        if (uris.any { MediaCompress.isCompressible(context.contentResolver.getType(it)) }) {
+            val cb = CheckBox(context).apply {
                 text = context.getString(R.string.attach_compress)
-                setOnCheckedChangeListener { _, on -> compress = on }
-            }, WRAP, WRAP)
-            box.textSize = 15f
-        }
-        compressBox.visible = uris.any { MediaCompress.isCompressible(mime(it)) }
-        hbox(MATCH, WRAP) {
-            pad(12.dp, 8.dp)
-            gravity = Gravity.BOTTOM
-            field = add(ru.spiritus.android.ui.kit.textField(context, context.getString(R.string.chat_message_hint)), 0, WRAP) {
-                weight = 1f
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                maxLines = 4
-                pad(20.dp, 12.dp)
-                setText(caption)
-                setSelection(text.length)
+                setTextColor(0xFFFFFFFF.toInt())
+                isChecked = compress
+                buttonTintList = android.content.res.ColorStateList.valueOf(Theme.palette.accent)
+                setOnCheckedChangeListener { _, v -> compress = v }
             }
-            send = add(ImageView(context).apply {
-                setImageResource(R.drawable.ic_send)
-                scaleType = ImageView.ScaleType.CENTER
-                background = oval(Theme.palette.brand)
+            root.addView(cb, LinearLayout.LayoutParams(WRAP, WRAP))
+        }
+
+        val bottom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        caption = ru.spiritus.android.ui.kit.textField(context, context.getString(R.string.chat_message_hint)).apply {
+            setText(initialCaption)
+            maxLines = 4
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = roundRect(0xFF1E2029.toInt(), 24f.dp)
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0x99FFFFFF.toInt())
+        }
+        bottom.addView(caption, LinearLayout.LayoutParams(0, WRAP, 1f))
+        sendBtn = FrameLayout(context).apply {
+            background = oval(Theme.palette.brand)
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_send); scaleType = ImageView.ScaleType.CENTER
                 imageTintList = android.content.res.ColorStateList.valueOf(Theme.palette.onBrand)
-                contentDescription = context.getString(R.string.common_send)
-                setOnClickListener { submit(asFiles = false) }
-            }, 48.dp, 48.dp) { margins(start = 8.dp) }
+            }, FrameLayout.LayoutParams(MATCH, MATCH))
+            contentDescription = context.getString(R.string.common_send)
+            setOnClickListener { send(asFiles = false) }
         }
-        buildThumbs()
-        select(0)
+        bottom.addView(sendBtn, LinearLayout.LayoutParams(52.dp, 52.dp).apply { marginStart = 8.dp })
+        root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp })
+        render()
+        return root
     }
 
-    private fun buildThumbs() {
-        thumbs.removeAllViews()
-        uris.forEachIndexed { i, u ->
-            thumbs.add(ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                clipRound(10f.dp)
-                setBackgroundColor(Color.DKGRAY)
-                setOnClickListener { pages.scrollToPosition(i); select(i) }
-                screen.launch { withContext(Dispatchers.IO) { loadThumbnail(context, u) }?.let { setImageBitmap(it) } }
-            }, 56.dp, 56.dp) { margins(end = 8.dp) }
-        }
-        render()
+    override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
+
+    private fun whiteIcon(icon: Int, desc: Int, onClick: (View) -> Unit) = ImageView(context).apply {
+        setImageResource(icon); scaleType = ImageView.ScaleType.CENTER
+        imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        contentDescription = context.getString(desc)
+        setOnClickListener(onClick)
     }
 
-    private fun select(i: Int) {
-        index = i
-        render()
-        val u = uris[i]
-        trimBar.visible = false
-        if (mime(u).startsWith("video/")) screen.launch {
-            val d = durations[u] ?: withContext(Dispatchers.IO) { VideoTrim.durationMs(context, u) }.also { durations[u] = it }
-            if (index == i && d > 0) { trimBar.visible = true; trimBar.bind(u, d, trims[u] ?: (0L to d)) }
-        }
-    }
+    private fun mime(u: Uri) = context.contentResolver.getType(u) ?: ""
 
     private fun render() {
-        val u = uris[index]
+        val u = uris.getOrNull(index) ?: return
         counter.text = "${index + 1} / ${uris.size}"
-        edit.visible = mime(u).let { it.startsWith("image/") && it != "image/gif" }
-        include.visible = uris.size > 1
-        include.background = if (u in removed) roundRect(0x66000000, 18f.dp, Color.WHITE, 2.dp) else oval(Theme.palette.accent)
-        include.imageAlpha = if (u in removed) 0 else 255
-        for (i in 0 until thumbs.childCount) thumbs.getChildAt(i).apply {
-            alpha = if (uris[i] in removed) 0.35f else 1f
-            foreground = if (i == index) roundRect(Color.TRANSPARENT, 10f.dp, Color.WHITE, 2.dp) else null
+        val included = u !in removed
+        include.visibility = if (uris.size > 1) View.VISIBLE else View.GONE
+        include.background = if (included) oval(Theme.palette.accent) else roundRect(0x80000000.toInt(), 16f.dp, 0xFFFFFFFF.toInt(), 2.dp)
+        include.text = if (included) "✓" else ""
+        editBtn.visibility = if (mime(u).startsWith("image/") && mime(u) != "image/gif") View.VISIBLE else View.GONE
+        val isVideo = mime(u).startsWith("video/")
+        if (isVideo && u !in durations) scope.launch {
+            durations[u] = withContext(Dispatchers.IO) { VideoTrim.durationMs(context, u) }
+            render()
         }
+        val d = durations[u]
+        trimBar.visibility = if (isVideo && d != null && d > 0) View.VISIBLE else View.GONE
+        trimLabel.visibility = trimBar.visibility
+        if (d != null) {
+            val r = trims[u] ?: (0L to d)
+            trimBar.durationMs = d
+            trimBar.set(r.first.toFloat() / d, r.second.toFloat() / d, Theme.palette.accent)
+            renderTrim()
+        }
+        renderThumbs()
     }
 
-    private fun submit(asFiles: Boolean) {
-        if (busy) return
-        val selected = uris.filter { it !in removed }
-        busy = true
-        send.alpha = 0.5f
-        screen.launch {
-            // Обрезка (#167) — при отправке, без перекодирования.
-            val ready = selected.map { u ->
-                val r = trims[u]
-                val d = durations[u]
-                if (r == null || d == null || VideoTrim.isFullRange(r.first, r.second, d)) return@map u
-                val out = File(context.cacheDir, "shared/${System.nanoTime()}/trimmed.mp4").apply { parentFile?.mkdirs() }
-                val ok = withContext(Dispatchers.IO) { VideoTrim.trim(context, u, r.first, r.second, out) }
-                if (ok) FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out) else null
+    private fun renderTrim() {
+        val u = uris.getOrNull(index) ?: return
+        val d = durations[u] ?: return
+        val (s, e) = trims[u] ?: (0L to d)
+        trimLabel.text = context.getString(R.string.video_trim_range, formatDuration((s / 1000).toInt()).ifEmpty { "0:00" },
+            formatDuration((e / 1000).toInt()).ifEmpty { "0:00" }, formatDuration(((e - s) / 1000).toInt()).ifEmpty { "0:00" })
+        trimBar.setFractions(s.toFloat() / d, e.toFloat() / d)
+    }
+
+    private fun renderThumbs() {
+        thumbs.removeAllViews()
+        if (uris.size <= 1) return
+        uris.forEachIndexed { i, u ->
+            val iv = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = if (u in removed) 0.35f else 1f
+                background = if (i == index) roundRect(0, 10f.dp, Theme.palette.accent, 2.dp) else roundRect(0xFF333333.toInt(), 10f.dp)
+                setPadding(2.dp, 2.dp, 2.dp, 2.dp)
+                clipToOutline = true
+                setOnClickListener { index = i; pager.smoothScrollToPosition(i); render() }
             }
-            busy = false
-            send.alpha = 1f
-            if (ready.any { it == null }) { screen.app.toast(context.getString(R.string.video_trim_failed)); return@launch }
-            val text = field.text.toString().trim()
-            dismiss()
-            onSend(ready.filterNotNull(), text, compress, asFiles)
+            thumbs.addView(iv, LinearLayout.LayoutParams(56.dp, 56.dp).apply { marginEnd = 8.dp })
+            scope.launch { iv.setImageBitmap(withContext(Dispatchers.IO) { runCatching { loadThumbnail(context, u) }.getOrNull() }) }
         }
     }
 
-    private inner class Page(val frame: FrameLayout) : RecyclerView.ViewHolder(frame) { var job: Job? = null }
-
-    private inner class Pages : RecyclerView.Adapter<Page>() {
-        override fun getItemCount() = uris.size
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Page(FrameLayout(context).apply { layoutParams = RecyclerView.LayoutParams(MATCH, MATCH) })
-        override fun onBindViewHolder(h: Page, position: Int) {
-            h.job?.cancel()
-            h.frame.removeAllViews()
-            val u = uris[position]
-            if (mime(u).startsWith("video/")) h.frame.addView(LocalVideo(context, u) { trims[u] }, FrameLayout.LayoutParams(MATCH, MATCH))
-            else {
-                val iv = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                h.frame.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
-                h.job = screen.launch { withContext(Dispatchers.IO) { decodeSampled({ context.contentResolver.openInputStream(u) }, 2048) }?.let { iv.setImageBitmap(it) } }
-            }
-        }
-        override fun onViewRecycled(h: Page) { h.job?.cancel(); h.frame.removeAllViews() }
-    }
-}
-
-/** Ролик в предпросмотре: тап — играть/пауза, воспроизведение в пределах выбранного отрезка. */
-@SuppressLint("ViewConstructor")
-private class LocalVideo(context: Context, private val uri: Uri, private val range: () -> Pair<Long, Long>?) : FrameLayout(context) {
-    private val video = android.widget.VideoView(context)
-    private val play = ImageView(context).apply {
-        setImageResource(R.drawable.ic_play)
-        scaleType = ImageView.ScaleType.CENTER
-        background = oval(0x8C000000.toInt())
-        imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-    }
-    private val watch = object : Runnable {
-        override fun run() {
-            if (!video.isPlaying) { play.visible = true; return }
-            val end = range()?.second
-            if (end != null && video.currentPosition >= end) { video.pause(); play.visible = true } else postDelayed(this, 100)
-        }
-    }
-
-    init {
-        addView(video, LayoutParams(WRAP, WRAP, Gravity.CENTER))
-        addView(play, LayoutParams(56.dp, 56.dp, Gravity.CENTER))
-        video.setVideoURI(uri)
-        // Первый кадр вместо чёрного экрана.
-        video.setOnPreparedListener { video.seekTo(1) }
-        video.setOnErrorListener { _, _, _ -> play.visible = false; true }
-        setOnClickListener {
-            if (video.isPlaying) { video.pause(); play.visible = true }
-            else {
-                val (a, b) = range() ?: (0L to Long.MAX_VALUE)
-                if (video.currentPosition < a || video.currentPosition >= b) video.seekTo(a.toInt())
-                video.start()
-                play.visible = false
-                post(watch)
-            }
-        }
-    }
-
-    override fun onDetachedFromWindow() { removeCallbacks(watch); video.stopPlayback(); super.onDetachedFromWindow() }
-}
-
-/** Полоса обрезки видео: кадры ролика и две ручки; подпись «0:03 – 0:12 (0:09)». */
-@SuppressLint("ViewConstructor")
-class VideoTrimBar(private val screen: AppScreen) : LinearLayout(screen.context) {
-    var onRange: (Long, Long) -> Unit = { _, _ -> }
-    private var uri: Uri? = null
-    private var duration = 1L
-    private var from = 0L
-    private var to = 1L
-    private var frames: List<Bitmap?> = emptyList()
-    private var job: Job? = null
-    private val strip = Strip()
-    private val label: TextView
-
-    init {
-        orientation = VERTICAL
-        add(strip, MATCH, 48.dp)
-        label = text("", Type.Caption) { color { Color.WHITE }; margins(top = 6.dp) }
-    }
-
-    fun bind(u: Uri, durationMs: Long, range: Pair<Long, Long>) {
-        duration = durationMs.coerceAtLeast(1)
-        from = range.first
-        to = range.second
-        if (uri != u) {
-            uri = u
-            frames = emptyList()
-            job?.cancel()
-            job = screen.launch {
-                frames = withContext(Dispatchers.IO) {
-                    val r = MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(context, u)
-                        List(COUNT) { i ->
-                            val at = duration * 1000 * i / COUNT
-                            if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160) else r.getFrameAtTime(at)
-                        }
-                    } catch (e: RuntimeException) {
-                        emptyList()
-                    } finally {
-                        runCatching { r.release() }
-                    }
-                }
-                strip.invalidate()
-            }
-        }
+    private fun toggleInclude() {
+        val u = uris[index]
+        if (u in removed) removed -= u
+        else if (uris.size - removed.size > 1) removed += u
         render()
     }
 
-    private fun clock(ms: Long) = formatDurationRecording((ms / 1000).toInt())
-    private fun render() { label.text = context.getString(R.string.video_trim_range, clock(from), clock(to), clock(to - from)); strip.invalidate() }
+    private fun editCurrent() {
+        val i = index
+        onEditPhoto(uris[i]) { edited -> uris[i] = edited; pager.adapter?.notifyItemChanged(i); render() }
+    }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private inner class Strip : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private var grab = 0
-        private val pad = 12f.dp
-        private fun xOf(ms: Long) = pad + (width - 2 * pad) * ms / duration
+    private fun showMore(anchor: View) {
+        val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
+        host.show(PopupMenu(context, loc[0] - 220.dp, loc[1] + anchor.height, listOf(
+            MenuItem(context.getString(R.string.attach_send_as_files), R.drawable.ic_file) { send(asFiles = true) },
+        )))
+    }
 
-        override fun onDraw(c: Canvas) {
-            val w = (width - 2 * pad) / COUNT
-            frames.forEachIndexed { i, b ->
-                if (b == null) return@forEachIndexed
-                val side = minOf(b.width.toFloat(), b.height * w / height).toInt().coerceAtLeast(1)
-                val x = (b.width - side) / 2
-                c.drawBitmap(b, Rect(x, 0, x + side, b.height), RectF(pad + i * w, 0f, pad + (i + 1) * w, height.toFloat()), paint)
+    /** Применить обрезки к выбранным видео (#167) и отправить. */
+    private fun send(asFiles: Boolean) {
+        if (trimming) return
+        val selected = uris.filter { it !in removed }
+        val pending = selected.filter { u -> val r = trims[u]; val d = durations[u]; r != null && d != null && !VideoTrim.isFullRange(r.first, r.second, d) }
+        val text = caption.text.toString().trim()
+        if (pending.isEmpty()) { dismiss(); onSend(AttachSendRequest(selected, text, compress, asFiles)); return }
+        trimming = true
+        sendBtn.alpha = 0.5f
+        scope.launch {
+            val mapped = selected.map { u ->
+                if (u !in pending) return@map u
+                val (s, e) = trims.getValue(u)
+                val out = File(context.cacheDir, "shared/${System.nanoTime()}/trimmed.mp4")
+                val ok = withContext(Dispatchers.IO) { VideoTrim.trim(context, u, s, e, out) }
+                if (ok) FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out) else null
             }
-            paint.color = 0x99000000.toInt()
-            c.drawRect(pad, 0f, xOf(from), height.toFloat(), paint)
-            c.drawRect(xOf(to), 0f, width - pad, height.toFloat(), paint)
-            paint.color = Color.WHITE
-            c.drawRect(xOf(from), 0f, xOf(to), 2f.dp, paint)
-            c.drawRect(xOf(from), height - 2f.dp, xOf(to), height.toFloat(), paint)
-            c.drawRoundRect(xOf(from) - 10f.dp, 0f, xOf(from), height.toFloat(), 4f.dp, 4f.dp, paint)
-            c.drawRoundRect(xOf(to), 0f, xOf(to) + 10f.dp, height.toFloat(), 4f.dp, 4f.dp, paint)
-        }
-
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            val ms = ((e.x - pad) / (width - 2 * pad) * duration).toLong().coerceIn(0, duration)
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { grab = if (abs(e.x - xOf(from)) <= abs(e.x - xOf(to))) 1 else 2; parent.requestDisallowInterceptTouchEvent(true) }
-                MotionEvent.ACTION_MOVE -> {
-                    val min = minOf(1000L, duration)
-                    if (grab == 1) from = ms.coerceAtMost(to - min).coerceAtLeast(0) else to = ms.coerceAtLeast(from + min).coerceAtMost(duration)
-                    render()
-                    onRange(from, to)
-                }
-            }
-            return true
+            trimming = false
+            sendBtn.alpha = 1f
+            if (mapped.any { it == null }) Toast.makeText(context, context.getString(R.string.video_trim_failed), Toast.LENGTH_SHORT).show()
+            else { dismiss(); onSend(AttachSendRequest(mapped.filterNotNull(), text, compress, asFiles)) }
         }
     }
 
-    private companion object { const val COUNT = 8 }
+    // ---------- Страницы ----------
+
+    private class Page(val box: FrameLayout) : RecyclerView.ViewHolder(box) { var job: Job? = null; var video: VideoView? = null }
+
+    private inner class PageAdapter : RecyclerView.Adapter<Page>() {
+        override fun getItemCount() = uris.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Page(FrameLayout(context).apply {
+            layoutParams = RecyclerView.LayoutParams(parent.width.coerceAtLeast(1), MATCH)
+        })
+
+        override fun onBindViewHolder(h: Page, position: Int) {
+            h.job?.cancel(); h.video?.stopPlayback(); h.box.removeAllViews(); h.video = null
+            (h.box.layoutParams as RecyclerView.LayoutParams).width = pager.width.coerceAtLeast(1)
+            val u = uris[position]
+            val m = mime(u)
+            when {
+                m.startsWith("video") -> {
+                    val v = VideoView(context)
+                    h.video = v
+                    h.box.addView(v, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
+                    v.setVideoURI(u)
+                    v.setOnPreparedListener { it.isLooping = false; v.start() }
+                    v.setOnCompletionListener { v.seekTo(0); v.start() }
+                    // Превью крутит выбранный для обрезки отрезок.
+                    h.job = scope.launch {
+                        while (true) {
+                            delay(150)
+                            val r = trims[u] ?: continue
+                            if (v.currentPosition >= r.second || v.currentPosition < r.first - 500) v.seekTo(r.first.toInt())
+                        }
+                    }
+                }
+                m.startsWith("image") -> {
+                    val iv = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                    h.box.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
+                    h.job = scope.launch {
+                        iv.setImageBitmap(withContext(Dispatchers.IO) { decodeSampled({ context.contentResolver.openInputStream(u) }, 1600) })
+                    }
+                }
+                else -> {
+                    val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    col.addView(ImageView(context).apply {
+                        setImageResource(R.drawable.ic_file); imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                    }, LinearLayout.LayoutParams(72.dp, 72.dp))
+                    col.addView(context.textView(runCatching { readUriParts(context, u).second }.getOrDefault(u.lastPathSegment ?: ""), Type.Body).apply { setTextColor(0xFFFFFFFF.toInt()) })
+                    h.box.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+            }
+        }
+
+        override fun onViewRecycled(h: Page) { h.job?.cancel(); h.video?.stopPlayback() }
+    }
+}
+
+/** Двухручечный выбор диапазона (обрезка видео): затемнение вне диапазона. */
+@SuppressLint("ViewConstructor")
+class RangeBar(context: Context, private val onChange: (Long, Long) -> Unit) : FrameLayout(context) {
+    private val trim = TrimWaveformView(context)
+    private var duration = 1L
+
+    init {
+        addView(trim, LayoutParams(MATCH, MATCH))
+        background = roundRect(0xFF1E2029.toInt(), 10f.dp)
+    }
+
+    fun set(start: Float, end: Float, color: Int) {
+        trim.color = color
+        trim.levels = List(40) { 0.55f }
+        trim.start = start; trim.end = end
+        trim.onChange = { s, e -> onChange((s * duration).toLong(), (e * duration).toLong()) }
+    }
+
+    fun setFractions(s: Float, e: Float) { trim.start = s; trim.end = e }
+
+    /** Длительность видео для пересчёта долей в миллисекунды. */
+    var durationMs: Long
+        get() = duration
+        set(v) { duration = v.coerceAtLeast(1) }
 }

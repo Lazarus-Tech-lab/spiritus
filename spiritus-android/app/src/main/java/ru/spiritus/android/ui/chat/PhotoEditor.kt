@@ -2,19 +2,21 @@ package ru.spiritus.android.ui.chat
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
-import android.text.InputFilter
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -24,424 +26,455 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import android.media.ExifInterface
-import java.io.File
-import kotlin.math.hypot
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.core.PhotoEditLogic
-import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Overlay
-import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
-import ru.spiritus.android.ui.kit.add
-import ru.spiritus.android.ui.kit.color
 import ru.spiritus.android.ui.kit.dp
-import ru.spiritus.android.ui.kit.hbox
 import ru.spiritus.android.ui.kit.hideKeyboard
-import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.insetsPadding
-import ru.spiritus.android.ui.kit.margins
 import ru.spiritus.android.ui.kit.oval
-import ru.spiritus.android.ui.kit.pad
-import ru.spiritus.android.ui.kit.progress
-import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.showKeyboard
-import ru.spiritus.android.ui.kit.text
-import ru.spiritus.android.ui.kit.vbox
-import ru.spiritus.android.ui.kit.visible
-import ru.spiritus.android.ui.kit.weight
-import ru.spiritus.android.ui.widgets.onTextChanged
+import ru.spiritus.android.ui.kit.textView
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.hypot
 
 /** Штрих кисти: точки в долях текущего (повёрнутого) изображения, толщина — доля ширины. */
-private class EditStroke(val color: Int, val width: Float, val points: MutableList<PointF>) {
-    fun draw(c: Canvas, w: Float, h: Float, dx: Float, dy: Float) {
-        val path = Path()
-        points.forEachIndexed { i, p -> if (i == 0) path.moveTo(dx + p.x * w, dy + p.y * h) else path.lineTo(dx + p.x * w, dy + p.y * h) }
-        // Одиночное касание — точка: у линии нулевой длины круглого конца может не быть.
-        if (points.size == 1) path.lineTo(dx + points[0].x * w + 0.1f, dy + points[0].y * h)
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color = color
-            it.style = Paint.Style.STROKE
-            it.strokeWidth = width * w
-            it.strokeCap = Paint.Cap.ROUND
-            it.strokeJoin = Paint.Join.ROUND
-        })
-    }
-}
+private data class EditStroke(val color: Int, val width: Float, val points: List<Pair<Float, Float>>)
 
 /** Надпись: центр в долях изображения, размер — доля ширины, подложка для читаемости. */
-private data class EditLabel(val text: String, val x: Float, val y: Float, val size: Float, val color: Int, val background: Boolean) {
-    private fun paint(w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).also {
-        it.color = color
-        it.textSize = size * w
-        it.typeface = Typeface.DEFAULT_BOLD
-        it.textAlign = Paint.Align.CENTER
-        if (!background) it.setShadowLayer(it.textSize * 0.08f, 0f, 0f, 0xA0000000.toInt())
-    }
+private data class EditLabel(val text: String, val x: Float, val y: Float, val size: Float, val color: Int, val background: Boolean)
 
-    /** Прямоугольник надписи в пикселях изображения w×h. */
-    fun rect(w: Float, h: Float): RectF {
-        val p = paint(w)
-        val lines = text.split('\n')
-        val half = lines.maxOf { p.measureText(it) } / 2 + p.textSize * 0.25f
-        val tall = p.fontSpacing * lines.size / 2 + p.textSize * 0.25f
-        return RectF(x * w - half, y * h - tall, x * w + half, y * h + tall)
-    }
+private enum class EditMode { CROP, DRAW, TEXT }
 
-    fun draw(c: Canvas, w: Float, h: Float, dx: Float, dy: Float) {
-        val p = paint(w)
-        val r = rect(w, h).apply { offset(dx, dy) }
-        if (background) c.drawRoundRect(r, p.textSize * 0.25f, p.textSize * 0.25f, Paint(Paint.ANTI_ALIAS_FLAG).also {
-            it.color = if (color == Color.WHITE || color == YELLOW) 0xAA000000.toInt() else 0xDCFFFFFF.toInt()
-        })
-        var y = r.top + p.textSize * 0.25f - p.fontMetrics.ascent
-        for (line in text.split('\n')) { c.drawText(line, r.centerX(), y, p); y += p.fontSpacing }
-    }
+private val brushColors = intArrayOf(Color.WHITE, Color.BLACK, 0xFFE53935.toInt(), 0xFFFFC107.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt())
+
+/** Paint надписи для изображения шириной [imageWidthPx] — один и тот же на экране и при экспорте. */
+private fun labelPaint(l: EditLabel, imageWidthPx: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = l.color
+    textSize = l.size * imageWidthPx
+    typeface = Typeface.DEFAULT_BOLD
+    textAlign = Paint.Align.CENTER
+    if (!l.background) setShadowLayer(textSize * 0.08f, 0f, 0f, Color.argb(160, 0, 0, 0))
 }
 
-private const val YELLOW = 0xFFFFC107.toInt()
-private val brushColors = intArrayOf(Color.WHITE, Color.BLACK, 0xFFE53935.toInt(), YELLOW, 0xFF43A047.toInt(), 0xFF1E88E5.toInt())
+/** Строки надписи и её прямоугольник (в пикселях изображения шириной w и высотой h). */
+private fun labelLayout(l: EditLabel, w: Float, h: Float): Pair<List<String>, RectF> {
+    val paint = labelPaint(l, w)
+    val lines = l.text.split('\n')
+    val lineH = paint.fontSpacing
+    val width = lines.maxOf { paint.measureText(it) }
+    val pad = paint.textSize * 0.25f
+    val cx = l.x * w; val cy = l.y * h
+    val total = lineH * lines.size
+    return lines to RectF(cx - width / 2 - pad, cy - total / 2 - pad, cx + width / 2 + pad, cy + total / 2 + pad)
+}
+
+private fun drawLabel(c: Canvas, l: EditLabel, w: Float, h: Float, offX: Float = 0f, offY: Float = 0f) {
+    val paint = labelPaint(l, w)
+    val (lines, rect) = labelLayout(l, w, h)
+    rect.offset(offX, offY)
+    if (l.background) {
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (l.color == Color.WHITE || l.color == 0xFFFFC107.toInt()) Color.argb(170, 0, 0, 0) else Color.argb(220, 255, 255, 255)
+        }
+        c.drawRoundRect(rect, paint.textSize * 0.25f, paint.textSize * 0.25f, bg)
+    }
+    var baseline = rect.top + paint.textSize * 0.25f - paint.fontMetrics.ascent
+    for (line in lines) { c.drawText(line, rect.centerX(), baseline, paint); baseline += paint.fontSpacing }
+}
+
+private fun strokePath(s: EditStroke, ox: Float, oy: Float, w: Float, h: Float) = Path().apply {
+    s.points.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(ox + x * w, oy + y * h) else lineTo(ox + x * w, oy + y * h) }
+    if (s.points.size == 1) lineTo(ox + s.points[0].first * w + 0.1f, oy + s.points[0].second * h)
+}
+
+private fun strokePaint(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    this.color = color; style = Paint.Style.STROKE; strokeWidth = width
+    strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+}
 
 private fun rotateBitmap(src: Bitmap, degrees: Float): Bitmap =
     if (degrees == 0f) src else Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(degrees) }, true)
 
-private fun rotationOf(exif: ExifInterface): Int = when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-    ExifInterface.ORIENTATION_ROTATE_90 -> 90
-    ExifInterface.ORIENTATION_ROTATE_180 -> 180
-    ExifInterface.ORIENTATION_ROTATE_270 -> 270
-    else -> 0
-}
-
-/** Загрузка с учётом EXIF-поворота: в сохранённом файле EXIF не будет, и снимок лёг бы набок. */
-private fun loadForEdit(context: Context, uri: Uri): Bitmap? = runCatching {
-    val bmp = decodeSampled({ context.contentResolver.openInputStream(uri) }, 2560) ?: return null
-    val turn = context.contentResolver.openInputStream(uri)?.use { rotationOf(ExifInterface(it)) } ?: 0
-    rotateBitmap(bmp, turn.toFloat())
+/** Загрузка с учётом EXIF-поворота (иначе после сохранения без EXIF снимок ляжет набок). */
+private fun loadForEdit(context: Context, uri: Uri, maxSide: Int = 2560): Bitmap? = runCatching {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+    val degrees = resolver.openInputStream(uri)?.use {
+        when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    } ?: 0f
+    rotateBitmap(bmp, degrees)
 }.getOrNull()
 
 /**
- * Редактор фото перед отправкой (#167): кадрирование, поворот на 90°, кисть, надписи с живым набором
- * поверх снимка. «Готово» сохраняет JPEG в кэш и отдаёт его Uri, исходный файл не меняется.
+ * #167: редактор фото перед отправкой (перенос на View, #253) — поворот на 90°, кадрирование
+ * (рамка с углами, сдвиг), кисть (6 цветов, отмена), надписи (живой набор поверх фото, размер,
+ * подложка, перетаскивание). «Готово» сохраняет JPEG в кэш и отдаёт его Uri; исходник не меняется.
  */
 @SuppressLint("ViewConstructor")
-class PhotoEditor(private val screen: AppScreen, private val uri: Uri, private val onEdited: (Uri) -> Unit) : Overlay(screen.context) {
-    private enum class Mode { CROP, DRAW, TEXT }
-
+class PhotoEditor(context: Context, private val scope: CoroutineScope, private val uri: Uri, private val onEdited: (Uri) -> Unit) : Overlay(context) {
+    override val cancelable: Boolean get() = !saving
     private var base: Bitmap? = null
+    private var failed = false
+    private var saving = false
     private var crop = PhotoEditLogic.FULL
-    private val strokes = mutableListOf<EditStroke>()
-    private val labels = mutableListOf<EditLabel>()
+    private val strokes = ArrayList<EditStroke>()
+    private val labels = ArrayList<EditLabel>()
+    private var selected: Int? = null
+    private var editing: Int? = null
+    private var caretOn = true
+    private var caretJob: Job? = null
     private var live: EditStroke? = null
-    private var selected = -1
-    private var editing = -1
-    private var mode = Mode.CROP
-    private var brush = brushColors[2]
-    private var busy = true
+    private var mode = EditMode.CROP
+    private var color = brushColors[2]
 
     private lateinit var canvas: EditCanvas
-    private lateinit var spinner: View
-    private lateinit var failed: TextView
-    private lateinit var colors: LinearLayout
-    private lateinit var textTools: LinearLayout
-    private lateinit var textHint: TextView
+    private lateinit var status: FrameLayout
+    private lateinit var labelBar: LinearLayout
+    private lateinit var hint: TextView
     private lateinit var sizeBar: SeekBar
-    private lateinit var fill: ImageView
-    private lateinit var input: EditText
-    private lateinit var modeButtons: Map<Mode, ImageView>
+    private lateinit var bgBtn: ImageView
+    private lateinit var colors: LinearLayout
+    private lateinit var tools: Map<EditMode, ImageView>
     private lateinit var undo: ImageView
+    private lateinit var hidden: EditText
 
-    override val cancelable: Boolean get() = !busy || base == null
-    override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
-
-    override fun buildContent(): View = context.vbox {
-        setBackgroundColor(Color.BLACK)
-        insetsPadding(top = true, bottom = true)
-        hbox(MATCH, 48.dp) {
-            text(context.getString(R.string.common_cancel), Type.Menu) { pad(16.dp, 12.dp); color { Color.WHITE }; setOnClickListener { if (cancelable) dismiss() } }
+    override fun buildContent(): View {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            insetsPadding(top = true, bottom = true, ime = true)
         }
-        val area = FrameLayout(context)
-        canvas = EditCanvas()
+        val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8.dp, 8.dp, 8.dp, 8.dp) }
+        top.addView(context.textView(context.getString(R.string.common_cancel), Type.Tab).apply {
+            setTextColor(Color.WHITE); setPadding(12.dp, 10.dp, 12.dp, 10.dp)
+            setOnClickListener { if (!saving) dismiss() }
+        })
+        root.addView(top)
+        val area = FrameLayout(context).apply { setPadding(16.dp, 16.dp, 16.dp, 16.dp) }
+        canvas = EditCanvas(context)
         area.addView(canvas, FrameLayout.LayoutParams(MATCH, MATCH))
-        spinner = context.progress()
-        area.addView(spinner, FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
-        failed = area.text(context.getString(R.string.photo_edit_failed), Type.Body) { color { Color.WHITE }; (layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER; visible = false }
-        // Невидимое поле держит клавиатуру; текст виден прямо на снимке.
-        input = EditText(context).apply {
-            alpha = 0f
-            background = null
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            filters = arrayOf(InputFilter.LengthFilter(200))
-            setOnEditorActionListener { _, _, _ -> finishText(); true }
-            onTextChanged { v -> labels.getOrNull(editing)?.let { labels[editing] = it.copy(text = v); canvas.invalidate() } }
-        }
-        area.addView(input, FrameLayout.LayoutParams(1.dp, 1.dp))
-        add(area, MATCH, 0) { weight = 1f; margins(16.dp, 8.dp, 16.dp, 8.dp) }
+        status = FrameLayout(context)
+        area.addView(status, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(area, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        textHint = text(context.getString(R.string.photo_edit_text_hint), Type.Subtitle) { pad(16.dp, 8.dp); color { 0xFFAAAAAA.toInt() } }
-        textTools = hbox(MATCH, 48.dp) {
-            pad(8.dp, 0)
-            sizeBar = add(SeekBar(context), 0, 48.dp) {
-                weight = 1f
-                max = 220
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-                thumbTintList = progressTintList
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) change { it.copy(size = 0.03f + v / 1000f) } }
-                    override fun onStartTrackingTouch(s: SeekBar) = Unit
-                    override fun onStopTrackingTouch(s: SeekBar) = Unit
-                })
-            }
-            fill = iconButton(R.drawable.ic_format, context.getString(R.string.photo_edit_text_bg), { Color.WHITE }) { change { it.copy(background = !it.background) } }
-            iconButton(R.drawable.ic_edit, context.getString(R.string.photo_edit_text_edit), { Color.WHITE }) { if (selected >= 0) startText(selected) }
-            iconButton(R.drawable.ic_trash, context.getString(R.string.photo_edit_text_delete), { Color.WHITE }) {
-                if (selected in labels.indices) { stopInput(); labels.removeAt(selected); selected = -1; render() }
-            }
+        // Панель выделенной надписи: размер, подложка, правка, удаление.
+        labelBar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(8.dp, 0, 8.dp, 0) }
+        sizeBar = SeekBar(context).apply {
+            max = 220
+            progressTintList = ColorStateList.valueOf(Color.WHITE); thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    val i = selected ?: return
+                    if (fromUser && i in labels.indices) { labels[i] = labels[i].copy(size = 0.03f + p / 1000f); canvas.invalidate() }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
         }
-        colors = hbox(MATCH, 48.dp) {
-            gravity = Gravity.CENTER
-            for (c in brushColors) {
-                val cell = FrameLayout(context)
-                cell.addView(View(context), FrameLayout.LayoutParams(30.dp, 30.dp, Gravity.CENTER))
-                cell.setOnClickListener { brush = c; if (selected >= 0) change { it.copy(color = c) } else render() }
-                add(cell, 0, 48.dp) { weight = 1f }
+        labelBar.addView(sizeBar, LinearLayout.LayoutParams(0, WRAP, 1f))
+        bgBtn = tool(R.drawable.ic_format, R.string.photo_edit_text_bg) { selected?.let { i -> labels[i] = labels[i].copy(background = !labels[i].background); refresh() } }
+        labelBar.addView(bgBtn, LinearLayout.LayoutParams(44.dp, 44.dp))
+        labelBar.addView(tool(R.drawable.ic_edit, R.string.photo_edit_text_edit) { selected?.let { startEditing(it) } }, LinearLayout.LayoutParams(44.dp, 44.dp))
+        labelBar.addView(tool(R.drawable.ic_trash, R.string.photo_edit_text_delete) {
+            selected?.let { i -> if (editing == i) stopEditing(keep = false); if (i in labels.indices) labels.removeAt(i); selected = null; refresh() }
+        }, LinearLayout.LayoutParams(44.dp, 44.dp))
+        root.addView(labelBar, LinearLayout.LayoutParams(MATCH, WRAP))
+        hint = context.textView(context.getString(R.string.photo_edit_text_hint), Type.Caption).apply { setTextColor(Color.GRAY); setPadding(16.dp, 4.dp, 16.dp, 4.dp) }
+        root.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        colors = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(16.dp, 4.dp, 16.dp, 4.dp) }
+        for (c in brushColors) colors.addView(View(context).apply {
+            tag = c
+            setOnClickListener {
+                color = c
+                selected?.takeIf { mode == EditMode.TEXT && it in labels.indices }?.let { i -> labels[i] = labels[i].copy(color = c) }
+                refresh()
             }
+        }, LinearLayout.LayoutParams(30.dp, 30.dp).apply { marginStart = 10.dp; marginEnd = 10.dp })
+        root.addView(colors, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // Скрытое поле: держит клавиатуру и пишет текст в редактируемую надпись (видна на фото).
+        hidden = EditText(context).apply {
+            alpha = 0f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { _, _, _ -> stopEditing(); true }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: Editable) {
+                    val i = editing ?: return
+                    if (i in labels.indices) { labels[i] = labels[i].copy(text = e.toString().take(200)); canvas.invalidate() }
+                }
+            })
         }
-        hbox(MATCH, 64.dp) {
-            pad(8.dp, 0, 12.dp, 0)
-            val tools = hbox(0, 48.dp) { weight = 1f }
-            fun tool(icon: Int, label: Int, action: () -> Unit) = tools.iconButton(icon, context.getString(label), { Color.WHITE }) { action() }.apply { weight = 1f }
-            modeButtons = mapOf(
-                Mode.CROP to tool(R.drawable.ic_crop, R.string.photo_edit_crop) { finishText(); mode = Mode.CROP; render() },
-                Mode.DRAW to tool(R.drawable.ic_brush, R.string.photo_edit_draw) { finishText(); mode = Mode.DRAW; render() },
-                Mode.TEXT to tool(R.drawable.ic_text, R.string.photo_edit_text) { mode = Mode.TEXT; render() },
-            )
-            tool(R.drawable.ic_rotate, R.string.photo_edit_rotate) { rotate() }
-            undo = tool(R.drawable.ic_undo, R.string.photo_edit_undo) { strokes.removeLastOrNull(); render() }
-            add(ImageView(context).apply {
-                setImageResource(R.drawable.ic_check)
-                scaleType = ImageView.ScaleType.CENTER
-                background = oval(Theme.palette.brand)
-                imageTintList = android.content.res.ColorStateList.valueOf(Theme.palette.onBrand)
-                contentDescription = context.getString(R.string.video_trim_apply)
-                setOnClickListener { save() }
-            }, 52.dp, 52.dp)
-        }
-        render()
-        screen.launch {
+        root.addView(hidden, LinearLayout.LayoutParams(1.dp, 1.dp))
+
+        val bottom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(8.dp, 8.dp, 8.dp, 8.dp) }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        tools = mapOf(
+            EditMode.CROP to tool(R.drawable.ic_crop, R.string.photo_edit_crop) { stopEditing(); mode = EditMode.CROP; refresh() },
+            EditMode.DRAW to tool(R.drawable.ic_brush, R.string.photo_edit_draw) { stopEditing(); mode = EditMode.DRAW; refresh() },
+            EditMode.TEXT to tool(R.drawable.ic_text, R.string.photo_edit_text) { mode = EditMode.TEXT; refresh() },
+        )
+        for (t in tools.values) row.addView(t, LinearLayout.LayoutParams(0, 48.dp, 1f))
+        row.addView(tool(R.drawable.ic_rotate, R.string.photo_edit_rotate) { rotate() }, LinearLayout.LayoutParams(0, 48.dp, 1f))
+        undo = tool(R.drawable.ic_undo, R.string.photo_edit_undo) { if (strokes.isNotEmpty()) { strokes.removeAt(strokes.lastIndex); refresh() } }
+        row.addView(undo, LinearLayout.LayoutParams(0, 48.dp, 1f))
+        bottom.addView(row, LinearLayout.LayoutParams(0, WRAP, 1f))
+        // «Готово» — круглая кнопка в правом нижнем углу (как в Telegram).
+        bottom.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_check); scaleType = ImageView.ScaleType.CENTER
+            imageTintList = ColorStateList.valueOf(Color.BLACK)
+            background = oval(Color.WHITE)
+            contentDescription = context.getString(R.string.video_trim_apply)
+            setOnClickListener { if (!saving && base != null) { stopEditing(); save() } }
+        }, LinearLayout.LayoutParams(52.dp, 52.dp))
+        root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        onDismiss = { caretJob?.cancel() }
+        refresh()
+        scope.launch {
             base = withContext(Dispatchers.IO) { loadForEdit(context, uri) }
-            busy = false
-            failed.visible = base == null
-            render()
+            if (base == null) failed = true
+            refresh()
         }
+        return root
     }
 
-    private fun change(f: (EditLabel) -> EditLabel) { labels.getOrNull(selected)?.let { labels[selected] = f(it) }; render() }
+    override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
 
-    private fun render() {
-        spinner.visible = busy
-        for ((m, b) in modeButtons) b.alpha = if (m == mode) 1f else 0.45f
-        undo.alpha = if (strokes.isEmpty()) 0.45f else 1f
-        val label = labels.getOrNull(selected)?.takeIf { mode == Mode.TEXT }
-        textTools.visible = label != null
-        textHint.visible = mode == Mode.TEXT && label == null
-        colors.visible = mode != Mode.CROP
-        if (label != null) { sizeBar.progress = ((label.size - 0.03f) * 1000).toInt(); fill.alpha = if (label.background) 1f else 0.45f }
-        val active = label?.color ?: brush
-        brushColors.forEachIndexed { i, c ->
-            (colors.getChildAt(i) as FrameLayout).getChildAt(0).background = roundRect(c, 15f.dp, if (c == active) Color.WHITE else Color.GRAY, if (c == active) 3.dp else 1.dp)
+    private fun tool(icon: Int, desc: Int, onClick: () -> Unit) = ImageView(context).apply {
+        setImageResource(icon); scaleType = ImageView.ScaleType.CENTER
+        imageTintList = ColorStateList.valueOf(Color.WHITE)
+        contentDescription = context.getString(desc)
+        setOnClickListener { onClick() }
+    }
+
+    private fun refresh() {
+        status.removeAllViews()
+        when {
+            failed -> status.addView(context.textView(context.getString(R.string.photo_edit_failed), Type.Body).apply { setTextColor(Color.WHITE); gravity = Gravity.CENTER },
+                FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+            base == null || saving -> status.addView(ProgressBar(context).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE) },
+                FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
+        }
+        canvas.visibility = if (base != null && !saving && !failed) View.VISIBLE else View.INVISIBLE
+        for ((m, v) in tools) v.imageTintList = ColorStateList.valueOf(if (m == mode) Color.WHITE else Color.GRAY)
+        undo.imageTintList = ColorStateList.valueOf(if (strokes.isNotEmpty()) Color.WHITE else Color.GRAY)
+        val sel = selected?.takeIf { it in labels.indices && mode == EditMode.TEXT }
+        labelBar.visibility = if (sel != null) View.VISIBLE else View.GONE
+        hint.visibility = if (mode == EditMode.TEXT && sel == null) View.VISIBLE else View.GONE
+        if (sel != null) {
+            sizeBar.progress = ((labels[sel].size - 0.03f) * 1000).toInt()
+            bgBtn.imageTintList = ColorStateList.valueOf(if (labels[sel].background) Color.WHITE else Color.GRAY)
+        }
+        colors.visibility = if (mode != EditMode.CROP) View.VISIBLE else View.GONE
+        for (i in 0 until colors.childCount) {
+            val v = colors.getChildAt(i); val c = v.tag as Int
+            val active = if (sel != null) labels[sel].color == c else c == color
+            v.background = oval(c).apply { setStroke(if (active) 3.dp else 1.dp, if (active) Color.WHITE else Color.GRAY) }
         }
         canvas.invalidate()
     }
 
-    private fun startText(i: Int) {
-        // Сначала снять индекс: установка текста вызывает слушатель поля.
-        editing = -1
-        selected = i
-        input.setText(labels[i].text)
-        input.setSelection(input.text.length)
-        editing = i
-        showKeyboard(input)
-        render()
+    private fun startEditing(i: Int) {
+        if (editing != null && editing != i) stopEditing()
+        editing = i; selected = i
+        hidden.setText(labels[i].text); hidden.setSelection(hidden.text.length)
+        showKeyboard(hidden)
+        caretJob?.cancel()
+        caretJob = scope.launch { while (isActive) { caretOn = !caretOn; canvas.invalidate(); delay(530) } }
+        refresh()
     }
 
-    private fun stopInput() { editing = -1; hideKeyboard(input); input.clearFocus() }
-
-    private fun finishText() {
-        val i = editing
-        if (i < 0) return
-        stopInput()
-        if (labels.getOrNull(i)?.text?.isBlank() == true) { labels.removeAt(i); selected = -1 }
-        render()
+    /** Закончить набор: пустая надпись удаляется. */
+    private fun stopEditing(keep: Boolean = true) {
+        val i = editing ?: return
+        editing = null
+        caretJob?.cancel(); caretOn = true
+        hideKeyboard(hidden)
+        if (keep && i in labels.indices && labels[i].text.isBlank()) { labels.removeAt(i); selected = null }
+        refresh()
     }
 
     private fun rotate() {
         val b = base ?: return
-        if (busy) return
-        finishText()
-        val k = b.width.toFloat() / b.height
+        if (saving) return
         base = rotateBitmap(b, 90f)
         crop = PhotoEditLogic.rotateRect(crop)
-        fun turn(x: Float, y: Float) = PhotoEditLogic.rotatePoint(x, y)
-        // Толщина и размер — доли ширины, а ширина поменялась местами с высотой. Надпись остаётся горизонтальной.
-        strokes.replaceAll { s -> EditStroke(s.color, s.width * k, s.points.map { p -> turn(p.x, p.y).let { PointF(it.first, it.second) } }.toMutableList()) }
-        labels.replaceAll { l -> turn(l.x, l.y).let { l.copy(x = it.first, y = it.second, size = l.size * k) } }
-        render()
+        val k = b.width.toFloat() / b.height
+        for (i in strokes.indices) strokes[i] = strokes[i].let { s -> s.copy(points = s.points.map { (x, y) -> PhotoEditLogic.rotatePoint(x, y) }, width = s.width * k) }
+        // Надпись остаётся горизонтальной; размер — доля новой ширины.
+        for (i in labels.indices) labels[i] = labels[i].let { l -> val (x, y) = PhotoEditLogic.rotatePoint(l.x, l.y); l.copy(x = x, y = y, size = l.size * k) }
+        refresh()
     }
 
     private fun save() {
         val b = base ?: return
-        if (busy) return
-        finishText()
-        busy = true
-        render()
-        screen.launch {
+        saving = true
+        refresh()
+        scope.launch {
             val out = withContext(Dispatchers.Default) {
                 runCatching {
-                    val full = b.copy(Bitmap.Config.ARGB_8888, true)
-                    val c = Canvas(full)
-                    val w = b.width.toFloat()
-                    val h = b.height.toFloat()
-                    for (s in strokes) s.draw(c, w, h, 0f, 0f)
-                    for (l in labels) l.draw(c, w, h, 0f, 0f)
-                    val x = (crop.left * w).toInt().coerceIn(0, b.width - 1)
-                    val y = (crop.top * h).toInt().coerceIn(0, b.height - 1)
-                    val result = Bitmap.createBitmap(full, x, y, (crop.width * w).toInt().coerceIn(1, b.width - x), (crop.height * h).toInt().coerceIn(1, b.height - y))
-                    File(context.cacheDir, "shared/${System.nanoTime()}/edited.jpg").apply {
-                        parentFile?.mkdirs()
-                        outputStream().use { result.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                    }
+                    val bmp = b.copy(Bitmap.Config.ARGB_8888, true)
+                    val c = Canvas(bmp)
+                    val w = b.width.toFloat(); val h = b.height.toFloat()
+                    for (s in strokes) c.drawPath(strokePath(s, 0f, 0f, w, h), strokePaint(s.color, s.width * w))
+                    for (l in labels) if (l.text.isNotBlank()) drawLabel(c, l, w, h)
+                    val x = (crop.left * b.width).toInt().coerceIn(0, b.width - 1)
+                    val y = (crop.top * b.height).toInt().coerceIn(0, b.height - 1)
+                    val cw = (crop.width * b.width).toInt().coerceIn(1, b.width - x)
+                    val ch = (crop.height * b.height).toInt().coerceIn(1, b.height - y)
+                    val result = Bitmap.createBitmap(bmp, x, y, cw, ch)
+                    val file = File(context.cacheDir, "shared/${System.nanoTime()}/edited.jpg").apply { parentFile?.mkdirs() }
+                    FileOutputStream(file).use { result.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    file
                 }.getOrNull()
             }
-            busy = false
-            render()
-            if (out == null) { screen.app.toast(context.getString(R.string.photo_edit_failed)); return@launch }
-            dismiss()
-            onEdited(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out))
+            saving = false
+            if (out != null) {
+                dismiss()
+                onEdited(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out))
+            } else { failed = true; refresh() }
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private inner class EditCanvas : View(context) {
+    /** Холст: фото вписано по центру, штрихи, надписи, затемнение вне рамки кадрирования. */
+    @SuppressLint("ViewConstructor")
+    private inner class EditCanvas(context: Context) : View(context) {
+        private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val shade = Paint().apply { color = Color.argb(140, 0, 0, 0) }
+        private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2f.dp }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val dash = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2f.dp; color = Color.WHITE; pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f) }
+        private val dst = RectF()
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
-        private val img = RectF()
-        private var corner: PhotoEditLogic.Corner? = null
-        private var moving = false
-        private var hit = -1
-        private var dragged = false
-        private var downX = 0f
-        private var downY = 0f
-        private var lastX = 0f
-        private var lastY = 0f
 
-        private fun fit(b: Bitmap) {
-            val k = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
-            val w = b.width * k
-            val h = b.height * k
-            img.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        /** Прямоугольник изображения внутри холста. */
+        private fun fit(): RectF {
+            val b = base ?: return dst.apply { setEmpty() }
+            val s = minOf(width / b.width.toFloat(), height / b.height.toFloat())
+            val w = b.width * s; val h = b.height * s
+            dst.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+            return dst
         }
 
         override fun onDraw(c: Canvas) {
             val b = base ?: return
-            fit(b)
-            c.drawBitmap(b, null, img, Paint(Paint.FILTER_BITMAP_FLAG))
-            val w = img.width()
-            val h = img.height()
-            c.save()
-            c.clipRect(img)
-            for (s in strokes) s.draw(c, w, h, img.left, img.top)
-            live?.draw(c, w, h, img.left, img.top)
-            c.restore()
+            val r = fit()
+            c.drawBitmap(b, null, r, bmpPaint)
+            for (s in strokes + listOfNotNull(live)) c.drawPath(strokePath(s, r.left, r.top, r.width(), r.height()), strokePaint(s.color, s.width * r.width()))
             labels.forEachIndexed { i, l0 ->
-                val caret = android.os.SystemClock.uptimeMillis() / 530 % 2 == 0L
-                val l = if (i == editing) l0.copy(text = l0.text + if (caret) "|" else "\u200A") else l0
-                l.draw(c, w, h, img.left, img.top)
-                if (mode == Mode.TEXT && i == selected) c.drawRect(l.rect(w, h).apply { offset(img.left, img.top) }, Paint().apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2f.dp
-                    color = Color.WHITE
-                    pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
-                })
+                // Набираемая надпись — с курсором (пустая — только курсор).
+                val l = if (i == editing) l0.copy(text = l0.text + if (caretOn) "|" else " ") else l0
+                drawLabel(c, l, r.width(), r.height(), r.left, r.top)
+                if (mode == EditMode.TEXT && i == selected) c.drawRect(labelLayout(l, r.width(), r.height()).second.apply { offset(r.left, r.top) }, dash)
             }
-            if (editing >= 0) postInvalidateDelayed(530)
-            val r = RectF(img.left + crop.left * w, img.top + crop.top * h, img.left + crop.right * w, img.top + crop.bottom * h)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = 0x8C000000.toInt()
-            c.drawRect(img.left, img.top, img.right, r.top, p)
-            c.drawRect(img.left, r.bottom, img.right, img.bottom, p)
-            c.drawRect(img.left, r.top, r.left, r.bottom, p)
-            c.drawRect(r.right, r.top, img.right, r.bottom, p)
-            if (mode == Mode.CROP) {
-                p.color = Color.WHITE
-                for (x in floatArrayOf(r.left, r.right)) for (y in floatArrayOf(r.top, r.bottom)) c.drawCircle(x, y, 7f.dp, p)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = 2f.dp
-                c.drawRect(r, p)
+            val l = r.left + crop.left * r.width(); val t = r.top + crop.top * r.height()
+            val rr = r.left + crop.right * r.width(); val bt = r.top + crop.bottom * r.height()
+            c.drawRect(r.left, r.top, r.right, t, shade)
+            c.drawRect(r.left, bt, r.right, r.bottom, shade)
+            c.drawRect(r.left, t, l, bt, shade)
+            c.drawRect(rr, t, r.right, bt, shade)
+            if (mode == EditMode.CROP) {
+                c.drawRect(l, t, rr, bt, frame)
+                for ((cx, cy) in listOf(l to t, rr to t, l to bt, rr to bt)) c.drawCircle(cx, cy, 7f.dp, dot)
             }
         }
 
+        private var downX = 0f; private var downY = 0f; private var lastX = 0f; private var lastY = 0f
+        private var corner: PhotoEditLogic.Corner? = null
+        private var moving = false
+        private var dragged = false
+        private var hit: Int? = null
+
+        private fun norm(x: Float, y: Float): Pair<Float, Float> { val r = fit(); return (x - r.left) / r.width() to (y - r.top) / r.height() }
+
+        @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (base == null || busy || img.width() <= 0) return false
-            val w = img.width()
-            val h = img.height()
-            val x = (e.x - img.left) / w
-            val y = (e.y - img.top) / h
+            if (base == null || saving) return false
+            val r = fit()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    parent.requestDisallowInterceptTouchEvent(true)
-                    downX = e.x; downY = e.y; lastX = e.x; lastY = e.y
-                    dragged = false
+                    downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; dragged = false
+                    val (nx, ny) = norm(e.x, e.y)
                     when (mode) {
-                        Mode.CROP -> {
-                            corner = PhotoEditLogic.cornerAt(crop, x, y, 28f.dp / w)
-                            moving = corner == null && x in crop.left..crop.right && y in crop.top..crop.bottom
+                        EditMode.CROP -> {
+                            corner = PhotoEditLogic.cornerAt(crop, nx, ny, 28f.dp / r.width())
+                            moving = corner == null && nx in crop.left..crop.right && ny in crop.top..crop.bottom
                         }
-                        Mode.DRAW -> live = EditStroke(brush, 0.012f, mutableListOf(PointF(x, y)))
-                        Mode.TEXT -> hit = PhotoEditLogic.hitTop(labels.map { l -> l.rect(w, h).let { PhotoEditLogic.NRect(it.left / w, it.top / h, it.right / w, it.bottom / h) } }, x, y) ?: -1
+                        EditMode.DRAW -> live = EditStroke(color, 0.012f, listOf(nx to ny))
+                        EditMode.TEXT -> {
+                            val rects = labels.map { l -> labelLayout(l, r.width(), r.height()).second.let { PhotoEditLogic.NRect(it.left / r.width(), it.top / r.height(), it.right / r.width(), it.bottom / r.height()) } }
+                            hit = PhotoEditLogic.hitTop(rects, nx, ny)
+                        }
                     }
+                    parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (e.x - lastX) / w
-                    val dy = (e.y - lastY) / h
-                    lastX = e.x; lastY = e.y
-                    if (hypot(e.x - downX, e.y - downY) > slop) dragged = true
+                    val dx = (e.x - lastX) / r.width(); val dy = (e.y - lastY) / r.height()
+                    if (!dragged && hypot(e.x - downX, e.y - downY) > slop) dragged = true
                     when (mode) {
-                        Mode.CROP -> { val c = corner; crop = if (c != null) PhotoEditLogic.dragCorner(crop, c, dx, dy) else if (moving) PhotoEditLogic.move(crop, dx, dy) else crop }
-                        Mode.DRAW -> live?.points?.add(PointF(x, y))
-                        Mode.TEXT -> if (dragged && hit in labels.indices) {
-                            val l = labels[hit]
+                        EditMode.CROP -> {
+                            val c = corner
+                            crop = when { c != null -> PhotoEditLogic.dragCorner(crop, c, dx, dy); moving -> PhotoEditLogic.move(crop, dx, dy); else -> crop }
+                        }
+                        EditMode.DRAW -> live = live?.let { it.copy(points = it.points + norm(e.x, e.y)) }
+                        EditMode.TEXT -> hit?.takeIf { dragged && it in labels.indices }?.let { i ->
+                            val l = labels[i]
                             val (nx, ny) = PhotoEditLogic.moveCenter(l.x, l.y, dx, dy)
-                            labels[hit] = l.copy(x = nx, y = ny)
-                            if (selected != hit) { selected = hit; render() }
+                            labels[i] = l.copy(x = nx, y = ny); selected = i
                         }
                     }
+                    lastX = e.x; lastY = e.y
+                    invalidate()
                 }
                 MotionEvent.ACTION_UP -> {
-                    live?.let { strokes += it }
-                    live = null
-                    if (mode == Mode.TEXT && !dragged) tapText(x, y)
-                    render()
+                    if (mode == EditMode.DRAW) { live?.let { strokes.add(it) }; live = null; refresh() }
+                    if (mode == EditMode.TEXT && !dragged) {
+                        val h = hit
+                        val (nx, ny) = norm(e.x, e.y)
+                        when {
+                            h != null -> if (selected == h) startEditing(h) else { if (editing != null && editing != h) stopEditing(); selected = h; refresh() }
+                            editing != null -> stopEditing() // тап мимо — закончить набор
+                            nx in 0f..1f && ny in 0f..1f -> {
+                                labels.add(EditLabel("", nx, ny, 0.08f, color, background = false))
+                                startEditing(labels.lastIndex)
+                            }
+                        }
+                    } else if (mode == EditMode.TEXT) refresh()
+                    corner = null; moving = false
                 }
-                MotionEvent.ACTION_CANCEL -> live = null
+                MotionEvent.ACTION_CANCEL -> { live = null; corner = null; moving = false; invalidate() }
             }
-            invalidate()
             return true
-        }
-
-        /** По надписи — выделить, по выделенной — править, мимо — закончить набор или поставить новую. */
-        private fun tapText(x: Float, y: Float) = when {
-            hit in labels.indices && selected == hit -> if (editing != hit) startText(hit) else Unit
-            hit in labels.indices -> { val target = labels[hit]; finishText(); selected = labels.indexOf(target) }
-            editing >= 0 -> finishText()
-            x in 0f..1f && y in 0f..1f -> { labels += EditLabel("", x, y, 0.08f, brush, background = false); startText(labels.lastIndex) }
-            else -> Unit
         }
     }
 }

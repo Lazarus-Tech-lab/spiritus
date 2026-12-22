@@ -1,53 +1,62 @@
 package ru.spiritus.android.ui.chat
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import ru.spiritus.android.ui.stickers.bindSticker
+import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.lifecycle.LifecycleOwner
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
-import ru.spiritus.android.core.AppLog
 import ru.spiritus.android.core.ChatScrollStore
-import ru.spiritus.android.core.KeyboardStickers
 import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
 import ru.spiritus.android.core.MessageQuote
+import ru.spiritus.android.core.RichKind
 import ru.spiritus.android.core.ScrollAnchor
+import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.cache.OutboxEntry
-import ru.spiritus.android.core.splitMessage
-import ru.spiritus.android.data.AttachmentResponse
-import ru.spiritus.android.data.ChatResponse
-import ru.spiritus.android.data.KeyboardStickerImporter
-import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.core.cache.PendingAttachment
+import ru.spiritus.android.core.splitMessage
+import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SendOutcome
 import ru.spiritus.android.data.SendSpec
-import ru.spiritus.android.data.StickerResponse
+import ru.spiritus.android.data.SseConnectionState
+import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.AppPermissions
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.Images
 import ru.spiritus.android.ui.MediaCompress
-import ru.spiritus.android.ui.PendingShare
+import ru.spiritus.android.ui.MessageAction
+import ru.spiritus.android.ui.MessageActionContext
 import ru.spiritus.android.ui.SidePanelOwner
 import ru.spiritus.android.ui.TypingStrings
+import ru.spiritus.android.ui.WaveformCodec
 import ru.spiritus.android.ui.apiErrorText
-import ru.spiritus.android.ui.requiresSecureFlag
+import ru.spiritus.android.ui.availableMessageActions
+import ru.spiritus.android.ui.chats.chatTitle
+import ru.spiritus.android.ui.filterMentionCandidates
+import ru.spiritus.android.ui.findActiveMention
+import ru.spiritus.android.ui.formatChatListTime
+import ru.spiritus.android.ui.formatDateOnly
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.Sheet
@@ -56,546 +65,738 @@ import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.add
 import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.openFile
+import ru.spiritus.android.ui.downloadPossiblyDecrypted
 import ru.spiritus.android.ui.kit.clickable
 import ru.spiritus.android.ui.kit.color
 import ru.spiritus.android.ui.kit.confirm
-import ru.spiritus.android.ui.kit.divider
 import ru.spiritus.android.ui.kit.dp
-import ru.spiritus.android.ui.kit.frame
+import ru.spiritus.android.ui.kit.emptyState
 import ru.spiritus.android.ui.kit.hbox
-import ru.spiritus.android.ui.kit.hideKeyboard
 import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.imeHeight
 import ru.spiritus.android.ui.kit.insetsPadding
 import ru.spiritus.android.ui.kit.margins
 import ru.spiritus.android.ui.kit.oval
 import ru.spiritus.android.ui.kit.pad
+import ru.spiritus.android.ui.kit.progress
+import ru.spiritus.android.ui.kit.prompt
 import ru.spiritus.android.ui.kit.roundRect
-import ru.spiritus.android.ui.kit.showKeyboard
 import ru.spiritus.android.ui.kit.singleLine
 import ru.spiritus.android.ui.kit.text
 import ru.spiritus.android.ui.kit.themed
 import ru.spiritus.android.ui.kit.vbox
 import ru.spiritus.android.ui.kit.visible
 import ru.spiritus.android.ui.kit.weight
-import ru.spiritus.android.ui.screens.presenceLabel
+import ru.spiritus.android.ui.localeOf
+import ru.spiritus.android.ui.previewCaptionFromInput
+import ru.spiritus.android.ui.reactionAfterPick
+import ru.spiritus.android.ui.requiresSecureFlag
+import ru.spiritus.android.ui.saveAttachmentToDevice
+import ru.spiritus.android.ui.setSecureWindow
+import ru.spiritus.android.ui.toggle
 import ru.spiritus.android.ui.typingLabel
 import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
-import ru.spiritus.android.ui.widgets.SAVED_AVATAR_COLOR
-import ru.spiritus.android.ui.widgets.StateFrame
-import ru.spiritus.android.ui.widgets.requestPermissions
-import ru.spiritus.android.ui.widgets.titleFor
+import ru.spiritus.android.ui.withMyReaction
+import ru.spiritus.android.ui.PendingShare
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * Экран чата (#253): сборка шапки, закрепа, ленты и поля ввода. Данные — [Timeline], строки —
- * [MessageRow], запись — [VoiceRecorderState]/[VideoNoteRecorderState], ввод — [ComposerBar],
- * меню сообщения — [MessageMenu]. На планшете вложения, стикеры и комментарии живут в правой панели.
+ * Экран чата на View (#253, макет §2.2–2.5): шапка, закреплённое сообщение, лента, поле ввода,
+ * запись голосовых и кружков, меню сообщения с реакциями, мультивыбор, вложения.
  */
-class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanelOwner, RecordButton.Events {
-    private val chatId = dest.chatId
-    private lateinit var timeline: Timeline
-    override lateinit var player: VoicePlayer
-    private lateinit var voice: VoiceRecorderState
-    private lateinit var video: VideoNoteRecorderState
+class ChatScreen(private val chatId: String, private var highlightId: String?) : AppScreen(), SidePanelOwner {
+    override val dest: Dest get() = Dest.Chat(chatId, null)
 
-    private lateinit var root: FrameLayout
-    private lateinit var topBar: LinearLayout
+    private lateinit var timeline: ChatTimeline
+    private lateinit var input: RichInput
+    private lateinit var voice: VoiceRecorder
+    private lateinit var video: VideoNoteRecorder
+    private lateinit var env: BubbleEnv
+    private lateinit var adapter: ChatAdapter
+    private lateinit var list: RecyclerView
+    private lateinit var lm: LinearLayoutManager
+    private lateinit var composer: ComposerView
+    private lateinit var header: LinearLayout
+    private lateinit var selectionBar: LinearLayout
+    private lateinit var selectionTitle: TextView
+    private lateinit var selectionForward: View
+    private lateinit var selectionDelete: View
     private lateinit var avatar: AvatarView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
-    private lateinit var selectionBar: LinearLayout
-    private lateinit var selectionCount: TextView
-    private lateinit var selectionForward: View
-    private lateinit var selectionDelete: View
-    private lateinit var pinned: LinearLayout
+    private lateinit var loadingBar: ProgressBar
+    private lateinit var pinnedBar: LinearLayout
     private lateinit var pinnedText: TextView
-    private lateinit var state: StateFrame
-    private lateinit var list: RecyclerView
-    private lateinit var down: ImageView
-    private lateinit var replyBar: LinearLayout
-    private lateinit var replyTitle: TextView
-    private lateinit var replyText: TextView
-    private lateinit var counter: TextView
-    private lateinit var readonly: TextView
-    private lateinit var composer: ComposerBar
-    private lateinit var mentions: MentionSuggestions
-    private lateinit var suggestions: StickerSuggestions
-    private lateinit var recordButton: RecordButton
-    private lateinit var voicePanel: VoicePanel
-    private lateinit var videoOverlay: VideoNoteOverlay
-    private lateinit var adapter: TimelineAdapter
-    private val lm by lazy { LinearLayoutManager(context).apply { stackFromEnd = true } }
+    private lateinit var placeholder: FrameLayout
+    private lateinit var scrollDown: ImageView
+    private lateinit var panel: FrameLayout
+    private lateinit var mentions: LinearLayout
+    private lateinit var stickerHints: android.widget.HorizontalScrollView
+    private var stickerHintsFor: String? = null
+    private lateinit var root: FrameLayout
+    private var videoOverlay: VideoNoteOverlay? = null
 
-    private var outbox: List<OutboxEntry> = emptyList()
     private var replyTo: MessageResponse? = null
-    private var selected: Set<String> = emptySet()
+    private var selectedIds: Set<String> = emptySet()
     private var textSelectId: String? = null
     private var highlighted: String? = null
-    private var lastKey: String? = null
-    private var positioned = false
-    private var atEnd = true
-    private var jumpJob: Job? = null
-    private var saveJob: Job? = null
-    private var keyboardOpen = false
-    private var lastTypingSent = 0L
-    private var holdMode = "voice"
-    private var unknownTyping: Set<String> = emptySet()
-    /** Что открыто справа на планшете: attachments, stickers, comments. */
-    private var panel: String? = null
+    private var panelOpen = false
+    private var textSending = false
+    private var sending = false
+    private var holdCancelled = false
+    private var holdLocked = false
+    private var lastStartAskedPermission = false
+    private var outboxRows: List<OutboxEntry> = emptyList()
+    private var outboxProgress: Map<String, Float> = emptyMap()
+    private var lastMessageId: String? = null
+    private var positionRestored = false
+    private var fullListHeight = 0
+    private var recordMode = "voice"
+    private var reactionRecents: List<String> = emptyList()
+    private var reactionSet: List<String> = emptyList()
+    private var scrollOnKeyboard = true
+    private var typingStrings: TypingStrings? = null
 
-    // ---------- RowHost ----------
-
-    override val screen: AppScreen get() = this
-    override val chat: ChatResponse? get() = timeline.chat
-    override val selfId: String? get() = vm.selfUser.value?.id
-    override val secretKey: ByteArray? get() = if (timeline.isSecret) timeline.secretKey else null
-    override val rowWidth: Int get() = list.width - list.paddingLeft - list.paddingRight
-    override val selecting: Boolean get() = selected.isNotEmpty()
-    private val type: String? get() = timeline.chat?.type
-    private val canPost: Boolean get() = timeline.chat?.canPost ?: true
-
-    // ---------- Построение ----------
+    private val selfId: String? get() = vm.selfUser.value?.id
+    private val chat get() = timeline.chat
 
     override fun build(): View {
-        timeline = Timeline(vm, chatId, context, scope)
-        player = VoicePlayer(context, vm, scope).apply { onFinished = { playNext(it) } }
-        voice = VoiceRecorderState(context, scope, app::toast)
-        video = VideoNoteRecorderState(context, scope, app::toast)
-        voice.onSend = { f, sec, levels -> sendRecording(f, "audio/mp4", "VOICE", sec.coerceAtLeast(1), WaveformCodec.encode(levels)) }
-        video.onSend = { f, sec -> sendRecording(f, "video/mp4", "VIDEO_MESSAGE", sec.coerceIn(1, MAX_VIDEO_NOTE_SEC), null) }
-
+        timeline = ChatTimeline(vm, chatId, context, scope)
+        input = RichInput(context)
+        voice = VoiceRecorder(context, scope) { msg -> app.toast(msg) }
+        video = VideoNoteRecorder(context, scope) { msg -> app.toast(msg) }
+        env = BubbleEnv(vm, scope,
+            onLongClick = { v -> (v.parent as? View)?.let { } },
+            onImageClick = { att -> openImage(att) },
+            onOpenStickerPack = { pid -> openStickerPack(pid) })
+        adapter = ChatAdapter(env, messageActions, outboxActions) { m, item ->
+            MessageBindState(chat, selfId, item.highlighted, item.selected, selectedIds.isNotEmpty(), m.id == textSelectId,
+                list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels,
+                !timeline.isSecretChat && (chat?.type == "SELF" || chat?.type == "CHANNEL"))
+        }
+        typingStrings = context.resources.let { res ->
+            TypingStrings(
+                plain = res.getString(R.string.chat_typing),
+                named = { name -> res.getString(R.string.chat_typing_named, name) },
+                pair = { a, b -> res.getString(R.string.chat_typing_two, a, b) },
+                more = { name, n -> res.getQuantityString(R.plurals.chat_typing_and_more, n, name, n) },
+                someone = res.getString(R.string.chat_typing_someone),
+            )
+        }
         root = FrameLayout(context)
-        root.addView(context.vbox {
-            bg { it.bg }
-            insetsPadding(top = true, bottom = true, ime = true)
-            buildTopBar()
-            buildSelectionBar()
-            buildPinned()
-            buildTimeline()
-            buildBottom()
-        }, FrameLayout.LayoutParams(MATCH, MATCH))
-        videoOverlay = VideoNoteOverlay(context, video, scope)
-        videoOverlay.visible = false
-        // Пока палец на кнопке записи, касания идут ей; оверлей рисуется поверх всего чата.
-        root.addView(videoOverlay, FrameLayout.LayoutParams(MATCH, MATCH))
-
-        watch(timeline) { render() }
-        watch(voice) { renderVoice() }
-        watch(video) { videoOverlay.render() }
-        vm.repo.outboxVersion.watch { outbox = vm.repo.outboxForChat(chatId); render() }
-        vm.selfUser.watch { render() }
-        vm.recordMode.watch { recordButton.video = it == "video" }
-        timeline.start()
-        dest.highlightId?.let { jumpTo(it) }
-        launch { takeShare() }
+        val column = context.vbox { themed { p -> setBackgroundColor(p.chatBg) } }
+        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
+        buildHeader(column)
+        buildPinned(column)
+        buildList(column)
+        buildComposer(column)
+        column.insetsPadding(bottom = true, ime = true)
         return root
     }
 
-    private fun LinearLayout.buildTopBar() {
-        topBar = hbox(MATCH, if (app.isTablet) 56.dp else 60.dp) {
-            pad(4.dp, 0)
-            if (!app.isTablet) iconButton(R.drawable.ic_back, string(R.string.common_back), { it.text }) { close() }
-            hbox(0, MATCH) {
+    // ---------- Шапка ----------
+
+    private fun buildHeader(column: LinearLayout) {
+        val box = column.vbox {
+            bg { it.bg }
+            insetsPadding(top = true)
+        }
+        header = box.hbox {
+            minimumHeight = 60.dp
+            pad(4.dp, 0, 4.dp, 0)
+            if (!app.isTablet) iconButton(R.drawable.ic_back, context.getString(R.string.common_back), { it.text }) { close() }
+            else add(View(context), 16.dp, 1)
+            avatar = AvatarView(context, 40.dp)
+            add(avatar, 40.dp, 40.dp) { margins(start = 4.dp, end = 10.dp) }
+            vbox(0, WRAP) {
                 weight = 1f
-                gravity = Gravity.CENTER_VERTICAL
-                pad(if (app.isTablet) 16.dp else 0, 0, 8.dp, 0)
-                avatar = add(AvatarView(context, 40.dp), 40.dp, 40.dp)
-                vbox(0, WRAP) {
-                    weight = 1f
-                    margins(start = 12.dp)
-                    title = text("", Type.Toolbar) { singleLine() }
-                    subtitle = text("", Type.Subtitle) { singleLine(); margins(top = 2.dp) }
-                }
-                clickable(12f.dp) { openInfo() }
+                title = text(null, Type.Toolbar) { singleLine() }
+                subtitle = text(null, Type.Subtitle) { singleLine(); color { it.muted } }
+                clickable(10f.dp) { openHeader() }
             }
-            iconButton(R.drawable.ic_search, string(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
-            if (app.isTablet) iconButton(R.drawable.ic_panel, string(R.string.redesign_attachments), { it.text }) { togglePanel("attachments") }
-            iconButton(R.drawable.ic_more, string(R.string.chat_menu), { it.text }) { showChatMenu() }
+            if (app.isTablet) iconButton(R.drawable.ic_panel, context.getString(R.string.redesign_attachments), { it.text }) { toggleSidePanel() }
+            iconButton(R.drawable.ic_search, context.getString(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
+            iconButton(R.drawable.ic_more, context.getString(R.string.redesign_chat_menu), { it.text }) { showChatMenu() }
         }
+        selectionBar = box.hbox {
+            minimumHeight = 60.dp
+            pad(4.dp, 0, 4.dp, 0)
+            visibility = View.GONE
+            iconButton(R.drawable.ic_close, context.getString(R.string.common_close), { it.text }) { setSelection(emptySet()) }
+            selectionTitle = text(null, Type.Toolbar) { weight = 1f; margins(start = 8.dp) }
+            selectionForward = iconButton(R.drawable.ic_forward, context.getString(R.string.chat_forward), { it.text }) { forwardSelected() }
+            selectionDelete = iconButton(R.drawable.ic_trash, context.getString(R.string.common_delete), { it.danger }) { deleteSelected() }
+        }
+        loadingBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            themed { p -> indeterminateTintList = android.content.res.ColorStateList.valueOf(p.accent) }
+            visibility = View.INVISIBLE
+        }
+        box.addView(loadingBar, LinearLayout.LayoutParams(MATCH, 3.dp))
+        box.add(View(context), MATCH, 1) { bg { it.line } }
     }
 
-    private fun LinearLayout.buildSelectionBar() {
-        selectionBar = hbox(MATCH, if (app.isTablet) 56.dp else 60.dp) {
-            pad(4.dp, 0)
-            iconButton(R.drawable.ic_close, string(R.string.common_cancel), { it.text }) { clearSelection() }
-            selectionCount = text("", Type.Toolbar, 0) { weight = 1f; margins(start = 8.dp) }
-            selectionForward = iconButton(R.drawable.ic_forward, string(R.string.chat_forward), { it.text }) { forwardSelected() }
-            selectionDelete = iconButton(R.drawable.ic_trash, string(R.string.common_delete), { it.danger }) { deleteSelected() }
-            visible = false
-        }
-        divider()
-    }
-
-    private fun LinearLayout.buildPinned() {
-        pinned = hbox(MATCH, 52.dp) {
-            pad(if (app.isTablet) 20.dp else 16.dp, 0, 4.dp, 0)
+    private fun buildPinned(column: LinearLayout) {
+        pinnedBar = column.hbox {
+            minimumHeight = 52.dp
+            pad(16.dp, 0, 4.dp, 0)
+            bg { it.bg }
+            visibility = View.GONE
             add(View(context), 3.dp, 34.dp) { themed { p -> background = roundRect(p.brand, 2f.dp) } }
             vbox(0, WRAP) {
                 weight = 1f
-                margins(start = 12.dp)
-                text(string(R.string.chat_pinned_message), Type.Section) { color { it.link } }
-                pinnedText = text("", Type.Preview) { singleLine(); margins(top = 2.dp) }
+                margins(start = 10.dp)
+                text(context.getString(R.string.chat_pinned_message), Type.Section) { color { it.link } }
+                pinnedText = text(null, Type.Preview) { singleLine() }
             }
-            iconButton(R.drawable.ic_unpin, string(R.string.chat_unpin_message)) { unpin() }
-            clickable { timeline.chat?.pinnedMessage?.let { jumpTo(it.id) } }
-            visible = false
+            iconButton(R.drawable.ic_unpin, context.getString(R.string.chat_unpin_message), { it.muted }) { unpinMessage() }
+            clickable { chat?.pinnedMessage?.let { jumpTo(it.id) } }
         }
+        column.add(View(context), MATCH, 1) { bg { it.line } }
     }
 
-    private fun LinearLayout.buildTimeline() {
+    // ---------- Лента ----------
+
+    private fun buildList(column: LinearLayout) {
+        val box = FrameLayout(context)
+        column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        lm = LinearLayoutManager(context).apply { stackFromEnd = true }
         list = RecyclerView(context).apply {
             layoutManager = lm
+            adapter = this@ChatScreen.adapter
             itemAnimator = null
             clipToPadding = false
-            clipChildren = false
-            if (app.isTablet) pad(32.dp, 12.dp) else pad(12.dp)
-            addItemDecoration(RowGap(if (app.isTablet) 8.dp else 6.dp))
-        }
-        adapter = TimelineAdapter(this@ChatScreen, vm.repo.uploadProgress, onRetry = { row -> launch { applyOutcome(vm.repo.retryEntry(row.id), clearReply = false) } }, onDrop = { row -> launch { vm.repo.deleteEntry(row.id) } })
-        list.adapter = adapter
-        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                // dy == 0 — перекладка (например, сжатие ленты), а не прокрутка: признак «у низа» она не меняет.
-                if (dy != 0) atEnd = !rv.canScrollVertically(1)
-                onListScrolled()
+            setPadding(0, 8.dp, 0, 8.dp)
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    if (lm.findFirstVisibleItemPosition() <= 2 && timeline.messages.isNotEmpty()) timeline.loadOlder()
+                    scrollDown.visible = canScrollVertically(1) && this@ChatScreen.adapter.itemCount > 0
+                }
+                override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+                    if (state == RecyclerView.SCROLL_STATE_IDLE) saveAnchor()
+                }
+            })
+            // #71/#211: открылась клавиатура (лента сжалась ≥120 dp) — к последнему сообщению.
+            addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                val h = bottom - top; val old = oldBottom - oldTop
+                if (h > fullListHeight) fullListHeight = h
+                val keyboard = rootView.imeHeight() > 0
+                if (old > 0 && h < old && keyboard && scrollOnKeyboard && selectedIds.isEmpty() && fullListHeight - h >= 120.dp) {
+                    post { scrollToBottom(false) }
+                }
             }
-        })
-        // Предел ширины пузыря зависит от ширины ленты (правая панель, сжатие списка чатов, поворот).
-        list.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol) MAIN.post { if (!isDestroyed) { render(); if (atEnd && positioned) scrollToEnd() } }
-            if (b - t != ob - ot) MAIN.post { onListResized() }
         }
-        state = StateFrame(context, list)
-        frame(MATCH, 0) {
-            weight = 1f
-            bg { it.chatBg }
-            addView(state, FrameLayout.LayoutParams(MATCH, MATCH))
-            down = ImageView(context).apply {
-                setImageResource(R.drawable.ic_chevron_down)
-                scaleType = ImageView.ScaleType.CENTER
-                contentDescription = string(R.string.chat_scroll_down)
-                themed { p -> background = roundRect(p.bg, 22f.dp, p.line, 1.dp); imageTintList = android.content.res.ColorStateList.valueOf(p.muted) }
-                setOnClickListener { scrollToEnd(smooth = true) }
-                visible = false
-            }
-            addView(down, FrameLayout.LayoutParams(44.dp, 44.dp, Gravity.BOTTOM or Gravity.END).apply { setMargins(12.dp, 12.dp, 12.dp, 12.dp) })
+        SwipeToReply.attach(list) { pos -> (adapter.currentList.getOrNull(pos) as? ChatItem.Msg)?.m?.takeIf { canReply(it) }?.let { setReply(it) } }
+        box.addView(list, FrameLayout.LayoutParams(MATCH, MATCH))
+        placeholder = FrameLayout(context)
+        box.addView(placeholder, FrameLayout.LayoutParams(MATCH, MATCH))
+        scrollDown = ImageView(context).apply {
+            setImageResource(R.drawable.ic_chevron_down)
+            scaleType = ImageView.ScaleType.CENTER
+            elevation = 4f.dp
+            contentDescription = context.getString(R.string.chat_scroll_down)
+            themed { p -> background = oval(p.bg); imageTintList = android.content.res.ColorStateList.valueOf(p.text) }
+            setOnClickListener { scrollToBottom(true) }
+            visibility = View.GONE
         }
+        box.addView(scrollDown, FrameLayout.LayoutParams(44.dp, 44.dp, Gravity.BOTTOM or Gravity.END).apply { setMargins(16.dp, 16.dp, 16.dp, 16.dp) })
     }
 
-    private fun LinearLayout.buildBottom() {
-        val bottom = vbox(MATCH, WRAP) { bg { it.chatBg }; clipChildren = false; clipToPadding = false }
-        clipChildren = false
-        replyBar = bottom.hbox(MATCH, 52.dp) {
-            bg { it.bg }
-            pad(16.dp, 0, 4.dp, 0)
-            add(View(context), 3.dp, 34.dp) { themed { p -> background = roundRect(p.brand, 2f.dp) } }
-            vbox(0, WRAP) {
-                weight = 1f
-                margins(start = 12.dp)
-                replyTitle = text("", Type.Section) { singleLine(); color { it.link } }
-                replyText = text("", Type.Preview) { singleLine(); color { it.muted }; margins(top = 2.dp) }
+    private fun buildComposer(column: LinearLayout) {
+        composer = ComposerView(context, input, composerActions)
+        mentions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
+        stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
+        composer.extras.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
+        column.addView(composer, LinearLayout.LayoutParams(MATCH, WRAP))
+        panel = FrameLayout(context).apply { visibility = View.GONE }
+        column.addView(panel, LinearLayout.LayoutParams(MATCH, 300.dp))
+        input.onLinkRequest = { a, b ->
+            app.overlays.prompt(context, context.getString(R.string.fmt_link_title), "", context.getString(R.string.fmt_link_hint),
+                context.getString(R.string.fmt_link_apply), android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_CLASS_TEXT) { url ->
+                if (url.isNotBlank()) input.applyFormat(RichKind.LINK, url.trim(), a, b)
+                true
             }
-            iconButton(R.drawable.ic_close, string(R.string.reply_cancel)) { reply(null) }
-            visible = false
         }
-        counter = bottom.text("", Type.Caption, MATCH) { pad(20.dp, 4.dp); color { it.muted }; visible = false }
-        recordButton = RecordButton(context, this@ChatScreen)
-        composer = ComposerBar(
-            this@ChatScreen, string(R.string.chat_message_hint), recordButton,
-            onAttach = { showAttach() },
-            onStickers = if (app.isTablet) ({ togglePanel("stickers") }) else null,
-            onSticker = { sendSticker(it.id) },
-        ) { send() }
-        val field = composer.field
-        mentions = MentionSuggestions(this@ChatScreen, field)
-        suggestions = StickerSuggestions(this@ChatScreen) { s -> field.clearText(); sendSticker(s.id); launch { vm.settings.pushStickerRecent("${s.packId}:${s.id}") } }
-        bottom.add(mentions, MATCH, WRAP)
-        bottom.add(suggestions, MATCH, WRAP)
-        bottom.add(composer, MATCH, WRAP)
-        voicePanel = VoicePanel(context, voice) { app.overlays.confirm(context, string(R.string.record_delete_confirm), null, string(R.string.common_delete), danger = true) { voice.discard() } }
-        voicePanel.visible = false
-        composer.slot.addView(voicePanel, FrameLayout.LayoutParams(MATCH, 48.dp, Gravity.BOTTOM))
-        composer.onEdited = { onTextEdited() }
-        field.onSelection = { _, _ -> renderMentions() }
-        field.onMedia = { onKeyboardMedia(it) }
-        readonly = bottom.text(string(R.string.chat_readonly_channel), Type.Preview, MATCH) { gravity = Gravity.CENTER; pad(16.dp, 16.dp); color { it.muted }; bg { it.surf }; visible = false }
+        input.view.onMedia = { uris -> onMediaReceived(uris) }
+        input.view.setOnFocusChangeListener { _, has -> if (has && panelOpen) setPanel(false) }
     }
 
     // ---------- Жизненный цикл ----------
 
-    override fun onShown() = renderPanel()
+    private var started = false
 
-    override fun onHidden() = saveScroll()
+    override fun onShown() {
+        if (!started) start()
+        vm.setOpenChat(chatId)
+    }
 
-    override val secure: Boolean get() = isBuilt && requiresSecureFlag(type)
+    private fun start() {
+        started = true
+        timeline.start()
+        voice.attachEffects()
+        video.attachEffects(context as LifecycleOwner)
+        voice.onSend = { f, d, lv -> enqueueMedia(f, "audio/mp4", "VOICE", d.coerceAtLeast(1), WaveformCodec.encode(lv)) }
+        voice.setSending = { sending = it; renderComposer() }
+        video.onSend = { f, d -> enqueueMedia(f, "video/mp4", "VIDEO_MESSAGE", d.coerceIn(1, 180), null) }
+        video.setSending = { sending = it; renderVideo() }
+        VoicePlayer.onFinished = { finished -> playNextVoice(finished) }
+        watch(timeline) { render() }
+        watch(input) { onInputChanged() }
+        watch(voice) { renderComposer() }
+        watch(video) { renderVideo() }
+        vm.repo.outboxVersion.watch { outboxRows = vm.repo.outboxForChat(chatId); renderList() }
+        vm.repo.uploadProgress.watch { outboxProgress = it; renderList() }
+        vm.recordMode.watch { recordMode = it; renderComposer() }
+        vm.settings.reactionRecents.watch { reactionRecents = it }
+        vm.settings.reactionSet.watch { reactionSet = it }
+        vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
+        vm.settings.autoDownload.watch { env.autoConfig = it }
+        SseHub.connectionState.watch { renderHeader() }
+        // Своё «печатает…»: не чаще раза в 4 с, пока меняется текст.
+        var lastTyping = 0L
+        var lastText = ""
+        input.observe {
+            val t = input.text
+            if (t == lastText) return@observe
+            lastText = t
+            val c = chat ?: return@observe
+            if (c.type == "SELF" || c.canPost == false || t.isBlank()) return@observe
+            val now = System.currentTimeMillis()
+            if (now - lastTyping >= 4_000) { lastTyping = now; launch { runCatching { vm.api.sendTyping(chatId) } } }
+        }
+        // «Поделиться» в этот чат (#2.3): медиа — в окно отправки, текст — в поле.
+        PendingShare.takeFor(chatId)?.let { share ->
+            if (share.uris.isNotEmpty()) openPreview(share.uris, share.text ?: "")
+            else if (!share.text.isNullOrBlank()) input.setPlain(share.text)
+        }
+        // Первая встреча с кнопкой записи: тап/удержание.
+        val prefs = context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("record_hint_shown", false)) launch {
+            delay(800)
+            if (chat?.canPost != false) { prefs.edit().putBoolean("record_hint_shown", true).apply(); app.toast(string(R.string.record_first_hint)) }
+        }
+    }
+
+    override fun onHidden() {
+        saveAnchor()
+        if (VoicePlayer.onFinished != null) VoicePlayer.onFinished = null
+    }
 
     override fun onDestroy() {
-        player.stop()
-        commentsPane?.destroy()
+        setSecureWindow(context as? android.app.Activity, false)
+        VoicePlayer.stop()
         voice.release()
         video.release()
+        vm.setOpenChat(null)
     }
 
-    override val swipeBack: Boolean get() = !app.isTablet && voice.state == "idle" && video.state == "idle"
+    override fun onBack(): Boolean = when {
+        videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview") -> { video.discard(); true }
+        voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
+        selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
+        panelOpen -> { setPanel(false); true }
+        else -> false
+    }
 
-    override fun onBack(): Boolean {
-        when {
-            video.state != "idle" -> video.discard()
-            voice.state == "locked" || voice.state == "preview" -> voice.discard()
-            composer.closePanel() -> Unit
-            selecting -> clearSelection()
-            panel != null -> closeSidePanel()
-            else -> return false
+    override val swipeBack: Boolean get() = voice.state == "idle" && video.state == "idle"
+
+    /** Планшет: вложения чата (медиа / файлы / ссылки) в правой панели, макет §2.10. */
+    private var sidePane: ChatMediaPane? = null
+
+    private fun toggleSidePanel() {
+        if (sidePane != null) { app.showSidePanel(null); sidePane = null; return }
+        val key = if (timeline.isSecretChat) timeline.secretKey else null
+        val pane = ChatMediaPane(context, vm, scope,
+            onOpenImage = { a, all -> showMediaViewer(all, a, key) },
+            onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, key), a.contentType) } } })
+        pane.secretKey = key
+        pane.setChat(chatId)
+        sidePane = pane
+        val col = context.vbox {
+            bg { it.bg }
+            hbox {
+                minimumHeight = 56.dp
+                pad(16.dp, 0, 4.dp, 0)
+                text(context.getString(R.string.redesign_attachments), Type.Toolbar) { weight = 1f }
+                iconButton(R.drawable.ic_close, context.getString(R.string.common_close), { it.text }) { app.showSidePanel(null); sidePane = null }
+            }
+            addView(ScrollView(context).apply { addView(pane) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
-        return true
+        app.showSidePanel(col)
     }
 
-    /** «Поделиться» в чат: медиа — в предпросмотр с подписью, текст — в поле ввода. */
-    private fun takeShare() {
-        val share = PendingShare.takeFor(chatId) ?: return
-        if (share.uris.isNotEmpty()) preview(share.uris, share.text.orEmpty())
-        else share.text?.takeIf { it.isNotBlank() }?.let { composer.field.setPlain(it) }
-    }
+    override fun onSidePanelClosed() { sidePane = null }
 
     // ---------- Отрисовка ----------
 
     private fun render() {
-        if (isDestroyed) return
+        setSecureWindow(context as? android.app.Activity, timeline.isSecretChat)
         renderHeader()
-        renderBottom()
-        app.updateSecure()
-        val messages = timeline.display
-        when {
-            timeline.loading && messages.isEmpty() -> state.loading()
-            timeline.errorText != null && messages.isEmpty() -> state.error(timeline.errorText!!) { timeline.retry() }
-            messages.isEmpty() && outbox.isEmpty() -> {
-                val greet = type != "SELF" && type != "CHANNEL"
-                state.empty(string(R.string.chat_empty_title), if (greet) string(R.string.chat_greet_button) else null) { composer.field.setPlain(string(R.string.greet_text)); showKeyboard(composer.field) }
-            }
-            else -> state.content()
-        }
-        renderList(messages)
-        launchHint()
-    }
-
-    private fun renderList(messages: List<MessageResponse>) {
-        // У самого низа (с запасом в две строки) новое сообщение прокручивает ленту, при чтении истории — нет.
-        val nearBottom = adapter.itemCount == 0 || lm.findLastVisibleItemPosition() >= adapter.itemCount - 3
-        val rows = outbox.map { TimelineItem.Outbox(it, timeline.plainBody(it.nonce, it.body)) }
-        val items = timelineItems(messages, rows, timeline.loadingOlder) { m ->
-            RowState(highlighted = m.id == highlighted, selected = m.id in selected, selectable = m.id == textSelectId)
-        }
-        val c = timeline.chat
-        adapter.submit(items, listOf(rowWidth, selfId, c?.type, c?.role, c?.allowComments, c?.participants, secretKey?.let { System.identityHashCode(it) }, selecting))
-        if (messages.isEmpty() && rows.isEmpty()) return
-        val key = items.last().key
-        if (key == lastKey) return
-        val first = lastKey == null
-        lastKey = key
-        val own = rows.isNotEmpty() || messages.lastOrNull()?.senderId == selfId
-        when {
-            first -> restorePosition()
-            jumpJob?.isActive == true -> Unit
-            own || nearBottom -> scrollToEnd()
-        }
-    }
-
-    private fun restorePosition() {
-        // Возвращаем место, на котором вышли из чата (#152); у низа место не хранится.
-        val a = ChatScrollStore.load(context, chatId)
-        val i = a?.let { adapter.indexOf(it.messageId) } ?: -1
-        if (dest.highlightId == null) { if (i >= 0) { atEnd = false; lm.scrollToPositionWithOffset(i, -a!!.offset) } else scrollToEnd() }
-        positioned = true
+        renderPinned()
+        renderList()
+        renderComposer()
     }
 
     private fun renderHeader() {
-        val c = timeline.chat ?: return
-        val other = c.otherParticipant(selfId)
-        val personal = c.type == "DIRECT" || c.type == "SECRET"
-        title.text = c.titleFor(context, selfId)
-        title.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, if (c.type == "SECRET") context.getDrawable(R.drawable.ic_lock)?.mutate()?.apply { setTint(Theme.palette.muted); setBounds(0, 0, 16.dp, 16.dp) } else null, null)
-        if (c.type == "SELF") avatar.setIcon(R.drawable.ic_bookmark, SAVED_AVATAR_COLOR)
-        else {
-            val url = if (personal) other?.avatarUrl else c.avatarUrl
-            avatar.set(title.text.toString(), if (personal) other?.userId ?: c.id else c.id, Images.versioned(url?.let { vm.api.absoluteUrl(it) }, if (personal) other?.updatedAt else c.updatedAt), scope)
+        val c = chat
+        val p = Theme.palette
+        val other = c?.otherParticipant(selfId)
+        title.text = c?.let { chatTitle(context, it, selfId) } ?: ""
+        when (c?.type) {
+            null -> {}
+            "SELF" -> avatar.setIcon(R.drawable.ic_bookmark, ru.spiritus.android.ui.widgets.SAVED_AVATAR_COLOR)
+            "DIRECT", "SECRET" -> avatar.set(other?.displayName ?: title.text.toString(), other?.userId ?: c.id,
+                Images.versioned(other?.avatarUrl?.let { vm.api.absoluteUrl(it) }, other?.updatedAt), scope)
+            else -> avatar.set(title.text.toString(), c.id, Images.versioned(c.avatarUrl?.let { vm.api.absoluteUrl(it) }, c.updatedAt), scope)
         }
-        val ids = timeline.typingUntil.keys
-        val unknown = ids.filterTo(HashSet()) { id -> c.participants.none { it.userId == id } }
-        // Печатает участник, которого ещё нет в списке, — перечитать состав один раз.
-        if (unknown.isNotEmpty() && unknown != unknownTyping) { unknownTyping = unknown; launch { timeline.refreshChatInfo() } }
-        val typing = typingLabel(typingNames(ids, c.participants), personal, typingStrings)
-        val status = when (c.type) {
-            "DIRECT", "SECRET" -> other?.let { presenceLabel(context, it.online, it.lastSeenAt) }
-            "GROUP" -> string(R.string.chat_group_members, c.participants.size)
-            "CHANNEL" -> string(R.string.chat_channel_subscribers)
-            else -> null
+        val typing = typingLabel(typingNames(timeline.typingUserIds, c?.participants), c?.type == "DIRECT" || c?.type == "SECRET", typingStrings!!)
+        val conn = SseHub.connectionState.value
+        // #261: при плохой связи явно показываем, что идёт подключение или обновление ленты.
+        val (text, accent) = when {
+            conn != SseConnectionState.CONNECTED && conn == SseConnectionState.CONNECTING -> string(R.string.redesign_connecting) to false
+            conn == SseConnectionState.DISCONNECTED && !vm.isLoggedIn.value -> string(R.string.redesign_connecting) to false
+            typing != null -> typing to true
+            timeline.loading && timeline.messages.isNotEmpty() -> string(R.string.redesign_updating) to false
+            c?.type == "DIRECT" -> (other?.let { presence(it.online, it.lastSeenAt) } ?: "") to (other?.online == true)
+            c?.type == "GROUP" -> string(R.string.chat_group_members, c.participants.size) to false
+            c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
+            else -> "" to false
         }
-        subtitle.text = typing ?: status
-        subtitle.visible = !subtitle.text.isNullOrBlank()
-        subtitle.setTextColor(if (typing != null || (personal && other?.online == true)) Theme.palette.link else Theme.palette.muted)
-        val p = c.pinnedMessage
-        pinned.visible = p != null
-        if (p != null) pinnedText.text = replySnippet(context, timeline.plain(p).toReplyPreview(null))
-        topBar.visible = !selecting
-        selectionBar.visible = selecting
-        if (selecting) {
-            selectionCount.text = string(R.string.chat_selected_count, selected.size)
-            selectionForward.visible = c.type != "SECRET"
-            selectionDelete.visible = ownSelected().isNotEmpty()
-        }
+        subtitle.text = text
+        subtitle.visible = text.isNotEmpty()
+        subtitle.setTextColor(if (accent) p.link else p.muted)
+        loadingBar.visibility = if (timeline.loading || timeline.loadingOlder || conn == SseConnectionState.CONNECTING) View.VISIBLE else View.INVISIBLE
     }
 
-    private val typingStrings by lazy {
-        val res = context.resources
-        TypingStrings(
-            plain = res.getString(R.string.chat_typing),
-            named = { res.getString(R.string.chat_typing_named, it) },
-            pair = { a, b -> res.getString(R.string.chat_typing_two, a, b) },
-            more = { name, n -> res.getQuantityString(R.plurals.chat_typing_and_more, n, name, n) },
-            someone = res.getString(R.string.chat_typing_someone),
-        )
+    private fun presence(online: Boolean, lastSeen: String?): String =
+        if (online) string(R.string.presence_online)
+        else lastSeen?.let { formatChatListTime(it, localeOf(context)) }?.takeIf { it.isNotBlank() }?.let { string(R.string.presence_last_seen, it) }
+            ?: string(R.string.presence_offline)
+
+    private fun renderPinned() {
+        val pm = chat?.pinnedMessage
+        pinnedBar.visible = pm != null && chat?.type != "COMMENTS"
+        pinnedText.text = pm?.let { TextStyles.strip(it.body.orEmpty()).ifBlank { string(R.string.chat_attachment) } }
     }
 
-    private fun renderBottom() {
-        composer.visible = canPost && !selecting
-        readonly.visible = !canPost
-        replyBar.visible = replyTo != null && canPost && !selecting
-        composer.field.hint = string(if (type == "CHANNEL") R.string.redesign_new_post else if (type == "SECRET") R.string.secret_placeholder else R.string.chat_message_hint)
-        renderMentions()
-    }
-
-    private fun renderMentions() = mentions.update(if (type == "GROUP" || type == "CHANNEL") timeline.chat?.participants else null, selfId)
-
-    private fun onTextEdited() {
-        val text = composer.field.plain
-        renderMentions()
-        if (!timeline.isSecret) suggestions.update(text)
-        val length = composer.field.markdown().length
-        counter.visible = length > MAX_MESSAGE_LENGTH * 9 / 10
-        if (counter.visible) counter.text = string(R.string.compose_length_counter, length, MAX_MESSAGE_LENGTH)
-        // Своё «печатает…» — не чаще раза в 4 с; в «Избранном» некому показывать.
-        val now = System.currentTimeMillis()
-        if (text.isNotBlank() && timeline.chat != null && type != "SELF" && now - lastTypingSent >= 4_000) {
-            lastTypingSent = now
-            launch { runCatching { vm.api.sendTyping(chatId) } }
-        }
-    }
-
-    /** Первая встреча с кнопкой записи: объясняем тап и удержание. */
-    private fun launchHint() {
-        if (!canPost || timeline.chat == null) return
-        val prefs = context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("record_hint_shown", false)) return
-        prefs.edit().putBoolean("record_hint_shown", true).apply()
-        app.toast(string(R.string.record_first_hint))
-    }
-
-    // ---------- Прокрутка ----------
-
-    private fun scrollToEnd(smooth: Boolean = false) {
-        val last = adapter.itemCount - 1
-        if (last < 0) return
-        atEnd = true
-        // Издалека плавная прокрутка идёт через всю историю — сначала перескочить ближе.
-        if (smooth && last - lm.findLastVisibleItemPosition() < 30) list.smoothScrollToPosition(last) else lm.scrollToPositionWithOffset(last, 0).also { list.post { list.scrollBy(0, Int.MAX_VALUE / 4) } }
-    }
-
-    private fun onListScrolled() {
-        down.visible = list.canScrollVertically(1)
-        if (positioned && lm.findFirstVisibleItemPosition() in 0..3 && timeline.messages.isNotEmpty()) timeline.loadOlder { app.toast(it) }
-        saveJob?.cancel()
-        saveJob = launch { delay(400); saveScroll() }
-    }
-
-    private fun saveScroll() {
-        if (!positioned || adapter.itemCount == 0) return
-        val i = (lm.findFirstVisibleItemPosition()..lm.findLastVisibleItemPosition()).firstOrNull { adapter.items.getOrNull(it) is TimelineItem.Message } ?: return
-        val id = (adapter.items[i] as TimelineItem.Message).msg.id
-        val top = lm.findViewByPosition(i)?.top ?: return
-        ChatScrollStore.save(context, chatId, if (list.canScrollVertically(1)) ScrollAnchor(id, list.paddingTop - top) else null)
-    }
-
-    /** У низа лента остаётся внизу при сжатии; настройка «Прокручивать вниз» дополнительно уводит из истории к последнему (#211). */
-    private fun onListResized() {
-        if (isDestroyed) return
-        // Лента стояла внизу — остаётся внизу: при сжатии (клавиатура, поле ввода, закреп) RecyclerView
-        // привязывается к последней ещё видимой строке, и нижние сообщения уходят за край.
-        if (atEnd && positioned && jumpJob?.isActive != true) scrollToEnd()
-        val open = root.imeHeight() > 0
-        if (open == keyboardOpen) return
-        keyboardOpen = open
-        if (open && composer.field.hasFocus() && !selecting) launch { if (vm.settings.scrollOnKeyboard.first()) scrollToEnd() }
-    }
-
-    /** К сообщению (цитата, закреп, поиск): догружаем до десяти страниц, затем подсвечиваем. */
-    private fun jumpTo(id: String) {
-        jumpJob?.cancel()
-        jumpJob = launch {
-            while (timeline.loading) delay(100)
-            var pages = 0
-            while (timeline.display.none { it.id == id } && !timeline.reachedStart && pages < 10) {
-                val error = timeline.olderPage()
-                if (error != null) { app.toast(error); return@launch }
-                pages++
+    private fun renderList() {
+        if (!isBuilt) return
+        val msgs = timeline.displayMessages
+        val items = ArrayList<ChatItem>(msgs.size + outboxRows.size + 8)
+        if (timeline.loadingOlder) items += ChatItem.Older
+        var prevDay: LocalDate? = null
+        val locale = localeOf(context)
+        for (m in msgs) {
+            val day = ru.spiritus.android.ui.parseInstant(m.createdAt)?.atZone(ZoneId.systemDefault())?.toLocalDate()
+            if (day != null && day != prevDay) {
+                items += ChatItem.Date(dayLabel(day, m.createdAt, locale))
+                prevDay = day
             }
-            if (timeline.display.none { it.id == id }) return@launch
-            highlighted = id
-            render()
-            positioned = true
-            atEnd = false
-            lm.scrollToPositionWithOffset(adapter.indexOf(id), list.height / 4)
-            delay(3_500)
-            highlighted = null
-            render()
+            items += ChatItem.Msg(m, highlighted == m.id, m.id in selectedIds)
         }
-    }
-
-    // ---------- Действия строк ----------
-
-    override fun onTap(m: MessageResponse) {
-        if (selecting) toggleSelection(m)
-        else (adapter.indexOf(m.id).takeIf { it >= 0 }?.let { lm.findViewByPosition(it) } as? MessageRow)?.let { showMessageMenu(m, it) }
-    }
-
-    override fun onLong(m: MessageResponse, row: MessageRow) {
+        for (row in outboxRows) items += ChatItem.Outbox(row, outboxBody(row), outboxProgress[row.id])
+        val wasAtBottom = !list.canScrollVertically(1)
+        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
+        placeholder.removeAllViews()
         when {
-            // Повторное долгое нажатие на единственном выбранном — выделение текста (#155).
-            selected == setOf(m.id) && !m.body.isNullOrBlank() -> { textSelectId = m.id; render() }
-            selecting -> toggleSelection(m)
-            else -> showMessageMenu(m, row)
+            timeline.loading && msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.progress(), FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
+            timeline.errorText != null && timeline.messages.isEmpty() ->
+                placeholder.addView(context.emptyState(timeline.errorText!!, string(R.string.common_retry)) { timeline.retry() })
+            msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.emptyState(string(R.string.chat_empty_title),
+                if (chat?.type != "SELF" && chat?.type != "CHANNEL") string(R.string.chat_greet_button) else null) {
+                input.setPlain(string(R.string.greet_text)); input.focusAndShowKeyboard()
+            })
+        }
+        placeholder.visible = placeholder.childCount > 0
+        Theme.apply(placeholder)
+    }
+
+    private fun dayLabel(day: LocalDate, iso: String, locale: java.util.Locale): String {
+        val today = LocalDate.now()
+        return when (day) {
+            today -> if (locale.language == "ru") "Сегодня" else "Today"
+            today.minusDays(1) -> if (locale.language == "ru") "Вчера" else "Yesterday"
+            else -> formatDateOnly(iso, locale)
         }
     }
 
-    override fun onDouble(m: MessageResponse) { if (!m.deleted) onReact(m, QUICK_REACTIONS.first()) }
-    override fun canReply(m: MessageResponse) = canPost && !m.deleted && !selecting && voice.state == "idle"
-    override fun onSwipeReply(m: MessageResponse) = reply(m)
-    override fun onReactionUsers(m: MessageResponse) = app.overlays.show(ReactionUsersSheet(this, m))
-    override fun onQuote(messageId: String) = jumpTo(messageId)
-    override fun onUser(userId: String) = open(Dest.UserProfile(userId))
-    override val onHashtag: ((String) -> Unit)? get() = if (type == "SELF" || type == "CHANNEL") ({ tag -> open(Dest.SearchInChat(chatId, tag)) }) else null
-    override val onComments: ((MessageResponse) -> Unit)? get() = if (type == "CHANNEL" && (canPost || timeline.chat?.canComment == true)) ({ m -> openComments(m) }) else null
-
-    override fun onImage(m: MessageResponse, att: AttachmentResponse) {
-        val images = timeline.display.flatMap { x -> x.attachments.filter { it.isImage && !it.isSticker } }
-        MediaViewer.show(this, images, images.indexOfFirst { it.id == att.id }.coerceAtLeast(0), secretKey)
+    /** Прокрутка после смены ленты: первая загрузка — к сохранённой позиции (#152), новое — вниз. */
+    private fun afterListChanged(msgs: List<MessageResponse>, wasAtBottom: Boolean) {
+        val target = highlightId
+        if (target != null && !timeline.loading) {
+            if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target) }
+            else if (!timeline.reachedStart) timeline.loadOlder()
+            else highlightId = null
+        }
+        val last = msgs.lastOrNull() ?: return
+        if (last.id == lastMessageId) return
+        val first = lastMessageId == null
+        lastMessageId = last.id
+        if (first) {
+            val anchor = ChatScrollStore.load(context, chatId)
+            val idx = anchor?.let { a -> adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == a.messageId } }?.takeIf { it >= 0 }
+            if (idx != null) lm.scrollToPositionWithOffset(idx, anchor.offset) else scrollToBottom(false)
+            positionRestored = true
+        } else if (last.senderId == selfId || wasAtBottom) {
+            scrollToBottom(true)
+        }
+        timeline.markReadUpTo(last.createdAt)
     }
 
-    override fun onSticker(att: AttachmentResponse) {
-        val packId = timeline.display.firstOrNull { m -> m.attachments.any { it.id == att.id } }?.stickerPackId ?: return
-        app.overlays.show(StickerPackSheet(this, packId, if (canPost && !timeline.isSecret) ({ sendSticker(it.id) }) else null))
+    private fun scrollToBottom(smooth: Boolean) {
+        val n = adapter.itemCount
+        if (n == 0) return
+        if (smooth && n - lm.findLastVisibleItemPosition() < 20) list.smoothScrollToPosition(n - 1) else list.scrollToPosition(n - 1)
     }
 
-    /** Реакция (#9): сразу в ленте, при ошибке — откат. */
-    override fun onReact(m: MessageResponse, emoji: String) {
+    private fun saveAnchor() {
+        if (!positionRestored || !isBuilt) return
+        val pos = lm.findFirstVisibleItemPosition()
+        val item = adapter.currentList.getOrNull(pos) as? ChatItem.Msg
+        val offset = lm.findViewByPosition(pos)?.top ?: 0
+        ChatScrollStore.save(context, chatId, if (list.canScrollVertically(1) && item != null) ScrollAnchor(item.m.id, offset) else null)
+    }
+
+    private fun jumpTo(id: String) {
+        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }
+        if (idx < 0) {
+            if (!timeline.reachedStart) { highlightId = id; timeline.loadOlder() }
+            return
+        }
+        lm.scrollToPositionWithOffset(idx, list.height / 3)
+        highlighted = id
+        renderList()
+        launch { delay(2500); if (highlighted == id) { highlighted = null; renderList() } }
+    }
+
+    private fun renderComposer() {
+        val c = chat
+        val canPost = c?.canPost ?: true
+        composer.visible = selectedIds.isEmpty()
+        composer.setReadOnly(!canPost, string(R.string.chat_readonly_channel))
+        composer.setHint(string(if (c?.type == "CHANNEL") R.string.redesign_new_post else R.string.chat_message_hint))
+        val canSend = input.text.isNotBlank()
+        composer.setSendMode(canSend, textSending, recordMode)
+        composer.button.holding = voice.state == "holding"
+        composer.renderVoice(voice, sending, holdCancelled)
+        val len = input.markdown().length
+        composer.setCounter(if (len > MAX_MESSAGE_LENGTH * 9 / 10) string(R.string.compose_length_counter, len, MAX_MESSAGE_LENGTH) else null)
+        val rp = replyTo
+        composer.setReply(rp, rp?.let { string(R.string.reply_to_name, replyAuthor(context, it.toPreview(), c, selfId)) } ?: "",
+            rp?.let { replySnippet(context, it.toPreview()) } ?: "")
+    }
+
+    private fun MessageResponse.toPreview() = ru.spiritus.android.data.ReplyPreview(id, senderId,
+        chat?.participants?.firstOrNull { it.userId == senderId }?.displayName, body, null, attachments.firstOrNull()?.kind, deleted)
+
+    private fun onInputChanged() {
+        renderComposer()
+        renderMentions()
+        renderStickerHints()
+    }
+
+    /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
+    private fun renderStickerHints() {
+        val emoji = if (timeline.isSecretChat) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
+        if (emoji == stickerHintsFor) return
+        stickerHintsFor = emoji
+        stickerHints.removeAllViews()
+        stickerHints.visible = false
+        if (emoji == null) return
+        launch {
+            val items = ru.spiritus.android.ui.StickerEmojiIndex.forEmoji(vm, emoji)
+            if (stickerHintsFor != emoji || items.isEmpty()) return@launch
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 6.dp, 12.dp, 6.dp) }
+            for (st in items) row.addView(android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = st.emoji
+                setOnClickListener { input.clear(); sendSticker(st.id) }
+                bindSticker(scope, vm, st.packId, st.id)
+            }, LinearLayout.LayoutParams(64.dp, 64.dp).apply { marginEnd = 8.dp })
+            stickerHints.addView(row)
+            stickerHints.themed { p -> setBackgroundColor(p.surf) }
+            stickerHints.visible = true
+        }
+    }
+
+    /** #27: подсказки участников при вводе «@» — только в группах и каналах. */
+    private fun renderMentions() {
+        val c = chat
+        mentions.removeAllViews()
+        val q = if (!panelOpen && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
+        val cands = if (q == null) emptyList() else filterMentionCandidates(c?.participants ?: emptyList(), selfId, q.query)
+        mentions.visible = cands.isNotEmpty()
+        for (pp in cands.take(5)) {
+            mentions.hbox {
+                minimumHeight = 52.dp
+                pad(16.dp, 4.dp, 16.dp, 4.dp)
+                val av = AvatarView(context, 36.dp)
+                add(av, 36.dp, 36.dp)
+                av.set(pp.displayName, pp.userId, Images.versioned(pp.avatarUrl?.let { vm.api.absoluteUrl(it) }, pp.updatedAt), scope)
+                vbox(0, WRAP) {
+                    weight = 1f; margins(start = 10.dp)
+                    text(pp.displayName, Type.Tab) { singleLine() }
+                    text("@${pp.username}", Type.Subtitle) { color { it.muted } }
+                }
+                clickable {
+                    input.edit { replace(q!!.start, q.end, "@${pp.username} ") }
+                }
+            }
+        }
+        Theme.apply(mentions)
+    }
+
+    private fun renderVideo() {
+        val active = video.state == "holding" || video.state == "locked" || video.state == "preview"
+        if (active && videoOverlay == null) {
+            videoOverlay = VideoNoteOverlay(context, video, scope).also { root.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        } else if (!active && videoOverlay != null) {
+            root.removeView(videoOverlay); videoOverlay = null
+        }
+        videoOverlay?.let { it.cancelled = holdCancelled; it.sending = sending; it.render() }
+    }
+
+    // ---------- Выбор ----------
+
+    private fun setSelection(ids: Set<String>) {
+        selectedIds = ids
+        if (ids.isEmpty()) textSelectId = null
+        header.visible = ids.isEmpty()
+        selectionBar.visible = ids.isNotEmpty()
+        selectionTitle.text = string(R.string.chat_selected_count, ids.size)
+        val sel = timeline.displayMessages.filter { it.id in ids }
+        selectionForward.visible = chat?.type != "SECRET"
+        selectionDelete.visible = sel.any { it.senderId == selfId && !it.deleted }
+        renderComposer()
+        renderList()
+    }
+
+    private fun forwardSelected() {
+        val ok = timeline.displayMessages.filter { it.id in selectedIds && !it.deleted && it.nonce == null }
+        if (ok.isEmpty()) { app.toast(string(R.string.chat_forward_unavailable)); return }
+        setSelection(emptySet())
+        open(Dest.ForwardPicker(chatId, ok.map { it.id }))
+    }
+
+    private fun deleteSelected() {
+        val own = timeline.displayMessages.filter { it.id in selectedIds && it.senderId == selfId && !it.deleted }
+        val skipped = selectedIds.size - own.size
+        app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_selected_confirm, own.size), string(R.string.common_delete), danger = true) {
+            setSelection(emptySet())
+            launch {
+                for (m in own) runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) }
+                if (skipped > 0) app.toast(string(R.string.chat_delete_own_only))
+            }
+        }
+    }
+
+    // ---------- Действия сообщения ----------
+
+    private val messageActions = object : MessageActions {
+        override fun onTap(m: MessageResponse, anchor: View) {
+            if (selectedIds.isNotEmpty()) { setSelection(selectedIds.toggle(m.id)); return }
+            if (m.deleted) return
+            showMessageMenu(m, anchor)
+        }
+        override fun onLongPress(m: MessageResponse, anchor: View) {
+            when {
+                // #155: повторное долгое нажатие на единственном выбранном — выделение текста.
+                selectedIds == setOf(m.id) && !m.body.isNullOrBlank() -> { textSelectId = m.id; renderList() }
+                selectedIds.isNotEmpty() -> setSelection(selectedIds.toggle(m.id))
+                else -> setSelection(setOf(m.id))
+            }
+        }
+        override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
+        override fun onReplyClick(messageId: String) = jumpTo(messageId)
+        override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
+        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji) { open(Dest.UserProfile(it)) } }
+        override fun onComments(m: MessageResponse) = open(Dest.Comments(chatId, m.id, m.body))
+        override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
+        override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
+        override fun onVoicePlay(attId: String) {}
+    }
+
+    private fun canReply(m: MessageResponse) = chat?.canPost != false && !m.deleted && voice.state == "idle" && selectedIds.isEmpty()
+
+    private fun setReply(m: MessageResponse?) {
+        replyTo = m
+        renderComposer()
+        if (m != null) input.focusAndShowKeyboard()
+    }
+
+    private fun showMessageMenu(m: MessageResponse, anchor: View) {
+        val c = chat
+        val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
+            pinned = c?.pinnedMessage?.id == m.id, singleAttachment = m.attachments.size == 1)
+        val acts = availableMessageActions(m, ctx)
+        val items = ArrayList<MenuItem>()
+        for (a in acts) items += when (a) {
+            MessageAction.REPLY -> MenuItem(string(R.string.chat_reply), R.drawable.ic_reply) { setReply(m) }
+            MessageAction.QUOTE -> MenuItem(string(R.string.chat_quote), R.drawable.ic_quote) {
+                replyTo = m
+                val q = MessageQuote.build(TextStyles.strip(m.body.orEmpty()))
+                if (q.isNotEmpty()) input.appendMarkdown(q)
+                renderComposer(); input.focusAndShowKeyboard()
+            }
+            MessageAction.COPY -> MenuItem(string(R.string.chat_copy), R.drawable.ic_copy) {
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", TextStyles.strip(m.body ?: "")))
+                app.toast(string(R.string.chat_copied))
+            }
+            MessageAction.EDIT -> MenuItem(string(R.string.common_edit), R.drawable.ic_edit) {
+                showEditMessage(context, app.overlays, m) { body ->
+                    launch { runCatching { vm.api.editMessage(chatId, m.id, body) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+                }
+            }
+            MessageAction.PIN -> MenuItem(string(if (ctx.pinned) R.string.chat_unpin_message else R.string.chat_pin_message), if (ctx.pinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
+                launch {
+                    runCatching { if (ctx.pinned) vm.api.unpinMessage(chatId) else vm.api.pinMessage(chatId, m.id) }
+                        .onFailure { app.toast(apiErrorText(context, it)) }
+                    timeline.refreshChatInfo()
+                }
+            }
+            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m) }
+            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null) { open(Dest.UserProfile(it)) } }
+            MessageAction.SAVE_MEDIA -> MenuItem(string(R.string.redesign_save_media), R.drawable.ic_download) {
+                launch {
+                    var ok = true
+                    for (att in m.attachments) ok = saveAttachmentToDevice(context, vm, att, if (timeline.isSecretChat) timeline.secretKey else null) && ok
+                    app.toast(string(if (ok) R.string.downloads_saved else R.string.downloads_failed))
+                }
+            }
+            MessageAction.OPEN_MEDIA -> MenuItem(string(R.string.chat_open_file), R.drawable.ic_file) {
+                val att = m.attachments.first()
+                launch {
+                    runCatching {
+                        val f = ru.spiritus.android.ui.downloadPossiblyDecrypted(context, vm, att.id, att.fileName.ifBlank { att.id }, if (timeline.isSecretChat) timeline.secretKey else null)
+                        ru.spiritus.android.ui.openFile(context, f, att.contentType)
+                    }
+                }
+            }
+        }
+        if (c?.type != "SECRET" && !m.deleted && m.nonce == null) items.add((items.indexOfFirst { it.icon == R.drawable.ic_pin || it.icon == R.drawable.ic_unpin } + 1).coerceIn(0, items.size),
+            MenuItem(string(R.string.chat_forward), R.drawable.ic_forward) { open(Dest.ForwardPicker(chatId, listOf(m.id))) })
+        items += MenuItem(string(R.string.redesign_select), R.drawable.ic_check) { setSelection(setOf(m.id)) }
+        if (m.senderId == selfId && !m.deleted) items += MenuItem(string(R.string.common_delete), R.drawable.ic_trash, danger = true) {
+            app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_confirm), string(R.string.common_delete), danger = true) {
+                launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+            }
+        }
+        app.overlays.show(MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items) { e -> react(m, e) })
+    }
+
+    /** Реакция (#9): тот же эмодзи — снять, другой — поставить; оптимистично с откатом. */
+    private fun react(m: MessageResponse, emoji: String) {
+        val target = m.reactionAfterPick(emoji)
         val before = timeline.messages.firstOrNull { it.id == m.id } ?: return
-        val target = before.reactionAfterPick(emoji)
         timeline.replace(before.withMyReaction(target))
         launch {
             try {
                 timeline.replace(if (target == null) vm.api.removeReaction(chatId, m.id) else vm.api.setReaction(chatId, m.id, target))
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
                 timeline.replace(before)
                 app.toast(apiErrorText(context, e))
@@ -605,342 +806,315 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
         }
     }
 
-    private fun showMessageMenu(m: MessageResponse, row: MessageRow) {
-        if (m.deleted) return
-        hideKeyboard(composer.field)
-        val own = m.senderId == selfId
-        val single = m.attachments.singleOrNull()?.takeIf { !it.isSticker }
-        val pinnedNow = timeline.chat?.pinnedMessage?.id == m.id
-        val actions = availableMessageActions(m, MessageActionContext(own, type, canPost, pinnedNow, single != null))
-        val items = buildList {
-            fun item(label: Int, icon: Int, danger: Boolean = false, action: () -> Unit) = add(MenuItem(string(label), icon, danger, action = action))
-            for (a in actions) when (a) {
-                MessageAction.REPLY -> item(R.string.chat_reply, R.drawable.ic_reply) { reply(m) }
-                MessageAction.QUOTE -> item(R.string.chat_quote, R.drawable.ic_quote) { reply(m); composer.field.appendMarkdown(MessageQuote.build(TextStyles.strip(m.body.orEmpty()))) }
-                MessageAction.COPY -> item(R.string.chat_copy, R.drawable.ic_copy) { copy(m) }
-                MessageAction.EDIT -> item(R.string.common_edit, R.drawable.ic_edit) { edit(m) }
-                MessageAction.PIN -> if (pinnedNow) item(R.string.chat_unpin_message, R.drawable.ic_unpin) { unpin() } else item(R.string.chat_pin_message, R.drawable.ic_pin) { pin(m) }
-                MessageAction.RECEIPTS -> item(R.string.read_receipts_title, R.drawable.ic_done_all) { app.overlays.show(ReceiptsSheet(this@ChatScreen, m)) }
-                MessageAction.REACTIONS -> item(R.string.reactions_sheet_title, R.drawable.ic_emoji) { onReactionUsers(m) }
-                MessageAction.SAVE_MEDIA -> if (m.attachments.any { !it.isSticker }) item(R.string.common_save, R.drawable.ic_save) { saveMedia(m) }
-                MessageAction.OPEN_MEDIA -> if (single != null && !single.isAudio) item(R.string.chat_open_file, R.drawable.ic_file) { if (single.isImage) onImage(m, single) else downloadAndOpen(context, vm, single, secretKey) }
-            }
-            if (m.nonce == null && type != "SECRET") item(R.string.chat_forward, R.drawable.ic_forward) { open(Dest.ForwardPicker(chatId, listOf(m.id))) }
-            item(R.string.redesign_select, R.drawable.ic_check) { toggleSelection(m) }
-            if (own) item(R.string.common_delete, R.drawable.ic_trash, danger = true) { delete(m) }
-        }
-        launch {
-            val quick = sortedQuickReactions(vm.settings.reactionRecents.first())
-            app.overlays.show(MessageMenu(this@ChatScreen, row, own && type != "CHANNEL", quick, m.reactions.firstOrNull { it.mine }?.emoji, items) { onReact(m, it) })
-        }
+    private fun openImage(att: ru.spiritus.android.data.AttachmentResponse) {
+        val images = timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isImage && !it.isSticker } }
+        showMediaViewer(images, att, if (timeline.isSecretChat) timeline.secretKey else null)
     }
 
-    private fun copy(m: MessageResponse) {
-        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("message", TextStyles.strip(m.body.orEmpty())))
-        app.toast(string(R.string.chat_copied))
-    }
-
-    private fun saveMedia(m: MessageResponse) = m.attachments.filter { !it.isSticker }.forEach { downloadAndSave(context, vm, it, secretKey, app::toast) }
-
-    private fun edit(m: MessageResponse) = showEditDialog(this, m) { md -> api { timeline.replace(vm.api.editMessage(chatId, m.id, md)) } }
-
-    private fun delete(m: MessageResponse) = app.overlays.confirm(context, string(R.string.chat_delete_confirm), null, string(R.string.common_delete), danger = true) {
-        api { timeline.replace(vm.api.deleteMessage(chatId, m.id)) }
-    }
-
-    private fun pin(m: MessageResponse) = api { vm.api.pinMessage(chatId, m.id); timeline.refreshChatInfo() }
-    private fun unpin() = api { vm.api.unpinMessage(chatId); timeline.refreshChatInfo() }
-
-    /** Вызов сервера с показом ошибки. */
-    private fun api(block: suspend () -> Unit) {
-        launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { app.toast(apiErrorText(context, e)) } }
-    }
-
-    private fun reply(m: MessageResponse?) {
-        replyTo = m
-        if (m != null) {
-            val name = if (m.senderId == selfId) string(R.string.reply_you) else timeline.chat?.participants?.firstOrNull { it.userId == m.senderId }?.displayName ?: "?"
-            replyTitle.text = string(R.string.reply_to_name, name)
-            replyText.text = replySnippet(context, m.toReplyPreview(name))
-            showKeyboard(composer.field)
-        }
-        renderBottom()
-    }
-
-    // ---------- Мультивыбор ----------
-
-    private fun toggleSelection(m: MessageResponse) {
-        selected = selected.toggle(m.id)
-        if (selected != setOf(textSelectId)) textSelectId = null
-        if (selecting) hideKeyboard(composer.field)
-        render()
-    }
-
-    private fun clearSelection() { selected = emptySet(); textSelectId = null; render() }
-    private fun selectedMessages() = timeline.display.filter { it.id in selected }
-    private fun ownSelected() = selectedMessages().filter { it.senderId == selfId && !it.deleted }
-
-    private fun forwardSelected() {
-        val ids = selectedMessages().filter { !it.deleted && it.nonce == null }.map { it.id }
-        if (ids.isEmpty()) { app.toast(string(R.string.chat_forward_unavailable)); return }
-        clearSelection()
-        open(Dest.ForwardPicker(chatId, ids))
-    }
-
-    private fun deleteSelected() {
-        val targets = ownSelected()
-        val skipped = selected.size - targets.size
-        app.overlays.confirm(context, string(R.string.chat_delete_selected_confirm, targets.size), null, string(R.string.common_delete), danger = true) {
-            clearSelection()
-            api {
-                for (m in targets) timeline.replace(vm.api.deleteMessage(chatId, m.id))
-                if (skipped > 0) app.toast(string(R.string.chat_delete_own_only))
-            }
-        }
+    private fun openStickerPack(packId: String) {
+        ru.spiritus.android.ui.stickers.showStickerPackSheet(context, app.overlays, vm, scope, packId,
+            if (timeline.isSecretChat) null else { id -> sendSticker(id) }) { open(Dest.StickerPack(packId)) }
     }
 
     // ---------- Меню чата ----------
 
-    private fun openInfo() {
-        when (type) {
-            "DIRECT", "SECRET" -> timeline.chat?.otherParticipant(selfId)?.let { open(Dest.UserProfile(it.userId)) }
+    private fun openHeader() {
+        val c = chat ?: return
+        when (c.type) {
+            "DIRECT", "SECRET" -> c.otherParticipant(selfId)?.let { open(Dest.UserProfile(it.userId)) }
             "GROUP", "CHANNEL" -> open(Dest.ChatInfo(chatId))
         }
     }
 
+    /** Нижний лист «⋮» (макет §2.2 B): профиль, закрепить, уведомления, очистить, удалить/покинуть. */
     private fun showChatMenu() {
-        val c = timeline.chat ?: return
-        hideKeyboard(composer.field)
-        val personal = c.type == "DIRECT" || c.type == "SECRET"
-        val items = buildList {
-            if (c.type != "SELF") add(MenuItem(string(if (personal) R.string.chat_menu_profile else R.string.chat_info), if (personal) R.drawable.ic_person else R.drawable.ic_info) { openInfo() })
-            if (!app.isTablet) add(MenuItem(string(R.string.redesign_attachments), R.drawable.ic_image) { open(Dest.Attachments(chatId)) })
-            if (c.type == "CHANNEL" && (c.role == "OWNER" || c.role == "ADMIN")) add(MenuItem(string(R.string.redesign_channel_comments), R.drawable.ic_comment) { open(Dest.ChannelComments(chatId)) })
-            add(MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
-                api { timeline.chat = if (c.isPinned) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId) }
-            })
-            add(MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell_off else R.drawable.ic_bell) {
-                app.overlays.show(ChatNotificationsSheet(this@ChatScreen, c) { muted, until, preview, sound, vibrate ->
-                    api { timeline.chat = vm.api.updateNotificationSettings(chatId, muted, until, preview, sound, vibrate) }
-                })
-            })
-            add(MenuItem(string(R.string.chat_clear_history), R.drawable.ic_clear_history) {
-                app.overlays.confirm(context, string(R.string.chat_clear_history_confirm), null, string(R.string.common_delete), danger = true) {
-                    api { vm.api.clearHistory(chatId); timeline.reloadFromScratch() }
+        val c = chat ?: return
+        val items = ArrayList<MenuItem>()
+        if (c.type != "SELF") items += MenuItem(string(if (c.type == "DIRECT" || c.type == "SECRET") R.string.redesign_profile else R.string.chat_info), R.drawable.ic_person) { openHeader() }
+        items += MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
+            launch {
+                runCatching { if (c.isPinned) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId) }
+                    .onSuccess { timeline.chat = it }.onFailure { app.toast(apiErrorText(context, it)) }
+            }
+        }
+        items += MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell else R.drawable.ic_bell_off) {
+            showChatNotifications(context, app.overlays, c) { muted, until, preview, sound, vibrate ->
+                launch {
+                    runCatching { vm.api.updateNotificationSettings(chatId, muted, until, preview, sound, vibrate) }
+                        .onSuccess { timeline.chat = it }.onFailure { app.toast(apiErrorText(context, it)) }
                 }
-            })
-            if (c.type == "GROUP" || c.type == "CHANNEL") {
-                if (c.role == "OWNER") add(MenuItem(string(R.string.chat_delete_chat), R.drawable.ic_trash, danger = true) {
-                    app.overlays.confirm(context, string(R.string.chat_delete_chat), string(R.string.chat_delete_chat_confirm), string(R.string.common_delete), danger = true) { api { vm.api.deleteChat(chatId); close() } }
-                }) else {
-                    val leave = string(if (c.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group)
-                    add(MenuItem(leave, R.drawable.ic_logout, danger = true) {
-                        app.overlays.confirm(context, leave, string(R.string.chat_leave_confirm), string(R.string.chat_leave_action), danger = true) { api { vm.api.leaveChat(chatId); close() } }
-                    })
+            }
+        }
+        items += MenuItem(string(R.string.chat_clear_history), R.drawable.ic_clear_history) {
+            app.overlays.confirm(context, string(R.string.chat_clear_history), string(R.string.chat_clear_history_confirm), string(R.string.common_delete), danger = true) {
+                launch {
+                    runCatching { vm.api.clearHistory(chatId) }.onSuccess { timeline.resetForReload(); timeline.loadInitial() }.onFailure { app.toast(apiErrorText(context, it)) }
+                }
+            }
+        }
+        if (c.type == "GROUP" || c.type == "CHANNEL") {
+            if (c.role == "OWNER") items += MenuItem(string(R.string.chat_delete_chat), R.drawable.ic_trash, danger = true) {
+                app.overlays.confirm(context, string(R.string.chat_delete_chat), string(R.string.chat_delete_chat_confirm), string(R.string.common_delete), danger = true) {
+                    launch { runCatching { vm.api.deleteChat(chatId) }.onSuccess { close() }.onFailure { app.toast(apiErrorText(context, it)) } }
+                }
+            } else items += MenuItem(string(if (c.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group), R.drawable.ic_logout, danger = true) {
+                app.overlays.confirm(context, string(if (c.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group),
+                    string(R.string.chat_leave_confirm), string(R.string.chat_leave_action), danger = true) {
+                    launch { runCatching { vm.api.leaveChat(chatId) }.onSuccess { close() }.onFailure { app.toast(apiErrorText(context, it)) } }
                 }
             }
         }
         app.overlays.show(Sheet(context, null, items))
     }
 
-    // ---------- Правая панель планшета ----------
-
-    private fun openComments(m: MessageResponse) {
-        if (!app.isTablet) { open(Dest.Comments(chatId, m.id, m.body)); return }
-        val key = "comments:${m.id}"
-        if (panel == key) { closeSidePanel(); return }
-        panel = key
-        sidePanelView = CommentsPane(this, chatId, m.id, m.body) { closeSidePanel() }.also { pane -> commentsPane?.destroy(); commentsPane = pane }.view
-        renderPanel()
-    }
-
-    private var commentsPane: CommentsPane? = null
-    private var sidePanelView: View? = null
-
-    private fun togglePanel(kind: String) {
-        if (panel == kind) { closeSidePanel(); return }
-        panel = kind
-        commentsPane?.destroy()
-        commentsPane = null
-        sidePanelView = context.vbox {
-            bg { it.bg }
-            insetsPadding(top = true, bottom = true, start = false)
-            sidePanelHeader(string(if (kind == "stickers") R.string.stickers_title else R.string.redesign_attachments)) { closeSidePanel() }
-            if (kind == "stickers") add(StickerGrid(this@ChatScreen, 3) { sendSticker(it.id) }, MATCH, 0) { weight = 1f }
-            else add(AttachmentsView(this@ChatScreen) { chatId }.also { it.reload() }.view, MATCH, 0) { weight = 1f }
-        }
-        renderPanel()
-    }
-
-    private fun renderPanel() { if (app.isTablet && isShown) app.showSidePanel(sidePanelView) }
-
-    private fun closeSidePanel() { onSidePanelClosed(); renderPanel() }
-
-    override fun onSidePanelClosed() {
-        panel = null
-        sidePanelView = null
-        commentsPane?.destroy()
-        commentsPane = null
+    private fun unpinMessage() = launch {
+        runCatching { vm.api.unpinMessage(chatId) }.onFailure { app.toast(apiErrorText(context, it)) }
+        timeline.refreshChatInfo()
     }
 
     // ---------- Отправка ----------
 
-    private fun applyOutcome(o: SendOutcome, clearReply: Boolean = true): Boolean {
+    private fun applyOutcome(o: SendOutcome) {
         when (o) {
-            is SendOutcome.Sent -> launch { timeline.append(listOf(o.message)) }
-            SendOutcome.Queued -> app.toast(string(R.string.offline_queued))
-            is SendOutcome.Failed -> { app.toast(apiErrorText(context, o.error)); return false }
+            is SendOutcome.Sent -> { timeline.append(o.message); replyTo = null; renderComposer(); timeline.markReadUpTo(o.message.createdAt) }
+            SendOutcome.Queued -> { replyTo = null; renderComposer(); app.toast(string(R.string.offline_queued)) }
+            is SendOutcome.Failed -> app.toast(apiErrorText(context, o.error))
         }
-        if (clearReply) reply(null)
-        return true
     }
 
-    /** Через очередь исходящих (#31). Секретный чат без ключа собеседника не отправляет ничего. */
-    private suspend fun enqueue(body: String? = null, attachments: List<PendingAttachment> = emptyList(), stickerId: String? = null, compress: Boolean = false, asFiles: Boolean = false): Boolean {
+    private suspend fun sendNow(body: String, uris: List<Uri>, compress: Boolean = true, asFiles: Boolean = false): Boolean {
+        val secret = chat?.type == "SECRET"
         val key = timeline.secretKey
-        if (timeline.isSecret && key == null) { app.toast(string(R.string.secret_wait_peer)); return false }
-        return applyOutcome(vm.repo.enqueue(SendSpec(
-            chatId = chatId, body = body?.ifEmpty { null }, attachments = attachments, stickerId = stickerId,
-            replyToMessageId = replyTo?.id, secretKey = if (timeline.isSecret) key else null, compress = compress, asFiles = asFiles,
-        )))
+        if (secret && key == null) { app.toast(string(R.string.secret_wait_peer)); return false }
+        val o = vm.repo.enqueue(SendSpec(
+            chatId = chatId, body = body.ifEmpty { null },
+            attachments = uris.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") },
+            replyToMessageId = replyTo?.id, secretKey = if (secret) key else null, compress = compress, asFiles = asFiles,
+        ))
+        applyOutcome(o)
+        return o !is SendOutcome.Failed
     }
 
-    private fun send() {
-        if (voice.state == "locked") { voice.finishSend(); return }
-        if (voice.state == "preview") { voice.sendPreview(); return }
-        val body = composer.field.markdown().trim()
-        if (body.isEmpty() || composer.sending) return
-        composer.sending = true
+    private fun sendText() {
+        val body = input.markdown().trim()
+        if (body.isEmpty() || textSending) return
+        // #261: поле очищаем сразу — строка уже в очереди (её видно в ленте со статусом).
+        input.clear()
+        textSending = true
+        renderComposer()
         launch {
             try {
-                // Длинный текст (#156) — несколькими сообщениями.
-                for (part in splitMessage(body)) if (!enqueue(part)) return@launch
-                composer.field.clearText()
+                for (part in splitMessage(body).ifEmpty { listOf("") }) if (!sendNow(part, emptyList())) break
             } finally {
-                composer.sending = false
+                textSending = false
+                renderComposer()
             }
         }
     }
 
-    private fun sendSticker(stickerId: String) {
-        if (timeline.isSecret) return
-        launch { enqueue(stickerId = stickerId) }
+    private fun sendSticker(stickerId: String) = launch {
+        applyOutcome(vm.repo.enqueue(SendSpec(chatId = chatId, stickerId = stickerId, replyToMessageId = replyTo?.id)))
     }
 
-    private suspend fun sendRecording(f: File, mime: String, kind: String, sec: Int, waveform: String?): Boolean =
-        enqueue(attachments = listOf(PendingAttachment(uri = f.absolutePath, fileName = f.name, contentType = mime, kind = kind, durationSec = sec, waveform = if (timeline.isSecret) null else waveform)))
-
-    private fun showAttach() {
-        val open: (List<Uri>) -> Unit = { preview(it, composer.field.markdown()) }
-        app.overlays.show(AttachSheet(this, open, open))
+    private suspend fun enqueueMedia(f: File, mime: String, kind: String, dur: Int, waveform: String?): Boolean {
+        val o = vm.repo.enqueue(SendSpec(
+            chatId = chatId,
+            attachments = listOf(PendingAttachment(uri = f.absolutePath, fileName = f.name, contentType = mime, kind = kind, durationSec = dur, waveform = waveform)),
+            replyToMessageId = replyTo?.id,
+            secretKey = if (chat?.type == "SECRET") timeline.secretKey else null,
+            compress = false,
+        ))
+        applyOutcome(o)
+        return o !is SendOutcome.Failed
     }
 
-    /** Набранный текст становится подписью (#74); поле очищается только после успешной отправки. */
-    private fun preview(uris: List<Uri>, caption: String) = app.overlays.show(AttachPreview(this, uris, caption) { media, text, compress, asFiles ->
-        launch {
-            val parts = splitMessage(text).ifEmpty { listOf("") }
-            for ((i, part) in parts.withIndex()) {
-                val files = if (i == 0) media.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") } else emptyList()
-                if (!enqueue(part, files, compress = compress, asFiles = asFiles)) return@launch
-            }
-            composer.field.clearText()
-        }
-    })
+    private fun outboxBody(row: OutboxEntry): String? {
+        val body = row.body ?: return null
+        if (row.nonce == null) return TextStyles.strip(body)
+        val key = timeline.secretKey ?: return body
+        return SecretCrypto.decryptText(key, row.nonce, body) ?: body
+    }
 
-    /** Медиа с клавиатуры или из буфера: одиночный стикер (#168) — стикером, остальное — в предпросмотр. */
-    private fun onKeyboardMedia(uris: List<Uri>) {
-        launch {
-            val uri = uris.singleOrNull()
-            val server = vm.api.server?.id
-            val uid = selfId
-            if (uri != null && server != null && uid != null && !timeline.isSecret) {
-                val bytes = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
-                if (bytes != null && KeyboardStickers.looksLikeSticker(bytes)) {
-                    val id = runCatching { KeyboardStickerImporter(context, vm.api, server, uid).import(bytes, context.contentResolver.getType(uri) ?: "image/webp", string(R.string.keyboard_sticker_pack)) }
-                        .onFailure { AppLog.w("kb-sticker", "import failed", it) }.getOrNull()
-                    if (id != null) { sendSticker(id); return@launch }
+    private val outboxActions = object : OutboxActions {
+        override fun retry(id: String) { launch { applyOutcome(vm.repo.retryEntry(id)) } }
+        override fun delete(id: String) { launch { vm.repo.deleteEntry(id) } }
+    }
+
+    private fun playNextVoice(finished: String) {
+        val order = timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isAudio }.map { it } }
+        val idx = order.indexOfFirst { it.id == finished }
+        // #42: дальше — только следующее непрослушанное; последнее не включает автозапуск.
+        val next = order.getOrNull(idx + 1)?.takeIf { !ru.spiritus.android.ui.VoicePlayedStore.isPlayed(context, it.id) } ?: return
+        VoicePlayer.play(context, vm, next, if (timeline.isSecretChat) timeline.secretKey else null)
+    }
+
+    // ---------- Вложения ----------
+
+    private fun openAttach() {
+        setPanel(false)
+        input.hideKeyboard()
+        app.overlays.show(AttachSheet(context, scope, object : AttachActions {
+            override fun camera() = takePhoto()
+            override fun systemPicker() {
+                app.launch(ActivityResultContracts.PickMultipleVisualMedia(10), PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) { uris ->
+                    if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
                 }
             }
-            // Право на чтение временное — сразу копируем.
-            val copied = withContext(Dispatchers.IO) { uris.mapNotNull { MediaCompress.copyToCache(context, it) } }
-            if (copied.isEmpty()) app.toast(string(R.string.attach_paste_failed)) else preview(copied, composer.field.markdown())
+            override fun files() {
+                app.launch(ActivityResultContracts.OpenMultipleDocuments(), arrayOf("*/*")) { uris ->
+                    if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
+                }
+            }
+            override fun confirm(uris: List<Uri>) = openPreview(uris, previewCaptionFromInput(input.markdown()))
+            override fun requestMedia(onDone: () -> Unit) =
+                app.requestPermissions(AppPermissions.media(), R.string.perm_media_denied, { AppPermissions.hasAnyMedia(context) }) { onDone() }
+        }))
+    }
+
+    private fun takePhoto() {
+        app.requestPermissions(arrayOf(Manifest.permission.CAMERA), R.string.perm_camera_denied, { AppPermissions.has(context, Manifest.permission.CAMERA) }) { ok ->
+            if (!ok) return@requestPermissions
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(dir, "photo_${System.currentTimeMillis()}.jpg"))
+            app.launch(ActivityResultContracts.TakePicture(), uri) { done -> if (done) openPreview(listOf(uri), previewCaptionFromInput(input.markdown())) }
         }
+    }
+
+    private fun openPreview(uris: List<Uri>, caption: String) {
+        app.overlays.show(AttachPreview(context, scope, uris, caption,
+            onEditPhoto = { u, done -> app.overlays.show(PhotoEditor(context, scope, u, done)) },
+        ) { req ->
+            sending = true
+            if (req.caption.isNotEmpty()) input.clear()
+            launch {
+                try { sendNow(req.caption, req.uris, req.compress, req.asFiles) } finally { sending = false }
+            }
+        })
+    }
+
+    /** Медиа из клавиатуры/буфера (#168): одиночный стикер — в пак «Из клавиатуры», иначе — окно отправки. */
+    private fun onMediaReceived(received: List<Uri>) {
+        val serverId = vm.api.server?.id
+        val uid = selfId
+        if (received.size == 1 && !timeline.isSecretChat && serverId != null && uid != null) {
+            val uri = received.first()
+            launch {
+                val bytes = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+                val stickerId = if (bytes != null && ru.spiritus.android.core.KeyboardStickers.looksLikeSticker(bytes)) {
+                    val mime = context.contentResolver.getType(uri) ?: "image/webp"
+                    runCatching { ru.spiritus.android.data.KeyboardStickerImporter(context, vm.api, serverId, uid).import(bytes, mime, string(R.string.keyboard_sticker_pack)) }.getOrNull()
+                } else null
+                if (stickerId != null) sendSticker(stickerId) else openCopied(received)
+            }
+        } else openCopied(received)
+    }
+
+    private fun openCopied(received: List<Uri>) {
+        val copied = received.mapNotNull { MediaCompress.copyToCache(context, it) }
+        if (copied.isEmpty()) { app.toast(string(R.string.attach_paste_failed)); return }
+        openPreview(copied, previewCaptionFromInput(input.markdown()))
+    }
+
+    // ---------- Панель эмодзи/стикеров ----------
+
+    private fun setPanel(open: Boolean) {
+        panelOpen = open
+        composer.setPanelOpen(open)
+        if (open && panel.childCount == 0) {
+            panel.addView(MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
+                override fun emoji(e: String) = input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) }
+                override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
+                override fun openPack(packId: String) = open(Dest.StickerPack(packId))
+                override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
+                override fun toast(text: CharSequence) = app.toast(text)
+            }), FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        val kb = root.imeHeight()
+        if (open) (panel.layoutParams as LinearLayout.LayoutParams).height = maxOf(kb - (root.rootWindowInsets?.stableInsetBottom ?: 0), 280.dp)
+        panel.visible = open
+        renderMentions()
     }
 
     // ---------- Запись ----------
 
-    override fun onHold(): Boolean {
-        holdMode = vm.recordMode.value
-        player.stop()
-        val o = app.overlays
-        if (holdMode == "video") {
-            val camera = Manifest.permission.CAMERA
-            if (!AppPermissions.has(context, camera)) {
-                context.requestPermissions(o, arrayOf(camera, Manifest.permission.RECORD_AUDIO), R.string.perm_camera_denied, { AppPermissions.has(it, camera) }) {
-                    video.cameraGranted = it
-                    if (it) app.toast(string(R.string.record_hold_video_hint))
+    private val composerActions = object : ComposerActions {
+        override fun onTogglePanel() {
+            if (panelOpen) { setPanel(false); input.focusAndShowKeyboard() }
+            else { input.hideKeyboard(); setPanel(true) }
+        }
+        override fun onAttach() = openAttach()
+        override fun onSend() = sendText()
+        override fun onCancelReply() = setReply(null)
+        override fun onReplyClick() { replyTo?.let { jumpTo(it.id) } }
+        override fun onRecordZones(cancelled: Boolean, locked: Boolean) {
+            holdCancelled = cancelled; holdLocked = locked
+            renderComposer(); renderVideo()
+        }
+        override fun onVoiceAskDiscard() {
+            app.overlays.confirm(context, string(R.string.chat_cancel_voice), string(R.string.record_delete_confirm), string(R.string.common_delete), danger = true) { voice.discard() }
+        }
+
+        override fun onRecordStart(mode: String): Boolean {
+            if (mode == "voice") {
+                if (!AppPermissions.has(context, Manifest.permission.RECORD_AUDIO)) {
+                    lastStartAskedPermission = true
+                    app.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), R.string.perm_mic_denied, { AppPermissions.has(context, Manifest.permission.RECORD_AUDIO) }) { ok ->
+                        if (ok) app.toast(string(R.string.record_hold_voice_hint))
+                    }
+                    return false
+                }
+                lastStartAskedPermission = false
+                VoicePlayer.stop()
+                return voice.start()
+            }
+            if (!video.cameraGranted) {
+                lastStartAskedPermission = true
+                app.requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), R.string.perm_camera_denied,
+                    { AppPermissions.has(context, Manifest.permission.CAMERA) }) { ok ->
+                    video.cameraGranted = ok
+                    if (ok) app.toast(string(R.string.record_hold_video_hint))
                 }
                 return false
             }
-            video.cameraGranted = true
-            composer.closePanel()
-            hideKeyboard(composer.field)
-            videoOverlay.cancelZone = false
+            lastStartAskedPermission = false
+            setPanel(false)
+            input.hideKeyboard()
+            VoicePlayer.stop()
             return video.startHold()
         }
-        val mic = arrayOf(Manifest.permission.RECORD_AUDIO)
-        if (!AppPermissions.has(context, mic[0])) {
-            context.requestPermissions(o, mic, R.string.perm_mic_denied) { if (it) app.toast(string(R.string.record_hold_voice_hint)) }
-            return false
-        }
-        voicePanel.cancelZone = false
-        return voice.start()
-    }
 
-    override fun onRelease() {
-        if (holdMode == "video") {
-            if (video.state != "holding") return
-            if (video.sec >= 1) video.finishSend() else { app.toast(string(R.string.record_too_short)); video.discard() }
-        } else {
-            if (voice.state != "holding") return
-            if (voice.sec >= 1) voice.finishSend() else { app.toast(string(R.string.record_too_short)); voice.discard() }
+        override fun onRecordEnd(mode: String, started: Boolean, cancelled: Boolean, locked: Boolean, heldMs: Long) {
+            if (mode == "voice") { if (started) voiceHoldEnd(cancelled, locked, heldMs) }
+            else if (started) videoHoldEnd(cancelled, locked, heldMs)
+            else if (heldMs < 250 && !lastStartAskedPermission) { vm.setRecordMode("voice"); app.toast(string(R.string.record_hold_voice_hint)) }
         }
     }
 
-    override fun onCancel() { if (holdMode == "video") { if (video.state == "holding") video.discard() } else if (voice.state == "holding") voice.discard() }
-    override fun onLock() { if (holdMode == "video") { if (video.state == "holding") video.state = "locked" } else if (voice.state == "holding") voice.state = "locked" }
-    override fun onCancelZone(inside: Boolean) { if (holdMode == "video") videoOverlay.cancelZone = inside else voicePanel.cancelZone = inside }
-
-    override fun onSwitchMode() {
-        val next = if (vm.recordMode.value == "voice") "video" else "voice"
-        vm.setRecordMode(next)
-        app.toast(string(if (next == "voice") R.string.record_hold_voice_hint else R.string.record_hold_video_hint))
+    private fun voiceHoldEnd(cancelled: Boolean, locked: Boolean, heldMs: Long) {
+        if (voice.state != "holding" && voice.state != "locked") return
+        if (heldMs < 250 && voice.sec < 1) {
+            // Короткий тап по кнопке записи — смена голос ⇄ кружок (spec 11.1).
+            voice.discard()
+            val next = if (recordMode == "voice") "video" else "voice"
+            vm.setRecordMode(next)
+            app.toast(string(if (next == "voice") R.string.record_hold_voice_hint else R.string.record_hold_video_hint))
+            return
+        }
+        when {
+            cancelled -> voice.discard()
+            voice.state == "holding" && locked -> voice.state = "locked"
+            voice.state == "holding" -> if (voice.sec >= 1) voice.finishSend() else { app.toast(string(R.string.record_too_short)); voice.discard() }
+        }
     }
 
-    private fun renderVoice() {
-        val active = voice.state != "idle"
-        voicePanel.visible = active
-        voicePanel.render()
-        if (composer.recording != active) composer.recording = active
-        val send = voice.state == "locked" || voice.state == "preview"
-        if (composer.forceSend != send) composer.forceSend = send
-        root.keepScreenOn = active
+    private fun videoHoldEnd(cancelled: Boolean, locked: Boolean, heldMs: Long) {
+        if (video.state != "holding" && video.state != "locked") return
+        if (heldMs < 250 && video.sec < 1) { video.discard(); vm.setRecordMode("voice"); app.toast(string(R.string.record_hold_voice_hint)); return }
+        when {
+            cancelled -> video.discard()
+            video.state == "holding" && locked -> video.state = "locked"
+            video.state == "holding" -> if (video.sec >= 1) video.finishSend() else { app.toast(string(R.string.record_too_short)); video.discard() }
+        }
     }
 
-    /** Одноразовый переход к следующему голосовому в ленте. */
-    private fun playNext(id: String) {
-        val order = timeline.display.flatMap { m -> m.attachments.filter { it.isAudio } }
-        val i = order.indexOfFirst { it.id == id }
-        if (i >= 0 && voice.state == "idle" && video.state == "idle") order.getOrNull(i + 1)?.let { player.play(it, secretKey) }
-    }
-
-    private companion object { val MAIN = Handler(Looper.getMainLooper()) }
-}
-
-/** Заголовок правой панели планшета: 17/700 и крестик. */
-internal fun LinearLayout.sidePanelHeader(title: CharSequence, onClose: () -> Unit) = hbox(MATCH, 56.dp) {
-    pad(20.dp, 0, 4.dp, 0)
-    text(title, Type.Panel, 0) { weight = 1f; singleLine() }
-    iconButton(R.drawable.ic_close, context.getString(R.string.common_close)) { onClose() }
 }

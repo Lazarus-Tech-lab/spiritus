@@ -1,6 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.ui.chat.*
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

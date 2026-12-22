@@ -109,7 +109,6 @@ class TabletShell(private val app: App) : Shell {
     private fun onNavChanged() {
         app.onNavigationChanged()
         chatList.selectedChatId = openChatId()
-        chatList.selectedThreadId = ((chatsNav.top as? AppScreen)?.dest as? Dest.ChannelComments)?.chatId
         // Чат закрыт — правая панель вместе с ним.
         if (chatsNav.top !is SidePanelOwner) hideSidePanel()
     }
@@ -200,7 +199,6 @@ class TabletShell(private val app: App) : Shell {
         }
         railItems.forEachIndexed { i, item -> item.setActive(i == section) }
         if (section != 0) hideSidePanel()
-        app.updateSecure()
     }
 
     // ---------- Правая панель ----------
@@ -274,16 +272,17 @@ class TabletShell(private val app: App) : Shell {
 
     override fun openChatId(): String? = ((chatsNav.top as? AppScreen)?.dest as? Dest.Chat)?.chatId
 
-    override fun saveState(): ArrayList<String> = encodeNav(chatsNav.screens.drop(1).mapNotNull { (it as? AppScreen)?.dest }, section)
+    override fun saveState(): ArrayList<String> = ArrayList<String>().apply {
+        chatsNav.screens.drop(1).mapNotNullTo(this) { (it as? AppScreen)?.dest?.encode() }
+        add("TAB:$section")
+    }
 
     override fun restoreState(keys: List<String>) {
-        val (dests, tab) = decodeNav(keys)
+        val tab = keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0
+        val dests = keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main }
         if (dests.isNotEmpty()) chatsNav.replaceAll(listOf<Screen>(EmptyChatScreen()) + dests.map { screenFor(it) })
         section = tab
     }
-
-    // Чат остаётся видимым и под модальным окном, поэтому важнее он.
-    override val visibleScreen: AppScreen? get() = navs[section].top as? AppScreen
 
     override fun setActive(active: Boolean) {
         navs.forEachIndexed { i, n -> n.active = active && i == section }
@@ -362,8 +361,6 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
             clipToOutline = true
             themed { p -> background = roundRect(p.bg, 28f.dp) }
             addView(nav, FrameLayout.LayoutParams(MATCH, MATCH))
-            // Окно не касается системных панелей и клавиатуры (её учитывает Overlay) — экранам внутри отступы не нужны.
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> androidx.core.view.WindowInsetsCompat.CONSUMED }
         }
         nav.push(first, animate = false)
         nav.onChanged = { if (nav.screens.isEmpty()) dismiss() }
@@ -372,8 +369,6 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
 
     override fun contentParams(): FrameLayout.LayoutParams {
         val dm = context.resources.displayMetrics
-        // Не выше 78 % экрана; под клавиатурой FrameLayout сам ужимает MATCH-высоту.
-        val gap = (dm.heightPixels * 0.11f).toInt()
-        return FrameLayout.LayoutParams(480.dp, MATCH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = gap; bottomMargin = gap }
+        return FrameLayout.LayoutParams(480.dp, (dm.heightPixels * 0.78f).toInt(), Gravity.CENTER)
     }
 }

@@ -1,10 +1,11 @@
 package ru.spiritus.android.ui
 
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Сохранение навигации: ключи экранов и раздела (#41, #70). */
+/** #41: стек навигации сохраняется ключами [Dest.encode] (оболочка на View, #253). */
 class MainNavTest {
 
     /** #41: encode → destFromKey round-trip для каждого варианта Dest. */
@@ -40,9 +41,9 @@ class MainNavTest {
             Dest.EditProfile,
             Dest.StickerPack("sp1"),
             Dest.StickerEditor("sp1"),
-            Dest.Attachments("c1"),
-            Dest.ChannelComments("c1"),
-            Dest.AutoDownload
+            Dest.AutoDownload,
+            Dest.ReactionSettings,
+            Dest.ChannelComments("c1")
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))
@@ -56,19 +57,5 @@ class MainNavTest {
         assertNull(destFromKey("NoSuchScreen"))
         assertNull(destFromKey("Chatc1")) // нет разделителя — одно поле вместо трёх
         assertNull(destFromKey("ChatInfoab")) // лишних полей
-    }
-
-    /** #41, #70: стек и раздел восстанавливаются после пересоздания Activity, корень в стек не пишется. */
-    @Test
-    fun navRoundTripKeepsStackAndSection() {
-        val keys = encodeNav(listOf(Dest.Main, Dest.ThemePicker, Dest.Chat("c1")), 2)
-        assertEquals(listOf<Dest>(Dest.ThemePicker, Dest.Chat("c1")) to 2, decodeNav(keys))
-    }
-
-    /** #41: пустой или битый список — только корень и раздел 0. */
-    @Test
-    fun navDecodeFallsBackToMain() {
-        assertEquals(emptyList<Dest>() to 0, decodeNav(emptyList()))
-        assertEquals(emptyList<Dest>() to 0, decodeNav(listOf("NoSuchScreen", "TAB:x")))
     }
 }

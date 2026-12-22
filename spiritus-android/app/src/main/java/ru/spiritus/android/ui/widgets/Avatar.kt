@@ -2,28 +2,18 @@ package ru.spiritus.android.ui.widgets
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.ImageDecoder
 import android.graphics.Outline
-import android.graphics.drawable.AnimatedImageDrawable
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.annotation.RequiresApi
-import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
-import ru.spiritus.android.ui.DiskImageCache
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
-import ru.spiritus.android.ui.kit.blend
 import ru.spiritus.android.ui.kit.dp
 import ru.spiritus.android.ui.kit.oval
 import ru.spiritus.android.ui.kit.roundRect
@@ -44,20 +34,6 @@ fun avatarColor(seed: String): Int {
     return AVATAR_COLORS[kotlin.math.abs(h % AVATAR_COLORS.size)]
 }
 
-/** Цвет имени автора: на тёмном фоне осветлён — исходные оттенки рассчитаны под белый инициал. */
-fun authorColor(seed: String, dark: Boolean): Int = avatarColor(seed).let { if (dark) blend(it, 0xFFFFFFFF.toInt(), 0.4f) else it }
-
-/** С какого размера (dp) аватарка проигрывает анимацию. */
-private const val ANIMATED_FROM = 90
-
-/** Файл — GIF или анимированный WebP (признак ANIM в VP8X) по сигнатуре (#173). */
-internal fun isAnimatedImage(bytes: ByteArray): Boolean {
-    if (bytes.size < 12) return false
-    if (String(bytes, 0, 3, Charsets.ISO_8859_1) == "GIF") return true
-    if (String(bytes, 0, 4, Charsets.ISO_8859_1) != "RIFF" || String(bytes, 8, 4, Charsets.ISO_8859_1) != "WEBP") return false
-    return String(bytes, 12, minOf(bytes.size - 12, 4096), Charsets.ISO_8859_1).contains("ANIM")
-}
-
 /** Цвет «Избранного» — фиксированный, как в макете. */
 const val SAVED_AVATAR_COLOR = 0xFF4A6FD4.toInt()
 
@@ -70,8 +46,7 @@ class AvatarView(context: Context, val sizePx: Int) : FrameLayout(context) {
     private val circle = FrameLayout(context)
     private val initial: TextView = context.textView(null, Type.RowTitle) {
         gravity = Gravity.CENTER
-        // Правилом, а не напрямую: textView() уже завёл правило цвета текста, и смена темы его вернула бы.
-        themed { setTextColor(0xFFFFFFFF.toInt()) }
+        setTextColor(0xFFFFFFFF.toInt())
         typeface = typefaceFor(700)
     }
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -136,26 +111,7 @@ class AvatarView(context: Context, val sizePx: Int) : FrameLayout(context) {
         icon.visibility = View.GONE
         initial.visibility = View.VISIBLE
         initial.text = name.trim().firstOrNull()?.uppercase() ?: "?"
-        image.loadRemote(scope, url, authenticated, maxSide = sizePx) { bmp ->
-            if (bmp != null && url != null && sizePx >= ANIMATED_FROM.dp && Build.VERSION.SDK_INT >= 28) scope.launch { animate(url) }
-        }
-    }
-
-    /** Анимированная аватарка (GIF, WebP, #173) — только в крупных местах вроде профиля, не в списках. */
-    @RequiresApi(28)
-    private suspend fun animate(url: String) {
-        val drawable = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = DiskImageCache.read(context, url)?.takeIf { isAnimatedImage(it) } ?: return@runCatching null
-                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
-                    val side = maxOf(info.size.width, info.size.height)
-                    if (side > sizePx) d.setTargetSize(info.size.width * sizePx / side, info.size.height * sizePx / side)
-                } as? AnimatedImageDrawable
-            }.getOrNull()
-        } ?: return
-        if (image.getTag(R.id.kit_image_path) != url) return
-        image.setImageDrawable(drawable)
-        drawable.start()
+        image.loadRemote(scope, url, authenticated, maxSide = sizePx)
     }
 
     /** Значок вместо инициала («Избранное», «Комментарии канала»). */

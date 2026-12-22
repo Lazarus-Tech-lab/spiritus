@@ -31,7 +31,7 @@ class OverlayHost(private val root: FrameLayout) {
         o.animateIn()
     }
 
-    internal fun remove(o: Overlay) {
+    fun remove(o: Overlay) {
         stack -= o
         root.removeView(o.view)
     }
@@ -62,13 +62,6 @@ abstract class Overlay(val context: Context) {
             val c = buildContent()
             c.isClickable = true
             addView(c, contentParams())
-            // Клавиатура поднимает содержимое: поля и кнопки диалога остаются видны.
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
-                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-                if (v.paddingBottom != ime) v.setPadding(0, 0, 0, ime)
-                insets
-            }
-            requestApplyInsetsWhenAttached()
         }
     }
 

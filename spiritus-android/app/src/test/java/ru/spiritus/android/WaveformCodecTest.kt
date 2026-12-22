@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ru.spiritus.android.ui.chat.WaveformCodec
+import ru.spiritus.android.ui.WaveformCodec
 
 class WaveformCodecTest {
     @Test

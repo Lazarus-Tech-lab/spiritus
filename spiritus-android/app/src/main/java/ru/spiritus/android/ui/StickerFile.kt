@@ -1,6 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.ui.chat.*
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -15,7 +14,7 @@ import java.io.File
  * по сигнатуре RIFF....WEBP, а не по contentType/расширению: один и тот же файл скачивается
  * и из чата, и из паков, где тип известен не всегда.
  */
-internal fun stickerFileIsImage(file: File): Boolean = try {
+fun stickerFileIsImage(file: File): Boolean = try {
     file.inputStream().use { input ->
         val header = ByteArray(12)
         var read = 0
@@ -35,7 +34,7 @@ internal fun stickerFileIsImage(file: File): Boolean = try {
 }
 
 /** Декодирует стикер-картинку с ограничением стороны: стикер 512×512, но API может прислать крупнее. */
-internal fun decodeStickerBitmap(file: File): Bitmap? = try {
+fun decodeStickerBitmap(file: File): Bitmap? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     val max = maxOf(bounds.outWidth, bounds.outHeight)
@@ -61,7 +60,7 @@ internal fun decodeStickerBitmap(file: File): Bitmap? = try {
  * c флагом Animation (бит 1 байта флагов, payload VP8X начинается со смещения 20 от начала).
  * Бэкенд GIF конвертирует в анимированный WebP, поэтому на клиенте в основном VP8X.
  */
-internal fun stickerFileIsAnimated(file: File): Boolean = try {
+fun stickerFileIsAnimated(file: File): Boolean = try {
     file.inputStream().use { input ->
         val header = ByteArray(21)
         var read = 0
@@ -93,7 +92,7 @@ internal fun stickerFileIsAnimated(file: File): Boolean = try {
  * дают AnimatedImageDrawable с бесконечным циклом. На API < 28 анимированный WebP/GIF
  * не декодируется — возвращаем null, вызывающий показывает статичный кадр или скелетон.
  */
-internal fun decodeAnimatedSticker(file: File): Drawable? {
+fun decodeAnimatedSticker(file: File): Drawable? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
     return runCatching {
         ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))

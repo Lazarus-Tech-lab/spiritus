@@ -10,11 +10,9 @@ sealed interface Dest {
     data object SharePicker : Dest
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
-    data class UserProfile(val userId: String) : Dest
-    /** Все вложения чата (медиа / файлы / ссылки / голосовые). */
-    data class Attachments(val chatId: String) : Dest
-    /** #253: общая лента комментариев канала для администраторов. */
+    /** #253: «Комментарии канала» — все комментарии канала одной лентой (админам). */
     data class ChannelComments(val chatId: String) : Dest
+    data class UserProfile(val userId: String) : Dest
     data object NewChat : Dest
     data object CreateGroup : Dest
     data object CreateChannel : Dest
@@ -37,21 +35,21 @@ sealed interface Dest {
     data class StickerPack(val packId: String) : Dest
     /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
     data class StickerEditor(val packId: String) : Dest
+    /** #261: выбор реакций быстрого ряда. */
+    data object ReactionSettings : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
 // Поворот экрана пересоздаёт Activity, и без этого стек навигации сбрасывался к [Dest.Main].
 private const val FIELD_SEP = "\u001F"
 
-internal fun Dest.encode(): String = when (this) {
+fun Dest.encode(): String = when (this) {
     Dest.Main -> "Main"
     is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}"
     Dest.SharePicker -> "SharePicker"
     is Dest.ChatInfo -> "ChatInfo$FIELD_SEP$chatId"
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
     is Dest.UserProfile -> "UserProfile$FIELD_SEP$userId"
-    is Dest.Attachments -> "Attachments$FIELD_SEP$chatId"
-    is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     Dest.NewChat -> "NewChat"
     Dest.CreateGroup -> "CreateGroup"
     Dest.CreateChannel -> "CreateChannel"
@@ -72,20 +70,13 @@ internal fun Dest.encode(): String = when (this) {
     Dest.AutoDownload -> "AutoDownload"
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
+    is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
+    Dest.ReactionSettings -> "ReactionSettings"
 }
 
-/** Стек навигации для сохранения: экраны поверх корня и выбранный раздел. */
-internal fun encodeNav(stack: List<Dest>, section: Int): ArrayList<String> =
-    stack.filter { it != Dest.Main }.mapTo(ArrayList()) { it.encode() }.apply { add("TAB:$section") }
-
-/** Обратный [encodeNav]; нераспознанные ключи пропускаются, раздел по умолчанию — 0. */
-internal fun decodeNav(keys: List<String>): Pair<List<Dest>, Int> =
-    keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main } to
-        (keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0)
-
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
-internal fun destFromKey(s: String): Dest? {
+fun destFromKey(s: String): Dest? {
     val parts = s.split(FIELD_SEP)
     return when (parts[0]) {
         "Main" -> Dest.Main
@@ -94,8 +85,6 @@ internal fun destFromKey(s: String): Dest? {
         "ChatInfo" -> if (parts.size == 2) Dest.ChatInfo(parts[1]) else null
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
         "UserProfile" -> if (parts.size == 2) Dest.UserProfile(parts[1]) else null
-        "Attachments" -> if (parts.size == 2) Dest.Attachments(parts[1]) else null
-        "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
         "NewChat" -> Dest.NewChat
         "CreateGroup" -> Dest.CreateGroup
         "CreateChannel" -> Dest.CreateChannel
@@ -121,7 +110,9 @@ internal fun destFromKey(s: String): Dest? {
         "AutoDownload" -> Dest.AutoDownload
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
+        "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
+        "ReactionSettings" -> Dest.ReactionSettings
         else -> null
     }
 }

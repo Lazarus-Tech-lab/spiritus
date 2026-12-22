@@ -14,8 +14,8 @@ android {
         minSdk = 26
         // targetSdk 35 — только вместе с #11: на Android 15 сервис dataSync (SSE-демон) живёт не больше 6 ч в сутки.
         targetSdk = 34
-        versionCode = 44
-        versionName = "1.24.0"
+        versionCode = 45
+        versionName = "1.25.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // GitHub-репозиторий, из релизов которого приложение проверяет обновления (owner/name).
@@ -70,6 +70,15 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("snapshots", (project.findProperty("snapshots") ?: "").toString())
+                it.systemProperty("snapshotsDir", layout.buildDirectory.dir("snapshots").get().asFile.absolutePath)
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -79,7 +88,9 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // #253: UI на View, Jetpack Compose убран целиком.
     implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -100,6 +111,9 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.swiperefreshlayout)
     testImplementation(libs.junit)
+    // #253: снимки экранов UI на View в JVM (запуск: ./gradlew testDebugUnitTest -Psnapshots=1).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

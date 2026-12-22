@@ -3,8 +3,6 @@ package ru.spiritus.android.ui
 import android.Manifest
 import android.content.Context
 import android.os.Build
-import android.view.Gravity
-import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -15,182 +13,135 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
+import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.data.AppUpdater
 import ru.spiritus.android.data.CertMonitor
 import ru.spiritus.android.ui.kit.Dialog
 import ru.spiritus.android.ui.kit.MATCH
-import ru.spiritus.android.ui.kit.OverlayHost
+import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
-import ru.spiritus.android.ui.kit.add
-import ru.spiritus.android.ui.kit.clickable
+import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.color
-import ru.spiritus.android.ui.kit.confirm
 import ru.spiritus.android.ui.kit.dp
 import ru.spiritus.android.ui.kit.margins
-import ru.spiritus.android.ui.kit.pad
 import ru.spiritus.android.ui.kit.text
-import ru.spiritus.android.ui.kit.themed
-import ru.spiritus.android.ui.kit.vbox
-import ru.spiritus.android.ui.kit.visible
-import ru.spiritus.android.ui.widgets.errorLine
-import ru.spiritus.android.ui.widgets.setOrHide
-import ru.spiritus.android.ui.widgets.startForResult
 import java.io.File
-import java.time.Instant
-
-/* Диалоги уровня приложения: обновление, сертификат, разрешение на уведомления. */
 
 /**
- * Обновление приложения (релизы GitHub, см. [AppUpdater]). Авто-проверка — при возврате в приложение,
- * но не чаще раза в 6 часов; ручная (#127) — из настроек: игнорирует «Позже» и интервал.
+ * Обновление приложения из релизов GitHub (#127, перенос `AppUpdateDialog`): авто-проверка не
+ * чаще раза в 6 ч при возврате в приложение, ручная — из настроек (тост «Обновлений нет» /
+ * «Не удалось проверить»). Диалог: заметки, «Установить» (прогресс скачивания), «Позже».
  */
-class AppUpdateController(private val context: Context, private val overlays: OverlayHost) {
-    private val app = context.applicationContext
-    private val updater = AppUpdater(app)
+class AppUpdates(private val app: App) {
+    private val ctx: Context get() = app.context
+    private val updater = AppUpdater(ctx.applicationContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var showing = false
     private var downloaded: File? = null
-    private var dialog: Dialog? = null
 
-    /**
-     * «Обновлений нет» и «не удалось проверить» — разные тосты: молчание было бы
-     * неотличимо от «всё актуально» (#127).
-     */
-    fun requestManualCheck() {
-        scope.launch {
-            when (val result = updater.checkDetailed(respectPostpone = false)) {
-                is AppUpdater.CheckResult.Update -> show(result.info)
-                AppUpdater.CheckResult.UpToDate -> toast(R.string.update_none)
-                AppUpdater.CheckResult.Failed -> toast(R.string.update_check_failed)
-            }
+    fun manualCheck() = scope.launch {
+        when (val r = updater.checkDetailed(respectPostpone = false)) {
+            is AppUpdater.CheckResult.Update -> show(r.info)
+            AppUpdater.CheckResult.UpToDate -> toast(R.string.update_none)
+            AppUpdater.CheckResult.Failed -> toast(R.string.update_check_failed)
         }
     }
 
+    /** Возврат в приложение: авто-проверка и продолжение установки после выдачи разрешения. */
     fun onResume() {
-        if (dialog == null && updater.shouldAutoCheck()) scope.launch { updater.check()?.let { show(it) } }
-        // Вернулись из настроек «Установка неизвестных приложений» — продолжаем установку.
-        val apk = downloaded
-        if (apk != null && updater.canInstall()) {
-            downloaded = null
-            updater.install(apk)
-        }
+        downloaded?.let { apk -> if (updater.canInstall()) { downloaded = null; updater.install(apk) } }
+        if (!showing && updater.shouldAutoCheck()) scope.launch { updater.check()?.let { show(it) } }
     }
 
-    private fun toast(res: Int) = Toast.makeText(app, app.getString(res), Toast.LENGTH_SHORT).show()
+    private fun toast(res: Int) = Toast.makeText(ctx, ctx.getString(res), Toast.LENGTH_SHORT).show()
 
     private fun show(info: AppUpdater.UpdateInfo) {
-        if (dialog != null) return
+        if (showing) return
+        showing = true
         lateinit var bar: ProgressBar
         lateinit var error: TextView
         var busy = false
-        val d = Dialog(
-            context, context.getString(R.string.update_title, info.versionName), context.getString(R.string.update_text),
-            body = {
-                info.notes?.let { notes ->
-                    text(notes, Type.Subtitle, MATCH) { color { it.muted }; maxLines = 14; margins(bottom = 8.dp) }
-                }
-                bar = add(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal), MATCH, 6.dp) {
-                    max = 1000
-                    visible = false
-                    themed { p -> progressTintList = android.content.res.ColorStateList.valueOf(p.accent) }
-                }
-                error = errorLine()
-            },
-            buttons = listOf(
-                context.getString(R.string.update_later) to {
-                    if (!busy) updater.postpone(info.versionCode)
-                    !busy
-                },
-                context.getString(R.string.update_install) to {
-                    if (!busy) {
-                        busy = true
-                        error.setOrHide(null)
-                        bar.progress = 0
-                        bar.visible = true
-                        scope.launch {
-                            try {
-                                val apk = updater.download(info) { p -> bar.post { bar.progress = (p * 1000).toInt() } }
-                                if (updater.canInstall()) updater.install(apk)
-                                else { downloaded = apk; updater.openInstallPermissionSettings() }
-                            } catch (e: Exception) {
-                                error.setOrHide(context.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName))
-                            } finally {
-                                busy = false
-                                bar.visible = false
-                            }
+        val d = Dialog(ctx, ctx.getString(R.string.update_title, info.versionName), info.notes, body = {
+            bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000; visibility = android.view.View.GONE
+                progressTintList = android.content.res.ColorStateList.valueOf(Theme.palette.accent)
+            }
+            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp })
+            error = text(null, Type.Preview, MATCH) { color { it.danger }; visibility = android.view.View.GONE; margins(top = 8.dp) }
+        }, buttons = listOf(
+            ctx.getString(R.string.update_later) to { if (!busy) updater.postpone(info.versionCode); !busy },
+            ctx.getString(R.string.update_install) to {
+                if (!busy) {
+                    busy = true
+                    bar.visibility = android.view.View.VISIBLE
+                    error.visibility = android.view.View.GONE
+                    scope.launch {
+                        try {
+                            val apk = updater.download(info) { p -> bar.progress = (p * 1000).toInt() }
+                            busy = false
+                            bar.visibility = android.view.View.GONE
+                            if (updater.canInstall()) updater.install(apk) else { downloaded = apk; updater.openInstallPermissionSettings() }
+                        } catch (e: Exception) {
+                            busy = false
+                            bar.visibility = android.view.View.GONE
+                            error.text = ctx.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+                            error.visibility = android.view.View.VISIBLE
                         }
                     }
-                    false
-                },
-            ),
-        )
-        d.onDismiss = { dialog = null }
-        dialog = d
-        overlays.show(d)
+                }
+                false
+            },
+        ), cancelable = true)
+        d.onDismiss = { showing = false }
+        app.overlays.show(d)
     }
 }
 
-/** Подробности о сертификате текущего сервера. */
-fun showCertDialog(context: Context, vm: MainViewModel, overlays: OverlayHost, scope: CoroutineScope) {
-    val server = vm.currentServer.value ?: return
-    val monitor = vm.api.certMonitor
-    val locale = localeOf(context)
-    lateinit var column: LinearLayout
-    fun s(id: Int) = context.getString(id)
-    fun date(ms: Long) = formatFullDateTime(Instant.ofEpochMilli(ms).toString(), locale)
-    fun line(t: String, type: Type = Type.Subtitle, danger: Boolean = false, accent: Boolean = false) =
-        column.text(t, type, MATCH) {
-            color { if (danger) it.danger else if (accent) it.link else it.text }
-            margins(bottom = 6.dp)
-            setTextIsSelectable(true)
-        }
-    fun render() {
-        column.removeAllViews()
+/** Сертификат сервера: проверка, отпечаток, при смене сертификата — «Забыть отпечаток» (правило 4). */
+fun showCertDetails(app: App, server: ServerConfig) {
+    val ctx = app.context
+    val vm = app.vm
+    val mon = vm.api.certMonitor
+    val locale = localeOf(ctx)
+    lateinit var d: Dialog
+    d = Dialog(ctx, ctx.getString(R.string.cert_details), body = {
         for (url in listOf(server.apiUrl, server.sseUrl).distinct()) {
-            val info = monitor.infoForUrl(url)
-            line("${s(R.string.cert_server)}: $url", Type.Strong)
+            val info = mon.infoForUrl(url)
+            text("${ctx.getString(R.string.cert_server)}: $url", Type.Tab, MATCH) { margins(top = 8.dp) }
             when {
-                monitor.isCleartext(url) -> line(s(R.string.cert_http_banner_text), Type.Preview, danger = true)
-                info == null -> line(s(R.string.cert_not_checked), Type.Preview)
+                mon.isCleartext(url) -> text(ctx.getString(R.string.cert_http_banner_text), Type.Preview, MATCH) { color { it.danger } }
+                info == null -> text(ctx.getString(R.string.cert_not_checked), Type.Preview, MATCH)
                 info.isValid -> {
-                    line(s(if (info.pinned) R.string.cert_pinned_valid else R.string.cert_valid), Type.Preview, accent = true)
-                    if (info.pinned) line("${s(R.string.cert_fingerprint)}: ${info.fingerprintSha256}")
+                    text(ctx.getString(if (info.pinned) R.string.cert_pinned_valid else R.string.cert_valid), Type.Preview, MATCH) { color { it.link } }
+                    if (info.pinned) text("${ctx.getString(R.string.cert_fingerprint)}: ${info.fingerprintSha256}", Type.Caption, MATCH) { color { it.muted } }
                 }
                 else -> {
-                    for (p in info.problems) line("• " + s(certProblemLabel(p)), Type.Preview, danger = true)
-                    line("${s(R.string.cert_subject)}: ${info.subject}")
-                    line("${s(R.string.cert_issuer)}: ${info.issuer}")
-                    line("${s(R.string.cert_valid_from)}: ${date(info.notBeforeEpochMs)}")
-                    line("${s(R.string.cert_valid_until)}: ${date(info.notAfterEpochMs)}")
-                    line("${s(R.string.cert_fingerprint)}: ${info.fingerprintSha256}")
+                    for (p in info.problems) text("• " + ctx.getString(problemLabel(p)), Type.Preview, MATCH) { color { it.danger } }
+                    text("${ctx.getString(R.string.cert_subject)}: ${info.subject}", Type.Caption, MATCH) { color { it.muted } }
+                    text("${ctx.getString(R.string.cert_issuer)}: ${info.issuer}", Type.Caption, MATCH) { color { it.muted } }
+                    text("${ctx.getString(R.string.cert_valid_until)}: ${formatFullDateTime(java.time.Instant.ofEpochMilli(info.notAfterEpochMs).toString(), locale)}", Type.Caption, MATCH) { color { it.muted } }
+                    text("${ctx.getString(R.string.cert_fingerprint)}: ${info.fingerprintSha256}", Type.Caption, MATCH) { color { it.muted } }
                     if (CertMonitor.Problem.PIN_MISMATCH in info.problems) {
-                        line(s(R.string.cert_pin_mismatch_hint), danger = true)
-                        column.text(s(R.string.cert_forget_pin), Type.Tab) {
-                            color { it.link }
-                            pad(0, 12.dp)
-                            clickable(12f.dp) {
-                                monitor.forgetPin(url)
-                                scope.launch { vm.probeServer(url); render() }
-                            }
+                        text(ctx.getString(R.string.cert_pin_mismatch_hint), Type.Caption, MATCH) { color { it.danger } }
+                        text(ctx.getString(R.string.cert_forget_pin), Type.Tab) {
+                            color { it.link }; margins(top = 6.dp)
+                            setOnClickListener { mon.forgetPin(url); app.scope.launch { vm.probeServer(url) }; d.dismiss() }
                         }
                     }
                 }
             }
         }
-    }
-    overlays.show(Dialog(context, s(R.string.cert_details), body = { column = vbox(); render() }, buttons = listOf(
-        s(R.string.cert_recheck) to {
-            scope.launch {
-                vm.probeServer(server.apiUrl)
-                if (server.sseUrl != server.apiUrl) vm.probeServer(server.sseUrl)
-                render()
-            }
-            false
+    }, buttons = listOf(
+        ctx.getString(R.string.cert_recheck) to {
+            app.scope.launch { vm.probeServer(server.apiUrl); if (server.sseUrl != server.apiUrl) vm.probeServer(server.sseUrl) }
+            true
         },
-        s(R.string.common_close) to { true },
-    )))
+        ctx.getString(R.string.common_close) to { true },
+    ))
+    app.overlays.show(d)
 }
 
-private fun certProblemLabel(p: CertMonitor.Problem): Int = when (p) {
+private fun problemLabel(p: CertMonitor.Problem): Int = when (p) {
     CertMonitor.Problem.SELF_SIGNED -> R.string.cert_problem_self_signed
     CertMonitor.Problem.UNTRUSTED -> R.string.cert_problem_untrusted
     CertMonitor.Problem.EXPIRED -> R.string.cert_problem_expired
@@ -200,22 +151,18 @@ private fun certProblemLabel(p: CertMonitor.Problem): Int = when (p) {
     CertMonitor.Problem.OTHER -> R.string.cert_problem_other
 }
 
-private const val KEY_NOTIF_ASKED = "notif_perm_asked"
-
 /**
  * Уведомления — единственное разрешение, которое спрашиваем без действия пользователя
  * (ROADMAP 3.1): один раз после входа, с пояснением. Дальше — из настроек.
  */
-fun askNotificationPermissionOnce(context: Context, overlays: OverlayHost) {
+fun maybeAskNotifications(app: App) {
     if (Build.VERSION.SDK_INT < 33) return
-    val prefs = context.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
-    if (AppPermissions.has(context, Manifest.permission.POST_NOTIFICATIONS) || prefs.getBoolean(KEY_NOTIF_ASKED, false)) return
-    prefs.edit().putBoolean(KEY_NOTIF_ASKED, true).apply()
-    overlays.show(Dialog(context, context.getString(R.string.perm_notifications_title), context.getString(R.string.perm_notifications_ask), buttons = listOf(
-        context.getString(R.string.perm_not_now) to { true },
-        context.getString(R.string.perm_allow) to {
-            context.startForResult(ActivityResultContracts.RequestPermission(), Manifest.permission.POST_NOTIFICATIONS) {}
-            true
-        },
+    val ctx = app.context
+    val prefs = ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+    if (AppPermissions.has(ctx, Manifest.permission.POST_NOTIFICATIONS) || prefs.getBoolean("notif_perm_asked", false)) return
+    prefs.edit().putBoolean("notif_perm_asked", true).apply()
+    app.overlays.show(Dialog(ctx, ctx.getString(R.string.perm_notifications_title), ctx.getString(R.string.perm_notifications_ask), buttons = listOf(
+        ctx.getString(R.string.perm_not_now) to { true },
+        ctx.getString(R.string.perm_allow) to { app.launch(ActivityResultContracts.RequestPermission(), Manifest.permission.POST_NOTIFICATIONS) {}; true },
     )))
 }

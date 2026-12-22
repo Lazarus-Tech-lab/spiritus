@@ -1,5 +1,13 @@
 package ru.spiritus.android.ui.chat
 
+import ru.spiritus.android.ui.*
+import ru.spiritus.android.ui.kit.Reactive
+import ru.spiritus.android.ui.kit.effect
+
+// Состояние и логика записи голосовых и кружков в чате.
+// Вынесено из ChatScreen (задача #3), поведение не менялось: экран отвечает только за
+// разрешения, жесты кнопки записи и отправку готового файла (колбэк onSend).
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -20,30 +28,32 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ru.spiritus.android.R
 import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.ui.apiErrorText
-import ru.spiritus.android.ui.kit.Reactive
-import ru.spiritus.android.ui.findActivity
+import ru.spiritus.android.R
+import java.io.File
 
-/* Запись голосовых и кружков: экран отвечает за разрешения, жесты кнопки и отправку файла (onSend). */
-
-/** Кружок: потолок записи; голосовое без лимита по времени. */
-internal const val MAX_VIDEO_NOTE_SEC = 180
+/** Кружок (видеосообщение): потолок записи; голосовое без лимита по времени. */
+private const val MAX_VIDEO_NOTE_SEC = 180
 
 /** Голосовое: удержание → (замок) → предпрослушивание с обрезкой → отправка. */
-class VoiceRecorderState(
+class VoiceRecorder(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val toast: (CharSequence) -> Unit,
+    private val message: (String) -> Unit,
 ) : Reactive() {
+
+    /** Эффекты записи (аналог rememberVoiceRecorder); живут, пока жив [scope]. */
+    fun attachEffects() {
+        effect(scope, { state to paused }) { runTimer() }
+        effect(scope, { isRecording }) { sampleLevels() }
+        effect(scope, { previewPlaying }) { trackPreview() }
+    }
     var recorder by state<MediaRecorder?>(null); private set
     var file by state<File?>(null); private set
     var sec by state(0); private set
@@ -64,7 +74,6 @@ class VoiceRecorderState(
     // #75: аудиофокус запрашивается только в момент реального предпрослушивания записи.
     private val audioFocus by lazy { MediaAudioFocus(context, AudioAttributes.CONTENT_TYPE_SPEECH) { runCatching { previewPlayer?.pause() }; previewPlaying = false } }
 
-    private var timer: Job? = null
     val isRecording: Boolean get() = state == "holding" || state == "locked"
 
     /** Старт записи; разрешение на микрофон проверяет вызывающий. */
@@ -94,12 +103,9 @@ class VoiceRecorderState(
         previewPosMs = 0
         levels = emptyList()
         state = "holding"
-        timer?.cancel()
-        timer = scope.launch { runTimer() }
-        scope.launch { sampleLevels() }
         true
     } catch (e: Exception) {
-        toast(apiErrorText(context, e))
+        scope.launch { message(apiErrorText(context, e)) }
         false
     }
 
@@ -141,15 +147,14 @@ class VoiceRecorderState(
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
-        file = null
-        sec = 0
-        paused = false
-        levels = emptyList()
-        state = "idle"
         setSending(true)
         scope.launch {
             onSend(f, durationSec, lv)
             f.delete()
+            file = null
+            sec = 0
+            paused = false
+            state = "idle"
             setSending(false)
         }
     }
@@ -166,10 +171,6 @@ class VoiceRecorderState(
 
     fun sendPreview() {
         val f = file ?: return
-        audioFocus.abandon()
-        runCatching { previewPlayer?.release() }
-        previewPlayer = null
-        previewPlaying = false
         val totalMs = (sec * 1000).coerceAtLeast(1)
         val startMs = (trimStart * totalMs).toLong()
         val endMs = (trimEnd * totalMs).toLong().coerceAtLeast(startMs + 1000)
@@ -223,11 +224,10 @@ class VoiceRecorderState(
             if (!audioFocus.request()) return
             player.start()
             previewPlaying = true
-            scope.launch { trackPreview() }
         }
     }
 
-    private suspend fun runTimer() {
+    suspend fun runTimer() {
         // Голосовое без лимита по времени: запись не обрывается по таймеру.
         while (isRecording) {
             delay(1000)
@@ -236,7 +236,7 @@ class VoiceRecorderState(
     }
 
     /** Живая волна: опрос громкости микрофона; тишина первые ~1,5 с — подсказка про доступ. */
-    private suspend fun sampleLevels() {
+    suspend fun sampleLevels() {
         var silentSamples = 0
         var warned = false
         while (isRecording) {
@@ -248,12 +248,12 @@ class VoiceRecorderState(
             if (level <= 0f) silentSamples++ else silentSamples = -1_000_000
             if (!warned && silentSamples >= 20) {
                 warned = true
-                toast(context.getString(R.string.record_mic_silent))
+                scope.launch { message(context.getString(R.string.record_mic_silent)) }
             }
         }
     }
 
-    private suspend fun trackPreview() {
+    suspend fun trackPreview() {
         while (previewPlaying) {
             delay(200)
             val player = previewPlayer ?: break
@@ -270,35 +270,45 @@ class VoiceRecorderState(
     }
 
     fun release() {
-        timer?.cancel()
         audioFocus.abandon()
         try { recorder?.release() } catch (e: Exception) { }
         try { previewPlayer?.release() } catch (e: Exception) { }
-        recorder = null
-        previewPlayer = null
-        previewPlaying = false
-        file?.delete()
-        state = "idle"
     }
 }
 
+
 /** Кружок: удержание → (замок) → предпросмотр с обрезкой → отправка; камера CameraX. */
 @androidx.annotation.OptIn(androidx.camera.video.ExperimentalPersistentRecording::class)
-class VideoNoteRecorderState(
+class VideoNoteRecorder(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val toast: (CharSequence) -> Unit,
+    private val message: (String) -> Unit,
 ) : Reactive() {
+
+    /** Эффекты кружка (аналог rememberVideoNoteRecorder): камера, отложенный старт, таймер. */
+    fun attachEffects(lifecycleOwner: androidx.lifecycle.LifecycleOwner) {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({ runCatching { provider = future.get() } }, ContextCompat.getMainExecutor(context))
+        // Камеру биндим только на входе в сессию записи и на выходе из неё (holding → locked не пересоздаёт VideoCapture).
+        effect(scope, { listOf(provider, lensFacing, cameraGranted, state == "holding" || state == "locked") }) { bindCamera(lifecycleOwner) }
+        effect(scope, { capture }) {
+            if (pendingStart && capture != null && (state == "holding" || state == "locked")) {
+                pendingStart = false
+                startRecordingInternal()
+            }
+        }
+        effect(scope, { state }) { runTimer() }
+    }
     var state by state("idle") // idle|holding|locked|preview
     var lensFacing by state(CameraSelector.LENS_FACING_FRONT)
-    var provider by state<ProcessCameraProvider?>(null); private set
-    var capture by state<VideoCapture<Recorder>?>(null); private set
+    var provider by state<ProcessCameraProvider?>(null); internal set
+    var capture by state<VideoCapture<Recorder>?>(null); internal set
     private var camera: androidx.camera.core.Camera? = null
     private var zoomRatio = 1f
     var recording by state<Recording?>(null); private set
     var file by state<File?>(null); private set
     private var pendingAction by state<String?>(null) // preview|send|discard|reshoot, run on Finalize
-    private var pendingStart by state(false)
+    var pendingStart by state(false)
     private var sendDuration by state(0)
     var sec by state(0); private set
     var trimStart by state(0f)
@@ -318,36 +328,13 @@ class VideoNoteRecorderState(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    private var boundFor: List<Any?>? = null
-    private var timer: Job? = null
-    private var released = false
-    private val stopObserving = observe { sync() }
-
-    init {
-        val future = ProcessCameraProvider.getInstance(context)
-        future.addListener({ if (!released) runCatching { provider = future.get() } }, ContextCompat.getMainExecutor(context))
-    }
-
-    /**
-     * Камеру привязываем только на входе в сессию записи и на выходе из неё, а не на каждую смену
-     * состояния: иначе переход holding → locked пересоздавал бы VideoCapture и обрывал запись.
-     */
-    private fun sync() {
-        if (released) return
-        val needed = state == "holding" || state == "locked"
-        val k = listOf(provider, lensFacing, cameraGranted, needed)
-        if (k != boundFor) { boundFor = k; bindCamera() }
-        if (pendingStart && capture != null && needed) { pendingStart = false; startRecordingInternal() }
-    }
-
     private fun resetIdle() {
-        pendingStart = false
         file = null
         sec = 0
         state = "idle"
     }
 
-    private fun startRecordingInternal(): Boolean {
+    fun startRecordingInternal(): Boolean {
         val cap = capture ?: return false
         return try {
             val dir = File(context.cacheDir, "video").apply { mkdirs() }
@@ -362,7 +349,7 @@ class VideoNoteRecorderState(
                     runCatching { recording?.close() }
                     recording = null
                     if (event.hasError()) {
-                        toast(event.error.toString())
+                        scope.launch { message(event.error.toString()) }
                         file?.delete()
                         resetIdle()
                         pendingAction = null
@@ -412,11 +399,9 @@ class VideoNoteRecorderState(
             sec = 0
             trimStart = 0f
             trimEnd = 1f
-            timer?.cancel()
-            timer = scope.launch { runTimer() }
             true
         } catch (e: Exception) {
-            toast(apiErrorText(context, e))
+            scope.launch { message(apiErrorText(context, e)) }
             false
         }
     }
@@ -484,8 +469,7 @@ class VideoNoteRecorderState(
     }
 
     fun finishSend() {
-        // Камера ещё не успела начать запись — отправлять нечего.
-        val f = file ?: return resetIdle()
+        val f = file ?: return
         sendDuration = sec.coerceIn(1, MAX_VIDEO_NOTE_SEC)
         if (recording == null) {
             setSending(true)
@@ -504,7 +488,7 @@ class VideoNoteRecorderState(
 
     fun enterPreview() {
         if (recording == null) {
-            if (file == null) resetIdle() else state = "preview"
+            state = "preview"
             return
         }
         pendingAction = "preview"
@@ -541,9 +525,8 @@ class VideoNoteRecorderState(
     // When the overlay closes (idle/preview) unbind: otherwise CameraX keeps
     // the camera open for the whole Activity lifetime and the system
     // "camera in use" indicator never turns off (issue #46).
-    private fun bindCamera() {
+    fun bindCamera(lifecycleOwner: LifecycleOwner) {
         val p = provider ?: return
-        val lifecycleOwner = context.findActivity() as? LifecycleOwner ?: return
         if (!cameraGranted || state == "idle" || state == "preview") {
             unbindCamera()
             return
@@ -584,13 +567,13 @@ class VideoNoteRecorderState(
         cam.cameraControl.setZoomRatio(target)
     }
 
-    private fun unbindCamera() {
+    fun unbindCamera() {
         camera = null
         capture = null
         runCatching { provider?.unbindAll() }
     }
 
-    private suspend fun runTimer() {
+    suspend fun runTimer() {
         while (state == "holding" || state == "locked") {
             delay(1000)
             sec++
@@ -602,10 +585,8 @@ class VideoNoteRecorderState(
     }
 
     fun release() {
-        released = true
-        stopObserving()
-        timer?.cancel()
         try { recording?.close() } catch (e: Exception) { }
         unbindCamera()
     }
 }
+

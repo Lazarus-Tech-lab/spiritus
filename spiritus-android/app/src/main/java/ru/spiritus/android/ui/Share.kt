@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import ru.spiritus.android.R
 
 /** Что прислали через «Поделиться» (ROADMAP 2.3): файлы уже скопированы в кэш приложения. */
 data class SharePayload(val uris: List<Uri>, val text: String?)
@@ -39,10 +40,10 @@ object ShareIntents {
         else getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()
 }
 
-/** «Поделиться» из другого приложения: ждёт выбора чата, потом отдаётся экрану чата. */
+
+/** Отложенное «Поделиться»: выбранный пакет ждёт выбора чата, потом — открытия этого чата. */
 object PendingShare {
     var pending: SharePayload? = null
     var target: Pair<String, SharePayload>? = null
-    fun takeFor(chatId: String): SharePayload? =
-        target?.takeIf { it.first == chatId }?.second.also { if (it != null) target = null }
+    fun takeFor(chatId: String): SharePayload? = target?.takeIf { it.first == chatId }?.second.also { if (it != null) target = null }
 }

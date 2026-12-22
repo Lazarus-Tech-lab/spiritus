@@ -134,10 +134,8 @@ class HomeScreen : AppScreen(), HomeHost {
             text = text(label, Type.Caption) { margins(top = 4.dp) }
             contentDescription = label
             clickable { onClick() }
+            themed { p -> render(p) }
         }
-
-        // Правило срабатывает сразу и обращается к view — регистрируем, когда поле уже присвоено.
-        init { view.themed { p -> render(p) } }
 
         fun setActive(a: Boolean) { active = a; render(Theme.palette) }
 

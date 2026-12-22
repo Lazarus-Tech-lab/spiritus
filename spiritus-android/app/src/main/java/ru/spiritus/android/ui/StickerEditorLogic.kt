@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import java.io.ByteArrayOutputStream
+import ru.spiritus.android.R
 
 // ---------------- Модель (#13: редактор стикера) ----------------
 
@@ -48,33 +49,33 @@ data class StickerContent(
  * а при color = 0 (полностью прозрачный) вычитание даёт исходный пиксель — ластик ничего
  * не стирал (#13, фикс «не работает удаление фона»).
  */
-internal fun strokeInk(stroke: StickerStroke): Int =
+fun strokeInk(stroke: StickerStroke): Int =
     if (stroke.erase) 0xFFFFFFFF.toInt() else stroke.color
 
 // ---------------- Чистая геометрия (тесты — StickerEditorLogicTest) ----------------
 
 /** Размер картинки в кадре (сторона кадра = 1) при cover-вписывании и зуме zoom (1 — cover, меньше единицы — картинка меньше кадра). */
-internal fun stickerCoverSize(imgW: Float, imgH: Float, zoom: Float): Pair<Float, Float> {
+fun stickerCoverSize(imgW: Float, imgH: Float, zoom: Float): Pair<Float, Float> {
     if (imgW <= 0f || imgH <= 0f) return zoom to zoom
     val cover = maxOf(1f / imgW, 1f / imgH)
     return imgW * cover * zoom to imgH * cover * zoom
 }
 
 /** Зум от 0.2× (картинку можно уменьшить) до 6×; 1 — cover-вписывание. */
-internal fun stickerZoom(raw: Float): Float = raw.coerceIn(0.2f, 6f)
+fun stickerZoom(raw: Float): Float = raw.coerceIn(0.2f, 6f)
 
 /**
  * Панорама: при dst >= 1 кадр полностью закрыт картиной; при dst < 1 (уменьшенная картинка)
  * — двигаем внутри кадра, не вылезая за его границы.
  */
-internal fun stickerClampPan(panX: Float, panY: Float, dstW: Float, dstH: Float): Pair<Float, Float> {
+fun stickerClampPan(panX: Float, panY: Float, dstW: Float, dstH: Float): Pair<Float, Float> {
     val x = if (dstW >= 1f) panX.coerceIn(1f - dstW, 0f) else panX.coerceIn(0f, 1f - dstW)
     val y = if (dstH >= 1f) panY.coerceIn(1f - dstH, 0f) else panY.coerceIn(0f, 1f - dstH)
     return x to y
 }
 
 /** Индекс подписи под пальцем (ближайшая в пределах её размера) или null. */
-internal fun stickerHitText(texts: List<StickerText>, x: Float, y: Float): Int? {
+fun stickerHitText(texts: List<StickerText>, x: Float, y: Float): Int? {
     var best = -1
     var bestDist = Float.MAX_VALUE
     texts.forEachIndexed { i, t ->
@@ -96,7 +97,7 @@ internal fun stickerHitText(texts: List<StickerText>, x: Float, y: Float): Int? 
  * Рисует содержимое стикера в кадр стороны [viewPx]: картину с учётом обрезки, стирающие
  * штрихи (DST_OUT — прозрачность), обычные штрихи и подписи. Превью и экспорт — одна функция.
  */
-internal fun drawStickerContent(
+fun drawStickerContent(
     canvas: Canvas,
     viewPx: Float,
     src: Bitmap,
@@ -158,7 +159,7 @@ internal fun drawStickerContent(
 }
 
 /** Экспорт в квадрат [outSize]×[outSize] с прозрачностью. */
-internal fun exportSticker(
+fun exportSticker(
     src: Bitmap,
     zoom: Float,
     panX: Float,
@@ -173,7 +174,7 @@ internal fun exportSticker(
 }
 
 /** WebP с альфой — формат, который принимает бэкенд (#13). */
-internal fun encodeStickerWebp(bitmap: Bitmap): ByteArray =
+fun encodeStickerWebp(bitmap: Bitmap): ByteArray =
     ByteArrayOutputStream().use { out ->
         @Suppress("DEPRECATION") // WEBP_LOSSLESS/WEBP_LOSSY есть только с API 30, минимум — 26
         bitmap.compress(Bitmap.CompressFormat.WEBP, 90, out)
@@ -181,7 +182,7 @@ internal fun encodeStickerWebp(bitmap: Bitmap): ByteArray =
     }
 
 /** Декодирует картинку с ограничением стороны (большие фото не нужны — стикер 512×512). */
-internal fun decodeStickerSource(context: Context, uri: Uri): Bitmap? = try {
+fun decodeStickerSource(context: Context, uri: Uri): Bitmap? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     val max = maxOf(bounds.outWidth, bounds.outHeight)
@@ -200,7 +201,7 @@ internal fun decodeStickerSource(context: Context, uri: Uri): Bitmap? = try {
     null
 }
 
-internal val STICKER_TEXT_COLORS = listOf(
+val STICKER_TEXT_COLORS = listOf(
     0xFFFFFFFF.toInt(),
     0xFF161616.toInt(),
     0xFFE53935.toInt(),
@@ -209,3 +210,5 @@ internal val STICKER_TEXT_COLORS = listOf(
     0xFF1E88E5.toInt(),
     0xFF8E24AA.toInt(),
 )
+
+// ---------------- Экран ----------------
