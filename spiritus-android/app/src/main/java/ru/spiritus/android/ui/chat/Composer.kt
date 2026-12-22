@@ -56,6 +56,11 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
     private val replyBar = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val replyTitle: TextView = context.textView(null, Type.CaptionBold).apply { singleLine() }
     private val replyText: TextView = context.textView(null, Type.Preview).apply { singleLine() }
+    private val editIcon = ImageView(context).apply {
+        setImageResource(R.drawable.ic_edit); scaleType = ImageView.ScaleType.CENTER_INSIDE; visibility = View.GONE
+        themed { p -> imageTintList = android.content.res.ColorStateList.valueOf(p.link) }
+    }
+    private var replyStripe: View? = null
     private val counter: TextView = context.textView(null, Type.Caption)
     private val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.BOTTOM }
     private val pill = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.BOTTOM }
@@ -72,6 +77,9 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         replyBar.setPadding(16.dp, 6.dp, 4.dp, 0)
         val stripe = View(context)
         replyBar.addView(stripe, LayoutParams(3.dp, 34.dp))
+        // #288: в режиме правки вместо полоски — карандаш.
+        replyBar.addView(editIcon, LayoutParams(24.dp, 24.dp).apply { marginStart = 2.dp })
+        replyStripe = stripe
         val col = LinearLayout(context).apply { orientation = VERTICAL; setPadding(10.dp, 0, 8.dp, 0) }
         col.addView(replyTitle); col.addView(replyText)
         replyBar.addView(col, LayoutParams(0, WRAP, 1f))
@@ -135,8 +143,11 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         emoji.setImageResource(if (open) R.drawable.ic_keyboard else R.drawable.ic_emoji)
     }
 
-    fun setReply(target: MessageResponse?, title: String, snippet: String) {
+    fun setReply(target: MessageResponse?, title: String, snippet: String, editing: Boolean = false) {
         replyBar.visibility = if (target != null) View.VISIBLE else View.GONE
+        editIcon.visibility = if (editing) View.VISIBLE else View.GONE
+        replyStripe?.visibility = if (editing) View.GONE else View.VISIBLE
+        button.editing = editing
         replyTitle.text = title
         replyText.text = snippet
     }
@@ -180,6 +191,9 @@ class RecordButton(context: Context, private val actions: ComposerActions) : Fra
     private var downX = 0f; private var downY = 0f; private var downTime = 0L
     private var started = false; private var modeAtStart = "voice"
     private var cancelled = false; private var locked = false
+    /** #288: режим правки — кнопка «Сохранить» (галочка) вместо отправки/микрофона. */
+    var editing = false
+        set(v) { if (field != v) { field = v; render() } }
     var holding = false
         set(v) { field = v; animate().scaleX(if (v) 1.35f else 1f).scaleY(if (v) 1.35f else 1f).setDuration(120).start() }
 
@@ -200,10 +214,10 @@ class RecordButton(context: Context, private val actions: ComposerActions) : Fra
     }
 
     private fun render() {
-        icon.setImageResource(when { canSend -> R.drawable.ic_send; mode == "video" -> R.drawable.ic_video_note; else -> R.drawable.ic_mic })
+        icon.setImageResource(when { editing -> R.drawable.ic_check; canSend -> R.drawable.ic_send; mode == "video" -> R.drawable.ic_video_note; else -> R.drawable.ic_mic })
         icon.visibility = if (sending && canSend) View.INVISIBLE else View.VISIBLE
         progress.visibility = if (sending && canSend) View.VISIBLE else View.GONE
-        contentDescription = context.getString(when { canSend -> R.string.common_send; mode == "video" -> R.string.record_hold_video_hint; else -> R.string.chat_record_voice })
+        contentDescription = context.getString(when { editing -> R.string.common_save; canSend -> R.string.common_send; mode == "video" -> R.string.record_hold_video_hint; else -> R.string.chat_record_voice })
     }
 
     @SuppressLint("ClickableViewAccessibility")

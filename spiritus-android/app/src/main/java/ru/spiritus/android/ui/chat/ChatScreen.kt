@@ -142,6 +142,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var videoOverlay: VideoNoteOverlay? = null
 
     private var replyTo: MessageResponse? = null
+    /** #288: своё сообщение, которое правим в поле ввода; текст, набранный до правки, вернём после. */
+    private var editing: MessageResponse? = null
+    private var draftBeforeEdit: String = ""
     private var selectedIds: Set<String> = emptySet()
     private var textSelectId: String? = null
     private var highlighted: String? = null
@@ -171,7 +174,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         voice = VoiceRecorder(context, scope) { msg -> app.toast(msg) }
         video = VideoNoteRecorder(context, scope) { msg -> app.toast(msg) }
         env = BubbleEnv(vm, scope,
-            onLongClick = { v -> (v.parent as? View)?.let { } },
+            // #286: удержание медиа в пузыре (фото, видео, стикер, кружок) — как удержание сообщения.
+            onLongClick = { v -> generateSequence(v) { it.parent as? View }.firstOrNull { it is MessageView }?.let { (it as MessageView).longPress() } },
             onImageClick = { att -> openImage(att) },
             onOpenStickerPack = { pid -> openStickerPack(pid) })
         env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
@@ -406,6 +410,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
         selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
         panelOpen -> { setPanel(false); true }
+        editing != null -> { cancelEditing(); true }
         else -> false
     }
 
@@ -592,15 +597,55 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         composer.visible = selectedIds.isEmpty()
         composer.setReadOnly(!canPost, string(R.string.chat_readonly_channel))
         composer.setHint(string(if (c?.type == "CHANNEL") R.string.redesign_new_post else R.string.chat_message_hint))
-        val canSend = input.text.isNotBlank()
+        val canSend = input.text.isNotBlank() || editing != null
         composer.setSendMode(canSend, textSending, recordMode)
         composer.button.holding = voice.state == "holding"
         composer.renderVoice(voice, sending, holdCancelled)
         val len = input.markdown().length
         composer.setCounter(if (len > MAX_MESSAGE_LENGTH * 9 / 10) string(R.string.compose_length_counter, len, MAX_MESSAGE_LENGTH) else null)
-        val rp = replyTo
-        composer.setReply(rp, rp?.let { string(R.string.reply_to_name, replyAuthor(context, it.toPreview(), c, selfId)) } ?: "",
-            rp?.let { replySnippet(context, it.toPreview()) } ?: "")
+        val ed = editing
+        if (ed != null) composer.setReply(ed, string(R.string.chat_editing), replySnippet(context, ed.toPreview()), editing = true)
+        else {
+            val rp = replyTo
+            composer.setReply(rp, rp?.let { string(R.string.reply_to_name, replyAuthor(context, it.toPreview(), c, selfId)) } ?: "",
+                rp?.let { replySnippet(context, it.toPreview()) } ?: "")
+        }
+    }
+
+    // ---------- Правка своего сообщения в поле ввода (#288) ----------
+
+    private fun startEditing(m: MessageResponse) {
+        if (editing == null) draftBeforeEdit = input.markdown()
+        editing = m
+        replyTo = null
+        input.setMarkdown(m.body.orEmpty())
+        renderComposer()
+        input.focusAndShowKeyboard()
+    }
+
+    /** Выйти из правки: вернуть в поле то, что было набрано до неё. */
+    private fun cancelEditing() {
+        if (editing == null) return
+        editing = null
+        input.setMarkdown(draftBeforeEdit)
+        draftBeforeEdit = ""
+        renderComposer()
+    }
+
+    private fun saveEditing() {
+        val m = editing ?: return
+        val body = input.markdown().trim()
+        if (body.isEmpty() || textSending) return
+        if (body == m.body.orEmpty().trim()) { cancelEditing(); return }
+        textSending = true
+        renderComposer()
+        launch {
+            runCatching { vm.api.editMessage(chatId, m.id, body) }
+                .onSuccess { timeline.replace(it); cancelEditing() }
+                .onFailure { app.toast(apiErrorText(context, it)) }
+            textSending = false
+            renderComposer()
+        }
     }
 
     private fun MessageResponse.toPreview() = ru.spiritus.android.data.ReplyPreview(id, senderId,
@@ -620,7 +665,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun saveDraftNow() {
         if (!started) return
         draftJob?.cancel()
-        val md = if (timeline.isSecretChat) "" else input.markdown()
+        // #288: во время правки в поле — текст сообщения, черновиком остаётся набранное до неё.
+        val md = if (timeline.isSecretChat) "" else if (editing != null) draftBeforeEdit else input.markdown()
         Drafts.set(context, vm.api.server?.id, chatId, md)
     }
 
@@ -755,6 +801,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun canReply(m: MessageResponse) = chat?.canPost != false && !m.deleted && voice.state == "idle" && selectedIds.isEmpty()
 
     private fun setReply(m: MessageResponse?) {
+        if (m != null) cancelEditing()
         replyTo = m
         renderComposer()
         if (m != null) input.focusAndShowKeyboard()
@@ -778,11 +825,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", TextStyles.strip(m.body ?: "")))
                 app.toast(string(R.string.chat_copied))
             }
-            MessageAction.EDIT -> MenuItem(string(R.string.common_edit), R.drawable.ic_edit) {
-                showEditMessage(context, app.overlays, m) { body ->
-                    launch { runCatching { vm.api.editMessage(chatId, m.id, body) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
-                }
-            }
+            MessageAction.EDIT -> MenuItem(string(R.string.common_edit), R.drawable.ic_edit) { startEditing(m) }
             MessageAction.PIN -> MenuItem(string(if (ctx.pinned) R.string.chat_unpin_message else R.string.chat_pin_message), if (ctx.pinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
                 launch {
                     runCatching { if (ctx.pinned) vm.api.unpinMessage(chatId) else vm.api.pinMessage(chatId, m.id) }
@@ -1074,9 +1117,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             else { input.hideKeyboard(); setPanel(true) }
         }
         override fun onAttach() = openAttach()
-        override fun onSend() = sendText()
-        override fun onCancelReply() = setReply(null)
-        override fun onReplyClick() { replyTo?.let { jumpTo(it.id) } }
+        override fun onSend() { if (editing != null) saveEditing() else sendText() }
+        override fun onCancelReply() { if (editing != null) cancelEditing() else setReply(null) }
+        // #288: тап по плашке — к сообщению (правка или ответ), как переход по цитате.
+        override fun onReplyClick() { (editing ?: replyTo)?.let { jumpTo(it.id) } }
         override fun onRecordZones(cancelled: Boolean, locked: Boolean) {
             holdCancelled = cancelled; holdLocked = locked
             renderComposer(); renderVideo()

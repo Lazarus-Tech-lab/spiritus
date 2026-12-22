@@ -198,6 +198,8 @@ class TabletShell(private val app: App) : Shell {
             n.active = i == section
         }
         railItems.forEachIndexed { i, item -> item.setActive(i == section) }
+        // #292: список чатов — только в разделе «Чаты»; в профиле и настройках он налезал на содержимое.
+        listColumn.visible = section == 0
         if (section != 0) hideSidePanel()
     }
 
@@ -346,7 +348,8 @@ class PaneScreen(private val make: (AppScreen) -> Pair<View, () -> Unit>) : AppS
     override val dest: Dest? get() = null
     override val swipeBack: Boolean get() = false
     private var bind: (() -> Unit)? = null
-    override fun build(): View = make(this).let { (v, b) -> bind = b; v }
+    // #292: на широком экране раздел — колонка по центру (≤ 720 dp) с отступами, а не на всю ширину.
+    override fun build(): View = make(this).let { (v, b) -> bind = b; CenteredColumn(context, 720.dp, 24.dp).apply { addView(v) } }
     override fun onShown() { bind?.invoke(); bind = null }
 }
 
@@ -370,5 +373,26 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
     override fun contentParams(): FrameLayout.LayoutParams {
         val dm = context.resources.displayMetrics
         return FrameLayout.LayoutParams(480.dp, (dm.heightPixels * 0.78f).toInt(), Gravity.CENTER)
+    }
+}
+
+/** Единственный ребёнок — по центру, шириной не больше [maxWidth], с боковыми отступами [gutter] (#292). */
+@SuppressLint("ViewConstructor")
+private class CenteredColumn(context: Context, private val maxWidth: Int, private val gutter: Int) : FrameLayout(context) {
+    init { themed { p -> setBackgroundColor(p.bg) } }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        // Отступы по бокам всегда: содержимое разделов (заголовок, карточки) не прилипает к краю.
+        val childW = (minOf(maxWidth, w) - 2 * gutter).coerceAtLeast(0)
+        getChildAt(0)?.measure(MeasureSpec.makeMeasureSpec(childW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val c = getChildAt(0) ?: return
+        val left = ((r - l) - c.measuredWidth) / 2
+        c.layout(left, 0, left + c.measuredWidth, c.measuredHeight)
     }
 }
