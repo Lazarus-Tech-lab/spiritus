@@ -60,4 +60,5 @@
     <string name="redesign_post_open">Post · open in channel</string>
     <string name="redesign_search_hint">Find a chat or a person</string>
     <string name="redesign_share_to">Send to…</string>
+    <string name="redesign_crop_title">Crop photo</string>
 </resources>
