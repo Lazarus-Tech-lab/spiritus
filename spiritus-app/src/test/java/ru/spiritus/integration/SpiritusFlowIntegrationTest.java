@@ -161,6 +161,25 @@ class SpiritusFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deleted").value(true));
 
+        // #262: удалённое сообщение не попадает в превью ленты — видно предыдущее неудалённое.
+        mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(aliceToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"first\"}"))
+                .andExpect(status().isCreated());
+        String secondId = json(mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(aliceToken))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"second\"}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        mockMvc.perform(delete("/api/chats/{chatId}/messages/{messageId}", chatId, secondId)
+                        .header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/chats").header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == '" + chatId + "')].lastMessage.body").value(org.hamcrest.Matchers.contains("first")));
+        mockMvc.perform(get("/api/chats/{chatId}", chatId).header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastMessage.body").value("first"));
+
         // --- group chat + participants (owner only) ---
         String carolToken = register("carol", "Carol");
 

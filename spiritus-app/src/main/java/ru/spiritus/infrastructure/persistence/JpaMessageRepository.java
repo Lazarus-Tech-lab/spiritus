@@ -145,13 +145,17 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
             """)
     List<Object[]> countUnreadCommentsByChatIds(@Param("readerId") UUID readerId, @Param("chatIds") Collection<UUID> chatIds);
 
-    Optional<MessageJpaEntity> findFirstByChatIdOrderByCreatedAtDescIdDesc(UUID chatId);
+    /** #262: последнее неудалённое — в превью ленты чатов «Сообщение удалено» не показываем. */
+    Optional<MessageJpaEntity> findFirstByChatIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(UUID chatId);
 
-    /** Кандидаты на последнее сообщение по чатам (берём max createdAt; tie по id добираем в Java). */
+    /**
+     * Кандидаты на последнее сообщение по чатам (берём max createdAt; tie по id добираем в Java).
+     * #262: только неудалённые — удалив последнее, видим предыдущее; удалены все — превью пустое.
+     */
     @Query("""
             select m from MessageJpaEntity m
-            where m.chatId in :chatIds and m.createdAt = (
-                select max(m2.createdAt) from MessageJpaEntity m2 where m2.chatId = m.chatId
+            where m.chatId in :chatIds and m.deletedAt is null and m.createdAt = (
+                select max(m2.createdAt) from MessageJpaEntity m2 where m2.chatId = m.chatId and m2.deletedAt is null
             )
             """)
     List<MessageJpaEntity> findLastCandidatesByChatIds(@Param("chatIds") Collection<UUID> chatIds);
