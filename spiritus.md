@@ -218,7 +218,7 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
 | MessageController | POST | /api/chats/{chatId}/messages/{postId}/comments/read | Отметить тред комментариев прочитанным (#83): пишет серверный маркер (user, post) → read_at, виден со всех устройств; 204, нет тела |
-| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/read-receipts | Кто прочитал сообщение (по lastReadAt участников; виден отправителю) |
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/read-receipts | Кто прочитал сообщение (по lastReadAt участников; виден отправителю). ReaderInfoResponse: userId, username, displayName, avatarUrl, lastReadAt, updatedAt (#247 — версия профиля для сброса кэша аватарки на клиенте) |
 | MessageController | GET | /api/chats/{chatId}/messages/{messageId} | Одно сообщение (клиент подтягивает его по SSE-событию message.updated/deleted) |
 | MessageController | PATCH | /api/chats/{chatId}/messages/{messageId} | Редактировать своё сообщение (после коммита — SSE message.updated участникам) |
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение (SSE message.deleted) |
@@ -873,6 +873,7 @@ _Генерация артефактов не требуется._
 
 ## 7. История изменений
 
+- 2026-12-22 12:00:00 — backend 1.24.0: GET …/messages/{messageId}/read-receipts возвращает в ReaderInfoResponse поле updatedAt — версия профиля (users.updated_at) для сброса кэша аватарки на клиенте (#247).
 - 2026-12-21 21:00:00 — backend 1.23.0: стикеры принимают WebM (видеостикеры VP9/VP8, сигнатура EBML или video/webm) — конвертируются в анимированный WebP 512 px ≤ 6 с (#240).
 - 2026-12-21 18:00:00 — backend 1.21.0: лимит длины body сообщения (#156, 4096 / 24576 для SECRET, при отправке и правке) и GIF для аватарок пользователя и чата (#173, image/gif хранится как есть).
 - 2026-12-19 23:50:00 — #31 (B8): офлайн-кэш и очередь исходящих. POST /api/chats/{chatId}/messages принимает clientNonce — ключ идемпотентности для повторов из очереди клиента (новая таблица message_send_dedup, миграция V20261219_1, unique sender+chat+clientNonce; повтор возвращает уже созданное сообщение). Android: ChatRepository с cache-first чтением (чаты, лента, шапка, профили) и очередь исходящих outbox (сжатие/шифрование SECRET при постановке, flush или WorkManager); статусы очереди в Room, ретрай/удаление из пузыря; «Очистить кэш» outbox не трогает. Версии не менялись.

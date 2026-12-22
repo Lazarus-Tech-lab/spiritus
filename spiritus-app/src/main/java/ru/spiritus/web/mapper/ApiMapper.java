@@ -292,7 +292,7 @@ public class ApiMapper {
         var view = userService.getProfileView(info.userId());
         return new MessageWebDtos.ReaderInfoResponse(
                 info.userId(), view.user().getUsername(), view.user().getDisplayName(),
-                avatarUrl(view.user()), info.lastReadAt());
+                avatarUrl(view.user()), info.lastReadAt(), view.user().getUpdatedAt());
     }
 
     public ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view) {

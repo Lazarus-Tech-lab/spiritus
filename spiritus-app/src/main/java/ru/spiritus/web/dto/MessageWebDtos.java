@@ -90,7 +90,9 @@ public final class MessageWebDtos {
             String username,
             String displayName,
             String avatarUrl,
-            Instant lastReadAt) {}
+            Instant lastReadAt,
+            /** #247: версия профиля (users.updated_at) — клиент сбрасывает по ней кэш аватарки. */
+            Instant updatedAt) {}
 
     /** Кто прочитал сообщение: виден отправителю. */
     public record ReadReceiptsResponse(
