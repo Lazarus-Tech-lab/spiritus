@@ -127,6 +127,8 @@ class ChatListPane(
     private val adapter = Adapter()
     private lateinit var swipe: FolderSwipeFrame
     private var lastRenderedChats: List<Any>? = null
+    /** Каналы, под которыми сейчас стоит строка «Комментарии канала» (#45). */
+    private var threadChatIds: Set<String> = emptySet()
 
     init {
         // Отступ под строку состояния (#261): окно рисуется edge-to-edge.
@@ -268,7 +270,11 @@ class ChatListPane(
         val chats = st.rows
         if (chats !== lastRenderedChats) {
             lastRenderedChats = chats
-            adapter.submitList(chats)
+            // #45: у каналов, под которыми появилась/пропала строка комментариев, — перерисовать линию.
+            val ids = chats.mapNotNullTo(HashSet()) { (it as? CommentThreadResponse)?.chatId }
+            val treeChanged = ids != threadChatIds
+            threadChatIds = ids
+            adapter.submitList(chats) { if (treeChanged) adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_TYPING) }
         } else {
             adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_TYPING)
         }
@@ -367,18 +373,21 @@ class ChatListPane(
         val p = Theme.palette
         val last = t.lastComment
         row.setMode(mode)
+        row.tree = ChatRow.Tree.CHILD
+        row.treeColor = ru.spiritus.android.ui.kit.blend(p.line, p.muted, 0.5f)
         row.bindBackground(saved = false, selected = t.chatId == selectedThreadId)
         row.title.text = context.getString(R.string.redesign_channel_comments)
         row.time.text = formatChatListTime(last?.createdAt, localeOf(context))
         val author = if (last?.senderId == vm.selfUser.value?.id) context.getString(R.string.chat_you)
         else state.chats.firstOrNull { it.id == t.chatId }?.participants?.firstOrNull { it.userId == last?.senderId }?.displayName
         val text = when {
-            last == null -> ""
+            last == null -> context.getString(R.string.redesign_no_channel_comments)
             last.deleted -> context.getString(R.string.chat_deleted_message)
             !last.body.isNullOrBlank() -> TextStyles.strip(last.body)
             else -> mediaPreview(context, last)
         }
-        row.preview.text = listOfNotNull(t.title, if (author != null) "$author: $text" else text).joinToString(" · ")
+        // Название канала — в строке выше, к ней ведёт линия (#45).
+        row.preview.text = if (author != null && last != null) "$author: $text" else text
         row.preview.setTextColor(p.muted)
         row.avatar.cornerRadius = 14f.dp
         row.avatar.setIcon(R.drawable.ic_comment, COMMENTS_AVATAR_COLOR)
@@ -398,6 +407,8 @@ class ChatListPane(
     private fun bindRow(row: ChatRow, chat: ChatResponse, full: Boolean) {
         val selfId = vm.selfUser.value?.id
         row.setMode(mode)
+        row.tree = if (chat.id in threadChatIds) ChatRow.Tree.PARENT else ChatRow.Tree.NONE
+        row.treeColor = ru.spiritus.android.ui.kit.blend(Theme.palette.line, Theme.palette.muted, 0.5f)
         row.bindBackground(chat.type == "SELF", chat.id == selectedChatId)
         val names = typingNames(state.typingUntil[chat.id].orEmpty().keys.toList(), chat.participants)
         val typing = typingLabel(names, chat.type == "DIRECT" || chat.type == "SECRET", state.typingStrings)
@@ -564,7 +575,17 @@ class ChatListPane(
 /** Строка ленты: аватар 52 (планшет 48), имя 16/600, время, превью 14 muted, бейдж 22. */
 @SuppressLint("ViewConstructor")
 class ChatRow(context: Context) : LinearLayout(context) {
+    /** #45: связь «канал → его комментарии» в ленте: у канала линия уходит вниз, у комментариев — приходит сверху. */
+    enum class Tree { NONE, PARENT, CHILD }
     private var mode = ChatListMode.PHONE
+    var tree = Tree.NONE
+        set(v) { if (field != v) { field = v; applyTree() } }
+    var treeColor = 0
+        set(v) { if (field != v) { field = v; treePaint.color = v; invalidate() } }
+    private val treePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f.dp; strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    private val treePath = android.graphics.Path()
     val avatar = AvatarView(context, 52.dp)
     lateinit var title: TextView
     lateinit var time: TextView
@@ -623,9 +644,42 @@ class ChatRow(context: Context) : LinearLayout(context) {
         val tablet = m != ChatListMode.PHONE
         minimumHeight = if (tablet) 66.dp else 70.dp
         setPadding(if (tablet) 12.dp else 16.dp, 0, if (tablet) 12.dp else 16.dp, 0)
-        avatar.layoutParams = (avatar.layoutParams as LayoutParams).apply { width = if (tablet) 48.dp else 52.dp; height = width }
         textCol.visible = m != ChatListMode.COLLAPSED
         gravity = if (m == ChatListMode.COLLAPSED) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        applyTree()
+    }
+
+    private val baseAvatar get() = if (mode != ChatListMode.PHONE) 48.dp else 52.dp
+    private val treeShown get() = tree != Tree.NONE && mode != ChatListMode.COLLAPSED
+
+    /** Строка комментариев — с отступом под аватаркой канала и аватаркой поменьше. */
+    private fun applyTree() {
+        val child = tree == Tree.CHILD && mode != ChatListMode.COLLAPSED
+        avatar.layoutParams = (avatar.layoutParams as LayoutParams).apply {
+            width = if (child) 40.dp else baseAvatar; height = width
+            marginStart = if (child) baseAvatar / 2 + 12.dp else 0
+        }
+        setWillNotDraw(!treeShown)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (!treeShown) return
+        val x = paddingLeft + baseAvatar / 2f
+        treePath.reset()
+        if (tree == Tree.PARENT) {
+            treePath.moveTo(x, avatar.bottom + 2f.dp)
+            treePath.lineTo(x, height.toFloat())
+        } else {
+            val cy = (avatar.top + avatar.bottom) / 2f
+            val r = 10f.dp
+            treePath.moveTo(x, 0f)
+            treePath.lineTo(x, cy - r)
+            treePath.quadTo(x, cy, x + r, cy)
+            treePath.lineTo(avatar.left - 4f.dp, cy)
+        }
+        canvas.drawPath(treePath, treePaint)
     }
 
     fun bindBackground(saved: Boolean, selected: Boolean) {
