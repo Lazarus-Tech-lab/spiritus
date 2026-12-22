@@ -401,8 +401,13 @@ class ChatListPane(
         row.bindBackground(chat.type == "SELF", chat.id == selectedChatId)
         val names = typingNames(state.typingUntil[chat.id].orEmpty().keys.toList(), chat.participants)
         val typing = typingLabel(names, chat.type == "DIRECT" || chat.type == "SECRET", state.typingStrings)
-        row.preview.text = typing ?: chatPreview(context, chat, selfId)
         val p = Theme.palette
+        val icon = if (typing == null) chatPreviewIcon(chat) else null
+        row.preview.text = when {
+            typing != null -> typing
+            icon != null -> withLeadingIcon(icon, stripPreviewEmoji(chatPreview(context, chat, selfId)), row.preview.textSize, p.muted)
+            else -> chatPreview(context, chat, selfId)
+        }
         row.preview.setTextColor(if (typing != null) p.link else p.muted)
         if (!full) return
         val other = chat.otherParticipant(selfId)
@@ -627,5 +632,16 @@ class ChatRow(context: Context) : LinearLayout(context) {
         }
         background = rippleBg(if (fill != 0) android.graphics.drawable.ColorDrawable(fill) else null, 0f, p.ripple)
         isClickable = true
+    }
+}
+
+/** #263: векторная иконка в начале строки превью — по высоте текста, цветом текста. */
+private fun ChatListPane.withLeadingIcon(icon: Int, text: String, textSizePx: Float, tint: Int): CharSequence {
+    val d = androidx.core.content.ContextCompat.getDrawable(context, icon)?.mutate() ?: return text
+    val size = (textSizePx * 1.15f).toInt()
+    d.setBounds(0, 0, size, size)
+    d.setTint(tint)
+    return android.text.SpannableStringBuilder("\u00A0 ").append(text).apply {
+        setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
