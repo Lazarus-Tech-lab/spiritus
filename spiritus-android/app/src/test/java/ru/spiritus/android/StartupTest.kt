@@ -49,6 +49,21 @@ class StartupTest {
             }
             crash?.let { throw AssertionError("падение при запуске", it) }
             if (expectMain) assertTrue("главный экран не построен", lists > 0)
+            if (expectMain && qualifiers != null && !System.getProperty("snapshots").isNullOrBlank()) {
+                // #292: разделы планшета — без списка чатов.
+                val app = MainActivity::class.java.getDeclaredField("app").apply { isAccessible = true }.get(controller.get())
+                val shell = app.javaClass.getDeclaredField("shell").apply { isAccessible = true }.get(app) as ru.spiritus.android.ui.Shell
+                for ((tab, name) in listOf(1 to "profile", 2 to "settings")) {
+                    shell.home?.section = tab
+                    repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)) }
+                    val root = controller.get().window.decorView
+                    val bmp = android.graphics.Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+                    root.draw(android.graphics.Canvas(bmp))
+                    val dir = java.io.File(System.getProperty("snapshotsDir") ?: "build/snapshots").apply { mkdirs() }
+                    java.io.File(dir, "tablet_$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                shell.home?.section = 0
+            }
             if (expectMain && !System.getProperty("snapshots").isNullOrBlank()) {
                 val root = controller.get().window.decorView
                 val bmp = android.graphics.Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
