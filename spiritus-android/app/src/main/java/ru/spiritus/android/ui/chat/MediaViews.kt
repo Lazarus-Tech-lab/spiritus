@@ -87,6 +87,8 @@ class BubbleEnv(
     var secretKey: ByteArray? = null
     val autoDownload: AutoDownloadConfig get() = autoConfig
     var autoConfig: AutoDownloadConfig = AutoDownloadConfig.DEFAULT
+    /** #265: открыть обычное видео на весь экран (путь к скачанному файлу); null — играть в ленте. */
+    var onOpenVideo: ((String) -> Unit)? = null
 }
 
 private fun View.roundClip(radius: Float) {
@@ -657,6 +659,9 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
 
     private fun togglePlay() {
         if (filePath == null) { if (att != null && download.visibility == View.VISIBLE) manualDownload(); return }
+        // #265: обычное видео — на весь экран, кружок играет прямо в ленте.
+        val open = env.onOpenVideo
+        if (!round && open != null) { pausePlayer(); open(filePath!!); return }
         if (playing) pausePlayer() else { playing = true; startPlayer() }
         updateUi()
     }

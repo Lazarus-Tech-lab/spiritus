@@ -173,6 +173,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             onLongClick = { v -> (v.parent as? View)?.let { } },
             onImageClick = { att -> openImage(att) },
             onOpenStickerPack = { pid -> openStickerPack(pid) })
+        env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
         adapter = ChatAdapter(env, messageActions, outboxActions) { m, item ->
             MessageBindState(chat, selfId, item.highlighted, item.selected, selectedIds.isNotEmpty(), m.id == textSelectId,
                 list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels,

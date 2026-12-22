@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #265: полноэкранный просмотр видео -->
+    <string name="video_play_pause">Воспроизвести / пауза</string>
+</resources>
