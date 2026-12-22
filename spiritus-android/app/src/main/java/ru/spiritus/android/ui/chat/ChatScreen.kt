@@ -96,7 +96,6 @@ import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.ui.PendingShare
-import ru.spiritus.android.legacy.legacyPhotoEditor
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -924,7 +923,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun openPreview(uris: List<Uri>, caption: String) {
         app.overlays.show(AttachPreview(context, scope, uris, caption,
-            onEditPhoto = { u, done -> app.overlays.show(legacyPhotoEditor(context, vm, u, done)) },
+            onEditPhoto = { u, done -> app.overlays.show(PhotoEditor(context, scope, u, done)) },
         ) { req ->
             sending = true
             if (req.caption.isNotEmpty()) input.clear()
