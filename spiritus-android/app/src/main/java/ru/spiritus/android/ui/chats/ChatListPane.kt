@@ -404,12 +404,19 @@ class ChatListPane(
         val p = Theme.palette
         // #258: черновик — вместо превью последнего сообщения («Черновик:» — красным, как в Telegram).
         val draft = if (typing == null && chat.type != "SECRET") ru.spiritus.android.core.Drafts.get(context, vm.api.server?.id, chat.id) else null
-        if (draft != null) {
-            val label = context.getString(R.string.chat_draft_label)
-            row.preview.text = android.text.SpannableStringBuilder(label).append(' ').append(draftPreview(draft)).apply {
-                setSpan(android.text.style.ForegroundColorSpan(p.danger), 0, label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // #263: медиа без подписи — векторная иконка вместо эмодзи.
+        val icon = if (typing == null && draft == null) chatPreviewIcon(chat) else null
+        row.preview.text = when {
+            typing != null -> typing
+            draft != null -> {
+                val label = context.getString(R.string.chat_draft_label)
+                android.text.SpannableStringBuilder(label).append(' ').append(draftPreview(draft)).apply {
+                    setSpan(android.text.style.ForegroundColorSpan(p.danger), 0, label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
             }
-        } else row.preview.text = typing ?: chatPreview(context, chat, selfId)
+            icon != null -> withLeadingIcon(icon, stripPreviewEmoji(chatPreview(context, chat, selfId)), row.preview.textSize, p.muted)
+            else -> chatPreview(context, chat, selfId)
+        }
         row.preview.setTextColor(if (typing != null) p.link else p.muted)
         if (!full) return
         val other = chat.otherParticipant(selfId)
@@ -634,5 +641,16 @@ class ChatRow(context: Context) : LinearLayout(context) {
         }
         background = rippleBg(if (fill != 0) android.graphics.drawable.ColorDrawable(fill) else null, 0f, p.ripple)
         isClickable = true
+    }
+}
+
+/** #263: векторная иконка в начале строки превью — по высоте текста, цветом текста. */
+private fun ChatListPane.withLeadingIcon(icon: Int, text: String, textSizePx: Float, tint: Int): CharSequence {
+    val d = androidx.core.content.ContextCompat.getDrawable(context, icon)?.mutate() ?: return text
+    val size = (textSizePx * 1.15f).toInt()
+    d.setBounds(0, 0, size, size)
+    d.setTint(tint)
+    return android.text.SpannableStringBuilder("\u00A0 ").append(text).apply {
+        setSpan(android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
