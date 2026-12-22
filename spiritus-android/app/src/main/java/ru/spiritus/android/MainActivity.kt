@@ -45,7 +45,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
+        // #249: пересоздание (смена языка, тема) восстанавливает стек само — старый intent
+        // не перечитываем, иначе open_chat_id из давнего уведомления снова открывает чат.
+        // Запуск из «Недавних» несёт исходный intent — его тоже не повторяем.
+        val fromHistory = intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) handleIntent(intent)
         app = App(this, savedInstanceState)
     }
 
@@ -70,7 +74,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         val chatId = intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)
-        if (!chatId.isNullOrBlank()) pendingChatId.value = chatId
+        if (!chatId.isNullOrBlank()) {
+            pendingChatId.value = chatId
+            // Одноразово: intent остаётся у Activity и вернётся при её пересоздании.
+            intent.removeExtra(EXTRA_OPEN_CHAT_ID)
+        }
         if (intent != null && ShareIntents.isShare(intent)) {
             // Право на чтение чужих Uri временное — копируем в кэш сразу, вне главного потока.
             lifecycleScope.launch {
