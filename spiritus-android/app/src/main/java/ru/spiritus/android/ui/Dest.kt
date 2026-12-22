@@ -11,6 +11,10 @@ sealed interface Dest {
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
     data class UserProfile(val userId: String) : Dest
+    /** Все вложения чата (медиа / файлы / ссылки / голосовые). */
+    data class Attachments(val chatId: String) : Dest
+    /** #253: общая лента комментариев канала для администраторов. */
+    data class ChannelComments(val chatId: String) : Dest
     data object NewChat : Dest
     data object CreateGroup : Dest
     data object CreateChannel : Dest
@@ -46,6 +50,8 @@ internal fun Dest.encode(): String = when (this) {
     is Dest.ChatInfo -> "ChatInfo$FIELD_SEP$chatId"
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
     is Dest.UserProfile -> "UserProfile$FIELD_SEP$userId"
+    is Dest.Attachments -> "Attachments$FIELD_SEP$chatId"
+    is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     Dest.NewChat -> "NewChat"
     Dest.CreateGroup -> "CreateGroup"
     Dest.CreateChannel -> "CreateChannel"
@@ -79,6 +85,8 @@ internal fun destFromKey(s: String): Dest? {
         "ChatInfo" -> if (parts.size == 2) Dest.ChatInfo(parts[1]) else null
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
         "UserProfile" -> if (parts.size == 2) Dest.UserProfile(parts[1]) else null
+        "Attachments" -> if (parts.size == 2) Dest.Attachments(parts[1]) else null
+        "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
         "NewChat" -> Dest.NewChat
         "CreateGroup" -> Dest.CreateGroup
         "CreateChannel" -> Dest.CreateChannel

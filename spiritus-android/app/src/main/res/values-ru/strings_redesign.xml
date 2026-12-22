@@ -23,4 +23,13 @@
     <string name="redesign_admin_tag">админ</string>
     <string name="redesign_invite_server">Сервер: %1$s</string>
     <string name="redesign_invite_app">Приложение: %1$s</string>
+    <string name="redesign_server_save_anyway">Сохранить без проверки</string>
+    <string name="redesign_settings_saved">Настройки сохранены</string>
+    <string name="redesign_people">Люди</string>
+    <string name="redesign_search_prompt">Введите запрос</string>
+    <string name="redesign_search_in_chat">Поиск в чате</string>
+    <string name="redesign_search_text">Текст</string>
+    <string name="redesign_search_people">Найти по @никнейму</string>
+    <string name="redesign_secret_short">Секретный</string>
+    <string name="redesign_attachments">Вложения</string>
 </resources>

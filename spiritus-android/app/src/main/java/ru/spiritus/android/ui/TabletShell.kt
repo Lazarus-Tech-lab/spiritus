@@ -360,6 +360,8 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
             clipToOutline = true
             themed { p -> background = roundRect(p.bg, 28f.dp) }
             addView(nav, FrameLayout.LayoutParams(MATCH, MATCH))
+            // Окно не касается системных панелей и клавиатуры (её учитывает Overlay) — экранам внутри отступы не нужны.
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> androidx.core.view.WindowInsetsCompat.CONSUMED }
         }
         nav.push(first, animate = false)
         nav.onChanged = { if (nav.screens.isEmpty()) dismiss() }
@@ -368,6 +370,8 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
 
     override fun contentParams(): FrameLayout.LayoutParams {
         val dm = context.resources.displayMetrics
-        return FrameLayout.LayoutParams(480.dp, (dm.heightPixels * 0.78f).toInt(), Gravity.CENTER)
+        // Не выше 78 % экрана; под клавиатурой FrameLayout сам ужимает MATCH-высоту (поля сверху и снизу).
+        val gap = (dm.heightPixels * 0.11f).toInt()
+        return FrameLayout.LayoutParams(480.dp, MATCH, Gravity.CENTER).apply { topMargin = gap; bottomMargin = 24.dp }
     }
 }

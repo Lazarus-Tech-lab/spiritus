@@ -22,16 +22,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
-import ru.spiritus.android.legacy.AppUpdateState
-import ru.spiritus.android.legacy.LegacyShare
-import ru.spiritus.android.legacy.legacyAuthScreen
-import ru.spiritus.android.legacy.legacyOverlay
-import ru.spiritus.android.legacy.legacyServerScreen
-import ru.spiritus.android.legacy.legacyWelcomeScreen
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
 import ru.spiritus.android.ui.kit.Screen
+import ru.spiritus.android.ui.screens.AuthScreen
+import ru.spiritus.android.ui.screens.ServerScreen
+import ru.spiritus.android.ui.screens.WelcomeScreen
 import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.bg
@@ -60,8 +57,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     }
     override val overlays = ru.spiritus.android.ui.kit.OverlayHost(overlayLayer)
     private val certBanner = CertBanner(activity, vm) { showCertDetails() }
-    private val updateState = AppUpdateState(activity.applicationContext)
-    private val certDetails = MutableStateFlow(false)
+    private val updates by lazy { AppUpdateController(activity, overlays) }
 
     private enum class Phase { LOADING, SERVER, WELCOME, AUTH, MAIN }
     private var phase: Phase? = null
@@ -79,7 +75,6 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         column.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
-        root.addView(legacyOverlay(activity, vm, updateState, certDetails), FrameLayout.LayoutParams(0, 0))
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
         activity.setContentView(root)
         Theme.register(root)
@@ -102,6 +97,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { vm.onAppForeground(); setActive(true) }
+            override fun onResume(owner: LifecycleOwner) = updates.onResume()
             override fun onStop(owner: LifecycleOwner) { vm.onAppBackground(); setActive(false) }
             override fun onDestroy(owner: LifecycleOwner) {
                 Theme.unregister(root)
@@ -198,16 +194,13 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         }
         when (next) {
             Phase.LOADING -> showPre(null)
-            Phase.SERVER -> showPre(legacyServerScreen(
-                showBack = showServerPicker && vm.currentServer.value != null,
-                onReady = { showServerPicker = false; updatePhase() },
-                onBack = { showServerPicker = false; updatePhase() },
-            ))
-            Phase.WELCOME -> showPre(legacyWelcomeScreen { welcomeDone = true; updatePhase() })
-            Phase.AUTH -> showPre(legacyAuthScreen(
-                onChangeServer = { showServerPicker = true; updatePhase() },
-                onCertProblems = { showCertDetails() },
-            ))
+            Phase.SERVER -> {
+                val done = { showServerPicker = false; updatePhase() }
+                val back: ((ServerScreen) -> Unit)? = if (showServerPicker && vm.currentServer.value != null) { _ -> done() } else null
+                showPre(ServerScreen(null, back, done))
+            }
+            Phase.WELCOME -> showPre(WelcomeScreen { welcomeDone = true; updatePhase() })
+            Phase.AUTH -> showPre(AuthScreen { showServerPicker = true; updatePhase() })
             Phase.MAIN -> showMain()
         }
     }
@@ -248,6 +241,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         s.setActive(activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         consumePendingChat()
         consumePendingShare()
+        askNotificationPermissionOnce(activity, overlays)
     }
 
     // ---------- Уведомления, «Поделиться», язык ----------
@@ -268,7 +262,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         val share = activity.pendingShare.value ?: return
         if (phase != Phase.MAIN) return
         activity.pendingShare.value = null
-        LegacyShare.pending = share
+        PendingShare.pending = share
         openDest(Dest.SharePicker, null)
     }
 
@@ -315,9 +309,11 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         nav.push(next, animate = false)
     }
 
-    override fun showCertDetails() { certDetails.value = true }
+    override fun showCertDetails() = showCertDialog(activity, vm, overlays, activity.lifecycleScope)
 
-    override fun checkUpdates() = updateState.requestManualCheck()
+    override fun checkUpdates() = updates.requestManualCheck()
+
+    override fun showSidePanel(content: View?) { (shell as? TabletShell)?.showSidePanel(content) }
 
     override fun toast(text: CharSequence) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
