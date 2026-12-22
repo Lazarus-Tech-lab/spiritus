@@ -61,6 +61,25 @@ class KitSnapshotTest {
         pinIcon.visibility = android.view.View.GONE
     }
 
+    /** #45: канал и под ним — соединённая линией строка «Комментарии канала». */
+    @Test fun channelWithComments() {
+        Snapshots.requireEnabled()
+        Snapshots.theme(false)
+        val p = ru.spiritus.android.ui.kit.Theme.palette
+        val line = ru.spiritus.android.ui.kit.blend(p.line, p.muted, 0.5f)
+        val col = ctx.vbox {
+            bg { it.bg }
+            addView(row("Новости проекта", "Вышла версия 1.25", "21:40", 0).apply { tree = ChatRow.Tree.PARENT; treeColor = line })
+            addView(row("Комментарии канала", "Анна: отличные новости!", "21:52", 3).apply {
+                tree = ChatRow.Tree.CHILD; treeColor = line
+                avatar.cornerRadius = 14f.dp
+                avatar.setIcon(R.drawable.ic_comment, 0xFF6B4A9E.toInt())
+            })
+            addView(row("Алиса", "До завтра!", "20:10", 0))
+        }
+        Snapshots.save("channel_with_comments", col, 390)
+    }
+
     @Test fun chatRowsLight() = Snapshots.save("chat_rows_light", rows(false), 390)
     @Test fun chatRowsDark() = Snapshots.save("chat_rows_dark", rows(true), 390)
 

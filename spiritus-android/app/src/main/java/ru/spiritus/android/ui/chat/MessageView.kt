@@ -124,6 +124,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         outer.clipChildren = false
         avatarCol.clipChildren = false
         avatarCol.addView(channelAvatar, LinearLayout.LayoutParams(34.dp, 34.dp))
+        // #45: угловую линию к «Комментариям» у поста не рисуем — связь «канал → комментарии» в ленте чатов.
+        treeLine.visibility = View.GONE
         avatarCol.addView(treeLine, LinearLayout.LayoutParams(34.dp, 0, 1f))
         outer.addView(avatarCol, LinearLayout.LayoutParams(34.dp, MATCH).apply { marginEnd = 8.dp })
         outer.addView(column, LinearLayout.LayoutParams(WRAP, WRAP))

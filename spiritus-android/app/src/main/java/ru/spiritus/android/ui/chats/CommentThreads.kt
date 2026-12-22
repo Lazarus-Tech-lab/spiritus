@@ -2,22 +2,20 @@ package ru.spiritus.android.ui.chats
 
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.CommentThreadResponse
-import ru.spiritus.android.ui.parseInstant
 
 /**
- * Лента чатов вместе со строками «Комментарии канала» (#253): строка встаёт по времени последнего
- * комментария среди незакреплённых чатов. Каналы без комментариев не показываем; строка старше всех
- * загруженных чатов ждёт следующих страниц ([hasMore]).
+ * Лента чатов вместе со строками «Комментарии канала» (#253, #45): строка встаёт **сразу под своим
+ * каналом** и в ленте соединена с ним линией. Показывается для каждого канала, который вернул сервер
+ * (владелец или администратор), даже без комментариев. Канал ещё не подгружен — строка ждёт его
+ * страницы. [hasMore] оставлен для совместимости вызова.
  */
-internal fun withCommentThreads(chats: List<ChatResponse>, threads: List<CommentThreadResponse>, hasMore: Boolean): List<Any> {
+internal fun withCommentThreads(chats: List<ChatResponse>, threads: List<CommentThreadResponse>, @Suppress("UNUSED_PARAMETER") hasMore: Boolean): List<Any> {
     if (threads.isEmpty()) return chats
-    val pending = threads.mapNotNull { t -> parseInstant(t.lastComment?.createdAt)?.let { it to t } }.sortedByDescending { it.first }.toMutableList()
-    val out = ArrayList<Any>(chats.size + pending.size)
+    val byChat = threads.associateBy { it.chatId }
+    val out = ArrayList<Any>(chats.size + threads.size)
     for (chat in chats) {
-        val time = parseInstant(chat.lastMessage?.createdAt)
-        if (!chat.isPinned && time != null) while (pending.isNotEmpty() && pending.first().first > time) out += pending.removeAt(0).second
         out += chat
+        byChat[chat.id]?.let { out += it }
     }
-    if (!hasMore) pending.mapTo(out) { it.second }
     return out
 }
