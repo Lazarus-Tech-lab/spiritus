@@ -1,5 +1,9 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.legacy.*
+import ru.spiritus.android.legacy.components.*
+import ru.spiritus.android.legacy.theme.*
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

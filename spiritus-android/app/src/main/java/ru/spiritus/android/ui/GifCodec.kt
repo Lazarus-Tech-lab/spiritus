@@ -1,5 +1,9 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.legacy.*
+import ru.spiritus.android.legacy.components.*
+import ru.spiritus.android.legacy.theme.*
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Movie

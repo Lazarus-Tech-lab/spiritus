@@ -14,9 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.spiritus.android.data.SseHub
-import ru.spiritus.android.ui.AppRoot
-import ru.spiritus.android.ui.ShareIntents
-import ru.spiritus.android.ui.SharePayload
+import ru.spiritus.android.legacy.AppRoot
+import ru.spiritus.android.legacy.ShareIntents
+import ru.spiritus.android.legacy.SharePayload
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {

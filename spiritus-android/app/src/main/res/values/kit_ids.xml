@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI-кит на View (#253): ключи тегов View. -->
+    <item name="kit_theme_rules" type="id" />
+    <item name="kit_screen" type="id" />
+</resources>

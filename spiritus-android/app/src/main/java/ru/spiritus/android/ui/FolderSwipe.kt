@@ -1,5 +1,9 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.legacy.*
+import ru.spiritus.android.legacy.components.*
+import ru.spiritus.android.legacy.theme.*
+
 /**
  * Порядок папок для свайпа (#158): «Все» (null) → папки пользователя → «Без папки» ("none").
  * Если папок нет, свайпать не между чем.

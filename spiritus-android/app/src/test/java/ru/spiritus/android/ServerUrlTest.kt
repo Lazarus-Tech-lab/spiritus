@@ -3,7 +3,7 @@ package ru.spiritus.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import ru.spiritus.android.ui.normalizeServerUrl
+import ru.spiritus.android.legacy.normalizeServerUrl
 
 class ServerUrlTest {
 

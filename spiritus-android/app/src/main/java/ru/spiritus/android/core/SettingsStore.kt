@@ -75,9 +75,9 @@ class SettingsStore(context: Context) {
         runCatching { json.decodeFromString<List<ServerConfig>>(raw) }.getOrDefault(emptyList())
     }
     val currentServerId: Flow<String?> = ds.data.map { it[currentServerKey] }
-    val themePalette: Flow<String> = ds.data.map { ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).first }
+    val themePalette: Flow<String> = ds.data.map { ThemePrefs.split(it[themeKey] ?: ThemeIds.DEFAULT).first }
     val themeMode: Flow<ThemeMode> = ds.data.map {
-        ThemeMode.of(it[themeModeKey]) ?: ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).second ?: ThemeMode.SYSTEM
+        ThemeMode.of(it[themeModeKey]) ?: ThemePrefs.split(it[themeKey] ?: ThemeIds.DEFAULT).second ?: ThemeMode.SYSTEM
     }
     /** Ночной интервал режима «по расписанию», минуты от полуночи. */
     val nightSchedule: Flow<Pair<Int, Int>> = ds.data.map {
@@ -125,7 +125,7 @@ class SettingsStore(context: Context) {
     suspend fun setThemePalette(palette: String) = ds.edit {
         // Режим из старого id не теряем: фиксируем его отдельным ключом при первой смене палитры.
         if (it[themeModeKey] == null) {
-            ThemePrefs.split(it[themeKey] ?: ThemeIds.DYNAMIC).second?.let { m -> it[themeModeKey] = m.id }
+            ThemePrefs.split(it[themeKey] ?: ThemeIds.DEFAULT).second?.let { m -> it[themeModeKey] = m.id }
         }
         it[themeKey] = ThemePrefs.split(palette).first
     }

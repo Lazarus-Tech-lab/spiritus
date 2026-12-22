@@ -106,6 +106,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     // #31: повтор очереди исходящих при появлении сети (Constraint CONNECTED).
     implementation(libs.androidx.work.runtime)
+    // #253: UI на View — ленты на RecyclerView.
+    implementation(libs.androidx.recyclerview)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
