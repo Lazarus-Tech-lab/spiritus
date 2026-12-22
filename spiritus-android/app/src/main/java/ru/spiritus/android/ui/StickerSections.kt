@@ -1,8 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.legacy.*
-import ru.spiritus.android.legacy.components.*
-import ru.spiritus.android.legacy.theme.*
 
 /**
  * #170: панель стикеров — одна лента всех паков с заголовками секций. Каждая секция в сетке —

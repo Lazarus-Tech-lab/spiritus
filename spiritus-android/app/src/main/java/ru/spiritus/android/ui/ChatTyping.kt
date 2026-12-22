@@ -1,8 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.legacy.*
-import ru.spiritus.android.legacy.components.*
-import ru.spiritus.android.legacy.theme.*
 
 import ru.spiritus.android.data.ParticipantResponse
 
@@ -18,7 +15,7 @@ const val TYPING_SHOW_MS = 6_000L
  */
 
 /**
- * Готовые строки/формы. Собираются один раз через [typingStrings] — из @Composable-контекста
+ * Готовые строки/формы. Собираются один раз через [typingStrings] — из контекста экрана
  * (stringResource/plurals нельзя прятать в лямбду: компилятор ругается на вложенный composable-вызов).
  */
 class TypingStrings(

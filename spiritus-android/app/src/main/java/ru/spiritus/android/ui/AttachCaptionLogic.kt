@@ -1,8 +1,5 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.legacy.*
-import ru.spiritus.android.legacy.components.*
-import ru.spiritus.android.legacy.theme.*
 
 /**
  * Чистая логика переноса текста в подпись вложения (#74).
