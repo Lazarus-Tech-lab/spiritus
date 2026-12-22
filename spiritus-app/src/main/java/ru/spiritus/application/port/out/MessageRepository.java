@@ -25,6 +25,12 @@ public interface MessageRepository {
     List<Message> searchByBody(UUID chatId, String normalizedLowerQuery, Instant cursorAt, UUID cursorId, int limit);
     /** Комментарии к посту (parentMessageId), хронологический порядок; курсор — после указанной позиции. */
     List<Message> findComments(UUID chatId, UUID postId, Instant cursorAt, UUID cursorId, int limit);
+    /** #253: комментарии всех постов канала, новейшие первыми, без удалённых; курсор — после (createdAt,id). */
+    List<Message> findChannelComments(UUID chatId, Instant cursorAt, UUID cursorId, int limit);
+    /** #253: последний комментарий каждого канала (каналы без комментариев пропускаются). */
+    Map<UUID, Message> findLastCommentsByChatIds(Collection<UUID> chatIds);
+    /** #253: непрочитанные комментарии по каналам: chatId -> (postId -> число). */
+    Map<UUID, Map<UUID, Long>> countUnreadCommentsByChatIds(UUID readerId, Collection<UUID> chatIds);
     long countComments(UUID postId);
     /** Батч числа комментариев к постам (устранение N+1 в ленте). */
     Map<UUID, Long> countCommentsByPostIds(Collection<UUID> postIds);
