@@ -97,7 +97,6 @@ import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.legacy.LegacyShare
 import ru.spiritus.android.legacy.legacyPhotoEditor
-import ru.spiritus.android.legacy.legacyStickerPack
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -755,8 +754,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun openStickerPack(packId: String) {
-        app.overlays.show(legacyStickerPack(context, vm, packId,
-            if (timeline.isSecretChat) null else { id -> sendSticker(id) }) { open(Dest.StickerPack(packId)) })
+        ru.spiritus.android.ui.stickers.showStickerPackSheet(context, app.overlays, vm, scope, packId,
+            if (timeline.isSecretChat) null else { id -> sendSticker(id) }) { open(Dest.StickerPack(packId)) }
     }
 
     // ---------- Меню чата ----------

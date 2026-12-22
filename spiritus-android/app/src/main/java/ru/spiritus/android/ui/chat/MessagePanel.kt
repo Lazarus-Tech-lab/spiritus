@@ -2,7 +2,6 @@ package ru.spiritus.android.ui.chat
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.drawable.Animatable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -24,15 +23,11 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
-import ru.spiritus.android.ui.AttachmentCache
-import ru.spiritus.android.ui.BitmapCache
 import ru.spiritus.android.ui.EmojiCategories
 import ru.spiritus.android.ui.EmojiKeywords
 import ru.spiritus.android.ui.GIF_PACK_TITLE
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.apiErrorText
-import ru.spiritus.android.ui.decodeAnimatedSticker
-import ru.spiritus.android.ui.decodeStickerBitmap
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.OverlayHost
@@ -48,8 +43,7 @@ import ru.spiritus.android.ui.kit.rippleBg
 import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.textField
 import ru.spiritus.android.ui.kit.textView
-import ru.spiritus.android.ui.stickerFileIsAnimated
-import java.io.File
+import ru.spiritus.android.ui.stickers.bindSticker
 
 /** Действия панели — их выполняет экран чата. */
 interface PanelActions {
@@ -269,24 +263,7 @@ class MessagePanel(
         }
     }
 
-    /** Миниатюра стикера: файл из кэша (общий с лентой), анимация — если анимированный. */
-    private fun bindSticker(iv: ImageView, packId: String, stickerId: String) {
-        iv.tag = stickerId
-        iv.setImageDrawable(null)
-        scope.launch {
-            val file: File = runCatching {
-                withContext(Dispatchers.IO) { AttachmentCache.obtain(context, "sticker_$stickerId") { dest -> vm.api.downloadStickerTo(packId, stickerId, dest) } }
-            }.getOrNull() ?: return@launch
-            if (iv.tag != stickerId) return@launch
-            val animated = withContext(Dispatchers.IO) { stickerFileIsAnimated(file) }
-            val anim = if (animated) withContext(Dispatchers.IO) { decodeAnimatedSticker(file) } else null
-            if (iv.tag != stickerId) return@launch
-            if (anim != null) { iv.setImageDrawable(anim); (anim as? Animatable)?.start(); return@launch }
-            val key = "sticker:${file.absolutePath}"
-            val bmp = BitmapCache.get(key) ?: withContext(Dispatchers.IO) { decodeStickerBitmap(file) }?.also { BitmapCache.put(key, it) }
-            if (iv.tag == stickerId) iv.setImageBitmap(bmp)
-        }
-    }
+    private fun bindSticker(iv: ImageView, packId: String, stickerId: String) = iv.bindSticker(scope, vm, packId, stickerId)
 
     // ---------- GIF ----------
 
