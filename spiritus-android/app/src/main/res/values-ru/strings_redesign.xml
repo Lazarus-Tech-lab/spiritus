@@ -59,4 +59,6 @@
     <string name="redesign_reactions_reset">Вернуть по умолчанию</string>
     <string name="redesign_reactions_min">Оставьте хотя бы три реакции</string>
     <string name="redesign_selected">выбрано</string>
+    <string name="redesign_search_people">Поиск людей</string>
+    <string name="redesign_people">Люди</string>
 </resources>

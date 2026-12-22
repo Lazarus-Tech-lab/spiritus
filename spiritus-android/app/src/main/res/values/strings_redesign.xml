@@ -55,4 +55,6 @@
     <string name="redesign_reactions_reset">Reset to default</string>
     <string name="redesign_reactions_min">Keep at least three reactions</string>
     <string name="redesign_selected">selected</string>
+    <string name="redesign_search_people">Search people</string>
+    <string name="redesign_people">People</string>
 </resources>
