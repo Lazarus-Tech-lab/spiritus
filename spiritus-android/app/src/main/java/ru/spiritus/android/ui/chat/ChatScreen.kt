@@ -714,7 +714,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
-        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji) { open(Dest.UserProfile(it)) } }
+        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
         override fun onComments(m: MessageResponse) = open(Dest.Comments(chatId, m.id, m.body))
         override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
         override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
@@ -759,8 +759,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     timeline.refreshChatInfo()
                 }
             }
-            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m) }
-            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null) { open(Dest.UserProfile(it)) } }
+            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
+            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
             MessageAction.SAVE_MEDIA -> MenuItem(string(R.string.redesign_save_media), R.drawable.ic_download) {
                 launch {
                     var ok = true
