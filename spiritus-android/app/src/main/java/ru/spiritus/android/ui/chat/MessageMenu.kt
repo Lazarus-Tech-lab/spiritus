@@ -49,18 +49,28 @@ class MessageMenu(
     private lateinit var stripScroll: android.widget.HorizontalScrollView
     private lateinit var gridScroll: android.widget.ScrollView
     private lateinit var expandBtn: ImageView
+    // #295: части меню для анимации появления/исчезновения.
+    private lateinit var bubbleView: View
+    private var stripView: View? = null
+    private lateinit var cardView: View
+    private var stripAbove = true
+    private var cardBelow = true
+    private var rightSide = false
 
     override fun buildContent(): View {
         val p = Theme.palette
         val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
         val dm = context.resources.displayMetrics
-        val root = FrameLayout(context)
+        // #295: тап по свободному месту закрывает меню (раньше корень забирал тап себе).
+        val root = FrameLayout(context).apply { setOnClickListener { dismiss() } }
 
         // «Поднятая» копия пузыря — снимок реального View на его месте.
         val snapshot = runCatching {
             Bitmap.createBitmap(anchor.width.coerceAtLeast(1), anchor.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { anchor.draw(Canvas(it)) }
         }.getOrNull()
-        val bubble = ImageView(context).apply { setImageBitmap(snapshot); isClickable = true }
+        // Тап по самому сообщению тоже закрывает меню.
+        val bubble = ImageView(context).apply { setImageBitmap(snapshot); setOnClickListener { dismiss() } }
+        bubbleView = bubble
         root.addView(bubble, FrameLayout.LayoutParams(anchor.width, anchor.height).apply { leftMargin = loc[0]; topMargin = loc[1] })
 
         val reactionsH = 50.dp
@@ -68,6 +78,7 @@ class MessageMenu(
         val spaceAbove = loc[1] - 24.dp
         val spaceBelow = dm.heightPixels - (loc[1] + anchor.height) - 24.dp
         val isRtlSide = loc[0] + anchor.width / 2 > dm.widthPixels / 2
+        rightSide = isRtlSide
 
         if (canReact) {
             // #261: быстрый ряд листается свайпом вбок; свайп вниз или ⌄ — весь набор сеткой (как в Telegram).
@@ -103,6 +114,8 @@ class MessageMenu(
             val top = if (spaceAbove >= reactionsH) loc[1] - reactionsH - 8.dp else (loc[1] + anchor.height + 8.dp)
             val left = if (isRtlSide) (loc[0] + anchor.width - w).coerceAtLeast(14.dp) else loc[0].coerceAtMost(dm.widthPixels - w - 14.dp).coerceAtLeast(14.dp)
             root.addView(stripBox, FrameLayout.LayoutParams(w, WRAP).apply { leftMargin = left; topMargin = top.coerceAtLeast(24.dp) })
+            stripView = stripBox
+            stripAbove = top < loc[1]
         }
 
         val card = LinearLayout(context).apply {
@@ -120,7 +133,51 @@ class MessageMenu(
         }
         val cardLeft = if (isRtlSide) (loc[0] + anchor.width - 250.dp).coerceAtLeast(14.dp) else loc[0].coerceAtMost(dm.widthPixels - 250.dp - 14.dp).coerceAtLeast(14.dp)
         root.addView(card, FrameLayout.LayoutParams(250.dp, WRAP).apply { leftMargin = cardLeft; topMargin = cardTop })
+        cardView = card
+        cardBelow = cardTop >= loc[1]
         return root
+    }
+
+    // ---------- #295: анимация ----------
+
+    /** Сообщение чуть крупнее поверх чата — лента под меню не сдвигается. */
+    private val liftScale = 1.04f
+
+    /** Точка роста панели — со стороны сообщения: реакции над ним растут вверх, карточка под ним — вниз. */
+    private fun View.pivotTowardsMessage(grows: Boolean, fromBottom: Boolean) {
+        if (!grows) return
+        pivotX = if (rightSide) width.toFloat() else 0f
+        pivotY = if (fromBottom) height.toFloat() else 0f
+    }
+
+    override fun animateIn() {
+        view.alpha = 0f
+        view.animate().alpha(1f).setDuration(180).setListener(null).start()
+        bubbleView.post {
+            bubbleView.animate().scaleX(liftScale).scaleY(liftScale).setDuration(220)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+        }
+        for ((v, fromBottom) in listOfNotNull(stripView?.let { it to stripAbove }, cardView to !cardBelow)) {
+            v.alpha = 0f
+            v.scaleX = 0.85f; v.scaleY = 0.85f
+            v.post {
+                v.pivotTowardsMessage(true, fromBottom)
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setStartDelay(30)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+        }
+    }
+
+    override fun animateOut(end: () -> Unit) {
+        for ((v, fromBottom) in listOfNotNull(stripView?.let { it to stripAbove }, cardView to !cardBelow)) {
+            v.pivotTowardsMessage(true, fromBottom)
+            v.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setStartDelay(0).setDuration(130)
+                .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
+        }
+        bubbleView.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        view.animate().alpha(0f).setDuration(160).setListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) { end() }
+        }).start()
     }
 
     override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
