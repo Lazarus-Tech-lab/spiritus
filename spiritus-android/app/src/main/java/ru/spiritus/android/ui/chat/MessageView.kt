@@ -282,7 +282,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             if (m.editedAt != null && !m.deleted) append(context.getString(R.string.chat_edited)).append(" ")
             append(formatTimeOfDay(m.createdAt, localeOf(context)))
         }
-        val ticks = own && !m.deleted && chat?.type != "SELF"
+        // #299: в каналах галочек прочтения нет (у поста — просмотры), в «Избранном» — тоже.
+        val ticks = own && !m.deleted && chat?.type != "SELF" && chat?.type != "CHANNEL"
         val tickIcon = when { !ticks -> 0; m.readCount > 0 -> R.drawable.ic_done_all; else -> R.drawable.ic_check }
         val metaColor = withAlpha(fg, 0.7f)
         text.body.setTextColor(fg)
