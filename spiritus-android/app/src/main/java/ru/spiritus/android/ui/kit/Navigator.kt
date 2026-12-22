@@ -14,7 +14,7 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 
 /** Решение по отпусканию свайпа назад (#213): дальше трети ширины или быстрый жест вправо. */
-internal fun shouldCompleteSwipeBack(offsetPx: Float, widthPx: Float, velocityPxPerSec: Float): Boolean =
+fun shouldCompleteSwipeBack(offsetPx: Float, widthPx: Float, velocityPxPerSec: Float): Boolean =
     widthPx > 0 && (offsetPx > widthPx / 3f || (velocityPxPerSec > 1200f && offsetPx > widthPx * 0.08f))
 
 /**

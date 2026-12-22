@@ -853,20 +853,6 @@ internal object VoicePlayback {
     fun stopAll() { stopTick++ }
 }
 
-internal object VoicePlayedStore {
-    private fun prefs(context: Context) =
-        context.getSharedPreferences("voice_played", Context.MODE_PRIVATE)
-
-    fun isPlayed(context: Context, id: String): Boolean =
-        prefs(context).getStringSet("ids", emptySet())?.contains(id) == true
-
-    fun mark(context: Context, id: String) {
-        val p = prefs(context)
-        val set = (p.getStringSet("ids", emptySet()) ?: emptySet()).toMutableSet()
-        if (set.add(id)) p.edit().putStringSet("ids", set).apply()
-    }
-}
-
 @Composable
 internal fun VideoBubble(
     vm: MainViewModel,
@@ -1305,30 +1291,6 @@ internal fun VideoBubble(
         }
     }
 }
-
-internal fun applyVideoTransform(view: android.view.TextureView, videoW: Int, videoH: Int, viewW: Int, viewH: Int, centerCrop: Boolean) {
-    if (videoW <= 0 || videoH <= 0 || viewW <= 0 || viewH <= 0) return
-    // TextureView already stretches the buffer to the view bounds; the
-    // transform must supply only the RELATIVE factor vs that default stretch.
-    val stretchX = viewW.toFloat() / videoW
-    val stretchY = viewH.toFloat() / videoH
-    val uniform = if (centerCrop) maxOf(stretchX, stretchY) else minOf(stretchX, stretchY)
-    val fx = uniform / stretchX
-    val fy = uniform / stretchY
-    val matrix = android.graphics.Matrix().apply {
-        setScale(fx, fy, viewW / 2f, viewH / 2f)
-    }
-    view.setTransform(matrix)
-}
-
-/**
- * Ключ кэша стикера в чате (#100): предпочитаем stickerId — у снапшота-вложения ([AttachmentResponse.id])
- * он новый при каждой отправке, а стикер один и тот же. Без stickerId (старый сервер) — id вложения.
- * Расширения нет намеренно: один файл (WebP или старый WebM) скачивается один раз во всех местах,
- * а формат определяется по сигнатуре — см. [stickerFileIsImage].
- */
-internal fun stickerCacheKey(att: AttachmentResponse): String =
-    "sticker_${att.stickerId ?: att.id}"
 
 @Composable
 internal fun StickerBubble(

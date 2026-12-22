@@ -116,7 +116,7 @@ fun themedSwitch(context: android.content.Context): CompoundButton = android.wid
 fun applySwitchColors(sw: CompoundButton, p: Palette) {
     if (sw !is android.widget.Switch) return
     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-    sw.thumbTintList = ColorStateList(states, intArrayOf(p.onAccent.let { if (p.dark) p.onAccent else 0xFFFFFFFF.toInt() }, blend(p.bg, p.muted, 0.6f)))
+    sw.thumbTintList = ColorStateList(states, intArrayOf(p.accent, blend(p.bg, p.muted, 0.6f)))
     sw.trackTintList = ColorStateList(states, intArrayOf(p.accent, withAlpha(p.muted, 0.35f)))
 }
 

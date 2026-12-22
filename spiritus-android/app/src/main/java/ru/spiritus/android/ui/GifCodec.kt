@@ -18,10 +18,10 @@ import java.io.ByteArrayOutputStream
  */
 
 /** Один кадр GIF: индексы палитры (width×height) и задержка в мс. */
-internal class GifFrameData(val indices: IntArray, val delayMs: Int)
+class GifFrameData(val indices: IntArray, val delayMs: Int)
 
 /** Таймлайн анимации: времена начала кадров (мс) и суммарная длительность. */
-internal data class GifTimeline(val timesMs: List<Int>, val durationMs: Int)
+data class GifTimeline(val timesMs: List<Int>, val durationMs: Int)
 
 /** Индекс прозрачного пикселя: последний слот палитры (палитра строится максимум на 255 цветов). */
 private const val TRANSPARENT_INDEX = 255
@@ -89,7 +89,7 @@ internal class GifLzwEncoder {
 }
 
 /** Обёртка для тестов: свежий кодировщик на один вызов. */
-internal fun gifLzwEncode(indices: IntArray, minCodeSize: Int): ByteArray =
+fun gifLzwEncode(indices: IntArray, minCodeSize: Int): ByteArray =
     GifLzwEncoder().encode(indices, minCodeSize)
 
 /**
@@ -97,7 +97,7 @@ internal fun gifLzwEncode(indices: IntArray, minCodeSize: Int): ByteArray =
  * Android-декодер в unit-тестах недоступен). Таблица: prefix (префикс) + первый пиксель
  * (для KwKwK) + последний пиксель (для развёртки: entry = bytes(prefix) + [last]).
  */
-internal fun gifLzwDecode(data: ByteArray, minCodeSize: Int, pixelCount: Int): IntArray {
+fun gifLzwDecode(data: ByteArray, minCodeSize: Int, pixelCount: Int): IntArray {
     val clear = 1 shl minCodeSize
     val eoi = clear + 1
     var codeSize = minCodeSize + 1
@@ -199,7 +199,7 @@ internal fun gifLzwDecode(data: ByteArray, minCodeSize: Int, pixelCount: Int): I
 // ---------------- Палитра ----------------
 
 /** 16-битный ключ RGB (5-6-5) для гистограммы и карты квантования. */
-internal fun argbTo565(argb: Int): Int {
+fun argbTo565(argb: Int): Int {
     val r = ((argb ushr 16) and 0xFF) shr 3
     val g = ((argb ushr 8) and 0xFF) shr 2
     val b = (argb and 0xFF) shr 3
@@ -208,7 +208,7 @@ internal fun argbTo565(argb: Int): Int {
 }
 
 /** Ключ 565 → полный RGB (биты разворачиваются: 5 → 8). */
-internal fun key565ToRgb(key: Int): Int {
+fun key565ToRgb(key: Int): Int {
     val r = (key shr 11) and 0x1F
     val g = (key shr 5) and 0x3F
     val b = key and 0x1F
@@ -224,7 +224,7 @@ internal fun key565ToRgb(key: Int): Int {
  * цвет коробки — взвешенное среднее. Сортировок нет — только partition, поэтому
  * дешевле медианного cut'а и достаточно точен для стикеров.
  */
-internal fun medianCutPalette(hist: IntArray, maxColors: Int): IntArray {
+fun medianCutPalette(hist: IntArray, maxColors: Int): IntArray {
     val keys = ArrayList<Int>(256)
     val freqs = ArrayList<Int>(256)
     for (key in hist.indices) {
@@ -392,7 +392,7 @@ internal fun medianCutPalette(hist: IntArray, maxColors: Int): IntArray {
 }
 
 /** Карта 16-битного ключа 565 → индекс палитры (ближайший цвет); для ключей вне гистограммы — линейный поиск. */
-internal fun buildColorMap(hist: IntArray, palette: IntArray): IntArray {
+fun buildColorMap(hist: IntArray, palette: IntArray): IntArray {
     val map = IntArray(1 shl 16) { -1 }
     for (key in hist.indices) {
         if (hist[key] <= 0) continue
@@ -421,7 +421,7 @@ internal fun buildColorMap(hist: IntArray, palette: IntArray): IntArray {
  * Собирает байты GIF89a: палитра дополняется до 256 (последний слот — прозрачность),
  * кадры идут с GCE (disposal=2, задержка в 1/100 с), бесконечный цикл NETSCAPE.
  */
-internal fun buildGifBytes(
+fun buildGifBytes(
     width: Int,
     height: Int,
     palette: IntArray,
@@ -501,7 +501,7 @@ internal fun buildGifBytes(
  * начала уникальных кадров (дедуп по FNV-хэшу пикселей — GIF часто хранит кадры
  * с задержками мельче сетки). Если кадр один или Movie не понял формат — null.
  */
-internal fun scanGifTimeline(bytes: ByteArray, maxDurationMs: Int = 6000): GifTimeline? {
+fun scanGifTimeline(bytes: ByteArray, maxDurationMs: Int = 6000): GifTimeline? {
     return try {
         val movie = Movie.decodeByteArray(bytes, 0, bytes.size) ?: return null
         val w = movie.width()
@@ -540,7 +540,7 @@ internal fun scanGifTimeline(bytes: ByteArray, maxDurationMs: Int = 6000): GifTi
 private const val FRAME_STEP_MS = 20
 
 /** Рисует кадр анимации в момент [timeMs] (для превью в редакторе). */
-internal fun renderGifFrame(bytes: ByteArray, timeMs: Int): Bitmap? {
+fun renderGifFrame(bytes: ByteArray, timeMs: Int): Bitmap? {
     return try {
         val movie = Movie.decodeByteArray(bytes, 0, bytes.size) ?: return null
         val w = movie.width()
@@ -563,7 +563,7 @@ internal fun renderGifFrame(bytes: ByteArray, timeMs: Int): Bitmap? {
  * экспорта) и кодируются LZW. Кадры рисуются поштучно и не хранятся —
  * 512×512 × N не помещается в память.
  */
-internal fun exportStickerGif(
+fun exportStickerGif(
     bytes: ByteArray,
     times: List<Int>,
     zoom: Float,

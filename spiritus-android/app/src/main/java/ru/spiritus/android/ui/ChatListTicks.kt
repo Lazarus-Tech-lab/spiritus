@@ -7,7 +7,7 @@ import ru.spiritus.android.legacy.theme.*
 import ru.spiritus.android.data.MessageResponse
 
 /** Галочки статуса последнего сообщения в списке чатов. */
-internal enum class ChatListTicks {
+enum class ChatListTicks {
     /** Одна галочка — моё сообщение доставлено, но ещё не прочитано. */
     DELIVERED,
     /** Две галочки — прочитано (собеседником / всеми участниками). */
@@ -19,7 +19,7 @@ internal enum class ChatListTicks {
  * последнего сообщения (как в Telegram), SELF-чат — без галочек. [last.isReadByAll] —
  * все участники кроме автора прочитали.
  */
-internal fun chatListTicks(last: MessageResponse?, selfId: String?, chatType: String): ChatListTicks? {
+fun chatListTicks(last: MessageResponse?, selfId: String?, chatType: String): ChatListTicks? {
     if (last == null || last.deleted || chatType == "SELF") return null
     if (selfId == null || last.senderId != selfId) return null
     return if (last.isReadByAll) ChatListTicks.READ else ChatListTicks.DELIVERED

@@ -72,6 +72,15 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("snapshots", (project.findProperty("snapshots") ?: "").toString())
+                it.systemProperty("snapshotsDir", layout.buildDirectory.dir("snapshots").get().asFile.absolutePath)
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -110,6 +119,9 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.swiperefreshlayout)
     testImplementation(libs.junit)
+    // #253: снимки экранов UI на View в JVM (запуск: ./gradlew testDebugUnitTest -Psnapshots=1).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

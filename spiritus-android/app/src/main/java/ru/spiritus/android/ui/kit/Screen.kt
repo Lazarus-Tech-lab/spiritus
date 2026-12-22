@@ -44,7 +44,7 @@ abstract class Screen {
     /** Можно ли закрыть экран свайпом вправо. */
     open val swipeBack: Boolean get() = true
 
-    internal fun attach(host: ScreenHost, navigator: Navigator) {
+    fun attach(host: ScreenHost, navigator: Navigator) {
         this.host = host
         this.navigator = navigator
     }
@@ -52,8 +52,8 @@ abstract class Screen {
     /** Построить View экрана. Вызывается один раз. */
     protected abstract fun build(): View
 
-    internal fun dispatchShown() { if (!isShown && !isDestroyed) { isShown = true; onShown() } }
-    internal fun dispatchHidden() { if (isShown) { isShown = false; onHidden() } }
+    fun dispatchShown() { if (!isShown && !isDestroyed) { isShown = true; onShown() } }
+    fun dispatchHidden() { if (isShown) { isShown = false; onHidden() } }
 
     protected open fun onShown() {}
     protected open fun onHidden() {}
@@ -64,7 +64,7 @@ abstract class Screen {
     /** Результат от экрана выше по стеку (выбор контакта, файла и т.п.). */
     open fun onResult(key: String, value: Any?) {}
 
-    internal fun destroy() {
+    fun destroy() {
         if (isDestroyed) return
         dispatchHidden()
         isDestroyed = true

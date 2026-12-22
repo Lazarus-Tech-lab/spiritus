@@ -57,16 +57,6 @@ import kotlin.math.roundToInt
  * Ответ на сообщение (#8): свайп влево по сообщению, цитата в пузыре и панель «Ответ» над полем ввода.
  */
 
-/** Цитата из сообщения, на которое отвечают, — так же, как её покажет сервер в [ReplyPreview]. */
-internal fun MessageResponse.toReplyPreview(senderName: String?): ReplyPreview = ReplyPreview(
-    id = id,
-    senderId = senderId,
-    senderDisplayName = senderName,
-    body = body,
-    kind = attachments.firstOrNull()?.kind,
-    deleted = deleted
-)
-
 /** Подпись цитаты: текст, а без текста — вид вложения («Фото», «Голосовое сообщение» …). */
 @Composable
 internal fun replySnippet(reply: ReplyPreview): String {

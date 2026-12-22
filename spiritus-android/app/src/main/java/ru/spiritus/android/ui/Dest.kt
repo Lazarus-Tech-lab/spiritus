@@ -39,7 +39,7 @@ sealed interface Dest {
 // Поворот экрана пересоздаёт Activity, и без этого стек навигации сбрасывался к [Dest.Main].
 private const val FIELD_SEP = "\u001F"
 
-internal fun Dest.encode(): String = when (this) {
+fun Dest.encode(): String = when (this) {
     Dest.Main -> "Main"
     is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}"
     Dest.SharePicker -> "SharePicker"
@@ -70,7 +70,7 @@ internal fun Dest.encode(): String = when (this) {
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
-internal fun destFromKey(s: String): Dest? {
+fun destFromKey(s: String): Dest? {
     val parts = s.split(FIELD_SEP)
     return when (parts[0]) {
         "Main" -> Dest.Main

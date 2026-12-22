@@ -11,7 +11,7 @@ import ru.spiritus.android.legacy.theme.*
  */
 
 /** Начальная подпись предпросмотра — текст поля ввода без обрезки пробелов и переносов. */
-internal fun previewCaptionFromInput(inputText: String): String = inputText
+fun previewCaptionFromInput(inputText: String): String = inputText
 
 /** Поле ввода чата очищается только после успешной отправки вложения. */
-internal fun shouldClearInputAfterAttachSend(ok: Boolean): Boolean = ok
+fun shouldClearInputAfterAttachSend(ok: Boolean): Boolean = ok

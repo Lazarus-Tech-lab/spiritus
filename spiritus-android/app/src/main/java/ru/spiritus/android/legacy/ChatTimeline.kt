@@ -36,18 +36,6 @@ import ru.spiritus.android.ui.apiErrorText
 
 private const val PAGE = 50
 
-/**
- * Вливает свежую первую страницу истории в уже открытую (и возможно пролистанную) ленту (#100):
- * известные сообщения обновляются по id, новые добавляются в конец, а загруженные вверх
- * старые страницы не выбрасываются. Пустая лента просто принимает страницу целиком.
- */
-internal fun mergeTimeline(existing: List<MessageResponse>, fresh: List<MessageResponse>): List<MessageResponse> {
-    if (existing.isEmpty()) return fresh
-    val byId = fresh.associateBy { it.id }
-    val known = existing.map { it.id }.toSet()
-    return existing.map { byId[it.id] ?: it } + fresh.filter { it.id !in known }
-}
-
 @Stable
 internal class ChatTimelineState(
     private val vm: MainViewModel,

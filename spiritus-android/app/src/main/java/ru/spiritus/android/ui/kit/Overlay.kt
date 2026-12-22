@@ -31,7 +31,7 @@ class OverlayHost(private val root: FrameLayout) {
         o.animateIn()
     }
 
-    internal fun remove(o: Overlay) {
+    fun remove(o: Overlay) {
         stack -= o
         root.removeView(o.view)
     }

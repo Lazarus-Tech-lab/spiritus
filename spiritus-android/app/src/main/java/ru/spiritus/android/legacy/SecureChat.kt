@@ -9,8 +9,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import ru.spiritus.android.MainActivity
 
-/** #69: для SECRET-чата окно помечается FLAG_SECURE (скриншоты/запись/превью в «Недавних» скрыты). */
-internal fun requiresSecureFlag(chatType: String?): Boolean = chatType == "SECRET"
 
 /**
  * #69: держит FLAG_SECURE на окне, пока [secure] == true.

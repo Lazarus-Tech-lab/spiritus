@@ -1,0 +1,196 @@
+package ru.spiritus.android.ui.chat
+
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import android.view.MotionEvent
+import android.view.View
+import android.widget.TextView
+import android.widget.Toast
+import ru.spiritus.android.R
+import ru.spiritus.android.core.CodeHighlight
+import ru.spiritus.android.core.CodeTokenKind
+import ru.spiritus.android.core.Hashtags
+import ru.spiritus.android.core.StyleKind
+import ru.spiritus.android.core.TextStyles
+import ru.spiritus.android.core.collapseQuotes
+import ru.spiritus.android.data.ParticipantResponse
+import ru.spiritus.android.ui.findMentionSpans
+import ru.spiritus.android.ui.kit.Palette
+import ru.spiritus.android.ui.kit.blend
+import ru.spiritus.android.ui.kit.withAlpha
+
+/**
+ * Текст пузыря (перенос `MessageBodyText`, #253): стили разметки (#148), код с подсветкой (#161),
+ * спойлеры, цитаты со сворачиванием длинных (#160), ссылки, #теги (#157) и @упоминания (#27).
+ *
+ * Тапы ловит [MessageTextTouch]: касание «по ссылке» обрабатывается, остальное отдаётся пузырю —
+ * долгое нажатие (меню) и двойной тап (реакция) по обычному тексту продолжают работать.
+ */
+class MessageText(
+    private val view: TextView,
+    private val onOpenUser: (String) -> Unit,
+    private val onHashtag: ((String) -> Unit)?,
+) {
+    private var body: String = ""
+    private var participants: List<ParticipantResponse> = emptyList()
+    private var expandedQuotes: Set<Int> = emptySet()
+    private var revealed: Set<Int> = emptySet()
+    private var palette: Palette? = null
+    private var onBubble: Int = 0
+
+    /** Тапабельные области текущего текста: [start, end) → действие. */
+    private val taps = ArrayList<Triple<Int, Int, () -> Unit>>()
+
+    init {
+        view.setOnTouchListener(MessageTextTouch { offset -> handleTap(offset) })
+    }
+
+    fun set(body: String, participants: List<ParticipantResponse>, p: Palette, textColor: Int) {
+        if (body != this.body) { expandedQuotes = emptySet(); revealed = emptySet() }
+        this.body = body
+        this.participants = participants
+        this.palette = p
+        this.onBubble = textColor
+        render()
+    }
+
+    private fun render() {
+        val p = palette ?: return
+        val full = TextStyles.parse(body)
+        val collapse = collapseQuotes(full, expandedQuotes)
+        val parsed = collapse.parsed
+        val mentions = findMentionSpans(parsed.plain, participants)
+        val hashtags = if (onHashtag == null) emptyList() else Hashtags.find(
+            parsed.plain,
+            parsed.spans.filter { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE || it.kind == StyleKind.LINK }.map { it.start until it.end },
+        )
+        taps.clear()
+        if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty()) {
+            view.text = parsed.plain
+            return
+        }
+        val accent = if (onBubble == p.onBubbleOut) onBubble else p.link
+        val soft = withAlpha(onBubble, 0.12f)
+        val sb = SpannableStringBuilder(parsed.plain)
+        fun span(what: Any, s: Int, e: Int) { if (e > s) sb.setSpan(what, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        parsed.quotes.forEach { q -> span(BackgroundColorSpan(soft), q.start, q.end) }
+        for (s in parsed.spans) when (s.kind) {
+            StyleKind.BOLD -> span(StyleSpan(Typeface.BOLD), s.start, s.end)
+            StyleKind.ITALIC -> span(StyleSpan(Typeface.ITALIC), s.start, s.end)
+            StyleKind.UNDERLINE -> span(UnderlineSpan(), s.start, s.end)
+            StyleKind.STRIKE -> span(StrikethroughSpan(), s.start, s.end)
+            StyleKind.CODE, StyleKind.PRE -> {
+                span(TypefaceSpan("monospace"), s.start, s.end)
+                span(BackgroundColorSpan(soft), s.start, s.end)
+                val code = parsed.plain.substring(s.start, s.end)
+                taps += Triple(s.start, s.end) { copy(code) }
+            }
+            StyleKind.SPOILER -> if (s.start !in revealed) {
+                span(ForegroundColorSpan(0), s.start, s.end)
+                span(BackgroundColorSpan(withAlpha(onBubble, 0.35f)), s.start, s.end)
+                taps += Triple(s.start, s.end) { revealed = revealed + s.start; render() }
+            }
+            StyleKind.LINK -> {
+                span(ForegroundColorSpan(accent), s.start, s.end)
+                span(UnderlineSpan(), s.start, s.end)
+                val url = s.url
+                if (url != null) taps += Triple(s.start, s.end) { openUrl(url) }
+            }
+        }
+        // #161: подсветка блоков кода — язык автора или автодетект.
+        val kw = blend(accent, onBubble, 0.2f)
+        for (pre in parsed.spans.filter { it.kind == StyleKind.PRE }) {
+            val code = parsed.plain.substring(pre.start, pre.end)
+            val lang = CodeHighlight.resolveLanguage(pre.lang, code)
+            for (t in CodeHighlight.tokenize(code, lang)) {
+                val s = pre.start + t.start; val e = pre.start + t.end
+                when (t.kind) {
+                    CodeTokenKind.KEYWORD, CodeTokenKind.HEADING -> { span(ForegroundColorSpan(kw), s, e); span(StyleSpan(Typeface.BOLD), s, e) }
+                    CodeTokenKind.STRING -> span(ForegroundColorSpan(blend(0xFF2E9E5B.toInt(), onBubble, 0.3f)), s, e)
+                    CodeTokenKind.COMMENT -> { span(ForegroundColorSpan(withAlpha(onBubble, 0.6f)), s, e); span(StyleSpan(Typeface.ITALIC), s, e) }
+                    CodeTokenKind.NUMBER -> span(ForegroundColorSpan(blend(0xFFB86B1F.toInt(), onBubble, 0.3f)), s, e)
+                }
+            }
+        }
+        for (h in hashtags) {
+            span(ForegroundColorSpan(accent), h.start, h.end)
+            taps += Triple(h.start, h.end) { onHashtag?.invoke(h.tag) }
+        }
+        for (m in mentions) {
+            span(ForegroundColorSpan(accent), m.start, m.end)
+            span(StyleSpan(Typeface.BOLD), m.start, m.end)
+            taps += Triple(m.start, m.end) { onOpenUser(m.userId) }
+        }
+        // Тап по длинной цитате — свернуть/раскрыть.
+        for (q in collapse.longQuotes) taps += Triple(q.start, q.end) {
+            expandedQuotes = if (q.key in expandedQuotes) expandedQuotes - q.key else expandedQuotes + q.key
+            render()
+        }
+        view.text = sb
+    }
+
+    private fun handleTap(offset: Int): Boolean {
+        val hit = taps.firstOrNull { offset in it.first until it.second } ?: return false
+        hit.third()
+        return true
+    }
+
+    /** Есть ли тапабельный элемент под смещением (для решения, перехватывать ли касание). */
+    fun hasTapAt(offset: Int): Boolean = taps.any { offset in it.first until it.second }
+
+    private fun openUrl(url: String) {
+        runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    private fun copy(text: String) {
+        view.context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, text))
+        Toast.makeText(view.context, view.context.getString(R.string.fmt_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    private inner class MessageTextTouch(private val onTap: (Int) -> Boolean) : View.OnTouchListener {
+        private var downOffset = -1
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            val tv = v as TextView
+            if (tv.isTextSelectable) return false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val off = offsetAt(tv, e)
+                    downOffset = if (off >= 0 && hasTapAt(off)) off else -1
+                    return downOffset >= 0
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (downOffset < 0) return false
+                    val off = offsetAt(tv, e)
+                    val handled = off >= 0 && onTap(off)
+                    downOffset = -1
+                    return handled
+                }
+                MotionEvent.ACTION_CANCEL -> downOffset = -1
+            }
+            return downOffset >= 0
+        }
+
+        private fun offsetAt(tv: TextView, e: MotionEvent): Int {
+            val layout = tv.layout ?: return -1
+            val x = e.x - tv.totalPaddingLeft + tv.scrollX
+            val y = e.y - tv.totalPaddingTop + tv.scrollY
+            val line = layout.getLineForVertical(y.toInt())
+            if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return -1
+            return layout.getOffsetForHorizontal(line, x)
+        }
+    }
+}
+

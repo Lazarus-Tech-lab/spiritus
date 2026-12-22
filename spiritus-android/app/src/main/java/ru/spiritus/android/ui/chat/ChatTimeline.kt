@@ -1,0 +1,283 @@
+package ru.spiritus.android.ui.chat
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ru.spiritus.android.core.LruMemo
+import ru.spiritus.android.core.SecretCrypto
+import ru.spiritus.android.core.SecretSession
+import ru.spiritus.android.data.ChatEventPayload
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.SseConnectionState
+import ru.spiritus.android.data.SseHub
+import ru.spiritus.android.ui.MainViewModel
+import ru.spiritus.android.ui.TYPING_SHOW_MS
+import ru.spiritus.android.ui.apiErrorText
+import ru.spiritus.android.ui.kit.Reactive
+import ru.spiritus.android.ui.requiresSecureFlag
+
+private const val PAGE = 50
+
+/**
+ * Лента чата (перенос `ChatTimelineState` на View, #253): история, пагинация вверх, обновление
+ * по SSE и опросом, секретная сессия (E2EE) и расшифровка. Кэш между заходами — Room (#100):
+ * при открытии показываем сохранённое, сеть догоняет фоном.
+ */
+class ChatTimeline(
+    private val vm: MainViewModel,
+    val chatId: String,
+    private val context: Context,
+    private val scope: CoroutineScope,
+) : Reactive() {
+    var chat by state<ChatResponse?>(null)
+    var secretSession by state<SecretSession?>(null); private set
+    var secretKey by state<ByteArray?>(null); private set
+    var messages by state<List<MessageResponse>>(emptyList())
+    var loading by state(true); private set
+    var loadingOlder by state(false); private set
+    var reachedStart by state(false); private set
+    var errorText by state<String?>(null)
+    /** Кто печатает: userId → момент, до которого показываем «печатает…» (#4). */
+    var typingUntil by state<Map<String, Long>>(emptyMap()); private set
+
+    val typingUserIds: List<String> get() = typingUntil.keys.toList()
+    val isSecretChat: Boolean get() = requiresSecureFlag(chat?.type)
+
+    // #206: расшифрованные тела по (nonce, шифротекст) — ленту целиком повторно не расшифровываем.
+    private val decrypted = LruMemo<String, String?>(2_000)
+    private var decryptedFor: ByteArray? = null
+
+    private fun decryptCached(key: ByteArray, nonce: String?, body: String?): String? {
+        if (decryptedFor !== key) { decrypted.clear(); decryptedFor = key }
+        if (nonce == null || body == null) return SecretCrypto.decryptText(key, nonce, body)
+        return decrypted.getOrPut("$nonce|$body") { SecretCrypto.decryptText(key, nonce, body) }
+    }
+
+    /** Лента для показа: в SECRET тела расшифрованы, служебные hello и удалённые сообщения скрыты. */
+    val displayMessages: List<MessageResponse> by derived({ listOf(messages, secretKey, chat?.type) }) {
+        val key = secretKey
+        when {
+            isSecretChat && key != null -> messages.filter { !it.deleted && it.nonce?.startsWith("v1.hello.") != true }.map { m ->
+                val plain = decryptCached(key, m.nonce, m.body)
+                val reply = m.replyTo?.let { r -> if (r.nonce != null && r.body != null) r.copy(body = decryptCached(key, r.nonce, r.body) ?: "") else r }
+                (if (plain != null) m.copy(body = plain) else m).copy(replyTo = reply)
+            }
+            isSecretChat -> messages.filter { !it.deleted && it.nonce?.startsWith("v1.hello.") != true }
+            else -> messages.filter { !it.deleted }
+        }
+    }
+
+    private var typingJob: Job? = null
+    private var pollJob: Job? = null
+    private var lastSecretInputs: List<Any?>? = null
+    private var lastHelloInputs: List<Any?>? = null
+
+    /** Запустить загрузку и подписки; живут, пока жив [scope] экрана. */
+    fun start() {
+        scope.launch { vm.currentServer.collect { s -> secretSession = s?.id?.let { SecretSession(vm.sessions, it) } } }
+        observe { onStateChanged() }
+        scope.launch { loadInitial() }
+        scope.launch {
+            SseHub.events.collect { event ->
+                val self = vm.selfUser.value?.id
+                when {
+                    event is SseHub.SseEvent.Notification && event.payload.chatId == chatId -> {
+                        val ok = runCatching { fetchNewer() }.getOrDefault(false)
+                        if (!ok) loadInitial()
+                    }
+                    event is SseHub.SseEvent.Chat && event.payload.chatId == chatId -> onChatEvent(event.payload, self)
+                    // #48: у user.updated нет chatId — перечитываем участников открытого чата.
+                    event is SseHub.SseEvent.Chat && event.payload.type == ChatEventPayload.USER_UPDATED -> onChatEvent(event.payload, self)
+                    // #48: переподключение SSE — могли пропустить события.
+                    event is SseHub.SseEvent.Connected -> runCatching { fetchNewer() }
+                }
+            }
+        }
+        scope.launch {
+            var seen = 0L
+            SseHub.foregroundTick.collect { tick ->
+                if (tick > seen) {
+                    val first = seen == 0L
+                    seen = tick
+                    if (!first) { refreshChatInfo(); runCatching { fetchNewer() } }
+                }
+            }
+        }
+        // Опрос раз в 20 с, пока SSE не подключён.
+        scope.launch {
+            SseHub.connectionState.collect { s ->
+                pollJob?.cancel()
+                if (s != SseConnectionState.CONNECTED) pollJob = scope.launch {
+                    while (true) { delay(20_000); runCatching { fetchNewer() } }
+                }
+            }
+        }
+    }
+
+    /** Эффекты по изменению состояния: ключи сессии, свой hello, гашение «печатает…». */
+    private fun onStateChanged() {
+        val secretInputs = listOf(messages, chat?.type, secretSession)
+        if (lastSecretInputs == null || secretInputs.zip(lastSecretInputs!!).any { (a, b) -> a !== b }) {
+            lastSecretInputs = secretInputs
+            learnSecret()
+        }
+        val helloInputs = listOf(chat?.type, loading, secretSession, vm.selfUser.value?.id)
+        if (helloInputs != lastHelloInputs) {
+            lastHelloInputs = helloInputs
+            scope.launch { sendHelloIfNeeded(vm.selfUser.value?.id) }
+        }
+        scheduleTypingExpiry()
+    }
+
+    private fun scheduleTypingExpiry() {
+        val next = typingUntil.values.minOrNull() ?: return
+        typingJob?.cancel()
+        typingJob = scope.launch {
+            delay((next - System.currentTimeMillis()).coerceAtLeast(0) + 50)
+            pruneTyping()
+        }
+    }
+
+    fun markReadUpTo(lastIso: String?) {
+        if (lastIso != null) scope.launch { runCatching { vm.api.markRead(chatId, lastIso) } }
+    }
+
+    suspend fun loadInitial() {
+        if (messages.isEmpty()) {
+            val cachedChat = vm.repo.cachedChatInfo(chatId)
+            if (chat == null && cachedChat != null) chat = cachedChat
+            val cached = vm.repo.cachedMessages(chatId)
+            if (cached.isNotEmpty()) { messages = cached; loading = false }
+        }
+        try {
+            runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it }
+            val page = vm.repo.refreshHistory(chatId, messages)
+            messages = page.messages
+            if (page.fetched < PAGE) reachedStart = true
+            markReadUpTo(messages.lastOrNull()?.createdAt)
+            errorText = null
+        } catch (e: Exception) {
+            if (messages.isEmpty()) errorText = apiErrorText(context, e)
+        } finally {
+            loading = false
+        }
+    }
+
+    fun retry() { loading = true; scope.launch { loadInitial() } }
+
+    /** Сброс перед загрузкой с нуля — после «Очистить историю» (#7). */
+    fun resetForReload() { messages = emptyList(); reachedStart = false }
+
+    /** Догрузка страницы истории вверх (#98); позицию держит RecyclerView (вставка выше видимого). */
+    fun loadOlder() {
+        if (loadingOlder || reachedStart || messages.isEmpty()) return
+        val firstIso = messages.first().createdAt
+        loadingOlder = true
+        scope.launch {
+            try {
+                val raw = vm.repo.history(chatId, before = firstIso, limit = PAGE)
+                val known = messages.map { it.id }.toSet()
+                val older = raw.filter { it.id !in known }
+                if (raw.isEmpty() || older.isEmpty()) reachedStart = true
+                else {
+                    messages = older + messages
+                    if (raw.size < PAGE) reachedStart = true
+                    vm.repo.cacheMessages(chatId, messages)
+                }
+            } catch (e: Exception) {
+                errorText = apiErrorText(context, e)
+            } finally {
+                loadingOlder = false
+            }
+        }
+    }
+
+    /** Новые сообщения после последнего известного; false — нет точки отсчёта (лента пуста). */
+    suspend fun fetchNewer(): Boolean {
+        val after = messages.lastOrNull()?.createdAt ?: return false
+        val fresh = vm.repo.history(chatId, after = after, limit = PAGE)
+        if (fresh.isEmpty()) return true
+        val known = messages.map { it.id }.toSet()
+        messages = messages + fresh.filter { it.id !in known }
+        vm.repo.cacheMessages(chatId, messages)
+        val senders = fresh.mapNotNull { it.senderId }.toSet()
+        if (senders.isNotEmpty()) typingUntil = typingUntil - senders
+        markReadUpTo(messages.lastOrNull()?.createdAt)
+        return true
+    }
+
+    /** Перечитать сведения о чате (шапка, роли, закреп) — по chat.updated/user.updated (#48). */
+    suspend fun refreshChatInfo() {
+        runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it }
+    }
+
+    private suspend fun onChatEvent(event: ChatEventPayload, selfId: String?) {
+        when (event.type) {
+            ChatEventPayload.MESSAGE_CREATED -> {
+                val id = event.messageId
+                if (id != null && messages.any { it.id == id }) return
+                val ok = runCatching { fetchNewer() }.getOrDefault(false)
+                if (!ok) loadInitial()
+            }
+            ChatEventPayload.CHAT_UPDATED, ChatEventPayload.USER_UPDATED -> refreshChatInfo()
+            ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED, ChatEventPayload.MESSAGE_REACTIONS -> {
+                val id = event.messageId ?: return
+                if (messages.none { it.id == id }) return
+                val updated = runCatching { vm.repo.message(chatId, id) }.getOrNull() ?: return
+                replace(updated)
+                vm.repo.cacheMessages(chatId, messages)
+            }
+            ChatEventPayload.CHAT_READ -> {
+                if (event.actorId == selfId) return
+                val recent = runCatching { vm.repo.history(chatId, limit = PAGE) }.getOrNull() ?: return
+                val byId = recent.associateBy { it.id }
+                messages = messages.map { byId[it.id] ?: it }
+                vm.repo.cacheMessages(chatId, messages)
+            }
+            ChatEventPayload.CHAT_TYPING -> {
+                if (event.actorId == selfId) return
+                typingUntil = typingUntil + (event.actorId to System.currentTimeMillis() + TYPING_SHOW_MS)
+            }
+        }
+    }
+
+    /** Подменить сообщение по id (правка, реакция, удаление). */
+    fun replace(updated: MessageResponse) {
+        messages = messages.map { if (it.id == updated.id) updated else it }
+    }
+
+    fun append(m: MessageResponse) {
+        if (messages.none { it.id == m.id }) messages = messages + m
+    }
+
+    private fun pruneTyping(now: Long = System.currentTimeMillis()) {
+        typingUntil = typingUntil.filterValues { it > now }
+    }
+
+    // SECRET (E2EE): ключи собеседника из hello, ключ сессии.
+    private fun learnSecret() {
+        val session = secretSession ?: return
+        if (chat?.type != "SECRET") return
+        session.learnFromMessages(chatId, messages)
+        secretKey = session.sessionKey(chatId)
+    }
+
+    // …и свой hello один раз (в nonce — наш открытый ключ).
+    private suspend fun sendHelloIfNeeded(selfId: String?) {
+        val session = secretSession ?: return
+        if (chat?.type != "SECRET" || loading) return
+        val myId = selfId ?: return
+        val helloSentHere = messages.any { it.senderId == myId && it.nonce?.startsWith("v1.hello.") == true }
+        if (!helloSentHere && !session.isHelloSent(chatId)) {
+            runCatching {
+                val enc = SecretCrypto.encryptText(session.selfKey(chatId), "hello")
+                val msg = vm.api.sendMessage(chatId, enc.bodyBase64, null, null, nonce = session.helloNonce())
+                session.markHelloSent(chatId)
+                messages = messages + msg
+            }
+        }
+    }
+}
