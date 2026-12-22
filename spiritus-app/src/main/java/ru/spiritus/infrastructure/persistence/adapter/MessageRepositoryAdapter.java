@@ -143,7 +143,7 @@ public class MessageRepositoryAdapter implements MessageRepository {
     }
 
     @Override public Optional<Message> findLastByChatId(UUID chatId) {
-        return jpa.findFirstByChatIdOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
+        return jpa.findFirstByChatIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
     }
 
     @Override public Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds) {
