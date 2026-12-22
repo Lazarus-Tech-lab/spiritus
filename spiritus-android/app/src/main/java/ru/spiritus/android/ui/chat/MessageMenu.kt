@@ -55,7 +55,7 @@ import ru.spiritus.android.ui.widgets.switchRow
  */
 @SuppressLint("ViewConstructor")
 class MessageMenu(
-    private val screen: AppScreen, row: MessageRow, private val mine: Boolean,
+    private val screen: AppScreen, private val row: MessageRow, private val mine: Boolean,
     /** Пусто — реакции недоступны. */
     private val reactions: List<String>, private val myReaction: String?,
     private val items: List<MenuItem>, private val onReact: (String) -> Unit,
@@ -68,7 +68,7 @@ class MessageMenu(
     override fun buildContent(): View {
         val side = if (mine) Gravity.END else Gravity.START
         val col = context.vbox {
-            pad(16.dp)
+            sidePadding()
             gravity = Gravity.CENTER_VERTICAL or side
             if (reactions.isNotEmpty()) reactionStrip()
             copy?.let { b ->
@@ -87,6 +87,18 @@ class MessageMenu(
             insetsPadding(top = true, bottom = true)
             addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
         }
+    }
+
+    /** На телефоне меню прижато к краю, на планшете — встаёт у самого пузыря (лента занимает не весь экран). */
+    private fun LinearLayout.sidePadding() {
+        pad(16.dp)
+        if (!screen.app.isTablet) return
+        val at = IntArray(2)
+        row.bubble.getLocationInWindow(at)
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val max = screenWidth - 334.dp - 16.dp
+        if (mine) setPadding(16.dp, 16.dp, (screenWidth - at[0] - row.bubble.width).coerceIn(16.dp, max), 16.dp)
+        else setPadding(at[0].coerceIn(16.dp, max), 16.dp, 16.dp, 16.dp)
     }
 
     private fun LinearLayout.reactionStrip() {

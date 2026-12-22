@@ -372,8 +372,8 @@ class ModalNav(context: Context, private val app: App, private val first: AppScr
 
     override fun contentParams(): FrameLayout.LayoutParams {
         val dm = context.resources.displayMetrics
-        // Не выше 78 % экрана; под клавиатурой FrameLayout сам ужимает MATCH-высоту (поля сверху и снизу).
+        // Не выше 78 % экрана; под клавиатурой FrameLayout сам ужимает MATCH-высоту.
         val gap = (dm.heightPixels * 0.11f).toInt()
-        return FrameLayout.LayoutParams(480.dp, MATCH, Gravity.CENTER).apply { topMargin = gap; bottomMargin = 24.dp }
+        return FrameLayout.LayoutParams(480.dp, MATCH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = gap; bottomMargin = gap }
     }
 }

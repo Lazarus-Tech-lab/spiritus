@@ -486,6 +486,9 @@ class ChatRow(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = 70.dp
         setPadding(16.dp, 0, 16.dp, 0)
+        // Бейдж свёрнутой ленты выступает за край аватарки.
+        clipChildren = false
+        clipToPadding = false
         addView(avatar, LayoutParams(52.dp, 52.dp))
         textCol = vbox(0, WRAP) {
             weight = 1f

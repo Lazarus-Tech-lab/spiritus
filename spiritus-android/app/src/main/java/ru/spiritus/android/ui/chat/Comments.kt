@@ -133,8 +133,8 @@ class CommentsPane(
             sidePanelHeader(context.getString(R.string.chat_comments)) { onClose.invoke() }
         }
         if (!preview.isNullOrBlank()) add(PostQuote(context, null), MATCH, WRAP) { margins(16.dp, 8.dp, 16.dp, 8.dp); bind(TextStyles.strip(preview)) }
-        add(state, MATCH, 0) { weight = 1f; bg { if (onClose != null) it.bg else it.chatBg } }
-        composer = add(ComposerBar(screen, context.getString(R.string.redesign_comment_hint)) { send() }, MATCH, WRAP) { bg { if (onClose != null) it.bg else it.chatBg } }
+        add(state, MATCH, 0) { weight = 1f; bg { it.chatBg } }
+        composer = add(ComposerBar(screen, context.getString(R.string.redesign_comment_hint)) { send() }, MATCH, WRAP) { bg { it.chatBg } }
         disabled = text(context.getString(R.string.chat_comments_disabled), Type.Preview, MATCH) { gravity = Gravity.CENTER; pad(16.dp, 16.dp); color { it.muted }; visible = false }
     }
 
@@ -316,6 +316,7 @@ class ChannelCommentsScreen(override val dest: Dest.ChannelComments) : AppScreen
     /** Строки: цитата поста (id) либо комментарий. */
     private var rows: List<Any> = emptyList()
     private val lm by lazy { LinearLayoutManager(context).apply { stackFromEnd = true } }
+    private var atEnd = true
     private lateinit var list: RecyclerView
     private lateinit var state: StateFrame
     private lateinit var composer: ComposerBar
@@ -334,7 +335,14 @@ class ChannelCommentsScreen(override val dest: Dest.ChannelComments) : AppScreen
                 addOnScrollListener(object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (loaded && lm.findFirstVisibleItemPosition() in 0..3) loadOlder() }
                 })
-                addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) post { adapter?.notifyDataSetChanged() } }
+                addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                    if (r - l != or - ol) post { adapter?.notifyDataSetChanged() }
+                    // Клавиатура сжала ленту — нижние комментарии остаются видны.
+                    if (b - t != ob - ot && atEnd) post { if (rows.isNotEmpty()) scrollToPosition(rows.lastIndex) }
+                }
+                addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (dy != 0) atEnd = !rv.canScrollVertically(1) }
+                })
             }
             state = add(StateFrame(context, list), MATCH, 0) { weight = 1f; bg { it.chatBg } }
             composer = ComposerBar(this@ChannelCommentsScreen, string(R.string.redesign_comment_hint)) { send() }
@@ -364,7 +372,6 @@ class ChannelCommentsScreen(override val dest: Dest.ChannelComments) : AppScreen
             val page = vm.api.channelComments(chatId)
             val fresh = page.items.reversed()
             page.posts.forEach { posts[it.id] = it }
-            val atEnd = !loaded || !list.canScrollVertically(1)
             if (!loaded) cursor = page.nextCursor
             // Подгруженную историю сохраняем; удалённые и правленые в первой странице обновятся.
             val oldest = fresh.firstOrNull()?.createdAt
@@ -426,7 +433,7 @@ class ChannelCommentsScreen(override val dest: Dest.ChannelComments) : AppScreen
     private fun renderComposer() {
         val post = replyPost
         composer.visible = post != null
-        if (post != null) composer.field.hint = string(R.string.redesign_reply_under, posts[post]?.let { postText(context, it) }?.take(40) ?: "")
+        if (post != null) composer.field.hint = string(R.string.redesign_reply_under, posts[post]?.let { postText(context, it) }?.take(22) ?: "")
     }
 
     private fun replyTo(m: MessageResponse) {

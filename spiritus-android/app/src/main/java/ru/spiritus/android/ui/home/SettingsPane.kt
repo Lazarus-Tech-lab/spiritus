@@ -54,8 +54,9 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         bg { it.surf }
         isFillViewport = true
         addView(ctx.vbox {
-            insetsPadding(top = true)
+            // Сначала свои отступы: insetsPadding() запоминает их как базовые.
             if (tablet) pad(24.dp, 0, 24.dp, 0)
+            insetsPadding(top = true)
             text(ctx.getString(R.string.settings_title), Type.Screen) { pad(if (tablet) 4.dp else 20.dp, 14.dp, 20.dp, 14.dp) }
             if (tablet) {
                 hbox {

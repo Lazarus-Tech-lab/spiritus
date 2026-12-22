@@ -53,7 +53,7 @@ import ru.spiritus.android.ui.kit.visible
 import ru.spiritus.android.ui.kit.weight
 import ru.spiritus.android.ui.kit.withAlpha
 import ru.spiritus.android.ui.widgets.FlowLayout
-import ru.spiritus.android.ui.widgets.avatarColor
+import ru.spiritus.android.ui.widgets.authorColor
 
 /** Что строке сообщения нужно от экрана (лента чата, комментарии). */
 interface RowHost {
@@ -162,7 +162,8 @@ class MessageRow(context: Context, private val host: RowHost) : FrameLayout(cont
 
         val tabletPost = post && host.rowWidth > 600.dp
         bubble.maxWidthPx = if (post) (if (tabletPost) 480.dp else host.rowWidth) else minOf(460.dp, (host.rowWidth * 0.78f).toInt())
-        (bubble.layoutParams as LayoutParams).apply {
+        // Присваивание, а не правка на месте: без requestLayout() отступ режима выбора не применялся и не снимался.
+        bubble.layoutParams = (bubble.layoutParams as LayoutParams).apply {
             width = if (post && !bare) MATCH else WRAP
             gravity = if (out) Gravity.END else Gravity.START
             marginStart = if (host.selecting) 32.dp else 0
@@ -178,7 +179,7 @@ class MessageRow(context: Context, private val host: RowHost) : FrameLayout(cont
         val name = chat?.participants?.firstOrNull { it.userId == m.senderId }
         author.visible = !mine && type != "DIRECT" && type != "SECRET" && type != "SELF"
         author.text = name?.let { it.displayName.ifBlank { it.username } } ?: context.getString(R.string.common_username)
-        author.setTextColor(avatarColor(m.senderId))
+        author.setTextColor(authorColor(m.senderId, p.dark))
         author.setOnClickListener { if (host.selecting) host.onTap(m) else host.onUser(m.senderId) }
 
         forwarded.visible = m.forwardedFromNickname != null
@@ -409,7 +410,7 @@ class QuoteView(context: Context) : LinearLayout(context) {
     }
 
     fun bind(r: ReplyPreview, selfId: String?, fg: Int, onAccent: Boolean) {
-        val c = if (onAccent) fg else avatarColor(r.senderId)
+        val c = if (onAccent) fg else authorColor(r.senderId, Theme.palette.dark)
         background = roundRect(withAlpha(c, 0.12f), 6f.dp)
         stripe.setBackgroundColor(c)
         name.text = if (r.senderId == selfId) context.getString(R.string.reply_you) else r.senderDisplayName ?: context.getString(R.string.common_username)

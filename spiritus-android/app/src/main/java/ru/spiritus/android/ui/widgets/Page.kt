@@ -156,7 +156,8 @@ fun LinearLayout.labeledField(
     lateinit var field: EditText
     vbox {
         if (label != null) text(label, Type.Subtitle) { color { it.muted }; margins(start = 16.dp, bottom = 6.dp) }
-        field = add(textField(context, hint, pill = false)) {
+        field = add(textField(context, hint, pill = false), MATCH, WRAP) {
+            minimumHeight = 48.dp
             this.inputType = if (lines > 1) inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE else inputType
             if (lines > 1) { maxLines = lines; setPadding(16.dp, 12.dp, 16.dp, 12.dp) } else { setSingleLine(); setPadding(16.dp, 0, 16.dp, 0) }
             typeface = typefaceFor(400)

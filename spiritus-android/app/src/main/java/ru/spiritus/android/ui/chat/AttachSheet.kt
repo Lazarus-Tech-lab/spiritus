@@ -82,7 +82,8 @@ class AttachSheet(private val screen: AppScreen, private val onMedia: (List<Uri>
         reload()
         // Вернулись из настроек или системного выбора частичного доступа.
         screen.onResumed { if (view.isAttachedToWindow) reload() }
-        if (!AppPermissions.hasAnyMedia(context)) ask()
+        // После показа листа: диалог отказа должен лечь поверх него, а не под него.
+        if (!AppPermissions.hasAnyMedia(context)) column.post { ask() }
     }
 
     private fun ask() = context.requestPermissions(

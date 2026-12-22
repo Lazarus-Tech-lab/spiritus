@@ -134,6 +134,7 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
     private var highlighted: String? = null
     private var lastKey: String? = null
     private var positioned = false
+    private var atEnd = true
     private var jumpJob: Job? = null
     private var saveJob: Job? = null
     private var keyboardOpen = false
@@ -254,11 +255,15 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
         adapter = TimelineAdapter(this@ChatScreen, vm.repo.uploadProgress, onRetry = { row -> launch { applyOutcome(vm.repo.retryEntry(row.id), clearReply = false) } }, onDrop = { row -> launch { vm.repo.deleteEntry(row.id) } })
         list.adapter = adapter
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = onListScrolled()
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                // dy == 0 — перекладка (например, сжатие ленты), а не прокрутка: признак «у низа» она не меняет.
+                if (dy != 0) atEnd = !rv.canScrollVertically(1)
+                onListScrolled()
+            }
         })
         // Предел ширины пузыря зависит от ширины ленты (правая панель, сжатие списка чатов, поворот).
         list.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol) MAIN.post { if (!isDestroyed) render() }
+            if (r - l != or - ol) MAIN.post { if (!isDestroyed) { render(); if (atEnd && positioned) scrollToEnd() } }
             if (b - t != ob - ot) MAIN.post { onListResized() }
         }
         state = StateFrame(context, list)
@@ -400,7 +405,7 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
         // Возвращаем место, на котором вышли из чата (#152); у низа место не хранится.
         val a = ChatScrollStore.load(context, chatId)
         val i = a?.let { adapter.indexOf(it.messageId) } ?: -1
-        if (dest.highlightId == null) { if (i >= 0) lm.scrollToPositionWithOffset(i, -a!!.offset) else scrollToEnd() }
+        if (dest.highlightId == null) { if (i >= 0) { atEnd = false; lm.scrollToPositionWithOffset(i, -a!!.offset) } else scrollToEnd() }
         positioned = true
     }
 
@@ -491,6 +496,7 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
     private fun scrollToEnd(smooth: Boolean = false) {
         val last = adapter.itemCount - 1
         if (last < 0) return
+        atEnd = true
         // Издалека плавная прокрутка идёт через всю историю — сначала перескочить ближе.
         if (smooth && last - lm.findLastVisibleItemPosition() < 30) list.smoothScrollToPosition(last) else lm.scrollToPositionWithOffset(last, 0).also { list.post { list.scrollBy(0, Int.MAX_VALUE / 4) } }
     }
@@ -510,9 +516,12 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
         ChatScrollStore.save(context, chatId, if (list.canScrollVertically(1)) ScrollAnchor(id, list.paddingTop - top) else null)
     }
 
-    /** Лента сама держит низ при сжатии; настройка «Прокручивать вниз» дополнительно уводит из истории к последнему (#211). */
+    /** У низа лента остаётся внизу при сжатии; настройка «Прокручивать вниз» дополнительно уводит из истории к последнему (#211). */
     private fun onListResized() {
         if (isDestroyed) return
+        // Лента стояла внизу — остаётся внизу: при сжатии (клавиатура, поле ввода, закреп) RecyclerView
+        // привязывается к последней ещё видимой строке, и нижние сообщения уходят за край.
+        if (atEnd && positioned && jumpJob?.isActive != true) scrollToEnd()
         val open = root.imeHeight() > 0
         if (open == keyboardOpen) return
         keyboardOpen = open
@@ -534,6 +543,7 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
             highlighted = id
             render()
             positioned = true
+            atEnd = false
             lm.scrollToPositionWithOffset(adapter.indexOf(id), list.height / 4)
             delay(3_500)
             highlighted = null
