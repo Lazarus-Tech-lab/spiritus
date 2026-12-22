@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.ParticipantResponse
-import ru.spiritus.android.legacy.legacyMediaViewer
+import ru.spiritus.android.ui.chat.showMediaViewer
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.Images
@@ -97,7 +97,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
             subtitle = text(null, Type.Preview) { gravity = Gravity.CENTER; color { it.muted }; margins(top = 4.dp) }
             content = vbox(MATCH, WRAP) { margins(top = 16.dp) }
             media = ChatMediaPane(context, vm, scope,
-                onOpenImage = { a, all -> app.overlays.show(legacyMediaViewer(context, vm, all, a, null) { app.toast(it) }) },
+                onOpenImage = { a, all -> showMediaViewer(all, a, null) },
                 onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, null), a.contentType) } } })
             media.themed { p -> background = roundRect(p.bg, 20f.dp) }
             addView(media, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 12.dp })

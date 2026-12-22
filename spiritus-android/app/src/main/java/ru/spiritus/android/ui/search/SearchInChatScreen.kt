@@ -16,7 +16,7 @@ import ru.spiritus.android.core.SecretSession
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
-import ru.spiritus.android.legacy.legacyMediaViewer
+import ru.spiritus.android.ui.chat.showMediaViewer
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.apiErrorText
@@ -77,7 +77,7 @@ class SearchInChatScreen(private val chatId: String, private val initialQuery: S
         resultsScroll.addView(results)
         box.addView(resultsScroll, FrameLayout.LayoutParams(MATCH, MATCH))
         media = ChatMediaPane(context, vm, scope,
-            onOpenImage = { a, all -> app.overlays.show(legacyMediaViewer(context, vm, all, a, key) { app.toast(it) }) },
+            onOpenImage = { a, all -> showMediaViewer(all, a, key) },
             onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, key), a.contentType) } } })
         media.themed { p -> setBackgroundColor(p.bg) }
         box.addView(ScrollView(context).apply { addView(media); insetsPadding(bottom = true) }, FrameLayout.LayoutParams(MATCH, MATCH))

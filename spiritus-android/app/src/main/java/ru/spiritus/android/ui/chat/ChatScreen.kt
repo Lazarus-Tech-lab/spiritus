@@ -96,7 +96,6 @@ import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.legacy.LegacyShare
-import ru.spiritus.android.legacy.legacyMediaViewer
 import ru.spiritus.android.legacy.legacyPhotoEditor
 import ru.spiritus.android.legacy.legacyStickerPack
 import java.io.File
@@ -752,7 +751,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun openImage(att: ru.spiritus.android.data.AttachmentResponse) {
         val images = timeline.displayMessages.flatMap { m -> m.attachments.filter { it.isImage && !it.isSticker } }
-        app.overlays.show(legacyMediaViewer(context, vm, images, att, if (timeline.isSecretChat) timeline.secretKey else null) { app.toast(it) })
+        showMediaViewer(images, att, if (timeline.isSecretChat) timeline.secretKey else null)
     }
 
     private fun openStickerPack(packId: String) {

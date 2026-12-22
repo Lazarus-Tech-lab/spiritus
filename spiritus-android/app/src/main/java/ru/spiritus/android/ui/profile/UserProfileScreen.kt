@@ -9,7 +9,7 @@ import android.widget.TextView
 import ru.spiritus.android.R
 import ru.spiritus.android.data.CreateChatRequest
 import ru.spiritus.android.data.UserResponse
-import ru.spiritus.android.legacy.legacyMediaViewer
+import ru.spiritus.android.ui.chat.showMediaViewer
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.Images
@@ -83,7 +83,7 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
                 themed { p -> background = roundRect(p.bg, 20f.dp) }
             }
             media = ChatMediaPane(context, vm, scope,
-                onOpenImage = { a, all -> app.overlays.show(legacyMediaViewer(context, vm, all, a, null) { app.toast(it) }) },
+                onOpenImage = { a, all -> showMediaViewer(all, a, null) },
                 onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, null), a.contentType) } } })
             addView(media, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 16.dp })
             media.themed { p -> background = roundRect(p.bg, 20f.dp) }
