@@ -3,4 +3,6 @@
     <cache-path name="downloads" path="downloads/" />
     <files-path name="voice" path="voice/" />
     <cache-path name="shared" path="." />
+    <!-- #284: скачанные вложения (AttachmentCache) — «Открыть» отдаёт их внешним приложениям. -->
+    <files-path name="attachments" path="attachments_cache/" />
 </paths>
