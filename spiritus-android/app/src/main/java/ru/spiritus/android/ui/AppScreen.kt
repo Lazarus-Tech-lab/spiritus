@@ -47,5 +47,6 @@ fun screenFor(dest: Dest): AppScreen =
 /** Экраны, уже перенесённые на View (#253). */
 fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     Dest.Main -> HomeScreen()
+    is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
     else -> null
 }

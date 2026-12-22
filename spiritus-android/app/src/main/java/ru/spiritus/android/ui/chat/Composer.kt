@@ -77,6 +77,7 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         replyBar.addView(col, LayoutParams(0, WRAP, 1f))
         val close = ImageView(context).apply {
             setImageResource(R.drawable.ic_close); scaleType = ImageView.ScaleType.CENTER
+            themed { p -> imageTintList = android.content.res.ColorStateList.valueOf(p.muted) }
             contentDescription = context.getString(R.string.common_cancel)
             clickableBorderless { actions.onCancelReply() }
         }

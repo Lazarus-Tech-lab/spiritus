@@ -75,12 +75,15 @@ import kotlin.math.sqrt
 
 /** Общее для медиа в пузыре: доступ к сети, корутины экрана, ключ SECRET и действия. */
 class BubbleEnv(
-    val vm: MainViewModel,
+    private val vmRef: MainViewModel?,
     val scope: CoroutineScope,
     val onLongClick: (View) -> Unit,
     val onImageClick: (AttachmentResponse) -> Unit,
     val onOpenStickerPack: (String) -> Unit,
 ) {
+    /** null — только в снимках UI (тестах), где медиа не грузятся. */
+    val vm: MainViewModel get() = vmRef!!
+    val vmOrNull: MainViewModel? get() = vmRef
     var secretKey: ByteArray? = null
     val autoDownload: AutoDownloadConfig get() = autoConfig
     var autoConfig: AutoDownloadConfig = AutoDownloadConfig.DEFAULT

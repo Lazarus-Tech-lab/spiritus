@@ -184,7 +184,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         (outer.layoutParams as LayoutParams).gravity = if (own && !channelPost) Gravity.END else Gravity.START
         avatarCol.visibility = if (channelPost) View.VISIBLE else View.GONE
         if (channelPost && chat != null) {
-            channelAvatar.set(chat.title ?: "", chat.id, ru.spiritus.android.ui.Images.versioned(chat.avatarUrl?.let { env.vm.api.absoluteUrl(it) }, chat.updatedAt), env.scope)
+            channelAvatar.set(chat.title ?: "", chat.id, ru.spiritus.android.ui.Images.versioned(chat.avatarUrl?.let { u -> env.vmOrNull?.api?.absoluteUrl(u) }, chat.updatedAt), env.scope)
             treeLine.color = p.line.let { ru.spiritus.android.ui.kit.blend(it, p.muted, 0.5f) }
         }
         column.gravity = if (own && !channelPost) Gravity.END else Gravity.START
@@ -200,7 +200,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             else -> roundRect(bg, floatArrayOf(r, r, r, r, r, r, tail, tail))
         }
         val padH = if (channelPost) 16.dp else 12.dp
-        bubble.setPadding(if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp, if (bare) 0 else padH, if (bare || channelPost) 0 else 8.dp)
+        bubble.setPadding(if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp, if (bare) 0 else padH, if (bare) 0 else if (channelPost) 12.dp else 8.dp)
         bubble.layoutParams = (bubble.layoutParams as LinearLayout.LayoutParams).apply { width = WRAP }
         // #261: цитата ответа в узком пузыре выглядела плохо — минимальная ширина; у поста — чуть шире.
         bubble.minimumWidth = when { bare -> 0; channelPost -> 220.dp; m.replyTo != null && !m.deleted -> 190.dp; else -> 0 }
