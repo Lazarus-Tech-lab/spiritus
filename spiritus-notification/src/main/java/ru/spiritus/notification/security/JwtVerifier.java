@@ -14,7 +14,7 @@ import java.util.UUID;
 /** Проверка access JWT тем же секретом, что в основном приложении. */
 @Component
 public class JwtVerifier {
-    public record ParsedToken(UUID userId, String username) {}
+    public record ParsedToken(UUID userId, String username, UUID sessionId) {}
 
     private final SecretKey key;
 
@@ -24,7 +24,9 @@ public class JwtVerifier {
 
     public ParsedToken parse(String token) {
         Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-        return new ParsedToken(UUID.fromString(claims.getSubject()), claims.get("username", String.class));
+        String sid = claims.get("sid", String.class);
+        return new ParsedToken(UUID.fromString(claims.getSubject()), claims.get("username", String.class),
+                sid == null || sid.isBlank() ? null : UUID.fromString(sid));
     }
 
     static SecretKey buildKey(String secret) {
