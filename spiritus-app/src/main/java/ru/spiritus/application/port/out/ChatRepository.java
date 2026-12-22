@@ -25,6 +25,8 @@ public interface ChatRepository {
     List<ChatParticipant> findParticipantsByChatIds(java.util.Collection<UUID> chatIds);
     Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId);
     ChatParticipant saveParticipant(ChatParticipant participant);
+    /** #254: число закреплённых чатов пользователя. */
+    long countPinnedChats(UUID userId);
     void deleteParticipant(UUID chatId, UUID userId);
     /** #72: удалить сам чат (после очистки сообщений и участников). */
     void deleteChat(UUID chatId);

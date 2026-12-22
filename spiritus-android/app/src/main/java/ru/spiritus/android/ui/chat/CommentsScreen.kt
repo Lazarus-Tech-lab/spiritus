@@ -64,6 +64,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
 
     override fun build(): View {
         val env = BubbleEnv(vm, scope, {}, {}, {})
+        env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
         adapter = ChatAdapter(env, actions, object : OutboxActions {
             override fun retry(id: String) {}
             override fun delete(id: String) {}

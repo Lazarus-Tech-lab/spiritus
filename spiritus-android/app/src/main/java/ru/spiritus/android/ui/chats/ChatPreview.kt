@@ -20,6 +20,36 @@ fun mediaPreview(context: Context, last: MessageResponse): String {
     }
 }
 
+/** #258: текст черновика для строки ленты — без маркеров стилей, в одну строку. */
+fun draftPreview(markdown: String): String =
+    TextStyles.strip(markdown).replace(Regex("\\s+"), " ").trim()
+
+/**
+ * #263: иконка перед превью в ленте, если последнее сообщение — медиа без подписи. Вместо эмодзи
+ * из строк (они остаются в уведомлениях) рисуем векторную иконку из набора приложения.
+ */
+fun chatPreviewIcon(chat: ChatResponse): Int? {
+    val last = chat.lastMessage ?: return null
+    if (chat.type == "SECRET" || last.deleted || !last.body.isNullOrBlank()) return null
+    if (last.stickerId != null || last.attachments.any { it.isSticker }) return R.drawable.ic_sticker
+    val att = last.attachments.firstOrNull() ?: return null
+    return when {
+        att.kind == "VIDEO_MESSAGE" -> R.drawable.ic_video_note
+        att.kind == "VOICE" || att.isAudio -> R.drawable.ic_mic
+        att.isImage -> R.drawable.ic_image
+        att.isVideo -> R.drawable.ic_video
+        else -> R.drawable.ic_file
+    }
+}
+
+/** Убрать эмодзи-префикс строки превью («🎤 Голосовое…» → «Голосовое…»), если иконка рисуется отдельно. */
+fun stripPreviewEmoji(text: String): String {
+    val space = text.indexOf(' ')
+    if (space <= 0 || space > 4) return text
+    val head = text.substring(0, space)
+    return if (head.none { it.isLetterOrDigit() }) text.substring(space + 1) else text
+}
+
 /** Текст второй строки в ленте чатов. */
 fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
     val last = chat.lastMessage

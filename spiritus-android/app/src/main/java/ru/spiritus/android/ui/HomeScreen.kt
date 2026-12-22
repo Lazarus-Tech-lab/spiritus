@@ -18,11 +18,11 @@ import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.add
 import ru.spiritus.android.ui.kit.bg
-import ru.spiritus.android.ui.kit.clickable
 import ru.spiritus.android.ui.kit.dp
 import ru.spiritus.android.ui.kit.frame
 import ru.spiritus.android.ui.kit.insetsPadding
 import ru.spiritus.android.ui.kit.margins
+import ru.spiritus.android.ui.kit.rippleBg
 import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.text
 import ru.spiritus.android.ui.kit.themed
@@ -99,12 +99,22 @@ class HomeScreen : AppScreen(), HomeHost {
     }
 
     private fun buildNav(parent: LinearLayout) {
-        val nav = parent.add(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            minimumHeight = 72.dp
-            bg { it.surf }
+        // #267: плавающая панель — карточка со скруглением и тенью, с отступами от краёв экрана.
+        val dock = parent.add(FrameLayout(context).apply {
+            bg { it.bg }
+            setPadding(12.dp, 6.dp, 12.dp, 10.dp)
+            clipToPadding = false
             insetsPadding(bottom = true)
         }, MATCH, WRAP)
+        val nav = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = 64.dp
+            setPadding(6.dp, 6.dp, 6.dp, 6.dp)
+            elevation = 6f.dp
+            themed { p -> background = roundRect(p.surf, 28f.dp, p.line, 1) }
+        }
+        dock.addView(nav, FrameLayout.LayoutParams(MATCH, WRAP))
         val defs = listOf(
             Triple(R.string.nav_chats, R.drawable.ic_chats, R.drawable.ic_chats_filled),
             Triple(R.string.nav_profile, R.drawable.ic_person, R.drawable.ic_person),
@@ -116,34 +126,38 @@ class HomeScreen : AppScreen(), HomeHost {
         }
     }
 
-    /** Пункт нижней панели: иконка в «таблетке» 60×30 (активный — фон soft), подпись 12 sp. */
+    /**
+     * Пункт нижней панели (#267): «таблетка» охватывает иконку и подпись, у активного — заливка soft;
+     * волна нажатия — внутри таблетки (без квадратной подложки на всю ширину пункта).
+     */
     private class NavItem(parent: LinearLayout, label: String, private val icon: Int, private val activeIcon: Int, onClick: () -> Unit) {
-        private lateinit var pill: FrameLayout
+        private lateinit var pill: LinearLayout
         private lateinit var image: ImageView
         private lateinit var text: TextView
         private var active = false
         // #271: themed{} срабатывает сразу, ещё до присваивания view — корень держим отдельно.
         private var root: View? = null
-        val view: LinearLayout = parent.vbox(0, MATCH) {
+        val view: LinearLayout = parent.vbox(0, WRAP) {
             root = this
             weight = 1f
             gravity = Gravity.CENTER
-            minimumHeight = 72.dp
-            pill = frame(60.dp, 30.dp) {
-                image = add(ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }, 24.dp, 24.dp) {
-                    (layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
-                }
+            pill = vbox(WRAP, WRAP) {
+                gravity = Gravity.CENTER
+                setPadding(18.dp, 6.dp, 18.dp, 6.dp)
+                image = add(ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }, 24.dp, 24.dp)
+                text = text(label, Type.Caption) { margins(top = 2.dp) }
+                isClickable = true
+                isFocusable = true
+                contentDescription = label
+                setOnClickListener { onClick() }
             }
-            text = text(label, Type.Caption) { margins(top = 4.dp) }
-            contentDescription = label
-            clickable { onClick() }
             themed { p -> render(p) }
         }
 
         fun setActive(a: Boolean) { active = a; render(Theme.palette) }
 
         private fun render(p: ru.spiritus.android.ui.kit.Palette) {
-            pill.background = if (active) roundRect(p.soft, 15f.dp) else null
+            pill.background = rippleBg(if (active) roundRect(p.soft, 20f.dp) else null, 20f.dp, p.ripple)
             image.setImageResource(if (active) activeIcon else icon)
             image.imageTintList = android.content.res.ColorStateList.valueOf(if (active) p.accent else p.muted)
             text.setTextColor(if (active) p.text else p.muted)

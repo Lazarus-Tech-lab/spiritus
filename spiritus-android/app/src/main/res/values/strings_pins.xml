@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #254: лимит закреплённых чатов -->
+    <string name="chat_pin_limit">You can pin up to %1$d chats. Unpin one to pin another.</string>
+</resources>

@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import ru.spiritus.android.core.Drafts
 import ru.spiritus.android.ui.stickers.bindSticker
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -173,6 +174,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             onLongClick = { v -> (v.parent as? View)?.let { } },
             onImageClick = { att -> openImage(att) },
             onOpenStickerPack = { pid -> openStickerPack(pid) })
+        env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
         adapter = ChatAdapter(env, messageActions, outboxActions) { m, item ->
             MessageBindState(chat, selfId, item.highlighted, item.selected, selectedIds.isNotEmpty(), m.id == textSelectId,
                 list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels,
@@ -337,6 +339,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun start() {
         started = true
+        // #258: черновик этого чата — в поле ввода (если там ничего не набрано).
+        if (input.markdown().isBlank()) Drafts.get(context, vm.api.server?.id, chatId)?.let { input.setMarkdown(it) }
         timeline.start()
         voice.attachEffects()
         video.attachEffects(context as LifecycleOwner)
@@ -384,10 +388,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     override fun onHidden() {
         saveAnchor()
+        saveDraftNow()
         if (VoicePlayer.onFinished != null) VoicePlayer.onFinished = null
     }
 
     override fun onDestroy() {
+        saveDraftNow()
         setSecureWindow(context as? android.app.Activity, false)
         VoicePlayer.stop()
         voice.release()
@@ -551,7 +557,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun scrollToBottom(smooth: Boolean) {
         val n = adapter.itemCount
         if (n == 0) return
-        if (smooth && n - lm.findLastVisibleItemPosition() < 20) list.smoothScrollToPosition(n - 1) else list.scrollToPosition(n - 1)
+        if (smooth && n - lm.findLastVisibleItemPosition() < 20) list.smoothScrollToPosition(n - 1)
+        else {
+            list.scrollToPosition(n - 1)
+            // #248: элемент выше окна scrollToPosition выравнивает по верху — у длинного сообщения
+            // был виден только его начало. Докручиваем до самого низа (RecyclerView сам упрётся в конец).
+            list.post { if (list.canScrollVertically(1)) list.scrollBy(0, 1_000_000) }
+        }
     }
 
     private fun saveAnchor() {
@@ -594,7 +606,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun MessageResponse.toPreview() = ru.spiritus.android.data.ReplyPreview(id, senderId,
         chat?.participants?.firstOrNull { it.userId == senderId }?.displayName, body, null, attachments.firstOrNull()?.kind, deleted)
 
+    // ---------- Черновик (#258) ----------
+
+    private var draftJob: kotlinx.coroutines.Job? = null
+
+    /** Сохранить черновик через паузу в наборе (каждая буква не пишет на диск). */
+    private fun scheduleDraftSave() {
+        if (!started) return
+        draftJob?.cancel()
+        draftJob = launch { kotlinx.coroutines.delay(400); saveDraftNow() }
+    }
+
+    private fun saveDraftNow() {
+        if (!started) return
+        draftJob?.cancel()
+        val md = if (timeline.isSecretChat) "" else input.markdown()
+        Drafts.set(context, vm.api.server?.id, chatId, md)
+    }
+
     private fun onInputChanged() {
+        scheduleDraftSave()
         renderComposer()
         renderMentions()
         renderStickerHints()
@@ -714,7 +745,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
-        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji) { open(Dest.UserProfile(it)) } }
+        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
         override fun onComments(m: MessageResponse) = open(Dest.Comments(chatId, m.id, m.body))
         override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
         override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
@@ -759,8 +790,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     timeline.refreshChatInfo()
                 }
             }
-            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m) }
-            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null) { open(Dest.UserProfile(it)) } }
+            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
+            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null, timeline.chat?.participants.orEmpty()) { open(Dest.UserProfile(it)) } }
             MessageAction.SAVE_MEDIA -> MenuItem(string(R.string.redesign_save_media), R.drawable.ic_download) {
                 launch {
                     var ok = true

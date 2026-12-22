@@ -18,6 +18,8 @@ import java.util.Locale
 fun apiErrorText(context: Context, e: Throwable?): String {
     if (e == null) return context.getString(R.string.common_error_generic)
     if (e is ApiException) {
+        // #254: лимит закреплённых чатов — свой текст по коду (число — в details).
+        if (e.code == "err_pin_limit") return context.getString(R.string.chat_pin_limit, e.details.firstOrNull()?.toIntOrNull() ?: 10)
         return when (e.status) {
             401 -> context.getString(R.string.auth_session_expired)
             403 -> e.message ?: context.getString(R.string.common_error_generic)

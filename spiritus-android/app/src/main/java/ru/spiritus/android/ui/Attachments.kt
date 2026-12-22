@@ -17,8 +17,14 @@ import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.data.AttachmentResponse
 import java.io.File
 
+/** Открыть файл внешним приложением. Никогда не роняет процесс (#284): нет пути у FileProvider — тост. */
 fun openFile(context: Context, file: File, mime: String) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file) }
+        .getOrElse {
+            ru.spiritus.android.core.AppLog.w("files", "no FileProvider root for ${file.parentFile?.name}", it)
+            android.widget.Toast.makeText(context, context.getString(ru.spiritus.android.R.string.common_error_generic), android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, mime.ifBlank { "*/*" })
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

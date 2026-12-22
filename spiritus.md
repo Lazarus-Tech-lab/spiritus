@@ -205,7 +205,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/avatar | Удалить аватарку группы/канала (#82) |
 | ChatController | PATCH | /api/chats/{chatId}/folder | Поместить чат в папку текущего пользователя (folderId или null) |
 | ChatController | PATCH | /api/chats/{chatId}/notifications | Настройки уведомлений чата: muted/mutedUntil (null — навсегда), preview, sound, vibrate (#7/#85) |
-| ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка) |
+| ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка). Не больше 10 на пользователя (#254): 11-й — 409 `err_pin_limit` (`details[0]` — лимит); повтор для уже закреплённого — 200 без изменений, порядок прежний |
 | ChatController | DELETE | /api/chats/{chatId}/pin | Открепить чат |
 | ChatController | PUT | /api/chats/{chatId}/pinned-messages/{messageId} | Закрепить сообщение в шапке чата (одно на чат; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | DELETE | /api/chats/{chatId}/pinned-messages | Снять закрепление сообщения |
@@ -314,7 +314,7 @@ _Ошибок не описано._
 | ChatService | createChannel | текст | Создать CHANNEL: владелец OWNER; указанные пользователи — ADMIN/POSTER (могут писать), остальные — SUBSCRIBER (только чтение); allowComments по умолчанию true. |
 | ChatService | manageParticipants | текст | GROUP: только OWNER добавляет/удаляет. CHANNEL: только OWNER добавляет участников и меняет роли OWNER/ADMIN/POSTER/SUBSCRIBER (понизить последнего OWNER нельзя). В DIRECT, SELF и SECRET состав неизменяем. |
 | ChatService | updateChannelSettings | текст | Только OWNER канала: менять allowComments (разрешить/запретить комментарии подписчиков). |
-| ChatService | listMyChats | текст | Чаты текущего пользователя (включая SELF, CHANNEL и SECRET) с последним сообщением, счётчиком непрочитанных, своей ролью и своей папкой; участники обогащаются аватаркой, статусом и онлайном (online/lastSeenAt считаются при чтении); для SECRET последнее сообщение — без текста (шифротекст не отдаём как превью). |
+| ChatService | listMyChats | текст | Чаты текущего пользователя (включая SELF, CHANNEL и SECRET) с последним сообщением, счётчиком непрочитанных, своей ролью и своей папкой; участники обогащаются аватаркой, статусом и онлайном (online/lastSeenAt считаются при чтении); для SECRET последнее сообщение — без текста (шифротекст не отдаём как превью). Последнее сообщение — последнее **неудалённое** (#262): удалённые в превью не попадают; удалены все — `lastMessage` пустой. |
 | MessageService | sendMessage | блок-схема | 7 шаг(ов) — см. ниже |
 | MessageService | sendStickerMessage | текст | Отправка стикера: в запросе stickerId (вместо attachmentIds) — StickerPackService.resolveStickerForSending проверяет, что пак установлен/свой/публичный, и создаёт Attachment kind=STICKER со снапшотом storageKey/stickerId/stickerPackId; в ответе — stickerpack:{packId}. В SECRET-чат стикеры запрещены. |
 | MessageService | forwardMessage | текст | Участник обоих чатов; в канал можно переслать только если есть право писать; из/в SECRET-чат пересылка запрещена (403). Новое сообщение в целевом чате: текст и вложения скопированы (метаданные новые, файлы те же storageKey; стикер-снапшот сохраняется), forwardedFromMessageId/UserId и снапшот forwardedFromNickname автора оригинала — UI показывает «Переслано от @nickname». Копия независима от оригинала. |

@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ParticipantResponse
 import ru.spiritus.android.ui.Images
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.apiErrorText
@@ -66,11 +67,15 @@ fun showEditMessage(context: Context, overlays: OverlayHost, msg: MessageRespons
     )))
 }
 
-private fun LinearLayout.personRow(vm: MainViewModel, scope: CoroutineScope, id: String, name: String, avatarUrl: String?, sub: String?, trailing: String? = null, onClick: (() -> Unit)? = null) = hbox {
+/**
+ * Строка человека. [version] — `updatedAt` профиля: без него дисковый кэш отдаёт аватарку,
+ * загруженную в первый раз (#247).
+ */
+private fun LinearLayout.personRow(vm: MainViewModel, scope: CoroutineScope, id: String, name: String, avatarUrl: String?, sub: String?, trailing: String? = null, version: String? = null, onClick: (() -> Unit)? = null) = hbox {
     minimumHeight = 52.dp
     val av = AvatarView(context, 36.dp)
     add(av, 36.dp, 36.dp)
-    av.set(name, id, Images.versioned(avatarUrl?.let { vm.api.absoluteUrl(it) }, null), scope)
+    av.set(name, id, Images.versioned(avatarUrl?.let { vm.api.absoluteUrl(it) }, version), scope)
     vbox(0, WRAP) {
         weight = 1f; margins(start = 12.dp)
         text(name, Type.Tab) { singleLine() }
@@ -81,11 +86,22 @@ private fun LinearLayout.personRow(vm: MainViewModel, scope: CoroutineScope, id:
 }
 
 /** «Просмотры» (бывш. «Кто прочитал»): прочитали и ещё не прочитали. */
-fun showReadReceipts(context: Context, overlays: OverlayHost, vm: MainViewModel, scope: CoroutineScope, chatId: String, msg: MessageResponse) {
+fun showReadReceipts(
+    context: Context, overlays: OverlayHost, vm: MainViewModel, scope: CoroutineScope, chatId: String, msg: MessageResponse,
+    participants: List<ParticipantResponse> = emptyList(), onOpenUser: ((String) -> Unit)? = null,
+) {
     lateinit var body: LinearLayout
-    overlays.show(Dialog(context, context.getString(R.string.read_receipts_title), body = {
+    lateinit var dialog: Dialog
+    // #247: аватарка и её версия — из актуальных участников чата, тап по строке — профиль.
+    fun row(col: LinearLayout, userId: String, name: String, avatarUrl: String?, sub: String?) {
+        val p = participants.firstOrNull { it.userId == userId }
+        col.personRow(vm, scope, userId, p?.displayName ?: name, p?.avatarUrl ?: avatarUrl, sub, version = p?.updatedAt,
+            onClick = onOpenUser?.let { open -> { dialog.dismiss(); open(userId) } })
+    }
+    dialog = Dialog(context, context.getString(R.string.read_receipts_title), body = {
         body = vbox { addView(context.progress(), LinearLayout.LayoutParams(36.dp, 36.dp).apply { gravity = Gravity.CENTER_HORIZONTAL }) }
-    }, buttons = listOf(context.getString(R.string.common_close) to { true })))
+    }, buttons = listOf(context.getString(R.string.common_close) to { true }))
+    overlays.show(dialog)
     scope.launch {
         val r = runCatching { vm.api.readReceipts(chatId, msg.id) }
         body.removeAllViews()
@@ -98,17 +114,18 @@ fun showReadReceipts(context: Context, overlays: OverlayHost, vm: MainViewModel,
             body.addView(scroll, LinearLayout.LayoutParams(MATCH, minOf(420.dp, (res.readBy.size + res.unreadBy.size + 2) * 56.dp)))
             col.text(context.getString(R.string.read_by_section), Type.Section, MATCH) { color { it.link }; pad(0, 4.dp, 0, 4.dp) }
             if (res.readBy.isEmpty()) col.text("—", Type.Preview) { color { it.muted } }
-            for (u in res.readBy) col.personRow(vm, scope, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt?.let { formatChatListTime(it, locale) })
+            for (u in res.readBy) row(col, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt?.let { formatChatListTime(it, locale) })
             col.text(context.getString(R.string.read_not_section), Type.Section, MATCH) { color { it.link }; pad(0, 12.dp, 0, 4.dp) }
             if (res.unreadBy.isEmpty()) col.text("—", Type.Preview) { color { it.muted } }
-            for (u in res.unreadBy) col.personRow(vm, scope, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, null)
+            for (u in res.unreadBy) row(col, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, null)
         }
         Theme.apply(body)
     }
 }
 
 /** Кто поставил реакцию (#59): вкладки «Все» и по эмодзи, тап — профиль. */
-fun showReactionUsers(context: Context, overlays: OverlayHost, vm: MainViewModel, scope: CoroutineScope, chatId: String, msg: MessageResponse, initial: String?, onOpenUser: (String) -> Unit) {
+fun showReactionUsers(context: Context, overlays: OverlayHost, vm: MainViewModel, scope: CoroutineScope, chatId: String, msg: MessageResponse, initial: String?,
+    participants: List<ParticipantResponse> = emptyList(), onOpenUser: (String) -> Unit) {
     lateinit var tabs: LinearLayout
     lateinit var list: LinearLayout
     lateinit var dialog: Dialog
@@ -144,9 +161,10 @@ fun showReactionUsers(context: Context, overlays: OverlayHost, vm: MainViewModel
             list.removeAllViews()
             val shown = if (selected == null) users else users.filter { it.emoji == selected }
             if (shown.isEmpty()) list.text(context.getString(R.string.reactions_empty), Type.Preview) { color { it.muted } }
-            for (u in shown) list.personRow(vm, scope, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.username?.let { "@$it" }, u.emoji) {
+            for (u in shown) participants.firstOrNull { it.userId == u.userId }.let { p -> list.personRow(vm, scope, u.userId, p?.displayName ?: u.displayName ?: u.username ?: u.userId,
+                p?.avatarUrl ?: u.avatarUrl, u.username?.let { "@$it" }, u.emoji, version = p?.updatedAt) {
                 dialog.dismiss(); onOpenUser(u.userId)
-            }
+            } }
             Theme.apply(tabs); Theme.apply(list)
         }
         render()

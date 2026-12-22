@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -1569,9 +1569,9 @@
       }
     },
     {
-      "name": "Pin chat (#7)",
+      "name": "Pin chat (#7; не больше 10 — #254, иначе 409 err_pin_limit)",
       "request": {
-        "name": "Pin chat (#7)",
+        "name": "Pin chat (#7; не больше 10 — #254, иначе 409 err_pin_limit)",
         "method": "PUT",
         "header": [
           {
