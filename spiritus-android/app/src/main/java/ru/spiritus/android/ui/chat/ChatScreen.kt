@@ -171,7 +171,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         voice = VoiceRecorder(context, scope) { msg -> app.toast(msg) }
         video = VideoNoteRecorder(context, scope) { msg -> app.toast(msg) }
         env = BubbleEnv(vm, scope,
-            onLongClick = { v -> (v.parent as? View)?.let { } },
+            // #286: удержание медиа в пузыре (фото, видео, стикер, кружок) — как удержание сообщения.
+            onLongClick = { v -> generateSequence(v) { it.parent as? View }.firstOrNull { it is MessageView }?.let { (it as MessageView).longPress() } },
             onImageClick = { att -> openImage(att) },
             onOpenStickerPack = { pid -> openStickerPack(pid) })
         env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
