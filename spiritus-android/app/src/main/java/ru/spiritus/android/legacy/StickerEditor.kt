@@ -78,7 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import java.io.ByteArrayOutputStream
 
 // ---------------- Модель (#13: редактор стикера) ----------------

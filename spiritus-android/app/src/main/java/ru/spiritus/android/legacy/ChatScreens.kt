@@ -104,10 +104,10 @@ import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.ConfirmDialog
-import ru.spiritus.android.legacy.components.apiErrorText
-import ru.spiritus.android.legacy.components.formatDateOnly
-import ru.spiritus.android.legacy.components.formatDuration
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.apiErrorText
+import ru.spiritus.android.ui.formatDateOnly
+import ru.spiritus.android.ui.formatDuration
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.presenceLabel
 import ru.spiritus.android.legacy.components.rememberLocale
 import java.io.File
@@ -123,7 +123,7 @@ import androidx.compose.foundation.text.input.placeCursorAtEnd
 // ---------------- Chat screen ----------------
 
 internal fun dayKeyOf(iso: String?): LocalDate? =
-    ru.spiritus.android.legacy.components.parseInstant(iso)?.atZone(ZoneId.systemDefault())?.toLocalDate()
+    ru.spiritus.android.ui.parseInstant(iso)?.atZone(ZoneId.systemDefault())?.toLocalDate()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

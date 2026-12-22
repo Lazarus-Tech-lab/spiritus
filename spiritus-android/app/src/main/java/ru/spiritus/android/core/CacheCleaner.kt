@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import ru.spiritus.android.legacy.components.AttachmentCache
+import ru.spiritus.android.ui.AttachmentCache
 import java.io.File
 
 /**

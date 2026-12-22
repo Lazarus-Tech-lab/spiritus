@@ -113,10 +113,10 @@ import ru.spiritus.android.legacy.components.CropSquareDialog
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
 import ru.spiritus.android.legacy.components.OnlineDot
 import ru.spiritus.android.legacy.components.RemoteImage
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.legacy.components.avatarColorFor
-import ru.spiritus.android.legacy.components.formatDateOnly
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.formatDateOnly
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.presenceLabel
 import ru.spiritus.android.legacy.components.rememberLocale
 import ru.spiritus.android.legacy.theme.ThemeModeSelector

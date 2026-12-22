@@ -60,11 +60,11 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
-import ru.spiritus.android.legacy.components.AttachmentCache
-import ru.spiritus.android.legacy.components.BitmapCache
+import ru.spiritus.android.ui.AttachmentCache
+import ru.spiritus.android.ui.BitmapCache
 import ru.spiritus.android.legacy.components.EmojiCategories
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import java.io.File
 
 /** Keyword hints for emoji search (common smileys, RU+EN keywords). */

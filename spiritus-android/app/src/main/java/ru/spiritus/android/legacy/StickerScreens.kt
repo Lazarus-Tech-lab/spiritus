@@ -4,8 +4,8 @@ package ru.spiritus.android.legacy
 import ru.spiritus.android.ui.*
 import ru.spiritus.android.ui.theme.*
 
-import ru.spiritus.android.legacy.components.AttachmentCache
-import ru.spiritus.android.legacy.components.BitmapCache
+import ru.spiritus.android.ui.AttachmentCache
+import ru.spiritus.android.ui.BitmapCache
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -85,7 +85,7 @@ import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
 import ru.spiritus.android.legacy.components.ConfirmDialog
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import java.io.File
 
 /** Downloads a sticker WebM once and extracts its first frame as a Bitmap preview. */

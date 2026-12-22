@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import ru.spiritus.android.R
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.ReadReceiptsResponse
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -44,7 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.rememberLocale
 
 /** Правка текста сообщения; [onSave] получает обрезанный непустой текст. */

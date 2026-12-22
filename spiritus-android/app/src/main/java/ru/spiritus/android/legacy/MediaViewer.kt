@@ -67,9 +67,9 @@ import ru.spiritus.android.core.AutoDownloadConfig
 import ru.spiritus.android.core.MediaKind
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.data.AttachmentResponse
-import ru.spiritus.android.legacy.components.DiskImageCache
+import ru.spiritus.android.ui.DiskImageCache
 import ru.spiritus.android.legacy.components.RemoteImage
-import ru.spiritus.android.legacy.components.formatFileSize
+import ru.spiritus.android.ui.formatFileSize
 import java.io.File
 
 /**

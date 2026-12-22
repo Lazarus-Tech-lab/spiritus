@@ -129,11 +129,11 @@ import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
 import ru.spiritus.android.legacy.components.OnlineDot
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.legacy.components.avatarColorFor
-import ru.spiritus.android.legacy.components.formatChatListTime
+import ru.spiritus.android.ui.formatChatListTime
 import ru.spiritus.android.legacy.components.rememberLocale
-import ru.spiritus.android.legacy.components.formatDuration
+import ru.spiritus.android.ui.formatDuration
 import ru.spiritus.android.ui.theme.ThemeIds
 import ru.spiritus.android.ui.theme.ThemeMode
 import ru.spiritus.android.legacy.theme.VimThemes

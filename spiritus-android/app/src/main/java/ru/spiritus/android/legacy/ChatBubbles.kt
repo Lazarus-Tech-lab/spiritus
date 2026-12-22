@@ -102,14 +102,14 @@ import ru.spiritus.android.core.MediaAudioFocus
 import ru.spiritus.android.core.MediaKind
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.downloads.FileDownloads
-import ru.spiritus.android.legacy.components.AttachmentAspectStore
-import ru.spiritus.android.legacy.components.AttachmentCache
-import ru.spiritus.android.legacy.components.BitmapCache
+import ru.spiritus.android.ui.AttachmentAspectStore
+import ru.spiritus.android.ui.AttachmentCache
+import ru.spiritus.android.ui.BitmapCache
 import ru.spiritus.android.legacy.components.RemoteImage
 import ru.spiritus.android.legacy.components.avatarColorFor
-import ru.spiritus.android.legacy.components.formatDuration
-import ru.spiritus.android.legacy.components.formatFileSize
-import ru.spiritus.android.legacy.components.formatTimeOfDay
+import ru.spiritus.android.ui.formatDuration
+import ru.spiritus.android.ui.formatFileSize
+import ru.spiritus.android.ui.formatTimeOfDay
 import ru.spiritus.android.legacy.components.rememberLocale
 import java.io.File
 

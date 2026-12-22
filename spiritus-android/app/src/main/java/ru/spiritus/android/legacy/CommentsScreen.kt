@@ -65,8 +65,8 @@ import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
 import ru.spiritus.android.legacy.components.EmojiPickerSheet
 import ru.spiritus.android.legacy.components.insertEmoji
-import ru.spiritus.android.legacy.components.apiErrorText
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.apiErrorText
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.rememberLocale
 
 @OptIn(ExperimentalMaterial3Api::class)

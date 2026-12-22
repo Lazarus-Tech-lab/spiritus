@@ -32,12 +32,9 @@ import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.SseConnectionState
 import ru.spiritus.android.data.SseHub
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 
 private const val PAGE = 50
-/** Сколько показывать «печатает…» после последнего события (клиент шлёт раз в 4 с). */
-/** «печатает…» показываем столько после последнего события (лента и список чатов). */
-internal const val TYPING_SHOW_MS = 6_000L
 
 /**
  * Вливает свежую первую страницу истории в уже открытую (и возможно пролистанную) ленту (#100):

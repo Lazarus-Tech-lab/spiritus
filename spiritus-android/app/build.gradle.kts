@@ -108,6 +108,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     // #253: UI на View — ленты на RecyclerView.
     implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.swiperefreshlayout)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

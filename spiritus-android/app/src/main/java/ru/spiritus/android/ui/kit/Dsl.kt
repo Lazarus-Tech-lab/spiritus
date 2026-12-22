@@ -24,7 +24,7 @@ import androidx.core.content.ContextCompat
  * DSL сборки экранов на View (#253). Экран строится кодом:
  *
  *   vbox {
- *       text("Заголовок", Type.TitleLarge) { color { it.text } }
+ *       text("Заголовок", Type.Screen) { color { it.text } }
  *       hbox(h = 56.dp) { gravity = Gravity.CENTER_VERTICAL; … }
  *   }
  *
@@ -43,17 +43,39 @@ val Float.dp: Float get() = this * density
 
 /** Роли текста (размер sp, начертание, межстрочный интервал sp). */
 enum class Type(val sizeSp: Float, val weight: Int, val lineSp: Float) {
-    Headline(24f, 500, 32f),
-    TitleLarge(20f, 500, 26f),
-    TitleMedium(16f, 500, 22f),
-    TitleSmall(14f, 500, 20f),
-    BodyLarge(16f, 400, 22f),
-    BodyMedium(14f, 400, 20f),
-    BodySmall(13f, 400, 18f),
-    LabelLarge(14f, 500, 20f),
-    LabelMedium(12f, 500, 16f),
-    LabelSmall(11f, 500, 14f),
+    /** «Чаты», «Настройки», имя в профиле. */
+    Screen(22f, 700, 28f),
+    /** «Новый чат», заголовки диалогов. */
+    Dialog(20f, 700, 26f),
+    /** Имя чата в шапке. */
+    Toolbar(17f, 600, 22f),
+    /** Заголовок правой панели планшета. */
+    Panel(17f, 700, 22f),
+    /** Имя в строке ленты, пункты «Новая группа». */
+    RowTitle(16f, 600, 21f),
+    /** Обычный текст строк, полей ввода, пунктов листа. */
+    Body(16f, 400, 21f),
+    /** Пункты контекстного меню, текст поста. */
+    Menu(15f, 400, 20f),
+    /** Текст пузыря (межстрочный 1.35). */
+    Bubble(15f, 400, 20.25f),
+    /** Превью сообщения, подпись к полю. */
+    Preview(14f, 400, 19f),
+    /** Вкладки папок, ссылка «N комментариев». */
+    Tab(14f, 600, 19f),
+    Strong(14f, 700, 19f),
+    /** Подзаголовок шапки, значения в настройках. */
+    Subtitle(13f, 400, 17f),
+    /** Заголовки секций настроек, «Закреплённое сообщение». */
+    Section(13f, 700, 17f),
+    /** Время в ленте, метки нижней панели. */
     Caption(12f, 400, 16f),
+    CaptionBold(12f, 700, 16f),
+    /** Плашка даты. */
+    Chip(12f, 600, 16f),
+    /** Время в пузыре. */
+    Time(11f, 400, 14f),
+    Badge(12f, 700, 16f),
 }
 
 private val typefaces = HashMap<Int, Typeface>()
@@ -198,7 +220,7 @@ fun ViewGroup.gap(size: Int): View = add(View(context), size, size)
 
 // ---------- Элементы ----------
 
-fun Context.textView(text: CharSequence? = null, t: Type = Type.BodyLarge, init: TextView.() -> Unit = {}): TextView =
+fun Context.textView(text: CharSequence? = null, t: Type = Type.Body, init: TextView.() -> Unit = {}): TextView =
     TextView(this).apply {
         includeFontPadding = false
         this.text = text
@@ -207,7 +229,7 @@ fun Context.textView(text: CharSequence? = null, t: Type = Type.BodyLarge, init:
         init()
     }
 
-fun ViewGroup.text(text: CharSequence? = null, t: Type = Type.BodyLarge, w: Int = WRAP, h: Int = WRAP, init: TextView.() -> Unit = {}): TextView =
+fun ViewGroup.text(text: CharSequence? = null, t: Type = Type.Body, w: Int = WRAP, h: Int = WRAP, init: TextView.() -> Unit = {}): TextView =
     add(context.textView(text, t), w, h, init)
 
 fun TextView.singleLine() { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; isSingleLine = true }

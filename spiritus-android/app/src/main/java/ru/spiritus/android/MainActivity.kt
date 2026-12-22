@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.os.bundleOf
 import androidx.lifecycle.lifecycleScope
@@ -14,7 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.spiritus.android.data.SseHub
-import ru.spiritus.android.legacy.AppRoot
+import ru.spiritus.android.ui.App
 import ru.spiritus.android.legacy.ShareIntents
 import ru.spiritus.android.legacy.SharePayload
 import java.util.Locale
@@ -47,7 +46,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleIntent(intent)
-        setContent { AppRoot() }
+        app = App(this, savedInstanceState)
+    }
+
+    /** Корень UI на View (#253). */
+    private lateinit var app: App
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::app.isInitialized) app.saveState(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::app.isInitialized) app.onConfigurationChanged(newConfig)
     }
 
     override fun onNewIntent(intent: Intent) {

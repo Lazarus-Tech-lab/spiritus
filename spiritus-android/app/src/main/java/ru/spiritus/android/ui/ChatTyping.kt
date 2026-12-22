@@ -6,6 +6,9 @@ import ru.spiritus.android.legacy.theme.*
 
 import ru.spiritus.android.data.ParticipantResponse
 
+/** «печатает…» показываем столько после последнего события (лента и список чатов; клиент шлёт раз в 4 с). */
+const val TYPING_SHOW_MS = 6_000L
+
 /**
  * Подпись «печатает…» (#60): для шапки открытого чата и строки в списке чатов.
  * Чистая функция без Compose/Android — покрыта юнит-тестом (ChatTypingTest).

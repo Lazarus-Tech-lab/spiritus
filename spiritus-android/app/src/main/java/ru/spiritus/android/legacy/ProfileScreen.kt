@@ -94,7 +94,7 @@ import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.ConfirmDialog
 import ru.spiritus.android.legacy.components.CropSquareDialog
 import ru.spiritus.android.legacy.components.RemoteImage
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.legacy.components.presenceLabel
 import java.io.ByteArrayOutputStream
 import java.io.File

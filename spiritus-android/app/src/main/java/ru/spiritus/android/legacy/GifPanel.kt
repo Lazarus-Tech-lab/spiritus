@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 
 /** Название личного пака, в котором хранятся GIF пользователя (#174). */
 internal const val GIF_PACK_TITLE = "GIF"

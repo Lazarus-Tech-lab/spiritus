@@ -48,41 +48,11 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
 import ru.spiritus.android.data.CertMonitor
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.rememberLocale
 import ru.spiritus.android.legacy.theme.SpiritusTheme
 import java.util.Locale
 
-sealed interface Dest {
-    data object Main : Dest
-    data class Chat(val chatId: String, val highlightId: String? = null) : Dest
-    data object SharePicker : Dest
-    data class ChatInfo(val chatId: String) : Dest
-    data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
-    data class UserProfile(val userId: String) : Dest
-    data object NewChat : Dest
-    data object CreateGroup : Dest
-    data object CreateChannel : Dest
-    data object Folders : Dest
-    data object Sessions : Dest
-    data object Admin : Dest
-    data object ThemePicker : Dest
-    data object LanguagePicker : Dest
-    data object Permissions : Dest
-    data object ServerManage : Dest
-    data class SearchInChat(val chatId: String, val query: String = "") : Dest
-    data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
-    data object Stickers : Dest
-    data object GlobalSearch : Dest
-    data object Notifications : Dest
-    data object DataStorage : Dest
-    /** #24: автозагрузка фото/видео/файлов по Wi-Fi и мобильной сети + лимит размера. */
-    data object AutoDownload : Dest
-    data object EditProfile : Dest
-    data class StickerPack(val packId: String) : Dest
-    /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
-    data class StickerEditor(val packId: String) : Dest
-}
 
 @Composable
 fun AppRoot() {

@@ -65,12 +65,12 @@ import ru.spiritus.android.core.cache.StorageBreakdown
 import ru.spiritus.android.core.cache.StorageStats
 import ru.spiritus.android.core.cache.ChatCache
 import ru.spiritus.android.data.UserResponse
-import ru.spiritus.android.legacy.components.AttachmentCache
+import ru.spiritus.android.ui.AttachmentCache
 import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
 import ru.spiritus.android.legacy.components.OnlineDot
-import ru.spiritus.android.legacy.components.apiErrorText
-import ru.spiritus.android.legacy.components.formatFileSize
+import ru.spiritus.android.ui.apiErrorText
+import ru.spiritus.android.ui.formatFileSize
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строки редизайна #253 (UI на View). -->
+<resources>
+    <string name="redesign_theme_toggle">Сменить тему</string>
+    <string name="redesign_collapse_list">Сжать список до аватарок</string>
+    <string name="redesign_expand_list">Развернуть список</string>
+    <string name="redesign_chats_empty">Чатов пока нет. Нажмите «+», чтобы найти людей или создать группу.</string>
+    <string name="redesign_folder_all">Все</string>
+    <string name="redesign_more">Ещё</string>
+    <string name="redesign_status_empty">без статуса</string>
+    <string name="redesign_share_profile">Поделиться профилем</string>
+    <string name="redesign_profile_edit">Редактировать профиль</string>
+    <string name="redesign_pick_chat">Выберите чат слева</string>
+    <string name="redesign_settings_group_chat">Общение</string>
+    <string name="redesign_settings_group_look">Внешний вид</string>
+    <string name="redesign_settings_group_data">Данные и связь</string>
+    <string name="redesign_settings_group_security">Безопасность</string>
+    <string name="redesign_settings_group_about">О приложении</string>
+    <string name="redesign_tablet_folders">Папки на планшете</string>
+    <string name="redesign_tablet_folders_side">Сбоку</string>
+    <string name="redesign_tablet_folders_top">Как на телефоне</string>
+    <string name="redesign_scroll_on_keyboard">Прокрутка вниз при клавиатуре</string>
+    <string name="redesign_admin_tag">админ</string>
+    <string name="redesign_invite_server">Сервер: %1$s</string>
+    <string name="redesign_invite_app">Приложение: %1$s</string>
+</resources>

@@ -84,7 +84,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.core.SecretCrypto
 import ru.spiritus.android.core.downloads.FileDownloads
-import ru.spiritus.android.legacy.components.AttachmentCache
+import ru.spiritus.android.ui.AttachmentCache
 import java.io.File
 
 internal fun openFile(context: Context, file: File, mime: String) {

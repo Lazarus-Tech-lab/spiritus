@@ -103,5 +103,7 @@ interface ScreenHost {
     /** Открыть экран по месту назначения (телефон — в общий стек; планшет — в нужную колонку). */
     fun open(screen: Screen, from: Screen?)
     fun toast(text: CharSequence)
+    /** Модальные слои (листы, диалоги, меню). */
+    val overlays: OverlayHost
     val isTablet: Boolean
 }

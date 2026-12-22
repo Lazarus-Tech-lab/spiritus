@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ApiException
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 
 @Composable
 fun AuthScreen(

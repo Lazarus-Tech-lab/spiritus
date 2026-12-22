@@ -41,7 +41,7 @@ import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.ReactionUserResponse
 import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

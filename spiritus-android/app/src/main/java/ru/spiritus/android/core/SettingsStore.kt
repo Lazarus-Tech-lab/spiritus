@@ -65,6 +65,8 @@ class SettingsStore(context: Context) {
     private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
     /** #211: прокручивать ленту к последнему сообщению при открытии клавиатуры. */
     private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
+    // #253: папки на планшете — «side» (в полосе разделов) или «top» (вкладками, как на телефоне).
+    private val tabletFoldersKey = androidx.datastore.preferences.core.stringPreferencesKey("tablet_folders")
     private val pushEndpointIdKey = stringPreferencesKey("push_endpoint_id")
     private val pushDistributorKey = stringPreferencesKey("push_distributor")
     private val pushEndpointUrlKey = stringPreferencesKey("push_endpoint_url")
@@ -89,6 +91,7 @@ class SettingsStore(context: Context) {
     /** Keep the background SSE daemon running (default on). */
     val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
+    val tabletFolders: Flow<String> = ds.data.map { it[tabletFoldersKey] ?: "side" }
 
     suspend fun serversOnce(): List<ServerConfig> = servers.first()
     suspend fun currentServerOnce(): ServerConfig? {
@@ -137,6 +140,7 @@ class SettingsStore(context: Context) {
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
     suspend fun setScrollOnKeyboard(enabled: Boolean) = ds.edit { it[scrollOnKeyboardKey] = enabled }
+    suspend fun setTabletFolders(mode: String) = ds.edit { it[tabletFoldersKey] = mode }
 
     /** "voice" or "video" — remembered record button mode (spec section 11). */
     val recordMode: Flow<String> = ds.data.map { it[recordModeKey] ?: "voice" }

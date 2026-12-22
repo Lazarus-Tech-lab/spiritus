@@ -48,7 +48,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.legacy.components.AvatarCircle
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 
 /** Что прислали через «Поделиться» (ROADMAP 2.3): файлы уже скопированы в кэш приложения. */
 data class SharePayload(val uris: List<Uri>, val text: String?)

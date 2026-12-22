@@ -57,9 +57,9 @@ import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.legacy.components.EmptyPlaceholder
-import ru.spiritus.android.legacy.components.apiErrorText
+import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.legacy.components.avatarColorFor
-import ru.spiritus.android.legacy.components.formatFullDateTime
+import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.legacy.components.rememberLocale
 
 @OptIn(ExperimentalMaterial3Api::class)
