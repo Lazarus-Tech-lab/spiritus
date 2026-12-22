@@ -52,7 +52,6 @@ import ru.spiritus.android.data.StickerResponse
 import ru.spiritus.android.ui.apiErrorText
 
 /** Название личного пака, в котором хранятся GIF пользователя (#174). */
-internal const val GIF_PACK_TITLE = "GIF"
 
 /**
  * #174: раздел GIF в панели. Свои GIF хранятся в личном приватном паке «GIF» (бэкенд

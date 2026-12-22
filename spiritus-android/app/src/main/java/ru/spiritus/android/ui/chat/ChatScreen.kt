@@ -97,7 +97,6 @@ import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.legacy.LegacyShare
 import ru.spiritus.android.legacy.legacyMediaViewer
-import ru.spiritus.android.legacy.legacyMessagePanel
 import ru.spiritus.android.legacy.legacyPhotoEditor
 import ru.spiritus.android.legacy.legacyStickerPack
 import java.io.File
@@ -966,10 +965,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         panelOpen = open
         composer.setPanelOpen(open)
         if (open && panel.childCount == 0) {
-            panel.addView(legacyMessagePanel(context, vm,
-                onEmoji = { e -> input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) } },
-                onSticker = { id -> sendSticker(id) },
-                onOpenPack = { pid -> open(Dest.StickerPack(pid)) }), FrameLayout.LayoutParams(MATCH, MATCH))
+            panel.addView(MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
+                override fun emoji(e: String) = input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) }
+                override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
+                override fun openPack(packId: String) = open(Dest.StickerPack(packId))
+                override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
+                override fun toast(text: CharSequence) = app.toast(text)
+            }), FrameLayout.LayoutParams(MATCH, MATCH))
         }
         val kb = root.imeHeight()
         if (open) (panel.layoutParams as LinearLayout.LayoutParams).height = maxOf(kb - (root.rootWindowInsets?.stableInsetBottom ?: 0), 280.dp)
