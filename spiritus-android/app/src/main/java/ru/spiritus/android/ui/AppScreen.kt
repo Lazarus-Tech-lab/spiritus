@@ -28,6 +28,8 @@ interface AppHost : ScreenHost {
     fun checkUpdates()
     /** Показать экран в модальном окне (планшет) или обычным экраном (телефон). */
     fun openModal(dest: Dest, from: Screen?)
+    /** Правая панель планшета (вложения чата); null — закрыть. На телефоне — ничего. */
+    fun showSidePanel(content: android.view.View?)
 
     /** Запустить контракт ActivityResult (выбор медиа, камера, файлы) с разовым колбэком. */
     fun <I, O> launch(contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, onResult: (O) -> Unit)
@@ -39,13 +41,12 @@ interface AppHost : ScreenHost {
     fun requestPermissions(permissions: Array<String>, deniedText: Int, isGranted: () -> Boolean, onResult: (Boolean) -> Unit)
 }
 
-/** Экран для места назначения: перенесённый на View или временный мост на Compose. */
-fun screenFor(dest: Dest): AppScreen =
-    viewScreen(dest) ?: ru.spiritus.android.legacy.legacyScreen(dest)
+/** Экран для места назначения. */
+fun screenFor(dest: Dest): AppScreen = viewScreen(dest)
         ?: error("Нет экрана для $dest")
 
 /** Экраны, уже перенесённые на View (#253). */
-fun viewScreen(dest: Dest): AppScreen? = when (dest) {
+fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.Main -> HomeScreen()
     is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
     Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
@@ -72,5 +73,5 @@ fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     Dest.CreateChannel -> ru.spiritus.android.ui.newchat.CreateChatScreen(channel = true)
     Dest.Stickers -> ru.spiritus.android.ui.stickers.StickersScreen()
     is Dest.StickerPack -> ru.spiritus.android.ui.stickers.StickerPackScreen(dest.packId)
-    else -> null
+    is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
 }

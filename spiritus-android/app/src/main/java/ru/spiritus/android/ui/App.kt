@@ -295,6 +295,8 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         open(screenFor(dest), from)
     }
 
+    override fun showSidePanel(content: android.view.View?) { (shell as? TabletShell)?.showSidePanel(content) }
+
     override fun openModal(dest: Dest, from: Screen?) {
         val s = screenFor(dest)
         if (phase == Phase.MAIN) shell?.openModal(s, from) else preNav?.push(s)

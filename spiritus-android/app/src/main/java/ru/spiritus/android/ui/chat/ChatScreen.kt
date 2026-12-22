@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
@@ -63,6 +64,8 @@ import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.add
 import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.openFile
+import ru.spiritus.android.ui.downloadPossiblyDecrypted
 import ru.spiritus.android.ui.kit.clickable
 import ru.spiritus.android.ui.kit.color
 import ru.spiritus.android.ui.kit.confirm
@@ -212,6 +215,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 subtitle = text(null, Type.Subtitle) { singleLine(); color { it.muted } }
                 clickable(10f.dp) { openHeader() }
             }
+            if (app.isTablet) iconButton(R.drawable.ic_panel, context.getString(R.string.redesign_attachments), { it.text }) { toggleSidePanel() }
             iconButton(R.drawable.ic_search, context.getString(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
             iconButton(R.drawable.ic_more, context.getString(R.string.redesign_chat_menu), { it.text }) { showChatMenu() }
         }
@@ -396,7 +400,32 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     override val swipeBack: Boolean get() = voice.state == "idle" && video.state == "idle"
 
-    override fun onSidePanelClosed() {}
+    /** Планшет: вложения чата (медиа / файлы / ссылки) в правой панели, макет §2.10. */
+    private var sidePane: ChatMediaPane? = null
+
+    private fun toggleSidePanel() {
+        if (sidePane != null) { app.showSidePanel(null); sidePane = null; return }
+        val key = if (timeline.isSecretChat) timeline.secretKey else null
+        val pane = ChatMediaPane(context, vm, scope,
+            onOpenImage = { a, all -> showMediaViewer(all, a, key) },
+            onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, key), a.contentType) } } })
+        pane.secretKey = key
+        pane.setChat(chatId)
+        sidePane = pane
+        val col = context.vbox {
+            bg { it.bg }
+            hbox {
+                minimumHeight = 56.dp
+                pad(16.dp, 0, 4.dp, 0)
+                text(context.getString(R.string.redesign_attachments), Type.Toolbar) { weight = 1f }
+                iconButton(R.drawable.ic_close, context.getString(R.string.common_close), { it.text }) { app.showSidePanel(null); sidePane = null }
+            }
+            addView(ScrollView(context).apply { addView(pane) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        }
+        app.showSidePanel(col)
+    }
+
+    override fun onSidePanelClosed() { sidePane = null }
 
     // ---------- Отрисовка ----------
 
