@@ -551,7 +551,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun scrollToBottom(smooth: Boolean) {
         val n = adapter.itemCount
         if (n == 0) return
-        if (smooth && n - lm.findLastVisibleItemPosition() < 20) list.smoothScrollToPosition(n - 1) else list.scrollToPosition(n - 1)
+        if (smooth && n - lm.findLastVisibleItemPosition() < 20) list.smoothScrollToPosition(n - 1)
+        else {
+            list.scrollToPosition(n - 1)
+            // #248: элемент выше окна scrollToPosition выравнивает по верху — у длинного сообщения
+            // был виден только его начало. Докручиваем до самого низа (RecyclerView сам упрётся в конец).
+            list.post { if (list.canScrollVertically(1)) list.scrollBy(0, 1_000_000) }
+        }
     }
 
     private fun saveAnchor() {
