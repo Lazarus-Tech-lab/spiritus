@@ -1717,7 +1717,7 @@ fun ChatScreen(
     }
 
     receiptsFor?.let { msg ->
-        ReadReceiptsDialog(vm, chatId, msg, onDismiss = { receiptsFor = null })
+        ReadReceiptsDialog(vm, chatId, msg, onDismiss = { receiptsFor = null }, onOpenProfile = onOpenUser)
     }
 
     // Кто поставил реакцию (#59) — ReactionUsersSheet.kt.
@@ -1768,13 +1768,14 @@ fun ChatScreen(
 internal fun formatDurationRecording(sec: Int): String = formatDuration(sec)
 
 @Composable
-internal fun ReceiptRow(vm: MainViewModel, userId: String, name: String, avatarUrl: String?, lastReadAt: String?) {
+internal fun ReceiptRow(vm: MainViewModel, userId: String, name: String, avatarUrl: String?, lastReadAt: String?, updatedAt: String? = null, onClick: (() -> Unit)? = null) {
     val locale = rememberLocale()
+    // #247: аватарка с версией профиля (сброс кэша при смене), тап по строке — профиль.
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AvatarCircle(displayName = name, avatarUrl = avatarUrl?.let { vm.api.absoluteUrl(it) }, size = 36.dp, authenticated = false)
+        AvatarCircle(displayName = name, avatarUrl = avatarUrl?.let { vm.api.absoluteUrl(it) }, size = 36.dp, authenticated = false, version = updatedAt)
         Column(Modifier.padding(start = 10.dp)) {
             Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             if (lastReadAt != null) {

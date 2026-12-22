@@ -103,9 +103,9 @@ internal fun ConfirmDeleteDialog(text: String, onDismiss: () -> Unit, onConfirm:
     )
 }
 
-/** «Кто прочитал» для своего сообщения. */
+/** «Кто прочитал» для своего сообщения. Тап по строке — профиль пользователя (#247). */
 @Composable
-internal fun ReadReceiptsDialog(vm: MainViewModel, chatId: String, msg: MessageResponse, onDismiss: () -> Unit) {
+internal fun ReadReceiptsDialog(vm: MainViewModel, chatId: String, msg: MessageResponse, onDismiss: () -> Unit, onOpenProfile: (String) -> Unit) {
     val context = LocalContext.current
     var receipts by remember(msg.id) { mutableStateOf<ReadReceiptsResponse?>(null) }
     var receiptsError by remember(msg.id) { mutableStateOf<String?>(null) }
@@ -132,7 +132,10 @@ internal fun ReadReceiptsDialog(vm: MainViewModel, chatId: String, msg: MessageR
                         Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (u in r.readBy) {
-                        ReceiptRow(vm, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt)
+                        ReceiptRow(vm, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt, u.updatedAt) {
+                            onDismiss()
+                            onOpenProfile(u.userId)
+                        }
                     }
                     Text(
                         stringResource(R.string.read_not_section),
@@ -143,7 +146,10 @@ internal fun ReadReceiptsDialog(vm: MainViewModel, chatId: String, msg: MessageR
                         Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (u in r.unreadBy) {
-                        ReceiptRow(vm, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt)
+                        ReceiptRow(vm, u.userId, u.displayName ?: u.username ?: u.userId, u.avatarUrl, u.lastReadAt, u.updatedAt) {
+                            onDismiss()
+                            onOpenProfile(u.userId)
+                        }
                     }
                 }
             }

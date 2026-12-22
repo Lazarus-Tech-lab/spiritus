@@ -485,7 +485,9 @@ data class ReaderInfoResponse(
     val username: String? = null,
     val displayName: String? = null,
     val avatarUrl: String? = null,
-    val lastReadAt: String? = null
+    val lastReadAt: String? = null,
+    /** #247: версия профиля — по ней сбрасывается кэш аватарки. */
+    val updatedAt: String? = null
 )
 
 @Serializable
