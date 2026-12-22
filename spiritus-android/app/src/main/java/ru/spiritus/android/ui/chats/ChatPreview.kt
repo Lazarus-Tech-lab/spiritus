@@ -20,11 +20,11 @@ fun mediaPreview(context: Context, last: MessageResponse): String {
     }
 }
 
-/** Текст второй строки в ленте чатов. */
 /** #258: текст черновика для строки ленты — без маркеров стилей, в одну строку. */
 fun draftPreview(markdown: String): String =
-    ru.spiritus.android.core.TextStyles.strip(markdown).replace(Regex("\\s+"), " ").trim()
+    TextStyles.strip(markdown).replace(Regex("\\s+"), " ").trim()
 
+/** Текст второй строки в ленте чатов. */
 fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
     val last = chat.lastMessage
     return when {
