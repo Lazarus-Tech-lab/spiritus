@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val repo = ChatRepository(context.applicationContext, api, settings)
 }
 
-class SpiritusApp : Application() {
+open class SpiritusApp : Application() {
     lateinit var container: AppContainer
         private set
 

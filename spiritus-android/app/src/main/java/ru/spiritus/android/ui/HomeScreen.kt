@@ -122,7 +122,10 @@ class HomeScreen : AppScreen(), HomeHost {
         private lateinit var image: ImageView
         private lateinit var text: TextView
         private var active = false
+        // #271: themed{} срабатывает сразу, ещё до присваивания view — корень держим отдельно.
+        private var root: View? = null
         val view: LinearLayout = parent.vbox(0, MATCH) {
+            root = this
             weight = 1f
             gravity = Gravity.CENTER
             minimumHeight = 72.dp
@@ -145,7 +148,7 @@ class HomeScreen : AppScreen(), HomeHost {
             image.imageTintList = android.content.res.ColorStateList.valueOf(if (active) p.accent else p.muted)
             text.setTextColor(if (active) p.text else p.muted)
             text.typeface = typefaceFor(if (active) 700 else 400)
-            view.isSelected = active
+            root?.isSelected = active
         }
     }
 }
