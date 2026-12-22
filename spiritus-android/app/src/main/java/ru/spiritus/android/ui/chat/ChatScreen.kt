@@ -96,13 +96,9 @@ import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.legacy.LegacyShare
-import ru.spiritus.android.legacy.legacyChatNotifications
-import ru.spiritus.android.legacy.legacyEditMessage
 import ru.spiritus.android.legacy.legacyMediaViewer
 import ru.spiritus.android.legacy.legacyMessagePanel
 import ru.spiritus.android.legacy.legacyPhotoEditor
-import ru.spiritus.android.legacy.legacyReactionUsers
-import ru.spiritus.android.legacy.legacyReadReceipts
 import ru.spiritus.android.legacy.legacyStickerPack
 import java.io.File
 import java.time.LocalDate
@@ -663,7 +659,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
-        override fun onReactionUsers(m: MessageResponse, emoji: String) { app.overlays.show(legacyReactionUsers(context, vm, chatId, m, emoji) { open(Dest.UserProfile(it)) }) }
+        override fun onReactionUsers(m: MessageResponse, emoji: String) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, emoji) { open(Dest.UserProfile(it)) } }
         override fun onComments(m: MessageResponse) = open(Dest.Comments(chatId, m.id, m.body))
         override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
         override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
@@ -697,9 +693,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 app.toast(string(R.string.chat_copied))
             }
             MessageAction.EDIT -> MenuItem(string(R.string.common_edit), R.drawable.ic_edit) {
-                app.overlays.show(legacyEditMessage(context, vm, m) { body ->
+                showEditMessage(context, app.overlays, m) { body ->
                     launch { runCatching { vm.api.editMessage(chatId, m.id, body) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
-                })
+                }
             }
             MessageAction.PIN -> MenuItem(string(if (ctx.pinned) R.string.chat_unpin_message else R.string.chat_pin_message), if (ctx.pinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
                 launch {
@@ -708,8 +704,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     timeline.refreshChatInfo()
                 }
             }
-            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { app.overlays.show(legacyReadReceipts(context, vm, chatId, m)) }
-            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { app.overlays.show(legacyReactionUsers(context, vm, chatId, m, null) { open(Dest.UserProfile(it)) }) }
+            MessageAction.RECEIPTS -> MenuItem(string(R.string.read_receipts_title), R.drawable.ic_eye) { showReadReceipts(context, app.overlays, vm, scope, chatId, m) }
+            MessageAction.REACTIONS -> MenuItem(string(R.string.reactions_sheet_title), R.drawable.ic_emoji) { showReactionUsers(context, app.overlays, vm, scope, chatId, m, null) { open(Dest.UserProfile(it)) } }
             MessageAction.SAVE_MEDIA -> MenuItem(string(R.string.redesign_save_media), R.drawable.ic_download) {
                 launch {
                     var ok = true
@@ -787,12 +783,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             }
         }
         items += MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell else R.drawable.ic_bell_off) {
-            app.overlays.show(legacyChatNotifications(context, vm, c) { muted, until, preview, sound, vibrate ->
+            showChatNotifications(context, app.overlays, c) { muted, until, preview, sound, vibrate ->
                 launch {
                     runCatching { vm.api.updateNotificationSettings(chatId, muted, until, preview, sound, vibrate) }
                         .onSuccess { timeline.chat = it }.onFailure { app.toast(apiErrorText(context, it)) }
                 }
-            })
+            }
         }
         items += MenuItem(string(R.string.chat_clear_history), R.drawable.ic_clear_history) {
             app.overlays.confirm(context, string(R.string.chat_clear_history), string(R.string.chat_clear_history_confirm), string(R.string.common_delete), danger = true) {
