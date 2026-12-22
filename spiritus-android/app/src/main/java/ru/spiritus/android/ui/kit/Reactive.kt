@@ -2,6 +2,7 @@ package ru.spiritus.android.ui.kit
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.launch
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -23,12 +24,12 @@ open class Reactive {
     @Volatile private var scheduled = false
     private val notifier = Runnable {
         scheduled = false
-        version++
+        changeCount++
         for (l in listeners.toTypedArray()) l()
     }
 
     /** Растёт при каждой доставке изменений — для дешёвой мемоизации ([derived]). */
-    var version: Long = 0; private set
+    var changeCount: Long = 0; private set
 
     /** Подписка; возвращает функцию отписки. Вызывать на главном потоке. */
     fun observe(listener: () -> Unit): () -> Unit {
@@ -88,6 +89,26 @@ open class Reactive {
     companion object {
         val MAIN = Handler(Looper.getMainLooper())
     }
+}
+
+/**
+ * Аналог `LaunchedEffect(key)`: [block] запускается в [scope] сразу и перезапускается
+ * (предыдущий отменяется), когда меняется значение [key] после изменений держателя.
+ * Возвращает отписку.
+ */
+fun Reactive.effect(scope: kotlinx.coroutines.CoroutineScope, key: () -> Any?, block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): () -> Unit {
+    var last: Any? = Any()
+    var job: kotlinx.coroutines.Job? = null
+    fun check() {
+        val k = key()
+        if (k == last) return
+        last = k
+        job?.cancel()
+        job = scope.launch(block = block)
+    }
+    check()
+    val off = observe { check() }
+    return { off(); job?.cancel() }
 }
 
 /** Отдельное наблюдаемое значение — когда держатель целиком заводить незачем. */

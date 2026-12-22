@@ -23,4 +23,18 @@
     <string name="redesign_admin_tag">админ</string>
     <string name="redesign_invite_server">Сервер: %1$s</string>
     <string name="redesign_invite_app">Приложение: %1$s</string>
+    <string name="redesign_download_size">Скачать · %1$s</string>
+    <string name="redesign_comment_action">Комментировать</string>
+    <plurals name="redesign_comments">
+        <item quantity="one">%d комментарий</item>
+        <item quantity="few">%d комментария</item>
+        <item quantity="many">%d комментариев</item>
+        <item quantity="other">%d комментария</item>
+    </plurals>
+    <plurals name="redesign_comments_new">
+        <item quantity="one">%1$d комм. · %2$d новый</item>
+        <item quantity="few">%1$d комм. · %2$d новых</item>
+        <item quantity="many">%1$d комм. · %2$d новых</item>
+        <item quantity="other">%1$d комм. · %2$d новых</item>
+    </plurals>
 </resources>
