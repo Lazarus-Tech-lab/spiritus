@@ -5,10 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import ru.spiritus.android.data.MessageResponse
 import ru.spiritus.android.data.ReactionCount
-import ru.spiritus.android.ui.QUICK_REACTIONS
-import ru.spiritus.android.ui.reactionAfterPick
-import ru.spiritus.android.ui.sortedQuickReactions
-import ru.spiritus.android.ui.withMyReaction
+import ru.spiritus.android.ui.chat.QUICK_REACTIONS
+import ru.spiritus.android.ui.chat.reactionAfterPick
+import ru.spiritus.android.ui.chat.sortedQuickReactions
+import ru.spiritus.android.ui.chat.withMyReaction
 
 /** #9: оптимистичное применение реакции совпадает с тем, что вернёт сервер. */
 class ReactionsTest {

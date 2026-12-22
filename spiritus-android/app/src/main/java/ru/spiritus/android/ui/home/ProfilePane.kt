@@ -1,0 +1,182 @@
+package ru.spiritus.android.ui.home
+
+import android.graphics.Bitmap
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import ru.spiritus.android.R
+import ru.spiritus.android.data.UserResponse
+import ru.spiritus.android.ui.AppScreen
+import ru.spiritus.android.ui.Dest
+import ru.spiritus.android.ui.Images
+import ru.spiritus.android.ui.apiErrorText
+import ru.spiritus.android.ui.kit.Dialog
+import ru.spiritus.android.ui.kit.MATCH
+import ru.spiritus.android.ui.kit.MenuItem
+import ru.spiritus.android.ui.kit.PopupMenu
+import ru.spiritus.android.ui.kit.Type
+import ru.spiritus.android.ui.kit.WRAP
+import ru.spiritus.android.ui.kit.add
+import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.kit.clickable
+import ru.spiritus.android.ui.kit.color
+import ru.spiritus.android.ui.kit.confirm
+import ru.spiritus.android.ui.kit.dp
+import ru.spiritus.android.ui.kit.frame
+import ru.spiritus.android.ui.kit.iconButton
+import ru.spiritus.android.ui.kit.insetsPadding
+import ru.spiritus.android.ui.kit.layoutGravity
+import ru.spiritus.android.ui.kit.margins
+import ru.spiritus.android.ui.kit.pad
+import ru.spiritus.android.ui.kit.prompt
+import ru.spiritus.android.ui.kit.text
+import ru.spiritus.android.ui.kit.vbox
+import ru.spiritus.android.ui.widgets.AvatarView
+import ru.spiritus.android.ui.widgets.settingsGroup
+import ru.spiritus.android.ui.widgets.settingsRow
+
+/**
+ * Раздел «Профиль» по макету #253 (§2.15): аватар 112, имя, «@ник · статус», карточка
+ * «Редактировать профиль / Избранное / Активные сессии». На телефоне — тот же макет во всю ширину.
+ */
+class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
+    private val ctx = owner.context
+    private val vm = owner.vm
+    private val avatar = AvatarView(ctx, 112.dp)
+    private lateinit var name: TextView
+    private lateinit var sub: TextView
+
+    val view: View = ScrollView(ctx).apply {
+        bg { it.surf }
+        isFillViewport = true
+        addView(ctx.frame {
+            insetsPadding(top = true)
+            vbox(MATCH, WRAP) {
+                gravity = Gravity.CENTER_HORIZONTAL
+                pad(16.dp, if (tablet) 80.dp else 48.dp, 16.dp, 24.dp)
+                add(avatar, 112.dp, 112.dp) {
+                    contentDescription = ctx.getString(R.string.profile_edit_title)
+                    clickable(56f.dp) { owner.open(Dest.EditProfile) }
+                }
+                name = text("", Type.Screen) { margins(top = 12.dp); gravity = Gravity.CENTER }
+                sub = text("", Type.Preview) {
+                    color { it.muted }
+                    gravity = Gravity.CENTER
+                    margins(top = 6.dp)
+                    clickable(8f.dp) { editStatus() }
+                }
+                val cardWidth = if (tablet) 520.dp else MATCH
+                val card = settingsGroup(null) {
+                    settingsRow(ctx.getString(R.string.redesign_profile_edit)) { owner.open(Dest.EditProfile) }
+                    settingsRow(ctx.getString(R.string.chat_saved_messages)) { openSaved() }
+                    settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
+                    settingsRow(ctx.getString(R.string.profile_logout), danger = true) { confirmLogout() }
+                }
+                card.layoutParams = LinearLayout.LayoutParams(cardWidth, WRAP).apply { topMargin = 24.dp }
+            }
+            iconButton(R.drawable.ic_more, ctx.getString(R.string.redesign_more), { it.text }) { v -> showMenu(v) }.apply {
+                layoutGravity = Gravity.TOP or Gravity.END
+                margins(top = 4.dp, end = 4.dp)
+            }
+        }, android.widget.FrameLayout.LayoutParams(MATCH, WRAP))
+    }
+
+    fun bind() {
+        with(owner) { vm.selfUser.watch { render(it) } }
+    }
+
+    private fun render(u: UserResponse?) {
+        if (u == null) return
+        avatar.set(u.displayName, u.id, Images.versioned(u.avatarUrl?.let { vm.api.absoluteUrl(it) }, u.updatedAt), owner.scope)
+        name.text = u.displayName
+        sub.text = buildString {
+            append("@").append(u.username)
+            val status = u.statusText?.takeIf { it.isNotBlank() }
+            append(" · ").append(status ?: ctx.getString(R.string.redesign_status_empty))
+        }
+    }
+
+    private fun showMenu(anchor: View) {
+        val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
+        owner.app.overlays.show(PopupMenu(ctx, loc[0] - 200.dp, loc[1] + anchor.height, listOf(
+            MenuItem(ctx.getString(R.string.profile_share_qr), R.drawable.ic_qr) { showQr() },
+            MenuItem(ctx.getString(R.string.redesign_share_profile), R.drawable.ic_share) { shareProfile() },
+            MenuItem(ctx.getString(R.string.profile_status_text), R.drawable.ic_edit) { editStatus() },
+        )))
+    }
+
+    private fun editStatus() {
+        val u = vm.selfUser.value ?: return
+        owner.app.overlays.prompt(ctx, ctx.getString(R.string.profile_status_text), u.statusText.orEmpty(),
+            ctx.getString(R.string.profile_status_hint), ctx.getString(R.string.common_save)) { text ->
+            owner.launch {
+                try {
+                    vm.onProfileUpdated(vm.api.updateMe(null, text.take(255)))
+                    owner.app.toast(ctx.getString(R.string.profile_saved))
+                } catch (e: Exception) {
+                    owner.app.toast(apiErrorText(ctx, e))
+                }
+            }
+            true
+        }
+    }
+
+    private fun linkText(u: UserResponse) = "@${u.username}" + (vm.currentServer.value?.let { " · " + it.hostLabel() } ?: "")
+
+    private fun shareProfile() {
+        val u = vm.selfUser.value ?: return
+        ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, linkText(u))
+        }, null))
+    }
+
+    private fun showQr() {
+        val u = vm.selfUser.value ?: return
+        val text = linkText(u)
+        val bmp = runCatching { encodeQr(text, 640) }.getOrNull() ?: return
+        owner.app.overlays.show(Dialog(ctx, ctx.getString(R.string.profile_share_qr), text, body = {
+            add(ImageView(ctx).apply { setImageBitmap(bmp); setBackgroundColor(0xFFFFFFFF.toInt()); setPadding(12.dp, 12.dp, 12.dp, 12.dp) }, 260.dp, 260.dp) {
+                layoutGravity = Gravity.CENTER_HORIZONTAL
+            }
+        }, buttons = listOf(ctx.getString(R.string.common_close) to { true })))
+    }
+
+    private fun confirmLogout() {
+        owner.app.overlays.confirm(ctx, ctx.getString(R.string.profile_logout), ctx.getString(R.string.profile_logout_confirm),
+            ctx.getString(R.string.profile_logout), danger = true) {
+            owner.launch { vm.logout() }
+        }
+    }
+
+    /** «Избранное» — чат типа SELF; ищем в первых страницах списка. */
+    private fun openSaved() {
+        owner.launch {
+            val id = findSavedChatId(vm)
+            if (id != null) owner.open(Dest.Chat(id))
+        }
+    }
+}
+
+suspend fun findSavedChatId(vm: ru.spiritus.android.ui.MainViewModel): String? = runCatching {
+    var cursor: String? = null
+    var pages = 0
+    while (pages < 3) {
+        val page = vm.api.chats(cursor, 50)
+        page.items.firstOrNull { it.type == "SELF" }?.let { return@runCatching it.id }
+        cursor = page.nextCursor ?: break
+        pages++
+    }
+    null
+}.getOrNull()
+
+fun encodeQr(text: String, size: Int): Bitmap {
+    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) for (x in 0 until size) pixels[y * size + x] = if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+}
+

@@ -1,0 +1,335 @@
+package ru.spiritus.android.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import ru.spiritus.android.MainActivity
+import ru.spiritus.android.R
+import ru.spiritus.android.ui.kit.MATCH
+import ru.spiritus.android.ui.kit.Navigator
+import ru.spiritus.android.ui.kit.Palettes
+import ru.spiritus.android.ui.kit.Screen
+import ru.spiritus.android.ui.screens.AuthScreen
+import ru.spiritus.android.ui.screens.ServerScreen
+import ru.spiritus.android.ui.screens.WelcomeScreen
+import ru.spiritus.android.ui.kit.Theme
+import ru.spiritus.android.ui.kit.Type
+import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.kit.dp
+import ru.spiritus.android.ui.kit.textView
+import ru.spiritus.android.ui.kit.themed
+import ru.spiritus.android.ui.theme.ThemeMode
+import ru.spiritus.android.ui.theme.ThemePrefs
+
+/**
+ * Корень UI на View (#253) — замена `AppRoot`: фазы запуска (загрузка → сервер → приветствие →
+ * вход → главный экран), тема, раскладка телефона/планшета, «Назад», уведомления и «Поделиться».
+ */
+class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
+    override val context: Context get() = activity
+    override val vm: MainViewModel = ViewModelProvider(activity)[MainViewModel::class.java]
+
+    override val isTablet: Boolean get() = activity.resources.configuration.smallestScreenWidthDp >= 600
+
+    private val root = FrameLayout(activity).apply { bg { it.bg } }
+    private val content = FrameLayout(activity)
+    /** Слой листов и диалогов — поверх всего. */
+    private val overlayLayer = object : FrameLayout(activity) {
+        // Пустой слой не перехватывает касания.
+        override fun onInterceptTouchEvent(ev: android.view.MotionEvent?) = false
+    }
+    override val overlays = ru.spiritus.android.ui.kit.OverlayHost(overlayLayer)
+    private val certBanner = CertBanner(activity, vm) { showCertDetails() }
+    private val updates by lazy { AppUpdateController(activity, overlays) }
+
+    private enum class Phase { LOADING, SERVER, WELCOME, AUTH, MAIN }
+    private var phase: Phase? = null
+    private var showServerPicker = false
+    private var welcomeDone = savedState?.getBoolean(KEY_WELCOME) ?: false
+    private var restoredStack: List<String>? = savedState?.getStringArrayList(KEY_STACK)
+    private var builtForTablet = isTablet
+
+    /** Стек экранов до входа (сервер / приветствие / вход). */
+    private var preNav: Navigator? = null
+    private var shell: Shell? = null
+
+    init {
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
+        activity.setContentView(root)
+        Theme.register(root)
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+
+        observeTheme()
+        observePhase()
+        observeIntents()
+        observeLanguage()
+
+        activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (overlays.handleBack()) return
+                val handled = when (phase) {
+                    Phase.MAIN -> shell?.handleBack() == true
+                    else -> preNav?.handleBack() == true
+                }
+                if (!handled) activity.moveTaskToBack(true)
+            }
+        })
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { vm.onAppForeground(); setActive(true) }
+            override fun onResume(owner: LifecycleOwner) = updates.onResume()
+            override fun onStop(owner: LifecycleOwner) { vm.onAppBackground(); setActive(false) }
+            override fun onDestroy(owner: LifecycleOwner) {
+                Theme.unregister(root)
+                shell?.destroy(); preNav?.destroyAll()
+            }
+        })
+    }
+
+    fun saveState(out: Bundle) {
+        out.putBoolean(KEY_WELCOME, welcomeDone)
+        shell?.let { out.putStringArrayList(KEY_STACK, it.saveState()) }
+    }
+
+    fun onConfigurationChanged(config: Configuration) {
+        // Складной телефон / смена окна: телефонная и планшетная раскладки — разные деревья.
+        if (phase == Phase.MAIN && builtForTablet != isTablet) {
+            val saved = shell?.saveState()
+            shell?.destroy()
+            content.removeAllViews()
+            shell = null
+            restoredStack = saved
+            showMain()
+        }
+    }
+
+    private fun setActive(active: Boolean) {
+        shell?.setActive(active)
+        preNav?.active = active
+    }
+
+    // ---------- Тема ----------
+
+    private fun observeTheme() {
+        val minute = MutableStateFlow(currentMinuteOfDay())
+        activity.lifecycleScope.launch {
+            while (true) {
+                delay(60_000L - System.currentTimeMillis() % 60_000L + 100)
+                minute.value = currentMinuteOfDay()
+            }
+        }
+        activity.lifecycleScope.launch {
+            combine(vm.themePalette, vm.themeMode, vm.nightSchedule, vm.textScale, minute) { palette, mode, night, scale, m ->
+                val systemDark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                val dark = ThemePrefs.isDark(mode, systemDark, m, night.first, night.second)
+                Triple(Palettes.resolve(activity, palette, dark), scale, dark)
+            }.collect { (p, scale, dark) ->
+                Theme.update(p, scale)
+                WindowCompat.getInsetsController(activity.window, root).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+                activity.window.decorView.setBackgroundColor(p.bg)
+            }
+        }
+    }
+
+    /** Луна/солнце в ленте: явный светлый/тёмный режим поверх текущего. */
+    fun toggleDark() {
+        vm.setThemeMode(if (Theme.palette.dark) ThemeMode.LIGHT else ThemeMode.DARK)
+    }
+
+    private fun currentMinuteOfDay(): Int {
+        val c = java.util.Calendar.getInstance()
+        return c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+    }
+
+    // ---------- Фазы ----------
+
+    private fun observePhase() {
+        activity.lifecycleScope.launch {
+            combine(vm.ready, vm.currentServer, vm.isLoggedIn) { ready, server, loggedIn -> Triple(ready, server, loggedIn) }
+                .collect { updatePhase() }
+        }
+        activity.lifecycleScope.launch {
+            vm.onboardingDone.collect { if (!it && vm.ready.value) vm.completeOnboarding() }
+        }
+    }
+
+    private fun updatePhase() {
+        val ready = vm.ready.value
+        if (ready && !vm.onboardingDone.value) vm.completeOnboarding()
+        val next = when {
+            !ready -> Phase.LOADING
+            vm.currentServer.value == null || showServerPicker -> Phase.SERVER
+            !vm.isLoggedIn.value && !welcomeDone -> Phase.WELCOME
+            !vm.isLoggedIn.value -> Phase.AUTH
+            else -> Phase.MAIN
+        }
+        if (next == phase) return
+        phase = next
+        certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH
+        if (next != Phase.MAIN) {
+            shell?.destroy(); shell = null
+            updateSecure()
+        }
+        when (next) {
+            Phase.LOADING -> showPre(null)
+            Phase.SERVER -> {
+                val done = { showServerPicker = false; updatePhase() }
+                val back: ((ServerScreen) -> Unit)? = if (showServerPicker && vm.currentServer.value != null) { _ -> done() } else null
+                showPre(ServerScreen(null, back, done))
+            }
+            Phase.WELCOME -> showPre(WelcomeScreen { welcomeDone = true; updatePhase() })
+            Phase.AUTH -> showPre(AuthScreen { showServerPicker = true; updatePhase() })
+            Phase.MAIN -> showMain()
+        }
+    }
+
+    private fun showPre(screen: AppScreen?) {
+        preNav?.destroyAll()
+        content.removeAllViews()
+        if (screen == null) {
+            preNav = null
+            content.addView(loadingView(), FrameLayout.LayoutParams(MATCH, MATCH))
+            return
+        }
+        val nav = Navigator(activity, this)
+        preNav = nav
+        content.addView(nav, FrameLayout.LayoutParams(MATCH, MATCH))
+        nav.push(screen, animate = false)
+    }
+
+    private fun loadingView(): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(ProgressBar(activity).apply { themed { p -> indeterminateTintList = android.content.res.ColorStateList.valueOf(p.accent) } })
+        addView(context.textView(context.getString(R.string.common_loading), Type.Preview) {
+            setPadding(0, 16.dp, 0, 0)
+            themed { p -> setTextColor(p.muted) }
+        })
+    }
+
+    private fun showMain() {
+        preNav?.destroyAll(); preNav = null
+        content.removeAllViews()
+        builtForTablet = isTablet
+        val s: Shell = if (builtForTablet) TabletShell(this) else PhoneShell(this)
+        shell = s
+        content.addView(s.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        restoredStack?.let { s.restoreState(it) }
+        restoredStack = null
+        s.setActive(activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+        consumePendingChat()
+        consumePendingShare()
+        askNotificationPermissionOnce(activity, overlays)
+    }
+
+    // ---------- Уведомления, «Поделиться», язык ----------
+
+    private fun observeIntents() {
+        activity.lifecycleScope.launch { activity.pendingChatId.collect { consumePendingChat() } }
+        activity.lifecycleScope.launch { activity.pendingShare.collect { consumePendingShare() } }
+    }
+
+    private fun consumePendingChat() {
+        val id = activity.pendingChatId.value
+        if (id.isNullOrBlank() || phase != Phase.MAIN) return
+        activity.pendingChatId.value = null
+        replaceRoot(Dest.Chat(id))
+    }
+
+    private fun consumePendingShare() {
+        val share = activity.pendingShare.value ?: return
+        if (phase != Phase.MAIN) return
+        activity.pendingShare.value = null
+        PendingShare.pending = share
+        openDest(Dest.SharePicker, null)
+    }
+
+    private fun observeLanguage() {
+        var initial: String? = null
+        activity.lifecycleScope.launch {
+            vm.language.collect { lang ->
+                val first = initial
+                if (first == null) initial = lang
+                else if (first != lang) { initial = lang; activity.recreate() }
+            }
+        }
+    }
+
+    fun onNavigationChanged() {
+        vm.setOpenChat(shell?.openChatId())
+        updateSecure()
+    }
+
+    /**
+     * #69: пока виден экран с открытым текстом SECRET-чата, окно помечено FLAG_SECURE. При сворачивании
+     * флаг остаётся — иначе переписка попала бы в превью «Недавних».
+     */
+    override fun updateSecure() {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (shell?.visibleScreen?.secure == true) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    }
+
+    // ---------- AppHost ----------
+
+    override fun open(screen: Screen, from: Screen?) {
+        val s = screen as? AppScreen ?: return
+        if (phase == Phase.MAIN) shell?.open(s, from) else preNav?.push(s)
+    }
+
+    override fun openDest(dest: Dest, from: Screen?) {
+        if (dest == Dest.Main) { clearToMain(); return }
+        open(screenFor(dest), from)
+    }
+
+    override fun openModal(dest: Dest, from: Screen?) {
+        val s = screenFor(dest)
+        if (phase == Phase.MAIN) shell?.openModal(s, from) else preNav?.push(s)
+    }
+
+    override fun replaceRoot(dest: Dest) { shell?.replaceRoot(dest) }
+
+    override fun clearToMain() { shell?.clearToMain() }
+
+    override fun replace(screen: Screen, dest: Dest) {
+        val nav = screen.navigator
+        val next = screenFor(dest)
+        nav.remove(screen, animate = false)
+        nav.push(next, animate = false)
+    }
+
+    override fun showCertDetails() = showCertDialog(activity, vm, overlays, activity.lifecycleScope)
+
+    override fun checkUpdates() = updates.requestManualCheck()
+
+    override fun showSidePanel(content: View?) { (shell as? TabletShell)?.showSidePanel(content) }
+
+    override fun toast(text: CharSequence) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        private const val KEY_STACK = "nav_stack"
+        private const val KEY_WELCOME = "welcome_done"
+    }
+}

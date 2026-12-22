@@ -1,5 +1,7 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.ui.chat.*
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

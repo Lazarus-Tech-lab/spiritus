@@ -1,6 +1,11 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.ui.chat.*
+
 import ru.spiritus.android.data.ParticipantResponse
+
+/** «печатает…» показываем столько после последнего события (лента и список чатов; клиент шлёт раз в 4 с). */
+const val TYPING_SHOW_MS = 6_000L
 
 /**
  * Подпись «печатает…» (#60): для шапки открытого чата и строки в списке чатов.

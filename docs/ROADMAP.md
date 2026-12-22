@@ -167,6 +167,7 @@
 ## Этап 6 — Техдолг (параллельно, по ходу)
 
 - [ ] Разрезать `ChatScreen` на `ChatViewModel` + компоненты: `Composer`, `VoiceRecorder`, `VideoNoteRecorder`, `MessageList`, `AttachFlow`. Делать **вместе** с задачами этапа 2 — не отдельным рефакторингом.
+- [x] Редизайн Android (телефон + планшет) и уход от Compose на Android View — ✅ backend 1.24.0 + Android 1.24.0 (#253).
 - [ ] Строковые состояния → `enum`/`sealed` (`recState`, `recordMode`, `tab`).
 - [x] N+1 на бэке (список чатов, история) — [REVIEW.md](REVIEW.md) §3.1.
 - [ ] Transactional outbox для событий; уникальный индекс на пару для DIRECT/SECRET.

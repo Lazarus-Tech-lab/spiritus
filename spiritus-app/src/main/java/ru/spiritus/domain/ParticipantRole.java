@@ -12,5 +12,10 @@ public enum ParticipantRole {
         return this == OWNER || this == ADMIN || this == POSTER;
     }
 
+    /** #253: «Комментарии канала» видят владелец и администраторы. */
+    public boolean canModerateComments() {
+        return this == OWNER || this == ADMIN;
+    }
+
     public boolean isOwner() { return this == OWNER; }
 }

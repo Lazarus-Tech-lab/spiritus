@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI-кит на View (#253): ключи тегов View. -->
+    <item name="kit_theme_rules" type="id" />
+    <item name="kit_screen" type="id" />
+    <item name="kit_base_padding" type="id" />
+    <item name="kit_image_job" type="id" />
+    <item name="kit_settings_compact" type="id" />
+    <item name="kit_image_path" type="id" />
+</resources>

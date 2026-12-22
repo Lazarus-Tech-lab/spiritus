@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -95,16 +96,15 @@ object FileDownloads {
     /** Запуск под [lock]: состояние появляется на первом отчёте прогресса (не на мгновенных ответах). */
     private fun launchLocked(key: String) {
         val p = pending.getValue(key)
+        // Продолжение после паузы: бар снова активен, не дожидаясь первой порции данных.
+        _state.update { m -> m[key]?.let { m + (key to it.copy(paused = false)) } ?: m }
         val job = scope.launch {
             var out: File? = null
             var failed = false
             try {
                 out = p.block { read, total ->
-                    _state.update { m ->
-                        val current = m[key] ?: return@update m
-                        // отчёт «в паузе» не должен снова показать, что идёт загрузка
-                        if (current.paused) m else m + (key to DownloadState(read, total, paused = false))
-                    }
+                    // Отчёт после паузы/отмены (загрузка ещё не заметила отмену) не должен вернуть прогресс.
+                    if (isActive) _state.update { m -> m + (key to DownloadState(read, total, paused = false)) }
                 }
             } catch (e: CancellationException) {
                 // pause/cancel сами распоряжаются состоянием и pending

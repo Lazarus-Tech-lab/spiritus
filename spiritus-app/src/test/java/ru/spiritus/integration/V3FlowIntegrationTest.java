@@ -202,6 +202,52 @@ class V3FlowIntegrationTest {
         }
         assertTrue(foundWithCount, "channel post must carry commentCount=1");
 
+        // #253: общая лента комментариев канала — только OWNER/ADMIN; непрочитанные и отметка прочтения
+        mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).header("Authorization", bearer(poster.token())))
+                .andExpect(status().isForbidden());
+        MvcResult second = mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(poster.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"post two\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String secondId = json(second).get("id").asText();
+        mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
+                        .header("Authorization", bearer(sub.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"second comment\",\"parentMessageId\":\"" + secondId + "\"}"))
+                .andExpect(status().isCreated());
+        MvcResult firstPage = mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).param("limit", "1")
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].body").value("second comment"))
+                .andExpect(jsonPath("$.posts[0].id").value(secondId))
+                .andExpect(jsonPath("$.unreadCount").value(2)).andReturn();
+        mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).param("limit", "1")
+                        .param("cursor", json(firstPage).get("nextCursor").asText())
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].body").value("nice post"))
+                .andExpect(jsonPath("$.posts[0].id").value(postId))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+        mockMvc.perform(get("/api/chats/comment-threads").header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].chatId").value(chatId))
+                .andExpect(jsonPath("$[0].lastComment.body").value("second comment"))
+                .andExpect(jsonPath("$[0].unreadCount").value(2));
+        mockMvc.perform(get("/api/chats/comment-threads").header("Authorization", bearer(sub.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(post("/api/chats/{chatId}/comments/read", chatId).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/chats/{chatId}/comments/read", chatId).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.unreadCount").value(0));
+
         // смена роли: только владелец; понижение poster до subscriber отбирает право писать
         mockMvc.perform(patch("/api/chats/{chatId}/participants/{userId}", chatId, poster.userId())
                         .header("Authorization", bearer(sub.token()))

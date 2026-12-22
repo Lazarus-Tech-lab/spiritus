@@ -246,6 +246,24 @@ data class MessagePageResponse(
     val nextCursor: String? = null
 )
 
+/** #253: лента всех комментариев канала для администраторов: [items] — новейшие первыми, [posts] — их посты. */
+@Serializable
+data class ChannelCommentsResponse(
+    val items: List<MessageResponse> = emptyList(),
+    val posts: List<MessageResponse> = emptyList(),
+    val nextCursor: String? = null,
+    val unreadCount: Long = 0
+)
+
+/** #253: строка «Комментарии канала» в списке чатов. */
+@Serializable
+data class CommentThreadResponse(
+    val chatId: String,
+    val title: String? = null,
+    val lastComment: MessageResponse? = null,
+    val unreadCount: Long = 0
+)
+
 @Serializable
 data class ChatResponse(
     val id: String,

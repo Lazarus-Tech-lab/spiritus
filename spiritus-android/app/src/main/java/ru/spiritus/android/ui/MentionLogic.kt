@@ -1,5 +1,7 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.ui.chat.*
+
 import ru.spiritus.android.data.ParticipantResponse
 
 /**
