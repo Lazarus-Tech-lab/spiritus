@@ -49,6 +49,13 @@ class StartupTest {
             }
             crash?.let { throw AssertionError("падение при запуске", it) }
             if (expectMain) assertTrue("главный экран не построен", lists > 0)
+            if (expectMain && !System.getProperty("snapshots").isNullOrBlank()) {
+                val root = controller.get().window.decorView
+                val bmp = android.graphics.Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+                root.draw(android.graphics.Canvas(bmp))
+                val dir = java.io.File(System.getProperty("snapshotsDir") ?: "build/snapshots").apply { mkdirs() }
+                java.io.File(dir, "startup_${qualifiers?.substringBefore('-') ?: "phone"}.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }
             controller.pause().stop().destroy()
         } finally {
             Thread.currentThread().uncaughtExceptionHandler = previous
