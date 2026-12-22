@@ -54,4 +54,9 @@
     <string name="redesign_files_tab">Файлы</string>
     <string name="redesign_links_tab">Ссылки</string>
     <string name="redesign_link_title">Добавить ссылку</string>
+    <string name="redesign_reactions_title">Реакции</string>
+    <string name="redesign_reactions_hint">Выберите реакции для быстрого ряда в меню сообщения. Весь набор всегда доступен свайпом вниз или кнопкой ⌄.</string>
+    <string name="redesign_reactions_reset">Вернуть по умолчанию</string>
+    <string name="redesign_reactions_min">Оставьте хотя бы три реакции</string>
+    <string name="redesign_selected">выбрано</string>
 </resources>

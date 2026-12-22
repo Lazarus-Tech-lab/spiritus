@@ -48,5 +48,6 @@ fun screenFor(dest: Dest): AppScreen =
 fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     Dest.Main -> HomeScreen()
     is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
+    Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
     else -> null
 }

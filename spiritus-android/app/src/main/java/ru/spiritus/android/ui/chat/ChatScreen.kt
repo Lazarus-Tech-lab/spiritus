@@ -159,6 +159,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var fullListHeight = 0
     private var recordMode = "voice"
     private var reactionRecents: List<String> = emptyList()
+    private var reactionSet: List<String> = emptyList()
     private var scrollOnKeyboard = true
     private var typingStrings: TypingStrings? = null
 
@@ -351,6 +352,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.repo.uploadProgress.watch { outboxProgress = it; renderList() }
         vm.recordMode.watch { recordMode = it; renderComposer() }
         vm.settings.reactionRecents.watch { reactionRecents = it }
+        vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
@@ -733,7 +735,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
-        app.overlays.show(MessageMenu(context, anchor, reactionRecents, m.myReaction, canReact = true, items = items) { e -> react(m, e) })
+        app.overlays.show(MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items) { e -> react(m, e) })
     }
 
     /** Реакция (#9): тот же эмодзи — снять, другой — поставить; оптимистично с откатом. */

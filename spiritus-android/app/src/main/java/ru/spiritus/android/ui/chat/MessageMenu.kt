@@ -22,7 +22,6 @@ import ru.spiritus.android.ui.kit.oval
 import ru.spiritus.android.ui.kit.rippleBg
 import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.textView
-import ru.spiritus.android.ui.sortedQuickReactions
 
 /** Реакции меню сообщения в порядке макета: 7 быстрых, по ⌄ — ещё 7. */
 val MENU_REACTIONS = listOf("❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😢", "🎉", "🤩", "😂", "😮")
@@ -36,7 +35,8 @@ val MENU_REACTIONS = listOf("❤️", "👍", "👎", "🔥", "🥰", "👏", "�
 class MessageMenu(
     context: Context,
     private val anchor: View,
-    private val recents: List<String>,
+    /** Быстрый ряд (выбранные в настройках, недавние первыми). */
+    private val quick: List<String>,
     private val mine: String?,
     private val canReact: Boolean,
     private val items: List<MenuItem>,
@@ -44,7 +44,10 @@ class MessageMenu(
 ) : Overlay(context) {
     override val scrimStrong: Boolean get() = true
     private var expanded = false
-    private lateinit var strip: FlowLayout
+    private lateinit var strip: LinearLayout
+    private lateinit var grid: FlowLayout
+    private lateinit var stripScroll: android.widget.HorizontalScrollView
+    private lateinit var gridScroll: android.widget.ScrollView
     private lateinit var expandBtn: ImageView
 
     override fun buildContent(): View {
@@ -67,23 +70,35 @@ class MessageMenu(
         val isRtlSide = loc[0] + anchor.width / 2 > dm.widthPixels / 2
 
         if (canReact) {
-            strip = FlowLayout(context, 2.dp)
-            val stripBox = FrameLayout(context).apply {
-                elevation = 8f.dp
-                background = roundRect(p.bg, 26f.dp)
-                setPadding(8.dp, 4.dp, 8.dp, 4.dp)
-                isClickable = true
-                addView(strip, FrameLayout.LayoutParams(WRAP, WRAP))
-            }
+            // #261: быстрый ряд листается свайпом вбок; свайп вниз или ⌄ — весь набор сеткой (как в Telegram).
+            strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            stripScroll = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(strip) }
+            grid = FlowLayout(context, 2.dp)
+            gridScroll = android.widget.ScrollView(context).apply { addView(grid); visibility = View.GONE }
             expandBtn = ImageView(context).apply {
                 setImageResource(ru.spiritus.android.R.drawable.ic_chevron_down)
                 scaleType = ImageView.ScaleType.CENTER
                 background = oval(p.surf)
                 imageTintList = android.content.res.ColorStateList.valueOf(p.text)
                 contentDescription = context.getString(ru.spiritus.android.R.string.redesign_all_reactions)
-                setOnClickListener { expanded = !expanded; fillStrip() }
+                setOnClickListener { setExpanded(!expanded) }
             }
-            fillStrip()
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(stripScroll, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(expandBtn, LinearLayout.LayoutParams(32.dp, 32.dp).apply { marginStart = 6.dp })
+            }
+            val stripBox = SwipeBox(context) { down -> setExpanded(down) }.apply {
+                orientation = LinearLayout.VERTICAL
+                elevation = 8f.dp
+                background = roundRect(p.bg, 26f.dp)
+                setPadding(8.dp, 4.dp, 8.dp, 4.dp)
+                isClickable = true
+                addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+                addView(gridScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
+            fill()
             val w = 356.dp.coerceAtMost(dm.widthPixels - 28.dp)
             val top = if (spaceAbove >= reactionsH) loc[1] - reactionsH - 8.dp else (loc[1] + anchor.height + 8.dp)
             val left = if (isRtlSide) (loc[0] + anchor.width - w).coerceAtLeast(14.dp) else loc[0].coerceAtMost(dm.widthPixels - w - 14.dp).coerceAtLeast(14.dp)
@@ -110,24 +125,47 @@ class MessageMenu(
 
     override fun contentParams() = FrameLayout.LayoutParams(MATCH, MATCH)
 
-    private fun fillStrip() {
+    private fun emoji(e: String): TextView = context.textView(e, Type.Body).apply {
+        textSize = 25f
+        gravity = Gravity.CENTER
+        background = if (e == mine) roundRect(Theme.palette.soft, 21f.dp) else rippleBg(null, 21f.dp)
+        isClickable = true
+        setOnClickListener { dismiss(); onReact(e) }
+        contentDescription = e
+    }
+
+    private fun fill() {
         strip.removeAllViews()
-        val all = sortedQuickReactions(recents, MENU_REACTIONS)
-        val shown = if (expanded) all else all.take(7)
-        for (e in shown) {
-            val tv: TextView = context.textView(e, Type.Body).apply {
-                textSize = 25f
-                gravity = Gravity.CENTER
-                background = if (e == mine) roundRect(Theme.palette.soft, 21f.dp) else rippleBg(null, 21f.dp)
-                isClickable = true
-                setOnClickListener { dismiss(); onReact(e) }
-                contentDescription = e
+        for (e in quick) strip.addView(emoji(e), LinearLayout.LayoutParams(40.dp, 42.dp))
+        grid.removeAllViews()
+        for (e in ru.spiritus.android.ui.ALL_REACTIONS) grid.addView(emoji(e), FrameLayout.LayoutParams(40.dp, 42.dp))
+    }
+
+    private fun setExpanded(e: Boolean) {
+        if (expanded == e) return
+        expanded = e
+        expandBtn.animate().rotation(if (e) 180f else 0f).setDuration(150).start()
+        gridScroll.visibility = if (e) View.VISIBLE else View.GONE
+        (gridScroll.layoutParams as LinearLayout.LayoutParams).height = if (e) minOf(260.dp, grid.let { 7 * 44.dp }) else WRAP
+        gridScroll.requestLayout()
+    }
+
+    /** Ловит вертикальный свайп по ленте реакций: вниз — раскрыть, вверх — свернуть. */
+    @SuppressLint("ViewConstructor")
+    private class SwipeBox(context: Context, private val onSwipe: (down: Boolean) -> Unit) : LinearLayout(context) {
+        private var y0 = 0f; private var x0 = 0f
+        private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop * 2
+        override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { y0 = e.y; x0 = e.x }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = e.y - y0; val dx = e.x - x0
+                    if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f) { onSwipe(dy > 0); y0 = e.y; return true }
+                }
             }
-            strip.addView(tv, FrameLayout.LayoutParams(40.dp, 42.dp))
+            return false
         }
-        (expandBtn.parent as? android.view.ViewGroup)?.removeView(expandBtn)
-        expandBtn.rotation = if (expanded) 180f else 0f
-        strip.addView(expandBtn, FrameLayout.LayoutParams(32.dp, 32.dp))
-        strip.requestLayout()
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean = true
     }
 }

@@ -131,7 +131,7 @@ fun legacyScreen(dest: Dest): AppScreen? = when (dest) {
     Dest.NewChat -> LegacyScreen(dest) { vm, nav ->
         NewChatScreen(vm, nav::pop, { nav.push(Dest.UserProfile(it)) }, { nav.push(Dest.CreateGroup) }, { nav.push(Dest.CreateChannel) })
     }
-    Dest.Main -> null
+    Dest.Main, Dest.ReactionSettings -> null
 }
 
 /** «Поделиться» из другого приложения: ждёт выбора чата, потом отдаётся экрану чата. */

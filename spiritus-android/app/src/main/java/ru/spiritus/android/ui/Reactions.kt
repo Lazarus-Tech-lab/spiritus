@@ -42,3 +42,23 @@ fun MessageResponse.withMyReaction(emoji: String?): MessageResponse {
     }
     return copy(reactions = list)
 }
+
+/**
+ * #261: полный набор реакций (раскрывается в меню сообщения свайпом вниз или ⌄). Быстрый ряд —
+ * выбранные в настройках ([DEFAULT_QUICK_REACTIONS] по умолчанию), недавние первыми (#77).
+ */
+val ALL_REACTIONS = listOf(
+    "❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😢", "🎉", "🤩", "😂", "😮",
+    "😍", "🙏", "👌", "🤝", "💯", "⚡", "🏆", "💔", "🤨", "😐", "😴", "🤮", "🥱", "😇",
+    "🤗", "🫡", "🤪", "😎", "🥳", "😭", "😡", "🙈", "👀", "🤷", "✍️", "💋", "🍾", "🎂",
+    "☕", "🌚", "💩", "🤡", "👻", "😈", "🎄", "🆒",
+)
+
+/** Быстрый ряд по умолчанию — как в макете #253 (§2.3). */
+val DEFAULT_QUICK_REACTIONS = listOf("❤️", "👍", "👎", "🔥", "🥰", "👏", "😁")
+
+/** Быстрый ряд: выбранные пользователем (или по умолчанию), недавние из выбранных — первыми. */
+fun quickReactions(chosen: List<String>, recents: List<String>): List<String> {
+    val base = chosen.filter { it in ALL_REACTIONS }.ifEmpty { DEFAULT_QUICK_REACTIONS }
+    return sortedQuickReactions(recents, base)
+}

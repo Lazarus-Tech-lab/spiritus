@@ -330,6 +330,7 @@ private fun AppContent(vm: MainViewModel, activity: MainActivity?, onCheckUpdate
                 is Dest.DataStorage -> DataStorageScreen(vm = vm, onBack = { pop() })
                 is Dest.AutoDownload -> AutoDownloadSettingsScreen(vm = vm, onBack = { pop() })
                 is Dest.EditProfile -> EditProfileScreen(vm = vm, onBack = { pop() })
+                Dest.ReactionSettings -> {}
                 is Dest.ForwardPicker -> ForwardPickerScreen(
                     vm = vm, sourceMessageIds = dest.sourceMessageIds,
                     onBack = { pop() },

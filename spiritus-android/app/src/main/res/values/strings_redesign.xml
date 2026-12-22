@@ -50,4 +50,9 @@
     <string name="redesign_files_tab">Files</string>
     <string name="redesign_links_tab">Links</string>
     <string name="redesign_link_title">Add link</string>
+    <string name="redesign_reactions_title">Reactions</string>
+    <string name="redesign_reactions_hint">Pick the reactions for the quick row in the message menu. The full set is always available by swiping down or the ⌄ button.</string>
+    <string name="redesign_reactions_reset">Reset to default</string>
+    <string name="redesign_reactions_min">Keep at least three reactions</string>
+    <string name="redesign_selected">selected</string>
 </resources>
