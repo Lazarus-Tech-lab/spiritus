@@ -170,6 +170,7 @@ class TabletShell(private val app: App) : Shell {
     private fun buildList() {
         chatList = ChatListPane(ctx, app.vm, scope, app.overlays, listState, object : ChatListPane.Callbacks {
             override fun openChat(chatId: String) = showChat(Dest.Chat(chatId))
+            override fun openChannelComments(chatId: String) = showChat(Dest.ChannelComments(chatId))
             override fun newChat() = openModal(screenFor(Dest.NewChat), null)
             override fun search() = openModal(screenFor(Dest.GlobalSearch), null)
             override fun toggleTheme() = app.toggleDark()

@@ -11,6 +11,16 @@ import java.util.UUID;
 
 public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
 
+    /** #253: каналы, которыми управляет пользователь (OWNER/ADMIN). */
+    @Query("""
+            select c from ChatJpaEntity c, ChatParticipantJpaEntity p
+            where p.chatId = c.id and p.userId = :userId
+              and c.type = ru.spiritus.domain.ChatType.CHANNEL
+              and p.role in (ru.spiritus.domain.ParticipantRole.OWNER, ru.spiritus.domain.ParticipantRole.ADMIN)
+            order by c.updatedAt desc, c.id desc
+            """)
+    List<ChatJpaEntity> findAdministeredChannels(@Param("userId") UUID userId);
+
     // Два запроса вместо «:cursorUpdatedAt is null or ...»: PostgreSQL не может
     // определить тип параметра, который сравнивается только с null
     // (SQLState 42P18 -> 500 на GET /api/chats). Курсорные параметры здесь non-null.

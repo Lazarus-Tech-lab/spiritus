@@ -61,4 +61,7 @@
     <string name="redesign_search_hint">Find a chat or a person</string>
     <string name="redesign_share_to">Send to…</string>
     <string name="redesign_crop_title">Crop photo</string>
+    <string name="redesign_channel_comments">Channel comments</string>
+    <string name="redesign_channel_comments_sub">%1$s · visible to admins</string>
+    <string name="redesign_no_channel_comments">No comments in this channel yet</string>
 </resources>

@@ -43,6 +43,11 @@ public class MessageService {
     /** Страница сообщений с курсором (поиск и комментарии). */
     public record CursorPage(List<Message> items, String nextCursor) {}
     /** Read-поля сообщения по lastReadAt участников. */
+    /** #253: комментарии канала (новейшие первыми) + посты, к которым они относятся. */
+    public record ChannelComments(List<Message> items, List<Message> posts, String nextCursor, long unreadCount) {}
+    /** #253: строка «Комментарии канала» в списке чатов администратора. */
+    public record CommentThreadSummary(UUID chatId, String title, Message lastComment, long unreadCount) {}
+
     public record ReadStats(boolean readByMe, long readCount, boolean isReadByAll) {}
     public record ReaderInfo(UUID userId, Instant lastReadAt) {}
     public record ReadReceipts(UUID messageId, List<ReaderInfo> readBy, List<ReaderInfo> unreadBy) {}
@@ -248,6 +253,62 @@ public class MessageService {
         CursorPosition pos = decodeCursor(cursor);
         List<Message> rows = messageRepository.findComments(chatId, postId, pos.at(), pos.id(), lim + 1);
         return toPage(rows, lim);
+    }
+
+    /**
+     * #253: «Комментарии канала» — комментарии ко всем постам, новейшие первыми, вместе с самими постами
+     * (клиент группирует по посту). Видно только администраторам канала (OWNER/ADMIN).
+     */
+    @Transactional(readOnly = true)
+    public ChannelComments listChannelComments(UUID currentUserId, UUID chatId, String cursor, int limit) {
+        requireCommentModerator(currentUserId, chatId);
+        int lim = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100));
+        CursorPosition pos = decodeCursor(cursor);
+        CursorPage page = toPage(messageRepository.findChannelComments(chatId, pos.at(), pos.id(), lim + 1), lim);
+        List<UUID> postIds = page.items().stream().map(Message::getParentMessageId).distinct().toList();
+        List<Message> posts = postIds.isEmpty() ? List.of() : messageRepository.findAllById(postIds);
+        long unread = messageRepository.countUnreadCommentsByChatIds(currentUserId, List.of(chatId))
+                .getOrDefault(chatId, java.util.Map.of()).values().stream().mapToLong(Long::longValue).sum();
+        return new ChannelComments(page.items(), posts, page.nextCursor(), unread);
+    }
+
+    /**
+     * #253: сводка для строк «Комментарии канала» в списке чатов — по одной на каждый канал, которым управляет
+     * пользователь и где комментарии включены или уже есть. Все данные — батч-запросами.
+     */
+    @Transactional(readOnly = true)
+    public List<CommentThreadSummary> listCommentThreads(UUID currentUserId) {
+        List<Chat> channels = chatRepository.findAdministeredChannels(currentUserId);
+        if (channels.isEmpty()) return List.of();
+        List<UUID> ids = channels.stream().map(Chat::getId).toList();
+        java.util.Map<UUID, Message> last = messageRepository.findLastCommentsByChatIds(ids);
+        java.util.Map<UUID, java.util.Map<UUID, Long>> unread = messageRepository.countUnreadCommentsByChatIds(currentUserId, ids);
+        return channels.stream()
+                .filter(c -> c.isAllowComments() || last.containsKey(c.getId()))
+                .map(c -> new CommentThreadSummary(c.getId(), c.getTitle(), last.get(c.getId()),
+                        unread.getOrDefault(c.getId(), java.util.Map.of()).values().stream().mapToLong(Long::longValue).sum()))
+                .toList();
+    }
+
+    /** #253: отметить прочитанными комментарии под всеми постами канала (маркеры те же, что у #83). */
+    @Transactional
+    public void markChannelCommentsRead(UUID currentUserId, UUID chatId) {
+        requireCommentModerator(currentUserId, chatId);
+        Instant now = Instant.now();
+        messageRepository.countUnreadCommentsByChatIds(currentUserId, List.of(chatId))
+                .getOrDefault(chatId, java.util.Map.of()).keySet()
+                .forEach(postId -> postCommentReadRepository.saveReadAt(currentUserId, postId, now));
+    }
+
+    private void requireCommentModerator(UUID userId, UUID chatId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant participant = requireParticipant(chatId, userId);
+        if (!chat.isChannel()) {
+            throw ApiException.validation("channel comments are available only for channels");
+        }
+        if (!participant.getRole().canModerateComments()) {
+            throw ApiException.forbidden("channel comments are visible only to channel administrators");
+        }
     }
 
     @Transactional(readOnly = true)

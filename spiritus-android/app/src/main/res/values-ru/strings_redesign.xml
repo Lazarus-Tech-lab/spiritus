@@ -65,4 +65,7 @@
     <string name="redesign_search_hint">Найдите чат или человека</string>
     <string name="redesign_share_to">Отправить в…</string>
     <string name="redesign_crop_title">Кадрирование</string>
+    <string name="redesign_channel_comments">Комментарии канала</string>
+    <string name="redesign_channel_comments_sub">%1$s · видно администраторам</string>
+    <string name="redesign_no_channel_comments">Комментариев в канале пока нет</string>
 </resources>

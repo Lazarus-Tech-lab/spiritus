@@ -85,6 +85,13 @@ public final class MessageWebDtos {
 
     public record MessagePageResponse(List<MessageResponse> items, String nextCursor) {}
 
+    /** #253: комментарии всех постов канала (новейшие первыми) и сами посты для группировки. */
+    public record ChannelCommentsResponse(List<MessageResponse> items, List<MessageResponse> posts,
+                                          String nextCursor, long unreadCount) {}
+
+    /** #253: сводка по каналу для строки «Комментарии канала» в списке чатов (lastComment = null — комментариев нет). */
+    public record CommentThreadResponse(UUID chatId, String title, MessageResponse lastComment, long unreadCount) {}
+
     public record ReaderInfoResponse(
             UUID userId,
             String username,

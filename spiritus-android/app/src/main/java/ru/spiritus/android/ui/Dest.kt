@@ -10,6 +10,8 @@ sealed interface Dest {
     data object SharePicker : Dest
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
+    /** #253: «Комментарии канала» — все комментарии канала одной лентой (админам). */
+    data class ChannelComments(val chatId: String) : Dest
     data class UserProfile(val userId: String) : Dest
     data object NewChat : Dest
     data object CreateGroup : Dest
@@ -68,6 +70,7 @@ fun Dest.encode(): String = when (this) {
     Dest.AutoDownload -> "AutoDownload"
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
+    is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
     Dest.ReactionSettings -> "ReactionSettings"
 }
@@ -107,6 +110,7 @@ fun destFromKey(s: String): Dest? {
         "AutoDownload" -> Dest.AutoDownload
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
+        "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
         else -> null

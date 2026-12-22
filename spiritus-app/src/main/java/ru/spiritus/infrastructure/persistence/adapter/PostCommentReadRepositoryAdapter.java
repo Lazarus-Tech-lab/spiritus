@@ -36,8 +36,8 @@ public class PostCommentReadRepositoryAdapter implements PostCommentReadReposito
         jpa.findByUserIdAndPostId(userId, postId).ifPresentOrElse(existing -> {
             // Маркер двигается только вперёд: более старая отметка игнорируется.
             if (at.isAfter(existing.getReadAt())) {
-                jpa.save(new PostCommentReadJpaEntity(existing.getId(), userId, postId, at));
+                jpa.save(new PostCommentReadJpaEntity(existing.getId(), postId, userId, at));
             }
-        }, () -> jpa.save(new PostCommentReadJpaEntity(UUID.randomUUID(), userId, postId, at)));
+        }, () -> jpa.save(new PostCommentReadJpaEntity(UUID.randomUUID(), postId, userId, at)));
     }
 }
