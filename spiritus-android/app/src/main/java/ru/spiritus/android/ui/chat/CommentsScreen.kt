@@ -63,7 +63,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
     private lateinit var inputRow: LinearLayout
 
     override fun build(): View {
-        val env = BubbleEnv(vm, scope, {}, {}, {})
+        val env = BubbleEnv(vm, scope, { v -> generateSequence(v) { it.parent as? View }.firstOrNull { it is MessageView }?.let { (it as MessageView).longPress() } }, {}, {})
         env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
         adapter = ChatAdapter(env, actions, object : OutboxActions {
             override fun retry(id: String) {}

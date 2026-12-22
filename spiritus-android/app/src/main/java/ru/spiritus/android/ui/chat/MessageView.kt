@@ -114,6 +114,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val bareMeta: TextView = context.textView(null, Type.Time)
 
     private var msg: MessageResponse? = null
+
+    /** Удержание сообщения — меню и выделение (#286: и с медиа, цитаты, имени отправителя). */
+    fun longPress() {
+        msg?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); actions.onLongPress(it, bubble) }
+    }
     private var own = false
     private val messageText = MessageText(text.body, { actions.onOpenUser(it) }, { actions.onHashtag(it) })
 
@@ -141,7 +146,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         bubble.addView(video, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 4.dp })
         bubble.addView(grid, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
         bubble.addView(attachments, LinearLayout.LayoutParams(WRAP, WRAP))
-        bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        // #286: на всю ширину пузыря — время и галочки прижаты к его правому краю (пузырь шире текста
+        // из-за цитаты, медиа или минимальной ширины).
+        bubble.addView(text, LinearLayout.LayoutParams(MATCH, WRAP))
         text.meta = meta
         // Кнопка комментариев поста канала (макет §2.4): граница сверху, значок, «N комментариев», стрелка.
         comments.gravity = Gravity.CENTER_VERTICAL
@@ -159,13 +166,18 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { msg?.let { actions.onTap(it, bubble) }; return true }
             override fun onDoubleTap(e: MotionEvent): Boolean { msg?.let { actions.onDoubleTap(it) }; return true }
-            override fun onLongPress(e: MotionEvent) { msg?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); actions.onLongPress(it, bubble) } }
+            override fun onLongPress(e: MotionEvent) { longPress() }
         })
         val touch = OnTouchListener { _, e -> detector.onTouchEvent(e) }
         setOnTouchListener(touch)
         bubble.setOnTouchListener(touch)
-        text.body.setOnLongClickListener(null)
+        // #286: setOnLongClickListener(null) делал текст long-clickable — он забирал касание, и удержание
+        // по тексту пузыря ничего не делало. Текст не кликабелен: касания идут в детектор пузыря.
+        text.body.isLongClickable = false
+        text.body.isClickable = false
         reply.setOnClickListener { msg?.replyTo?.let { actions.onReplyClick(it.id) } }
+        reply.setOnLongClickListener { longPress(); true }
+        sender.setOnLongClickListener { longPress(); true }
         comments.setOnClickListener { msg?.let { actions.onComments(it) } }
     }
 
@@ -363,12 +375,13 @@ class BubbleTextLayout(context: Context) : ViewGroup(context) {
     init { addView(body) }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val exact = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY
         val limit = minOf(MeasureSpec.getSize(widthMeasureSpec).let { if (it == 0) Int.MAX_VALUE else it }, maxWidthPx)
         val m = meta
         m?.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val mw = (m?.measuredWidth ?: 0) + 6.dp
         val mh = m?.measuredHeight ?: 0
-        if (body.visibility == View.GONE) { setMeasuredDimension(mw, mh); return }
+        if (body.visibility == View.GONE) { setMeasuredDimension(if (exact) MeasureSpec.getSize(widthMeasureSpec) else mw, mh); return }
         body.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val layout = body.layout
         val lastLineW = if (layout != null && layout.lineCount > 0) layout.getLineWidth(layout.lineCount - 1).toInt() else body.measuredWidth
@@ -382,7 +395,8 @@ class BubbleTextLayout(context: Context) : ViewGroup(context) {
             w = maxOf(body.measuredWidth, mw)
             h = body.measuredHeight + mh
         }
-        setMeasuredDimension(w, h)
+        // Пузырь шире текста — занимаем его ширину (время и галочки уходят к правому краю).
+        setMeasuredDimension(if (exact) MeasureSpec.getSize(widthMeasureSpec) else w, h)
     }
 
     private var inline = true
