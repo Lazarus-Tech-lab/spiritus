@@ -45,9 +45,7 @@
     <string name="redesign_new_post">Новый пост</string>
     <string name="redesign_all_reactions">Все реакции</string>
     <string name="redesign_select">Выбрать</string>
-    <string name="redesign_select_text">Выделить текст</string>
     <string name="redesign_no_channel_comments">Комментариев в канале пока нет</string>
-    <string name="redesign_pick_post">Нажмите «Ответить» у комментария, чтобы написать под его постом</string>
     <plurals name="redesign_comments">
         <item quantity="one">%1$d комментарий</item>
         <item quantity="few">%1$d комментария</item>

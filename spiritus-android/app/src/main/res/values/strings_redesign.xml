@@ -45,9 +45,7 @@
     <string name="redesign_new_post">New post</string>
     <string name="redesign_all_reactions">All reactions</string>
     <string name="redesign_select">Select</string>
-    <string name="redesign_select_text">Select text</string>
     <string name="redesign_no_channel_comments">No comments in this channel yet</string>
-    <string name="redesign_pick_post">Tap “Reply” on a comment to write under its post</string>
     <plurals name="redesign_comments">
         <item quantity="one">%1$d comment</item>
         <item quantity="other">%1$d comments</item>

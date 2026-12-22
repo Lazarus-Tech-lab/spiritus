@@ -1,6 +1,7 @@
 package ru.spiritus.android.ui
 
 import ru.spiritus.android.ui.kit.Screen
+import ru.spiritus.android.ui.chat.*
 import ru.spiritus.android.ui.screens.*
 import ru.spiritus.android.ui.kit.ScreenHost
 
@@ -62,5 +63,10 @@ fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     is Dest.ForwardPicker -> ForwardPickerScreen(dest)
     Dest.SharePicker -> SharePickerScreen()
     Dest.GlobalSearch -> GlobalSearchScreen()
+    is Dest.Chat -> ChatScreen(dest)
+    is Dest.Comments -> CommentsScreen(dest)
+    is Dest.ChannelComments -> ChannelCommentsScreen(dest)
+    Dest.Stickers -> StickersScreen()
+    is Dest.StickerPack -> StickerPackScreen(dest)
     else -> null
 }
