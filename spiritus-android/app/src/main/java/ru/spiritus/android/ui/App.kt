@@ -22,9 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
-import ru.spiritus.android.legacy.AppUpdateState
 import ru.spiritus.android.legacy.LegacyShare
-import ru.spiritus.android.legacy.legacyOverlay
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
@@ -57,8 +55,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     }
     override val overlays = ru.spiritus.android.ui.kit.OverlayHost(overlayLayer)
     private val certBanner = CertBanner(activity, vm) { showCertDetails() }
-    private val updateState = AppUpdateState(activity.applicationContext)
-    private val certDetails = MutableStateFlow(false)
+    private val updates = AppUpdates(this)
+    /** Корутины уровня Activity (диалоги приложения). */
+    val scope get() = activity.lifecycleScope
 
     private enum class Phase { LOADING, SERVER, WELCOME, AUTH, MAIN }
     private var phase: Phase? = null
@@ -76,7 +75,6 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         column.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
-        root.addView(legacyOverlay(activity, vm, updateState, certDetails), FrameLayout.LayoutParams(0, 0))
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
         activity.setContentView(root)
         Theme.register(root)
@@ -99,6 +97,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         })
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { vm.onAppForeground(); setActive(true) }
+            override fun onResume(owner: LifecycleOwner) { updates.onResume() }
             override fun onStop(owner: LifecycleOwner) { vm.onAppBackground(); setActive(false) }
             override fun onDestroy(owner: LifecycleOwner) {
                 Theme.unregister(root)
@@ -245,6 +244,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         s.setActive(activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         consumePendingChat()
         consumePendingShare()
+        maybeAskNotifications(this)
     }
 
     // ---------- Уведомления, «Поделиться», язык ----------
@@ -312,9 +312,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         nav.push(next, animate = false)
     }
 
-    override fun showCertDetails() { certDetails.value = true }
+    override fun showCertDetails() { vm.currentServer.value?.let { showCertDetails(this, it) } }
 
-    override fun checkUpdates() = updateState.requestManualCheck()
+    override fun checkUpdates() { updates.manualCheck() }
 
     override fun toast(text: CharSequence) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
