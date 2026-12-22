@@ -98,6 +98,9 @@ public class ChatRepositoryAdapter implements ChatRepository {
     @Override public Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId) {
         return participants.findByChatIdAndUserId(chatId, userId).map(ChatRepositoryAdapter::toParticipantDomain);
     }
+    @Override public long countPinnedChats(UUID userId) {
+        return participants.countByUserIdAndPinnedAtIsNotNull(userId);
+    }
     @Override public ChatParticipant saveParticipant(ChatParticipant participant) {
         return toParticipantDomain(participants.save(toParticipantEntity(participant)));
     }

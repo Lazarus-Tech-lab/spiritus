@@ -205,7 +205,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/avatar | Удалить аватарку группы/канала (#82) |
 | ChatController | PATCH | /api/chats/{chatId}/folder | Поместить чат в папку текущего пользователя (folderId или null) |
 | ChatController | PATCH | /api/chats/{chatId}/notifications | Настройки уведомлений чата: muted/mutedUntil (null — навсегда), preview, sound, vibrate (#7/#85) |
-| ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка) |
+| ChatController | PUT | /api/chats/{chatId}/pin | Закрепить чат у себя (закреплённые сверху списка). Не больше 10 на пользователя (#254): 11-й — 409 `err_pin_limit` (`details[0]` — лимит); повтор для уже закреплённого — 200 без изменений, порядок прежний |
 | ChatController | DELETE | /api/chats/{chatId}/pin | Открепить чат |
 | ChatController | PUT | /api/chats/{chatId}/pinned-messages/{messageId} | Закрепить сообщение в шапке чата (одно на чат; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | DELETE | /api/chats/{chatId}/pinned-messages | Снять закрепление сообщения |

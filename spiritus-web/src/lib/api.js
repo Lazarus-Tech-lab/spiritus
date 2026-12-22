@@ -48,6 +48,11 @@ async function parseError(res, path) {
   } catch {
     data = null;
   }
+  // #254: лимит закреплённых чатов — понятный текст вместо служебного сообщения сервера.
+  if (data && data.code === 'err_pin_limit') {
+    const max = (data.details && data.details[0]) || '10';
+    return new ApiError(res.status, data.code, `Можно закрепить не больше ${max} чатов. Открепите один, чтобы закрепить другой.`, data.details || []);
+  }
   if (data && (data.message || data.code)) {
     return new ApiError(res.status, data.code || 'err_http', data.message || data.code, data.details || []);
   }
