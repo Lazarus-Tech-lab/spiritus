@@ -1569,9 +1569,9 @@
       }
     },
     {
-      "name": "Pin chat (#7)",
+      "name": "Pin chat (#7; не больше 10 — #254, иначе 409 err_pin_limit)",
       "request": {
-        "name": "Pin chat (#7)",
+        "name": "Pin chat (#7; не больше 10 — #254, иначе 409 err_pin_limit)",
         "method": "PUT",
         "header": [
           {

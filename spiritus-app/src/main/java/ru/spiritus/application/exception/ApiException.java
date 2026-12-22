@@ -30,6 +30,11 @@ public class ApiException extends RuntimeException {
     public static ApiException notFound(String what) {
         return new ApiException(404, "err_not_found", what + " not found", List.of());
     }
+    /** #254: закреплено уже [max] чатов — новый не закрепить (409, код для клиентов). */
+    public static ApiException pinLimit(int max) {
+        return new ApiException(409, "err_pin_limit", "pinned chats limit reached: " + max, List.of(String.valueOf(max)));
+    }
+
     public static ApiException conflict(String message) {
         return new ApiException(409, "err_conflict", message, List.of());
     }

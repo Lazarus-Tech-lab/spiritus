@@ -18,6 +18,8 @@ public interface JpaChatParticipantRepository extends JpaRepository<ChatParticip
     List<ChatParticipantJpaEntity> findByUserId(UUID userId);
     void deleteByChatIdAndUserId(UUID chatId, UUID userId);
     long countByUserIdAndChatFolderId(UUID userId, UUID chatFolderId);
+    /** #254: сколько чатов пользователь закрепил. */
+    long countByUserIdAndPinnedAtIsNotNull(UUID userId);
 
     /** #7: закреплённые чаты пользователя, свежие закрепления первыми. */
     List<ChatParticipantJpaEntity> findByUserIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(UUID userId);
