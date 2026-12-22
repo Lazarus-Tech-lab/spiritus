@@ -59,19 +59,6 @@ private data class PermissionRow(
     val buttonRes: Int = R.string.onboarding_grant
 )
 
-fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    return pm.isIgnoringBatteryOptimizations(context.packageName)
-}
-
-fun openBatteryOptimizationSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-        data = Uri.parse("package:${context.packageName}")
-    }
-    runCatching { context.startActivity(intent) }
-        .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
-}
-
 /**
  * Настройки → Разрешения: ручное управление (ROADMAP 3.1). При первом запуске этот экран
  * больше не показывается — каждое разрешение спрашивается в момент действия.
