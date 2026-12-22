@@ -9,6 +9,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatEventPayload
 import ru.spiritus.android.data.ChatFolderResponse
 import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.CommentThreadResponse
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.TYPING_SHOW_MS
@@ -28,6 +29,8 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
     var refreshing by state(false); private set
     var loadingMore by state(false); private set
     var errorText by state<String?>(null); private set
+    /** #253: ленты комментариев каналов, где я владелец или администратор. */
+    var threads by state<List<CommentThreadResponse>>(emptyList()); private set
     /** null — «Все», [NO_FOLDER] — «Без папки», иначе id папки. */
     var selectedFolder by state<String?>(null)
     /** chatId → userId → момент, до которого показываем «печатает…». */
@@ -56,6 +59,11 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
                 else -> chat.chatFolderId == f
             }
         }
+    }
+
+    /** Строки ленты: чаты и — в папке «Все» — комментарии каналов. */
+    val rows: List<Any> by derived({ listOf(visibleChats, threads, nextCursor) }) {
+        if (selectedFolder == null) withCommentThreads(visibleChats, threads, hasMore) else visibleChats
     }
 
     fun start() {
@@ -101,6 +109,9 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
             val head = vm.repo.loadChatHead()
             chats = head.chats
             nextCursor = head.nextCursor
+            // Сервер без этого метода или сбой сети — оставляем прежние строки.
+            if (nextCursor != null || chats.any { it.type == "CHANNEL" && (it.role == "OWNER" || it.role == "ADMIN") }) runCatching { vm.api.commentThreads() }.onSuccess { threads = it }
+            else threads = emptyList()
             runCatching { vm.repo.refreshFolders() }.onSuccess { folders = it }
             if (selectedFolder != null && selectedFolder != NO_FOLDER && folders.none { it.id == selectedFolder }) selectedFolder = null
         } catch (e: Exception) {

@@ -2,7 +2,6 @@ package ru.spiritus.android.ui.screens
 
 import android.text.InputType
 import android.view.View
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -22,7 +21,7 @@ import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.PendingShare
 import ru.spiritus.android.ui.apiErrorText
-import ru.spiritus.android.ui.findActivity
+import ru.spiritus.android.ui.requiresSecureFlag
 import ru.spiritus.android.ui.formatFullDateTime
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Type
@@ -272,20 +271,14 @@ class SearchInChatScreen(override val dest: Dest.SearchInChat) : AppScreen() {
             // #69: поиск показывает открытый текст SECRET-сообщений — FLAG_SECURE, пока экран открыт.
             if (chat?.type == "SECRET") {
                 local = true
-                updateSecureFlag(true)
+                app.updateSecure()
                 vm.currentServer.value?.id?.let { secret = SecretSession(vm.sessions, it) }
             }
             if (dest.query.isNotBlank()) field.setText(dest.query) else { showKeyboard(field); start("") }
         }
     }
 
-    override fun onShown() = updateSecureFlag(chat?.type == "SECRET")
-    override fun onHidden() = updateSecureFlag(false)
-
-    private fun updateSecureFlag(on: Boolean) {
-        val w = context.findActivity()?.window ?: return
-        if (on) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    }
+    override val secure: Boolean get() = requiresSecureFlag(chat?.type)
 
     private fun start(q: String) {
         cursor = null; before = null; ended = false

@@ -56,6 +56,7 @@ class HomeScreen : AppScreen(), HomeHost {
         listState = ChatListState(vm, context, scope)
         chatList = ChatListPane(context, vm, scope, app.overlays, listState, object : ChatListPane.Callbacks {
             override fun openChat(chatId: String) = open(Dest.Chat(chatId))
+            override fun openChannelComments(chatId: String) = open(Dest.ChannelComments(chatId))
             override fun newChat() = open(Dest.NewChat)
             override fun search() = open(Dest.GlobalSearch)
             override fun toggleTheme() = (app as App).toggleDark()

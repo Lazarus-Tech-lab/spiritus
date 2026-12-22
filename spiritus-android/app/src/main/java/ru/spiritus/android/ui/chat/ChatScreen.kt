@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -48,7 +47,7 @@ import ru.spiritus.android.ui.PendingShare
 import ru.spiritus.android.ui.SidePanelOwner
 import ru.spiritus.android.ui.TypingStrings
 import ru.spiritus.android.ui.apiErrorText
-import ru.spiritus.android.ui.findActivity
+import ru.spiritus.android.ui.requiresSecureFlag
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.Sheet
@@ -320,22 +319,17 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
 
     // ---------- Жизненный цикл ----------
 
-    override fun onShown() { updateSecure(); renderPanel() }
+    override fun onShown() = renderPanel()
 
-    override fun onHidden() {
-        // Скриншоты запрещены только в открытом секретном чате (#69).
-        if (timeline.isSecret) context.findActivity()?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        saveScroll()
-    }
+    override fun onHidden() = saveScroll()
+
+    override val secure: Boolean get() = isBuilt && requiresSecureFlag(type)
 
     override fun onDestroy() {
         player.stop()
+        commentsPane?.destroy()
         voice.release()
         video.release()
-    }
-
-    private fun updateSecure() {
-        if (isShown && timeline.isSecret) context.findActivity()?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override val swipeBack: Boolean get() = !app.isTablet && voice.state == "idle" && video.state == "idle"
@@ -365,7 +359,7 @@ class ChatScreen(override val dest: Dest.Chat) : AppScreen(), RowHost, SidePanel
         if (isDestroyed) return
         renderHeader()
         renderBottom()
-        updateSecure()
+        app.updateSecure()
         val messages = timeline.display
         when {
             timeline.loading && messages.isEmpty() -> state.loading()

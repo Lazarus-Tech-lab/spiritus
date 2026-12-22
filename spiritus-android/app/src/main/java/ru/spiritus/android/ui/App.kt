@@ -191,6 +191,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH
         if (next != Phase.MAIN) {
             shell?.destroy(); shell = null
+            updateSecure()
         }
         when (next) {
             Phase.LOADING -> showPre(null)
@@ -279,6 +280,16 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     fun onNavigationChanged() {
         vm.setOpenChat(shell?.openChatId())
+        updateSecure()
+    }
+
+    /**
+     * #69: пока виден экран с открытым текстом SECRET-чата, окно помечено FLAG_SECURE. При сворачивании
+     * флаг остаётся — иначе переписка попала бы в превью «Недавних».
+     */
+    override fun updateSecure() {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (shell?.visibleScreen?.secure == true) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
     // ---------- AppHost ----------

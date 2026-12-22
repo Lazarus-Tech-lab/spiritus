@@ -21,6 +21,8 @@ interface Shell {
     /** Стек для восстановления после пересоздания Activity. */
     fun saveState(): ArrayList<String>
     fun restoreState(keys: List<String>)
+    /** Экран, который сейчас видит пользователь (на планшете — верхний в разделе или в окне). */
+    val visibleScreen: AppScreen?
     fun setActive(active: Boolean)
     fun destroy()
     /** Последний перенесённый экран-держатель главного раздела (лента/профиль/настройки). */
@@ -64,19 +66,17 @@ class PhoneShell(private val app: App) : Shell {
 
     override fun openChatId(): String? = (nav.top as? AppScreen)?.dest.let { (it as? Dest.Chat)?.chatId }
 
-    override fun saveState(): ArrayList<String> = ArrayList<String>().apply {
-        nav.screens.drop(1).mapNotNullTo(this) { (it as? AppScreen)?.dest?.encode() }
-        add("TAB:${home?.section ?: 0}")
-    }
+    override fun saveState(): ArrayList<String> = encodeNav(nav.screens.drop(1).mapNotNull { (it as? AppScreen)?.dest }, home?.section ?: 0)
 
     override fun restoreState(keys: List<String>) {
-        val tab = keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0
-        val screens = keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }
-            .filter { it != Dest.Main }.map { screenFor(it) }
+        val (dests, tab) = decodeNav(keys)
+        val screens = dests.map { screenFor(it) }
         val homeScreen = HomeScreen()
         nav.replaceAll(listOf<Screen>(homeScreen) + screens)
         homeScreen.section = tab
     }
+
+    override val visibleScreen: AppScreen? get() = nav.top as? AppScreen
 
     override fun setActive(active: Boolean) { nav.active = active }
 

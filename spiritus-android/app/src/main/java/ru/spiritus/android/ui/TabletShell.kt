@@ -109,6 +109,7 @@ class TabletShell(private val app: App) : Shell {
     private fun onNavChanged() {
         app.onNavigationChanged()
         chatList.selectedChatId = openChatId()
+        chatList.selectedThreadId = ((chatsNav.top as? AppScreen)?.dest as? Dest.ChannelComments)?.chatId
         // Чат закрыт — правая панель вместе с ним.
         if (chatsNav.top !is SidePanelOwner) hideSidePanel()
     }
@@ -170,6 +171,7 @@ class TabletShell(private val app: App) : Shell {
     private fun buildList() {
         chatList = ChatListPane(ctx, app.vm, scope, app.overlays, listState, object : ChatListPane.Callbacks {
             override fun openChat(chatId: String) = showChat(Dest.Chat(chatId))
+            override fun openChannelComments(chatId: String) = showChat(Dest.ChannelComments(chatId))
             override fun newChat() = openModal(screenFor(Dest.NewChat), null)
             override fun search() = openModal(screenFor(Dest.GlobalSearch), null)
             override fun toggleTheme() = app.toggleDark()
@@ -198,6 +200,7 @@ class TabletShell(private val app: App) : Shell {
         }
         railItems.forEachIndexed { i, item -> item.setActive(i == section) }
         if (section != 0) hideSidePanel()
+        app.updateSecure()
     }
 
     // ---------- Правая панель ----------
@@ -271,17 +274,16 @@ class TabletShell(private val app: App) : Shell {
 
     override fun openChatId(): String? = ((chatsNav.top as? AppScreen)?.dest as? Dest.Chat)?.chatId
 
-    override fun saveState(): ArrayList<String> = ArrayList<String>().apply {
-        chatsNav.screens.drop(1).mapNotNullTo(this) { (it as? AppScreen)?.dest?.encode() }
-        add("TAB:$section")
-    }
+    override fun saveState(): ArrayList<String> = encodeNav(chatsNav.screens.drop(1).mapNotNull { (it as? AppScreen)?.dest }, section)
 
     override fun restoreState(keys: List<String>) {
-        val tab = keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0
-        val dests = keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main }
+        val (dests, tab) = decodeNav(keys)
         if (dests.isNotEmpty()) chatsNav.replaceAll(listOf<Screen>(EmptyChatScreen()) + dests.map { screenFor(it) })
         section = tab
     }
+
+    // Чат остаётся видимым и под модальным окном, поэтому важнее он.
+    override val visibleScreen: AppScreen? get() = navs[section].top as? AppScreen
 
     override fun setActive(active: Boolean) {
         navs.forEachIndexed { i, n -> n.active = active && i == section }

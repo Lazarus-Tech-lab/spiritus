@@ -1,51 +1,11 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.ui.chat.*
-
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** #70: возврат из подраздела настроек на вкладку «Настройки», а не на список чатов. */
+/** Сохранение навигации: ключи экранов и раздела (#41, #70). */
 class MainNavTest {
-
-    @Test
-    fun backFromSubsectionKeepsSettingsTab() {
-        val nav = MainNavState()
-        nav.selectTab(3)
-        nav.push(Dest.ThemePicker)
-        assertEquals(BackResult.POPPED, nav.handleBack())
-        assertEquals(3, nav.tab)
-        assertEquals(Dest.Main, nav.current)
-    }
-
-    @Test
-    fun backFromEditProfileKeepsProfileTab() {
-        val nav = MainNavState()
-        nav.selectTab(2)
-        nav.push(Dest.EditProfile)
-        assertEquals(BackResult.POPPED, nav.handleBack())
-        assertEquals(2, nav.tab)
-        assertEquals(Dest.Main, nav.current)
-    }
-
-    @Test
-    fun backOnRootResetsTabThenBackgrounds() {
-        val nav = MainNavState()
-        nav.selectTab(3)
-        assertEquals(BackResult.TAB_RESET, nav.handleBack())
-        assertEquals(0, nav.tab)
-        assertEquals(BackResult.AT_ROOT, nav.handleBack())
-    }
-
-    @Test
-    fun replaceRootResetsStack() {
-        val nav = MainNavState()
-        nav.push(Dest.ThemePicker)
-        nav.replaceRoot(Dest.Chat("x"))
-        assertEquals(listOf<Dest>(Dest.Main, Dest.Chat("x")), nav.backstack)
-        assertEquals(0, nav.tab)
-    }
 
     /** #41: encode → destFromKey round-trip для каждого варианта Dest. */
     @Test
@@ -79,7 +39,10 @@ class MainNavTest {
             Dest.DataStorage,
             Dest.EditProfile,
             Dest.StickerPack("sp1"),
-            Dest.StickerEditor("sp1")
+            Dest.StickerEditor("sp1"),
+            Dest.Attachments("c1"),
+            Dest.ChannelComments("c1"),
+            Dest.AutoDownload
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))
@@ -95,24 +58,17 @@ class MainNavTest {
         assertNull(destFromKey("ChatInfoab")) // лишних полей
     }
 
-    /** #41: Saver восстанавливает стек и вкладку после пересоздания Activity. */
+    /** #41, #70: стек и раздел восстанавливаются после пересоздания Activity, корень в стек не пишется. */
     @Test
-    fun navStateSaverRestoresStackAndTab() {
-        val nav = MainNavState()
-        nav.push(Dest.Chat("c1"))
-        nav.selectTab(2)
-        val scope = androidx.compose.runtime.saveable.SaverScope { true }
-        val saved = with(scope) { MainNavStateSaver.run { save(nav) } }
-        val restored = MainNavStateSaver.restore(saved)
-        assertEquals(listOf<Dest>(Dest.Main, Dest.Chat("c1")), restored.backstack)
-        assertEquals(2, restored.tab)
+    fun navRoundTripKeepsStackAndSection() {
+        val keys = encodeNav(listOf(Dest.Main, Dest.ThemePicker, Dest.Chat("c1")), 2)
+        assertEquals(listOf<Dest>(Dest.ThemePicker, Dest.Chat("c1")) to 2, decodeNav(keys))
     }
 
-    /** #41: пустой/битый сохранённый список — fallback на [Dest.Main] и вкладку 0. */
+    /** #41: пустой или битый список — только корень и раздел 0. */
     @Test
-    fun navStateSaverEmptyFallsBackToMain() {
-        val restored = MainNavStateSaver.restore(emptyList())
-        assertEquals(listOf<Dest>(Dest.Main), restored.backstack)
-        assertEquals(0, restored.tab)
+    fun navDecodeFallsBackToMain() {
+        assertEquals(emptyList<Dest>() to 0, decodeNav(emptyList()))
+        assertEquals(emptyList<Dest>() to 0, decodeNav(listOf("NoSuchScreen", "TAB:x")))
     }
 }

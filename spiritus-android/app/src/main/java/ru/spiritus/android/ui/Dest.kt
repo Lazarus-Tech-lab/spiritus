@@ -75,6 +75,15 @@ internal fun Dest.encode(): String = when (this) {
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
 }
 
+/** Стек навигации для сохранения: экраны поверх корня и выбранный раздел. */
+internal fun encodeNav(stack: List<Dest>, section: Int): ArrayList<String> =
+    stack.filter { it != Dest.Main }.mapTo(ArrayList()) { it.encode() }.apply { add("TAB:$section") }
+
+/** Обратный [encodeNav]; нераспознанные ключи пропускаются, раздел по умолчанию — 0. */
+internal fun decodeNav(keys: List<String>): Pair<List<Dest>, Int> =
+    keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main } to
+        (keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0)
+
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
 internal fun destFromKey(s: String): Dest? {
     val parts = s.split(FIELD_SEP)

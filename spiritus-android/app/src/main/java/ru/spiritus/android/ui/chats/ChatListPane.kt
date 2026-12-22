@@ -20,7 +20,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
+import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.CommentThreadResponse
 import ru.spiritus.android.data.SseConnectionState
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.ChatListTicks
@@ -31,6 +33,7 @@ import ru.spiritus.android.ui.formatChatListTime
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.OverlayHost
+import ru.spiritus.android.ui.kit.Palette
 import ru.spiritus.android.ui.kit.Sheet
 import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
@@ -89,6 +92,7 @@ class ChatListPane(
 
     interface Callbacks {
         fun openChat(chatId: String)
+        fun openChannelComments(chatId: String)
         fun newChat()
         fun search()
         fun toggleTheme()
@@ -105,6 +109,10 @@ class ChatListPane(
     var selectedChatId: String? = null
         set(value) { if (field != value) { field = value; adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_SELECTION) } }
 
+    /** Канал, чьи «Комментарии канала» открыты на планшете. */
+    var selectedThreadId: String? = null
+        set(value) { if (field != value) { field = value; adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_SELECTION) } }
+
     private val header = FrameLayout(context)
     private lateinit var wideHeader: LinearLayout
     private lateinit var narrowHeader: LinearLayout
@@ -117,7 +125,7 @@ class ChatListPane(
     private val placeholder = FrameLayout(context)
     private val fab: ImageView
     private val adapter = Adapter()
-    private var lastRenderedChats: List<ChatResponse>? = null
+    private var lastRenderedChats: List<Any>? = null
 
     init {
         val column = context.vbox {}
@@ -200,7 +208,7 @@ class ChatListPane(
         header.addView(wideHeader, LayoutParams(MATCH, WRAP))
         header.addView(narrowHeader, LayoutParams(MATCH, WRAP))
         // Луна в светлой теме, солнце — в тёмной.
-        header.themed { p -> themeButtons.forEach { it.setImageResource(if (p.dark) R.drawable.ic_sun else R.drawable.ic_moon) } }
+        header.themed { p -> paintConnection(p); themeButtons.forEach { it.setImageResource(if (p.dark) R.drawable.ic_sun else R.drawable.ic_moon) } }
     }
 
     private var collapseButton: View? = null
@@ -215,17 +223,22 @@ class ChatListPane(
     }
 
     private fun renderConnection(s: SseConnectionState) {
-        connDot.themed { p ->
-            background = oval(when (s) {
-                SseConnectionState.CONNECTED -> p.online
-                SseConnectionState.CONNECTING -> 0xFFF5A623.toInt()
-                SseConnectionState.DISCONNECTED -> p.danger
-            })
-        }
+        connection = s
+        paintConnection(Theme.palette)
         connDot.contentDescription = context.getString(when (s) {
             SseConnectionState.CONNECTED -> R.string.conn_status_connected
             SseConnectionState.CONNECTING -> R.string.conn_status_connecting
             SseConnectionState.DISCONNECTED -> R.string.conn_status_disconnected
+        })
+    }
+
+    private var connection: SseConnectionState? = null
+
+    private fun paintConnection(p: Palette) {
+        connDot.background = oval(when (connection ?: return) {
+            SseConnectionState.CONNECTED -> p.online
+            SseConnectionState.CONNECTING -> 0xFFF5A623.toInt()
+            SseConnectionState.DISCONNECTED -> p.danger
         })
     }
 
@@ -249,7 +262,7 @@ class ChatListPane(
         (tabsScroll.parent as View).visible = showFolderTabs
         if (showFolderTabs) renderTabs()
         refresh.isRefreshing = st.refreshing
-        val chats = st.visibleChats
+        val chats = st.rows
         if (chats !== lastRenderedChats) {
             lastRenderedChats = chats
             adapter.submitList(chats)
@@ -324,17 +337,53 @@ class ChatListPane(
 
     private inner class Holder(val row: ChatRow) : RecyclerView.ViewHolder(row)
 
-    private inner class Adapter : ListAdapter<ChatResponse, Holder>(DIFF) {
+    private inner class Adapter : ListAdapter<Any, Holder>(DIFF) {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(ChatRow(parent.context).apply {
             layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
         })
 
-        override fun onBindViewHolder(holder: Holder, position: Int) = bindRow(holder.row, getItem(position), full = true)
+        override fun onBindViewHolder(holder: Holder, position: Int) = bind(holder.row, getItem(position), full = true)
 
         override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-            if (payloads.isEmpty()) bindRow(holder.row, getItem(position), full = true)
-            else bindRow(holder.row, getItem(position), full = false)
+            bind(holder.row, getItem(position), full = payloads.isEmpty())
         }
+    }
+
+    private fun bind(row: ChatRow, item: Any, full: Boolean) {
+        if (item is CommentThreadResponse) bindThread(row, item) else bindRow(row, item as ChatResponse, full)
+    }
+
+    /** «Комментарии канала»: аватар-квадрат, «канал · Автор: текст», непрочитанные комментарии. */
+    private fun bindThread(row: ChatRow, t: CommentThreadResponse) {
+        val p = Theme.palette
+        val last = t.lastComment
+        row.setMode(mode)
+        row.bindBackground(saved = false, selected = t.chatId == selectedThreadId)
+        row.title.text = context.getString(R.string.redesign_channel_comments)
+        row.time.text = formatChatListTime(last?.createdAt, localeOf(context))
+        val author = if (last?.senderId == vm.selfUser.value?.id) context.getString(R.string.chat_you)
+        else state.chats.firstOrNull { it.id == t.chatId }?.participants?.firstOrNull { it.userId == last?.senderId }?.displayName
+        val text = when {
+            last == null -> ""
+            last.deleted -> context.getString(R.string.chat_deleted_message)
+            !last.body.isNullOrBlank() -> TextStyles.strip(last.body)
+            else -> mediaPreview(context, last)
+        }
+        row.preview.text = listOfNotNull(t.title, if (author != null) "$author: $text" else text).joinToString(" · ")
+        row.preview.setTextColor(p.muted)
+        row.avatar.cornerRadius = 14f.dp
+        row.avatar.setIcon(R.drawable.ic_comment, COMMENTS_AVATAR_COLOR)
+        row.avatar.setOnline(false)
+        listOf(row.channelIcon, row.mutedIcon, row.ticks, row.pinIcon).forEach { it.visible = false }
+        val unread = t.unreadCount.toInt()
+        row.badge.visible = unread > 0
+        row.badge.text = if (unread > 999) "999+" else unread.toString()
+        row.badge.background = roundRect(p.accent, 11f.dp)
+        row.badge.setTextColor(p.onAccent)
+        row.avatar.setBadge(if (mode == ChatListMode.COLLAPSED) unread else 0)
+        row.setOnClickListener { callbacks.openChannelComments(t.chatId) }
+        row.setOnLongClickListener(null)
+        row.contentDescription = "${row.title.text}, ${t.title.orEmpty()}"
     }
 
     private fun bindRow(row: ChatRow, chat: ChatResponse, full: Boolean) {
@@ -344,11 +393,13 @@ class ChatListPane(
         val names = typingNames(state.typingUntil[chat.id].orEmpty().keys.toList(), chat.participants)
         val typing = typingLabel(names, chat.type == "DIRECT" || chat.type == "SECRET", state.typingStrings)
         row.preview.text = typing ?: chatPreview(context, chat, selfId)
-        row.preview.themed { p -> setTextColor(if (typing != null) p.link else p.muted) }
+        val p = Theme.palette
+        row.preview.setTextColor(if (typing != null) p.link else p.muted)
         if (!full) return
         val other = chat.otherParticipant(selfId)
         row.title.text = chatTitle(context, chat, selfId)
         row.time.text = formatChatListTime(chat.lastMessage?.createdAt, localeOf(context))
+        row.avatar.cornerRadius = -1f
         when (chat.type) {
             "SELF" -> row.avatar.setIcon(R.drawable.ic_bookmark, SAVED_AVATAR_COLOR)
             "DIRECT", "SECRET" -> row.avatar.set(other?.displayName ?: row.title.text.toString(), other?.userId ?: chat.id,
@@ -363,7 +414,7 @@ class ChatListPane(
         row.ticks.visible = ticks != null
         if (ticks != null) {
             row.ticks.setImageResource(if (ticks == ChatListTicks.READ) R.drawable.ic_done_all else R.drawable.ic_check)
-            row.ticks.tint { if (ticks == ChatListTicks.READ) it.accent else it.muted }
+            row.ticks.imageTintList = android.content.res.ColorStateList.valueOf(if (ticks == ChatListTicks.READ) p.accent else p.muted)
         }
         val unread = chat.unreadCount.toInt()
         val mentions = chat.mentionUnreadCount.toInt()
@@ -374,11 +425,9 @@ class ChatListPane(
         }
         row.badge.visible = badgeText != null
         row.badge.text = badgeText
-        row.badge.themed { p ->
-            val muted = chat.isMuted()
-            background = roundRect(if (muted) p.muted else p.accent, 11f.dp)
-            setTextColor(if (muted) p.bg else p.onAccent)
-        }
+        val muted = chat.isMuted()
+        row.badge.background = roundRect(if (muted) p.muted else p.accent, 11f.dp)
+        row.badge.setTextColor(if (muted) p.bg else p.onAccent)
         row.pinIcon.visible = chat.isPinned && badgeText == null
         row.avatar.setBadge(if (mode == ChatListMode.COLLAPSED) unread else 0)
         row.setOnClickListener { callbacks.openChat(chat.id) }
@@ -402,11 +451,15 @@ class ChatListPane(
     }
 
     companion object {
+        /** Цвет строки «Комментарии канала» из макета. */
+        private const val COMMENTS_AVATAR_COLOR = 0xFF6B4A9E.toInt()
         private const val PAYLOAD_TYPING = "typing"
         private const val PAYLOAD_SELECTION = "selection"
-        private val DIFF = object : DiffUtil.ItemCallback<ChatResponse>() {
-            override fun areItemsTheSame(a: ChatResponse, b: ChatResponse) = a.id == b.id
-            override fun areContentsTheSame(a: ChatResponse, b: ChatResponse) = a == b
+        private val DIFF = object : DiffUtil.ItemCallback<Any>() {
+            override fun areItemsTheSame(a: Any, b: Any) = key(a) == key(b)
+            @SuppressLint("DiffUtilEquals") // обе модели — data class
+            override fun areContentsTheSame(a: Any, b: Any) = a == b
+            private fun key(x: Any) = when (x) { is ChatResponse -> x.id; is CommentThreadResponse -> "comments:${x.chatId}"; else -> x.toString() }
         }
     }
 }

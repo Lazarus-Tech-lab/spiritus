@@ -10,6 +10,9 @@ abstract class AppScreen : Screen() {
     /** Место назначения для восстановления стека; null — экран не восстанавливается. */
     abstract val dest: Dest?
 
+    /** На экране открытый текст секретного чата: скриншоты и превью в «Недавних» запрещены (#69). */
+    open val secure: Boolean get() = false
+
     val app: AppHost get() = host as AppHost
     val vm: MainViewModel get() = app.vm
 
@@ -26,6 +29,8 @@ interface AppHost : ScreenHost {
     fun clearToMain()
     /** Заменить [screen] экраном [dest] (поиск по чату → чат с подсветкой). */
     fun replace(screen: Screen, dest: Dest)
+    /** Перечитать [AppScreen.secure] видимого экрана (тип чата стал известен позже открытия). */
+    fun updateSecure()
     fun showCertDetails()
     fun checkUpdates()
     /** Показать экран в модальном окне (планшет) или обычным экраном (телефон). */
