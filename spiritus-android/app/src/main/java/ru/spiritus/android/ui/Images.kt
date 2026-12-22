@@ -69,12 +69,19 @@ fun ImageView.loadRemote(
     maxSide: Int = 0,
     onResult: (Bitmap?) -> Unit = {},
 ) {
+    val previous = getTag(R.id.kit_image_path) as? String
+    // #290: тот же адрес и картинка уже стоит — ничего не делаем (перепривязка строки ленты при новом
+    // сообщении больше не мигает буквой-инициалом).
+    if (!path.isNullOrBlank() && path == previous && drawable != null && getTag(R.id.kit_image_job).let { it == null || (it as Job).isCompleted }) {
+        onResult((drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap); return
+    }
     (getTag(R.id.kit_image_job) as? Job)?.cancel()
     setTag(R.id.kit_image_path, path)
     if (path.isNullOrBlank()) { setImageDrawable(null); onResult(null); return }
     val key = if (maxSide > 0) "$path#$maxSide" else path
     BitmapCache.get(key)?.let { setImageBitmap(it); onResult(it); return }
-    setImageDrawable(null)
+    // Тот же адрес с новой версией (?v=…) — старую картинку держим, пока не загрузится новая.
+    if (previous?.substringBefore('?') != path.substringBefore('?')) setImageDrawable(null)
     val job = scope.launch {
         val bmp = Images.load(context, path, authenticated, transform, maxSide)
         if (getTag(R.id.kit_image_path) == path) {
