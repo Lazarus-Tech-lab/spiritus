@@ -1,8 +1,6 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.legacy.*
-import ru.spiritus.android.legacy.components.*
-import ru.spiritus.android.legacy.theme.*
+import ru.spiritus.android.ui.chat.*
 
 import ru.spiritus.android.data.ParticipantResponse
 

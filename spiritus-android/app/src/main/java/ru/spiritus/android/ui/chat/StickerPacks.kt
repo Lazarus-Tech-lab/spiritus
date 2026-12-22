@@ -144,7 +144,6 @@ class StickerPackSheet(private val screen: AppScreen, private val packId: String
 
 private suspend fun setInstalled(screen: AppScreen, pack: StickerPackResponse) {
     if (pack.installedByMe) screen.vm.api.uninstallStickerPack(pack.id) else screen.vm.api.installStickerPack(pack.id)
-    StickerEmojiIndex.invalidate()
     screen.vm.notifyStickerPacksChanged()
 }
 
@@ -243,7 +242,6 @@ class StickersScreen : AppScreen() {
         }), MATCH, 0) { weight = 1f }
         state.loading()
         vm.stickerPacksChanged.watch { reload() }
-        reload()
     }
 
     private fun reload(debounce: Boolean = false) {
@@ -334,7 +332,6 @@ class StickerPackScreen(override val dest: Dest.StickerPack) : AppScreen() {
         state = add(StateFrame(context, body), MATCH, 0) { weight = 1f }
         state.loading()
         vm.stickerPacksChanged.watch { reload() }
-        launch { reload() }
     }
 
     private suspend fun reload() {

@@ -34,13 +34,8 @@ interface AppHost : ScreenHost {
     fun showSidePanel(content: android.view.View?)
 }
 
-/** Экран для места назначения: перенесённый на View или временный мост на Compose. */
-fun screenFor(dest: Dest): AppScreen =
-    viewScreen(dest) ?: ru.spiritus.android.legacy.legacyScreen(dest)
-        ?: error("Нет экрана для $dest")
-
-/** Экраны, уже перенесённые на View (#253). */
-fun viewScreen(dest: Dest): AppScreen? = when (dest) {
+/** Экран для места назначения. */
+fun screenFor(dest: Dest): AppScreen = when (dest) {
     Dest.Main -> HomeScreen()
     is Dest.ChatInfo -> ChatInfoScreen(dest)
     is Dest.UserProfile -> UserProfileScreen(dest)
@@ -68,5 +63,5 @@ fun viewScreen(dest: Dest): AppScreen? = when (dest) {
     is Dest.ChannelComments -> ChannelCommentsScreen(dest)
     Dest.Stickers -> StickersScreen()
     is Dest.StickerPack -> StickerPackScreen(dest)
-    else -> null
+    is Dest.StickerEditor -> StickerEditorScreen(dest)
 }

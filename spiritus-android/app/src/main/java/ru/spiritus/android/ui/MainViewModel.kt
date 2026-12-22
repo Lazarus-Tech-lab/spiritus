@@ -1,8 +1,6 @@
 package ru.spiritus.android.ui
 
-import ru.spiritus.android.legacy.*
-import ru.spiritus.android.legacy.components.*
-import ru.spiritus.android.legacy.theme.*
+import ru.spiritus.android.ui.chat.*
 
 import ru.spiritus.android.data.SseClient
 import ru.spiritus.android.ui.theme.ThemeIds
@@ -79,12 +77,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * #13: стикерпаки/стикеры изменились (редактор, удаление) — экраны списка и пака
      * перезапрашивают данные, а не ждут возврата по ключу из LaunchedEffect.
      */
-    private val _stickerPacksChanged = MutableStateFlow<Unit>(Unit)
-    val stickerPacksChanged: StateFlow<Unit> = _stickerPacksChanged.asStateFlow()
+    private val _stickerPacksChanged = MutableStateFlow(0)
+    val stickerPacksChanged: StateFlow<Int> = _stickerPacksChanged.asStateFlow()
 
     fun notifyStickerPacksChanged() {
         StickerEmojiIndex.invalidate()
-        _stickerPacksChanged.value = Unit
+        _stickerPacksChanged.value++ // счётчик: одинаковое значение StateFlow подписчикам не отдаёт
     }
 
     init {

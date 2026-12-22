@@ -20,7 +20,7 @@ import ru.spiritus.android.core.cache.OutboxEntry
 import ru.spiritus.android.core.cache.PendingAttachment
 import ru.spiritus.android.core.outbox.OutboxWork
 import ru.spiritus.android.ui.MediaCompress
-import ru.spiritus.android.legacy.mergeTimeline
+import ru.spiritus.android.ui.chat.mergeTimeline
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
