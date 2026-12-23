@@ -155,6 +155,11 @@ public class EventStreamService {
         return set == null ? 0 : set.size();
     }
 
+    /** #313: есть ли на этом узле хоть одна SSE-подписка (иначе фан-аут не ходит в БД). */
+    public boolean hasSubscribers() {
+        return !emittersByUser.isEmpty();
+    }
+
     public boolean isOnline(UUID userId) {
         return subscriptionCount(userId) > 0;
     }
