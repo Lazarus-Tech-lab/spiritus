@@ -55,6 +55,16 @@ public class StickerPackRepositoryAdapter implements StickerPackRepository {
         return stickers.findByPackIdAndDeletedAtIsNullOrderBySortOrderAscCreatedAtAsc(packId).stream()
                 .map(StickerPackRepositoryAdapter::toStickerDomain).toList();
     }
+    @Override public java.util.Map<UUID, Long> countStickersByPackIds(java.util.Collection<UUID> packIds) {
+        java.util.Map<UUID, Long> out = new java.util.HashMap<>();
+        if (packIds == null || packIds.isEmpty()) return out;
+        for (Object[] row : stickers.countActiveByPackIds(packIds)) out.put((UUID) row[0], (Long) row[1]);
+        return out;
+    }
+    @Override public List<StickerPack> findPacksByIds(java.util.Collection<UUID> packIds) {
+        if (packIds == null || packIds.isEmpty()) return List.of();
+        return packs.findAllById(packIds).stream().map(StickerPackRepositoryAdapter::toPackDomain).toList();
+    }
     @Override public long countStickersByPackId(UUID packId) {
         return stickers.countByPackIdAndDeletedAtIsNull(packId);
     }
