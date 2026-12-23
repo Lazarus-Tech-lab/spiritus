@@ -801,7 +801,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         selectionTitle.text = string(R.string.chat_selected_count, ids.size)
         val sel = timeline.displayMessages.filter { it.id in ids }
         selectionForward.visible = chat?.type != "SECRET"
-        selectionDelete.visible = sel.any { it.senderId == selfId && !it.deleted }
+        selectionDelete.visible = sel.any { canDelete(it) }
         renderComposer()
         renderList()
     }
@@ -813,8 +813,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         open(Dest.ForwardPicker(chatId, ok.map { it.id }))
     }
 
+    /** #274: своё — всегда, чужое — владелец/админ группы или канала. */
+    private fun canDelete(m: MessageResponse) = ru.spiritus.android.ui.canDeleteMessage(m, selfId, timeline.chat?.type, timeline.chat?.role)
+
     private fun deleteSelected() {
-        val own = timeline.displayMessages.filter { it.id in selectedIds && it.senderId == selfId && !it.deleted }
+        val own = timeline.displayMessages.filter { it.id in selectedIds && canDelete(it) }
         val skipped = selectedIds.size - own.size
         app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_selected_confirm, own.size), string(R.string.common_delete), danger = true) {
             setSelection(emptySet())
@@ -932,7 +935,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         if (c?.type != "SECRET" && !m.deleted && m.nonce == null) items.add((items.indexOfFirst { it.icon == R.drawable.ic_pin || it.icon == R.drawable.ic_unpin } + 1).coerceIn(0, items.size),
             MenuItem(string(R.string.chat_forward), R.drawable.ic_forward) { open(Dest.ForwardPicker(chatId, listOf(m.id))) })
         items += MenuItem(string(R.string.redesign_select), R.drawable.ic_check) { setSelection(setOf(m.id)) }
-        if (m.senderId == selfId && !m.deleted) items += MenuItem(string(R.string.common_delete), R.drawable.ic_trash, danger = true) {
+        if (canDelete(m)) items += MenuItem(string(R.string.common_delete), R.drawable.ic_trash, danger = true) {
             app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_confirm), string(R.string.common_delete), danger = true) {
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
             }

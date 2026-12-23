@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #333: своё имя и фото для контакта -->
+    <string name="contact_edit">Изменить контакт</string>
+    <string name="contact_edit_hint">Изменения видны только вам</string>
+    <string name="contact_rename">Переименовать</string>
+    <string name="contact_reset_name">Вернуть настоящее имя</string>
+    <string name="contact_set_photo">Поставить своё фото</string>
+    <string name="contact_reset_photo">Убрать своё фото</string>
+    <string name="contact_real_name">Настоящее имя</string>
+</resources>

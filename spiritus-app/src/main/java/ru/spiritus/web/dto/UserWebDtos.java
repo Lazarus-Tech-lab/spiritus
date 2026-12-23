@@ -24,12 +24,29 @@ public final class UserWebDtos {
             String statusText,
             boolean online,
             Instant lastSeenAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** #333: настоящее имя, если я переименовал этого пользователя (иначе null). */
+            String realDisplayName) {}
+
+    /** #333: моё имя/фото для пользователя (видно только мне). */
+    public record ContactOverrideResponse(java.util.UUID userId, String displayName, String avatarUrl, Instant updatedAt) {}
+
+    public record ContactNameRequest(@Size(max = 128) String displayName) {}
 
     public record ChatFolderRequest(
             @NotBlank @Size(max = 64) String title,
             @Size(max = 16) String color,
             Integer sortOrder) {}
+
+    /**
+     * #332: кто видит фото профиля. visibility — EVERYBODY | NOBODY; при EVERYBODY действуют deny*, при NOBODY — allow*
+     * (пользователи и участники чатов). publicPhotoUrl — публичное фото (видят те, кому основное не видно).
+     */
+    public record AvatarPrivacyResponse(String visibility, java.util.List<java.util.UUID> allowUserIds, java.util.List<java.util.UUID> denyUserIds,
+                                        java.util.List<java.util.UUID> allowChatIds, java.util.List<java.util.UUID> denyChatIds, String publicPhotoUrl) {}
+
+    public record AvatarPrivacyRequest(@NotBlank String visibility, java.util.List<java.util.UUID> allowUserIds, java.util.List<java.util.UUID> denyUserIds,
+                                       java.util.List<java.util.UUID> allowChatIds, java.util.List<java.util.UUID> denyChatIds) {}
 
     /** #331: фото профиля из истории; url — /api/public/avatars/{userId}/photos/{id}. */
     public record UserPhotoResponse(java.util.UUID id, String url, java.time.Instant createdAt) {}

@@ -90,11 +90,13 @@ public class UserRepositoryAdapter implements UserRepository {
 
     static UserJpaEntity toEntity(User u) {
         return new UserJpaEntity(u.getId(), u.getUsername(), u.getDisplayName(), u.getPasswordHash(), u.getRole(),
-                u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt());
+                u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt())
+                .withPrivacy(u.getAvatarPrivacy(), u.getAvatarPrivacyExceptions(), u.getPublicAvatarStorageKey());
     }
     static User toDomain(UserJpaEntity e) {
         return new User(e.getId(), e.getUsername(), e.getDisplayName(), e.getPasswordHash(), e.getRole(),
-                e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt());
+                e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt())
+                .withPrivacy(e.getAvatarPrivacy(), e.getAvatarPrivacyExceptions(), e.getPublicAvatarStorageKey());
     }
     static ChatFolderJpaEntity toFolderEntity(ChatFolder f) {
         return new ChatFolderJpaEntity(f.getId(), f.getUserId(), f.getTitle(), f.getColor(), f.getSortOrder(), f.getCreatedAt(), f.getUpdatedAt());

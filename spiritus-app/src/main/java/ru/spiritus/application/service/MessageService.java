@@ -460,10 +460,11 @@ public class MessageService {
         return saved;
     }
 
+    /** Удалить сообщение: своё — всегда; #274: чужое — владелец или администратор группы/канала. */
     @Transactional
     public Message deleteOwn(UUID currentUserId, UUID chatId, UUID messageId) {
         Message message = requireMessageInChat(chatId, messageId);
-        requireAuthor(message, currentUserId);
+        requireCanDelete(message, currentUserId);
         message.softDelete(Instant.now());
         Message saved = messageRepository.save(message);
         messageEventPublisher.publishChatEvent(new ChatEvent(
@@ -660,6 +661,16 @@ public class MessageService {
             throw ApiException.notFound("message");
         }
         return message;
+    }
+
+    /** #274: своё сообщение — автор; чужое — OWNER/ADMIN группы или канала (модерация, в т.ч. комментариев). */
+    private void requireCanDelete(Message message, UUID currentUserId) {
+        if (message.getSenderId().equals(currentUserId)) return;
+        Chat chat = requireChat(message.getChatId());
+        boolean moderated = chat.getType() == ru.spiritus.domain.ChatType.GROUP || chat.getType() == ru.spiritus.domain.ChatType.CHANNEL;
+        boolean moderator = chatRepository.findParticipant(message.getChatId(), currentUserId)
+                .map(p -> p.getRole().canModerateComments()).orElse(false);
+        if (!moderated || !moderator) throw ApiException.forbidden("can edit or delete only own messages");
     }
 
     private void requireAuthor(Message message, UUID currentUserId) {

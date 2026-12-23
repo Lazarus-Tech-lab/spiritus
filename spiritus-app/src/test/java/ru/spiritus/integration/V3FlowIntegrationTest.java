@@ -69,6 +69,184 @@ class V3FlowIntegrationTest {
         throw new AssertionError("SELF chat not found");
     }
 
+    private String uploadPng(String path, String token, String data) throws Exception {
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "a.png", "image/png", data.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return mockMvc.perform(multipart(path).file(file).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private String avatarSeenBy(String userId, String token) throws Exception {
+        JsonNode n = json(mockMvc.perform(get("/api/users/{id}", userId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andReturn()).get("avatarUrl");
+        return n == null || n.isNull() ? null : n.asText();
+    }
+
+    /** #332: кто видит фото профиля — режим, исключения, публичное фото; история скрыта от тех, кому не видно. */
+    @Test
+    void avatarPrivacyFlow() throws Exception {
+        Auth alice = register("pvalice");
+        Auth bob = register("pvbob");
+        Auth carol = register("pvcarol");
+        String main = objectMapper.readTree(uploadPng("/api/users/me/avatar", alice.token(), "MAIN")).get("avatarUrl").asText();
+        String pub = objectMapper.readTree(uploadPng("/api/users/me/public-photo", alice.token(), "PUB")).get("publicPhotoUrl").asText();
+        assertNotEquals(main, pub);
+        // по умолчанию — все видят основное
+        assertEquals(main, avatarSeenBy(alice.userId(), bob.token()));
+
+        // «все, кроме Боба»
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"EVERYBODY\",\"denyUserIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.denyUserIds[0]").value(bob.userId()));
+        assertEquals(pub, avatarSeenBy(alice.userId(), bob.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), carol.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), alice.token()));
+        // история: Бобу — только публичное
+        mockMvc.perform(get("/api/users/{id}/photos", alice.userId()).header("Authorization", bearer(bob.token())))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].url").value(pub));
+        // старая ссылка без зрителя — публичное (основное открыто не всем)
+        mockMvc.perform(get("/api/public/avatars/{id}", alice.userId())).andExpect(content().string("PUB"));
+
+        // «никто, кроме Кэрол»
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowUserIds\":[\"" + carol.userId() + "\"],\"denyUserIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visibility").value("NOBODY"))
+                .andExpect(jsonPath("$.denyUserIds.length()").value(0));
+        assertEquals(pub, avatarSeenBy(alice.userId(), bob.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), carol.token()));
+
+        // без публичного фото — скрытым никакого
+        mockMvc.perform(delete("/api/users/me/public-photo").header("Authorization", bearer(alice.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publicPhotoUrl").doesNotExist());
+        assertNull(avatarSeenBy(alice.userId(), bob.token()));
+        mockMvc.perform(get("/api/public/avatars/{id}", alice.userId())).andExpect(status().isNotFound());
+
+        // исключение по чату: «никто, кроме участников чата», чужой чат — 404
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowChatIds\":[\"" + selfChatId(alice.token()) + "\"]}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"SOMETIMES\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** #333: своё имя и фото для контакта — видно только владельцу, изменения самого пользователя не влияют. */
+    @Test
+    void contactOverridesFlow() throws Exception {
+        Auth alice = register("coalice");
+        Auth bob = register("cobob");
+        Auth carol = register("cocarol");
+        String bobMain = objectMapper.readTree(uploadPng("/api/users/me/avatar", bob.token(), "BOB")).get("avatarUrl").asText();
+
+        mockMvc.perform(put("/api/users/{id}/contact/name", bob.userId()).header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"  Бобик  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.displayName").value("Бобик"))
+                .andExpect(jsonPath("$.realDisplayName").value("cobob"));
+        String own = objectMapper.readTree(uploadPng("/api/users/" + bob.userId() + "/contact/avatar", alice.token(), "MINE")).get("avatarUrl").asText();
+        assertTrue(own.startsWith("/api/public/contact-avatars/"));
+        mockMvc.perform(get(own)).andExpect(status().isOk()).andExpect(content().string("MINE"));
+
+        // в группе Алиса видит своё имя и фото Боба, Кэрол — настоящие
+        String chatId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"GROUP\",\"title\":\"g\",\"participantIds\":[\"" + bob.userId() + "\",\"" + carol.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        JsonNode forAlice = participant(chatId, alice.token(), bob.userId());
+        assertEquals("Бобик", forAlice.get("displayName").asText());
+        assertEquals("cobob", forAlice.get("realDisplayName").asText());
+        assertEquals(own, forAlice.get("avatarUrl").asText());
+        JsonNode forCarol = participant(chatId, carol.token(), bob.userId());
+        assertEquals("cobob", forCarol.get("displayName").asText());
+        assertTrue(forCarol.get("realDisplayName") == null || forCarol.get("realDisplayName").isNull());
+        assertEquals(bobMain, forCarol.get("avatarUrl").asText());
+
+        // Боб меняет имя и прячет фото — у Алисы остаётся её вариант
+        mockMvc.perform(patch("/api/users/me").header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"Robert\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("Robert"));
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"NOBODY\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/users/{id}", bob.userId()).header("Authorization", bearer(alice.token())))
+                .andExpect(jsonPath("$.displayName").value("Бобик"))
+                .andExpect(jsonPath("$.realDisplayName").value("Robert"))
+                .andExpect(jsonPath("$.avatarUrl").value(own));
+        // сам Боб видит себя как есть
+        mockMvc.perform(get("/api/users/{id}", bob.userId()).header("Authorization", bearer(bob.token())))
+                .andExpect(jsonPath("$.displayName").value("Robert"));
+        mockMvc.perform(get("/api/users/me/contact-overrides").header("Authorization", bearer(alice.token())))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].displayName").value("Бобик"));
+
+        // сброс: пустое имя и удаление фото — запись исчезает
+        mockMvc.perform(put("/api/users/{id}/contact/name", bob.userId()).header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"\"}"))
+                .andExpect(jsonPath("$.displayName").value("Robert"));
+        mockMvc.perform(delete("/api/users/{id}/contact/avatar", bob.userId()).header("Authorization", bearer(alice.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").doesNotExist());
+        mockMvc.perform(get(own)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/users/me/contact-overrides").header("Authorization", bearer(alice.token())))
+                .andExpect(jsonPath("$.length()").value(0));
+        // себя переименовать нельзя
+        mockMvc.perform(put("/api/users/{id}/contact/name", alice.userId()).header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private JsonNode participant(String chatId, String token, String userId) throws Exception {
+        JsonNode chat = json(mockMvc.perform(get("/api/chats/{id}", chatId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andReturn());
+        for (JsonNode p : chat.get("participants")) if (userId.equals(p.get("userId").asText())) return p;
+        throw new AssertionError("participant not found");
+    }
+
+    private String sendText(String chatId, String token, String body) throws Exception {
+        return json(mockMvc.perform(post("/api/chats/{chatId}/messages", chatId).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"" + body + "\"}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+    }
+
+    /** #274: чужие сообщения удаляют только владелец и администраторы группы/канала; в личных — только свои. */
+    @Test
+    void moderatorsDeleteOthersMessages() throws Exception {
+        Auth owner = register("delowner");
+        Auth member = register("delmember");
+        String group = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"GROUP\",\"title\":\"g\",\"participantIds\":[\"" + member.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String byMember = sendText(group, member.token(), "spam");
+        String byOwner = sendText(group, owner.token(), "rules");
+        // участник не удаляет чужое
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", group, byOwner).header("Authorization", bearer(member.token())))
+                .andExpect(status().isForbidden());
+        // владелец удаляет чужое
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", group, byMember).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true));
+        // править чужое нельзя даже владельцу
+        mockMvc.perform(patch("/api/chats/{c}/messages/{m}", group, byOwner).header("Authorization", bearer(member.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"x\"}"))
+                .andExpect(status().isForbidden());
+
+        // в личном чате чужое не удалить
+        String direct = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + member.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String dm = sendText(direct, member.token(), "hi");
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", direct, dm).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isForbidden());
+    }
+
     /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
     private String bgBody(String spec) throws Exception { return objectMapper.writeValueAsString(java.util.Map.of("spec", spec)); }
 

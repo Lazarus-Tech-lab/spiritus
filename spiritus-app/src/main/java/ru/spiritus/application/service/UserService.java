@@ -129,6 +129,13 @@ public class UserService {
 
     /** #331: проверить и сохранить файл фото, добавить запись в user_photos; вернуть ключ. */
     String storePhoto(UUID userId, String kind, String contentType, long sizeBytes, InputStream input) {
+        String newKey = storeFile(contentType, sizeBytes, input);
+        photoRepository.save(new UserPhoto(UserPhoto.idFromKey(newKey), userId, kind, newKey, Instant.now()));
+        return newKey;
+    }
+
+    /** #333: проверить и сохранить файл изображения (avatars/{uuid}.{ext}) без записи в историю. */
+    String storeFile(String contentType, long sizeBytes, InputStream input) {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
@@ -141,10 +148,8 @@ public class UserService {
         if (extension == null) {
             throw ApiException.validation("avatar must be JPEG, PNG, GIF or WebP");
         }
-        UUID photoId = UUID.randomUUID();
-        String newKey = "avatars/" + photoId + "." + extension;
+        String newKey = "avatars/" + UUID.randomUUID() + "." + extension;
         fileStorage.put(newKey, input, sizeBytes);
-        photoRepository.save(new UserPhoto(photoId, userId, kind, newKey, Instant.now()));
         return newKey;
     }
 
@@ -220,12 +225,24 @@ public class UserService {
         }
     }
 
-    /** Публичная отдача без авторизации: 404, если аватарки нет. storageKey наружу не отдаём. */
+    /** #332: удалить фото по ключу (запись истории и файл после коммита). */
+    void dropPhotoByKey(UUID userId, String key) {
+        UUID id = UserPhoto.idFromKey(key);
+        if (id != null) photoRepository.findById(id).filter(p -> p.getUserId().equals(userId)).ifPresent(p -> photoRepository.delete(p.getId()));
+        deleteFileAfterCommit(key);
+    }
+
+    /**
+     * Публичная отдача без авторизации: 404, если аватарки нет. storageKey наружу не отдаём.
+     * #332: старая ссылка /api/public/avatars/{userId} не знает зрителя — основное фото отдаёт, только если оно
+     * открыто всем без исключений; иначе — публичное фото (или 404).
+     */
     @Transactional(readOnly = true)
     public PublicAvatar getPublicAvatar(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.notFound("avatar"));
-        String key = user.getAvatarStorageKey();
+        boolean open = !AvatarPrivacyService.NOBODY.equals(user.getAvatarPrivacy()) && !Boolean.TRUE.equals(user.getAvatarPrivacyExceptions());
+        String key = open ? user.getAvatarStorageKey() : user.getPublicAvatarStorageKey();
         if (key == null || key.isBlank()) {
             throw ApiException.notFound("avatar");
         }
@@ -334,7 +351,7 @@ public class UserService {
     }
 
     /** #48: лёгкое user.updated после коммита — другим устройствам пользователя и собеседникам; в БД не пишется. */
-    private void publishUserUpdated(UUID userId) {
+    public void publishUserUpdated(UUID userId) {
         eventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.USER_UPDATED, null, userId, null, Instant.now()));
     }
@@ -353,6 +370,9 @@ public class UserService {
             userRepository.save(user);
         });
     }
+
+    /** #333: удалить файл после коммита. */
+    void deleteFileLater(String storageKey) { deleteFileAfterCommit(storageKey); }
 
     private void deleteFileAfterCommit(String storageKey) {
         Runnable delete = () -> {

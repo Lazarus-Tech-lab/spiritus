@@ -34,6 +34,16 @@ public class UserJpaEntity {
     @Column(name = "avatar_storage_key", columnDefinition = "TEXT")
     private String avatarStorageKey;
 
+    /** #332: режим видимости фото (null — все), есть ли исключения, публичное фото. */
+    @Column(name = "avatar_privacy", length = 16)
+    private String avatarPrivacy;
+
+    @Column(name = "avatar_privacy_exceptions")
+    private Boolean avatarPrivacyExceptions;
+
+    @Column(name = "public_avatar_storage_key", columnDefinition = "TEXT")
+    private String publicAvatarStorageKey;
+
     @Column(name = "status_text", length = 255)
     private String statusText;
 
@@ -66,4 +76,14 @@ public class UserJpaEntity {
     public Instant getLastSeenAt() { return lastSeenAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public String getAvatarPrivacy() { return avatarPrivacy; }
+    public Boolean getAvatarPrivacyExceptions() { return avatarPrivacyExceptions; }
+    public String getPublicAvatarStorageKey() { return publicAvatarStorageKey; }
+
+    public UserJpaEntity withPrivacy(String avatarPrivacy, Boolean exceptions, String publicAvatarStorageKey) {
+        this.avatarPrivacy = avatarPrivacy;
+        this.avatarPrivacyExceptions = exceptions;
+        this.publicAvatarStorageKey = publicAvatarStorageKey;
+        return this;
+    }
 }

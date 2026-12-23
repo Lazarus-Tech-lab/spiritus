@@ -164,7 +164,7 @@
     <string name="chat_forward_unavailable">Нечего пересылать</string>
     <string name="chat_selected_count">Выбрано: %1$d</string>
     <string name="chat_delete_selected_confirm">Удалить выбранные сообщения (%1$d)?</string>
-    <string name="chat_delete_own_only">Удалить можно только свои сообщения</string>
+    <string name="chat_delete_own_only">Часть сообщений удалить нельзя: чужие удаляют только владелец и администраторы</string>
     <string name="chat_notifications">Уведомления</string>
     <string name="chat_muted">Без звука</string>
     <string name="chat_mute_1h">Без звука на 1 час</string>

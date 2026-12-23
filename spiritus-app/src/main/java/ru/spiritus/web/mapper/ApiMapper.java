@@ -36,8 +36,31 @@ public class ApiMapper {
 
     private final ru.spiritus.application.service.ReactionService reactionService;
 
-    /** #331: ссылка на текущее фото — по id фото (не угадывается, новая на каждую смену аватарки). */
-    public String avatarUrl(User user) { return avatarUrlOf(user); }
+    /** #331: ссылка на текущее фото — по id фото. #332: для текущего зрителя — основное, публичное или null. */
+    public String avatarUrl(User user) {
+        UUID viewer = currentUserId();
+        // #333: своё фото контакта важнее его фото и настроек приватности.
+        String own = contacts == null ? null : contacts.avatarUrlFor(viewer, user.getId());
+        if (own != null) return own;
+        return avatarPrivacy == null ? avatarUrlOf(user) : avatarPrivacy.avatarUrlFor(viewer, user);
+    }
+
+    /** #333: имя пользователя для текущего зрителя (своё имя контакта, если задано). */
+    public String displayName(User user) {
+        return contacts == null ? user.getDisplayName() : contacts.nameFor(currentUserId(), user);
+    }
+
+    private String realName(User user) { return contacts == null ? null : contacts.realNameFor(currentUserId(), user); }
+
+    private ru.spiritus.application.service.ContactOverrideService contacts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setContacts(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.ContactOverrideService s) { this.contacts = s; }
+
+    private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAvatarPrivacy(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.AvatarPrivacyService s) { this.avatarPrivacy = s; }
 
     public static String avatarUrlOf(User user) {
         String key = user.getAvatarStorageKey();
@@ -56,9 +79,9 @@ public class ApiMapper {
     public UserWebDtos.UserResponse toUserResponse(UserService.ProfileView view) {
         User user = view.user();
         return new UserWebDtos.UserResponse(
-                user.getId(), user.getUsername(), user.getDisplayName(),
+                user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
-                user.getLastSeenAt(), user.getUpdatedAt());
+                user.getLastSeenAt(), user.getUpdatedAt(), realName(user));
     }
 
     public UserWebDtos.UserResponse toUserResponse(User user, boolean online) {
@@ -171,7 +194,7 @@ public class ApiMapper {
             String kind = target.isDeleted() ? null : firstKind(attachmentService.forMessage(target.getId()));
             String name;
             try {
-                name = userService.getProfileView(target.getSenderId()).user().getDisplayName();
+                name = displayName(userService.getProfileView(target.getSenderId()).user());
             } catch (RuntimeException e) {
                 name = null;
             }
@@ -217,7 +240,7 @@ public class ApiMapper {
             }
             UserService.ProfileView sender = senders.get(target.getSenderId());
             result.put(m.getId(), replyPreview(target,
-                    sender == null ? null : sender.user().getDisplayName(),
+                    sender == null ? null : displayName(sender.user()),
                     firstKind(attsByTarget.getOrDefault(target.getId(), List.of()))));
         }
         return result;
@@ -238,10 +261,10 @@ public class ApiMapper {
     private ChatWebDtos.ParticipantResponse toParticipantResponse(ChatParticipant participant, UserService.ProfileView view) {
         User user = view.user();
         return new ChatWebDtos.ParticipantResponse(
-                participant.getUserId(), user.getUsername(), user.getDisplayName(),
+                participant.getUserId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
                 participant.getLastReadAt(),
-                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt());
+                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user));
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {
@@ -299,7 +322,7 @@ public class ApiMapper {
     public MessageWebDtos.ReaderInfoResponse toReaderInfoResponse(MessageService.ReaderInfo info) {
         var view = userService.getProfileView(info.userId());
         return new MessageWebDtos.ReaderInfoResponse(
-                info.userId(), view.user().getUsername(), view.user().getDisplayName(),
+                info.userId(), view.user().getUsername(), displayName(view.user()),
                 avatarUrl(view.user()), info.lastReadAt());
     }
 

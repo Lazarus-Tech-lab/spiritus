@@ -49,7 +49,9 @@ public final class ChatWebDtos {
             Instant lastReadAt,
             String role,
             Instant joinedAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** #333: настоящее имя, если я переименовал участника (иначе null). */
+            String realDisplayName) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(

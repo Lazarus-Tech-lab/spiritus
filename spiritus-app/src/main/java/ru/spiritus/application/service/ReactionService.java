@@ -105,16 +105,28 @@ public class ReactionService {
                 .map(r -> {
                     User u = users.get(r.getUserId());
                     if (u == null) return null; // пользователь удалён — строку пропускаем
-                    return new ReactedUser(u.getId(), u.getDisplayName(), u.getUsername(),
-                            avatarUrl(u), r.getEmoji(), r.getCreatedAt());
+                    return new ReactedUser(u.getId(), contacts == null ? u.getDisplayName() : contacts.nameFor(viewerId, u), u.getUsername(),
+                            avatarUrl(viewerId, u), r.getEmoji(), r.getCreatedAt());
                 })
                 .filter(java.util.Objects::nonNull)
                 .toList();
     }
 
-    private String avatarUrl(User user) {
-        return ru.spiritus.web.mapper.ApiMapper.avatarUrlOf(user);
+    private String avatarUrl(UUID viewerId, User user) {
+        String own = contacts == null ? null : contacts.avatarUrlFor(viewerId, user.getId());
+        if (own != null) return own;
+        return avatarPrivacy == null ? ru.spiritus.web.mapper.ApiMapper.avatarUrlOf(user) : avatarPrivacy.avatarUrlFor(viewerId, user);
     }
+
+    /** #332: фото — с учётом приватности для зрителя (в юнит-тестах сервиса не задано — как раньше). */
+    private AvatarPrivacyService avatarPrivacy;
+    private ContactOverrideService contacts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setContacts(@org.springframework.context.annotation.Lazy ContactOverrideService s) { this.contacts = s; }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAvatarPrivacy(@org.springframework.context.annotation.Lazy AvatarPrivacyService s) { this.avatarPrivacy = s; }
 
     /** Сводки сразу для страницы ленты. */
     public Map<UUID, List<ReactionSummary>> summaries(Collection<UUID> messageIds, UUID viewerId) {
