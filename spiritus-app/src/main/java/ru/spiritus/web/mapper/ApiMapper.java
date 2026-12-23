@@ -361,6 +361,17 @@ public class ApiMapper {
                 sticker.getWidth(), sticker.getHeight(), sticker.getEmoji(), sticker.getSortOrder(), sticker.getCreatedAt());
     }
 
+    /** #313: «Просмотры» — профили читателей одним запросом (раньше профиль на каждого). */
+    public List<MessageWebDtos.ReaderInfoResponse> toReaderInfoResponses(List<MessageService.ReaderInfo> infos) {
+        if (infos.isEmpty()) return List.of();
+        var views = userService.getProfileViews(infos.stream().map(MessageService.ReaderInfo::userId).collect(java.util.stream.Collectors.toSet()));
+        return infos.stream().map(info -> {
+            var v = views.get(info.userId());
+            if (v == null) return toReaderInfoResponse(info);
+            return new MessageWebDtos.ReaderInfoResponse(info.userId(), v.user().getUsername(), displayName(v.user()), avatarUrl(v.user()), info.lastReadAt());
+        }).toList();
+    }
+
     public MessageWebDtos.ReaderInfoResponse toReaderInfoResponse(MessageService.ReaderInfo info) {
         var view = userService.getProfileView(info.userId());
         return new MessageWebDtos.ReaderInfoResponse(
@@ -368,8 +379,9 @@ public class ApiMapper {
                 avatarUrl(view.user()), info.lastReadAt());
     }
 
+    /** #313 (P0 #4): одиночный чат — тем же батч-путём, что и список (раньше ~130 запросов на группу из 50). */
     public ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view) {
-        return toChatResponse(view, java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), currentUserId(), null, null);
+        return toChatResponses(List.of(view)).get(0);
     }
 
     /** Батч-маппинг списка чатов: вложения/комментарии/реакции последних сообщений — одним заходом (#12). */
@@ -391,7 +403,11 @@ public class ApiMapper {
         java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(views.stream()
                 .flatMap(v -> v.participants().stream()).map(ChatParticipant::getUserId)
                 .collect(java.util.stream.Collectors.toSet()));
-        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles)).toList();
+        // #313: закреплённые сообщения всего списка — одним батчем (раньше полный одиночный маппинг на каждый пин).
+        List<Message> pins = views.stream().map(ChatService.ChatView::pinnedMessage).filter(java.util.Objects::nonNull).toList();
+        java.util.Map<UUID, MessageWebDtos.MessageResponse> pinned = pins.isEmpty() ? java.util.Map.of()
+                : toMessageResponses(pins).stream().collect(java.util.stream.Collectors.toMap(MessageWebDtos.MessageResponse::id, m -> m, (a, b) -> a));
+        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles, pinned)).toList();
     }
 
     private ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view,
@@ -400,7 +416,8 @@ public class ApiMapper {
                                                     java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> preloadedReactions,
                                                     UUID viewer,
                                                     java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies,
-                                                    java.util.Map<UUID, UserService.ProfileView> preloadedProfiles) {
+                                                    java.util.Map<UUID, UserService.ProfileView> preloadedProfiles,
+                                                    java.util.Map<UUID, MessageWebDtos.MessageResponse> preloadedPinned) {
         MessageWebDtos.MessageResponse last = null;
         Message lastMsg = view.lastMessage();
         if (lastMsg != null) {
@@ -423,7 +440,9 @@ public class ApiMapper {
                 last = withoutBody(last);
             }
         }
-        MessageWebDtos.MessageResponse pinned = view.pinnedMessage() == null ? null : toMessageResponse(view.pinnedMessage());
+        MessageWebDtos.MessageResponse pinned = view.pinnedMessage() == null ? null
+                : preloadedPinned.containsKey(view.pinnedMessage().getId()) ? preloadedPinned.get(view.pinnedMessage().getId())
+                : toMessageResponse(view.pinnedMessage());
         if (pinned != null && view.chat().isSecret()) {
             pinned = withoutBody(pinned);
         }

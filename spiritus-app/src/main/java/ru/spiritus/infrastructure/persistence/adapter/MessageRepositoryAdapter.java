@@ -159,6 +159,11 @@ public class MessageRepositoryAdapter implements MessageRepository {
         }
         return result;
     }
+    @Override public List<Message> findExpiredSecretMessages(Instant now, int limit) {
+        return jpa.findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(now, org.springframework.data.domain.PageRequest.of(0, limit))
+                .stream().map(MessageRepositoryAdapter::toDomain).toList();
+    }
+
     @Override public List<Message> findExpiredSecretMessages(Instant now) {
         return jpa.findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(now)
                 .stream().map(MessageRepositoryAdapter::toDomain).toList();

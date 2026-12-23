@@ -192,6 +192,9 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
             """)
     List<Object[]> countUnreadCommentsAfterRead(@Param("readerId") UUID readerId, @Param("postIds") Collection<UUID> postIds);
 
+    /** #313: истёкшие SECRET — порциями. */
+    List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now, org.springframework.data.domain.Pageable page);
+
     List<MessageJpaEntity> findByExpiresAtIsNotNullAndExpiresAtLessThanEqualOrderByExpiresAtAsc(Instant now);
 
     /** #72: все сообщения чата (включая мягко удалённые) для физического удаления. */
