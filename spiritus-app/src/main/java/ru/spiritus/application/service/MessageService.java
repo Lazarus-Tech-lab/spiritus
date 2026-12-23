@@ -399,18 +399,25 @@ public class MessageService {
         return new ReadReceipts(messageId, readBy, unreadBy);
     }
 
-    /** По расписанию (~раз в минуту): удалить истекшие SECRET-сообщения и их шифрованные файлы. */
+    /** #313: сколько истёкших SECRET-сообщений удалять за один проход (остальные — следующим, через минуту). */
+    static final int CLEANUP_BATCH = 500;
+
+    /**
+     * По расписанию (~раз в минуту): удалить истекшие SECRET-сообщения и их шифрованные файлы.
+     * #313: порцией не больше [CLEANUP_BATCH] (раньше — все разом, одной длинной транзакцией), файлы — после коммита.
+     */
     @Transactional
     @Scheduled(fixedDelay = 60_000)
     public int cleanupExpiredSecretMessages() {
         Instant now = Instant.now();
-        List<Message> expired = messageRepository.findExpiredSecretMessages(now);
+        List<Message> expired = messageRepository.findExpiredSecretMessages(now, CLEANUP_BATCH);
+        List<String> files = new java.util.ArrayList<>();
         int deleted = 0;
         for (Message message : expired) {
             for (Attachment attachment : attachmentRepository.findByMessageId(message.getId())) {
-                deleteFileQuietly(attachment.getStorageKey());
+                files.add(attachment.getStorageKey());
                 if (attachment.getProcessedStorageKey() != null) {
-                    deleteFileQuietly(attachment.getProcessedStorageKey());
+                    files.add(attachment.getProcessedStorageKey());
                 }
                 attachmentRepository.delete(attachment);
             }
@@ -420,6 +427,16 @@ public class MessageService {
         }
         if (deleted > 0) {
             log.info("cleaned up {} expired secret messages", deleted);
+        }
+        // файлы — после коммита: дисковый I/O не держит транзакцию, а откат не оставит строк без файлов
+        if (!files.isEmpty()) {
+            Runnable removeFiles = () -> files.forEach(this::deleteFileQuietly);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCommit() { removeFiles.run(); }
+                        });
+            } else removeFiles.run();
         }
         return deleted;
     }

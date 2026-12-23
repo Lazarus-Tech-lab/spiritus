@@ -46,6 +46,11 @@ public interface MessageRepository {
     Map<UUID, Long> countUnreadByChatIds(UUID readerId, Collection<UUID> chatIds);
     /** Истекшие SECRET-сообщения (expiresAt <= now) для cleanup. */
     List<Message> findExpiredSecretMessages(Instant now);
+    /** #313: то же, не больше [limit] за раз (очистка порциями, без длинной транзакции). */
+    default List<Message> findExpiredSecretMessages(Instant now, int limit) {
+        List<Message> all = findExpiredSecretMessages(now);
+        return all.size() <= limit ? all : all.subList(0, limit);
+    }
     /** Полное удаление строки сообщения (cleanup SECRET); уведомления и вложения удаляются сервисом отдельно. */
     void delete(Message message);
     void deleteNotificationsByMessageId(UUID messageId);
