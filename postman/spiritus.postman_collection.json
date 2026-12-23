@@ -2725,6 +2725,57 @@
       }
     },
     {
+      "name": "#30 Создать ссылку-приглашение (OWNER)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/invite-links", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "invite-links"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"expiresAt\": null, \"usageLimit\": 10}", "options": {"raw": {"language": "json"}}}
+      },
+      "response": []
+    },
+    {
+      "name": "#30 Список ссылок-приглашений (OWNER)",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/invite-links", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "invite-links"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      },
+      "response": []
+    },
+    {
+      "name": "#30 Отозвать ссылку-приглашение (OWNER)",
+      "request": {
+        "method": "DELETE",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/invite-links/{{inviteLinkId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "invite-links", "{{inviteLinkId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      },
+      "response": []
+    },
+    {
+      "name": "#30 Превью по токену ссылки",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/invite-links/{{inviteToken}}", "host": ["{{baseUrlApp}}"], "path": ["api", "invite-links", "{{inviteToken}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      },
+      "response": []
+    },
+    {
+      "name": "#30 Вступить по ссылке-приглашению",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/invite-links/{{inviteToken}}/join", "host": ["{{baseUrlApp}}"], "path": ["api", "invite-links", "{{inviteToken}}", "join"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      },
+      "response": []
+    },
+    {
       "name": "#405 Фон чата для всех (OWNER/ADMIN)",
       "request": {
         "name": "List chat folders",

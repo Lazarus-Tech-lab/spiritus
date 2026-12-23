@@ -352,6 +352,32 @@ data class CreateChatRequest(
     val subscriberIds: List<String>? = null
 )
 
+/** #30: ссылки-приглашения. */
+@Serializable
+data class CreateInviteLinkRequest(val expiresAt: String? = null, val usageLimit: Int? = null)
+
+@Serializable
+data class InviteLinkResponse(
+    val id: String,
+    val token: String,
+    val expiresAt: String? = null,
+    val usageLimit: Int? = null,
+    val usageCount: Int = 0,
+    val revoked: Boolean = false,
+    val createdBy: String? = null,
+    val createdAt: String? = null,
+)
+
+@Serializable
+data class InviteLinkPreview(
+    val chatId: String,
+    val type: String,
+    val title: String? = null,
+    val avatarUrl: String? = null,
+    val participantsCount: Int = 0,
+    val alreadyMember: Boolean = false,
+)
+
 @Serializable
 data class AddParticipantRequest(
     val userId: String,

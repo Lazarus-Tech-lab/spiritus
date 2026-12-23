@@ -202,6 +202,14 @@ class MessageText(
     fun hasTapAt(offset: Int): Boolean = taps.any { offset in it.first until it.second }
 
     private fun openUrl(url: String) {
+        // #30: ссылка-приглашение открывается диалогом превью внутри приложения.
+        val activity = generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<ru.spiritus.android.MainActivity>().firstOrNull()
+        val serverBase = activity?.let {
+            androidx.lifecycle.ViewModelProvider(it)[ru.spiritus.android.ui.MainViewModel::class.java].currentServer.value?.apiUrl
+        }
+        val token = ru.spiritus.android.core.parseInviteToken(url, serverBase)
+        if (token != null && activity != null) { activity.pendingJoinToken.value = token; return }
         runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
