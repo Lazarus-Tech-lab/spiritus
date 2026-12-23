@@ -28,6 +28,13 @@ spring:
       max-request-size: 102MB
 server:
   port: 8080
+  # Сжатие ответов (#275): JSON API и статика. Не покрывает text/event-stream
+  # (SSE) и медиа — их нет в mime-types. В проде есть и gzip на nginx:
+  # двойного сжатия нет — nginx пропускает ответы с Content-Encoding.
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/plain,text/css,application/javascript,image/svg+xml
 spiritus:
   security:
     jwt-secret: ${JWT_SECRET:spiritus-dev-secret-key-for-local-development-0123456789}

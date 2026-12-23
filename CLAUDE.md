@@ -30,7 +30,7 @@
 | `spiritus-notification` | Spring Boot | 8081 | Консьюмер RabbitMQ `message.created` → таблица `notifications` → SSE `/api/events/stream`, presence в Redis |
 | `spiritus-media` | Spring Boot + ffmpeg | 8082 | Опциональный воркер оптимизации медиа (`MEDIA_WORKER_ENABLED`) |
 | `spiritus-android` | Kotlin 2.0, классические View (свой UI-кит, без Compose с #253), RecyclerView, OkHttp, DataStore, Room, CameraX | — | Основной клиент |
-| `spiritus-web` | React 18 + Vite | 9845 | Веб-клиент (`src/App.jsx` — почти всё в одном файле) |
+| `spiritus-web` | React 18 + Vite | 9845 (внутр.) | Веб-клиент (`src/App.jsx` — почти всё в одном файле); наружу — через nginx на `/` (#275), vite-прокси убран |
 | `nginx` | — | 80→443 (наружу `HTTPS_PORT`, по умолч. 7788) | TLS, маршрутизация `/api/**` и SSE |
 
 ### Бэкенд (`ru.spiritus`) — гексагональная архитектура
@@ -86,7 +86,7 @@ cd spiritus-android
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest
 
-# Web
+# Web (без стека API не видит — прокси в vite.config.js нет, #275; полный стек: docker compose up --build)
 cd spiritus-web && npm ci && npm run dev
 ```
 
@@ -230,3 +230,5 @@ CI/CD (подробно — [docs/DEPLOY.md](docs/DEPLOY.md)):
 | 2026-12-23 | **#290** (`fix/290-avatar-flicker`), Android: аватарка в ленте мигала буквой при новом сообщении — перепривязка строки вызывала `loadRemote`, а новая версия URL (`?v=updatedAt`) сначала стирала картинку. Теперь тот же адрес при показанной картинке — без действий, новая версия того же адреса держит старую картинку до загрузки (`ui/Images.kt`). llmflow: `changelog_290_avatar_flicker`. |
 | 2026-12-23 | **#292** (`fix/292-tablet-sections`), Android: на планшете в «Профиле» и «Настройках» список чатов налезал на содержимое и не было отступов — `TabletShell.renderSection` прячет колонку списка вне «Чатов», `PaneScreen` кладёт раздел в `CenteredColumn` (≤ 720 dp по центру, отступы 24 dp). `StartupTest` при `-Psnapshots=1` снимает `tablet_profile.png`/`tablet_settings.png`. llmflow: `changelog_292_tablet_sections`. |
 | 2026-12-23 | **Интеграция** (`integrate/2026-12-23`), **Android 1.27.0** (versionCode 48), бэкенд не менялся: слиты PR #287 (#286), #289 (#288), #291 (#290), #293 (#292). llmflow — повтором скриптов по очереди (итог: `arch_client` 133, `spec_version` 136), журнал — объединением строк. #264 закрыт (окна правки больше нет — #288). `assembleDebug`/`testDebugUnitTest`/`minifyReleaseWithR8` зелёные; на устройстве не проверено. |
+| 2026-12-23 | **#275** (диагностика, код не менялся): сжатие трафика проверено и оценено — nginx и `spiritus-app` сжатия не включают, веб-ходит мимо nginx (`:9845` → vite-proxy → app:8080), клиенты (OkHttp и браузер) gzip уже умеют сами. Замеры: JSON ленты 100 сообщений 38 КБ → ~1,9 КБ (~20×); функциональный тест nginx в Docker подтвердил gzip на прокси-ответах, несжатый SSE и отсутствие двойного сжатия (`gzip_proxied any` обязателен). Выводы и план — в комментарии к issue, задача закрыта; реализация (nginx `gzip`-блок + `server.compression`) — при отдельном решении. |
+| 2026-12-23 | **#275** (`feature/275-traffic-compression`), **backend 1.26.0**: сжатие трафика и один origin для веба. nginx: `gzip on` + `gzip_proxied any` (json/plain/css/js/svg, min 1024, comp 5, `gzip_vary`), `location /` → spiritus-web:9845 (вместо 404) — фронт на том же порту, что и API; SSE и медиа не сжимаются. spiritus-app: `server.compression` (те же mime, двойного сжатия с nginx нет — проверено). vite-прокси убран полностью: `VITE_*_PROXY_TARGET` удалены из vite.config.js и docker-compose, порт 9845 наружу не публикуется; `npm run dev` без стека API не видит. Клиенты не менялись (OkHttp и браузер gzip шлют сами). Тесты: `mvn verify` (130 зелёные), `npm run build`, функционально на живом стеке — фронт/SPA-fallback на `/`, JSON 50 290 → 6 930 байт байт-в-байт, JS сжат, SSE не сжат, прокси в контейнере фронта выключен. llmflow/manifest: `changelog_275_traffic_compression`, `arch_nginx` 3, `arch_client` 134, `spec_version` 137; `spiritus.md` (блок arch_nginx, связь 10), Postman 1.26.0. |

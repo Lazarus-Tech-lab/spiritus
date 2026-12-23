@@ -137,6 +137,7 @@ services:
     depends_on:
       - spiritus-app
       - spiritus-notification
+      - spiritus-web
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
@@ -149,14 +150,11 @@ services:
     build:
       context: ./spiritus-web
       dockerfile: Dockerfile
-    environment:
-      VITE_API_PROXY_TARGET: http://spiritus-app:8080
-      VITE_SSE_PROXY_TARGET: http://spiritus-notification:8081
+    # Прокси нет (#275): /api роутит nginx, контейнеру env-цели не нужны.
     depends_on:
       - spiritus-app
       - spiritus-notification
-    ports:
-      - "9845:9845"
+    # Порт 9845 наружу не публикуется: фронт — только через nginx на `/`.
 
 volumes:
   pgdata:
