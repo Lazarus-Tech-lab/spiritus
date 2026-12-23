@@ -90,7 +90,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
                         weight = 1f
                         pad(12.dp, 8.dp, 12.dp, 8.dp)
                         text(string(R.string.redesign_post_open), Type.CaptionBold) { color { it.link } }
-                        text(TextStyles.strip(postPreview.orEmpty()).ifBlank { string(R.string.reply_kind_message) }, Type.Preview) {
+                        text(TextStyles.preview(postPreview.orEmpty()).ifBlank { string(R.string.reply_kind_message) }, Type.Preview) {
                             maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; margins(top = 2.dp)
                         }
                     }

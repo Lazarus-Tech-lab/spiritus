@@ -49,6 +49,26 @@ object TextStyles {
     /** Текст без разметки — для превью в списке чатов, ответа, поиска и уведомлений. */
     fun strip(src: String): String = parse(src).plain
 
+    /**
+     * #368: текст для превью (лента, цитата ответа, уведомление, закреп) — без разметки, а скрытый текст (спойлер)
+     * заменён на «░» (не больше 6), чтобы превью его не выдавало.
+     */
+    fun preview(src: String): String {
+        val p = parse(src)
+        val sp = p.spoilers.sortedBy { it.start }
+        if (sp.isEmpty()) return p.plain
+        val out = StringBuilder()
+        var at = 0
+        for (s in sp) {
+            if (s.start < at) continue
+            out.append(p.plain, at, s.start)
+            out.append("░".repeat((s.end - s.start).coerceIn(1, 6)))
+            at = s.end
+        }
+        out.append(p.plain, at, p.plain.length)
+        return out.toString()
+    }
+
     fun parse(src0: String): ParsedText {
         val src = src0.replace("\r\n", "\n").replace('\r', '\n')
         val plain = StringBuilder()

@@ -153,7 +153,7 @@ class ChannelCommentsScreen(private val chatId: String) : AppScreen() {
 
     private fun text(m: MessageResponse): String = when {
         m.deleted -> string(R.string.chat_deleted_message)
-        !m.body.isNullOrBlank() -> TextStyles.strip(m.body)
+        !m.body.isNullOrBlank() -> TextStyles.preview(m.body)
         else -> mediaPreview(context, m)
     }
 

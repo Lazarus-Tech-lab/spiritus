@@ -122,6 +122,7 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
     // при замене на отправленное сообщение высота не меняется и лента не «подпрыгивает».
     private val textLayout = BubbleTextLayout(context)
     private val text: TextView get() = textLayout.body
+    private val outboxText by lazy { MessageText(text, {}, null) }
     private val meta: TextView = context.textView(null, Type.Time)
     private val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
     private val status: TextView = context.textView(null, Type.Caption)
@@ -177,7 +178,8 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
             else -> null
         }
         text.visibility = if (label != null) View.VISIBLE else View.GONE
-        text.text = label
+        // #368: текст — как в отправленном пузыре (разметка, спойлер скрыт), а не сырой с маркерами
+        if (label != null && label == item.body) outboxText.set(label, emptyList(), p, p.onBubbleOut) else text.text = label
         textLayout.maxWidthPx = ((resources.displayMetrics.widthPixels - 24.dp) * 0.78f).toInt() - 24.dp
         // Время отправки и часики (ошибка — без часиков, статус ниже).
         meta.text = ru.spiritus.android.ui.formatTimeOfDay(java.time.Instant.ofEpochMilli(e.createdAt).toString(), ru.spiritus.android.ui.localeOf(context))
