@@ -75,7 +75,8 @@ object VoicePlayer : Reactive() {
         title = keepMeta.title
         positionMs = 0
         durationMs = (att.durationSec ?: 0) * 1000
-        val f = MediaAudioFocus(context.applicationContext, AudioAttributes.CONTENT_TYPE_SPEECH) { pause() }
+        // #329: музыка — фокус для музыки, голосовое — для речи.
+        val f = MediaAudioFocus(context.applicationContext, if (att.kind == "AUDIO") AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SPEECH) { pause() }
         focus = f
         // #75: аудиофокус — только в момент реального воспроизведения.
         if (!f.request()) { currentId = null; return }
@@ -101,7 +102,8 @@ object VoicePlayer : Reactive() {
                 applySpeed()
                 p.start()
                 playing = true
-                VoicePlayedStore.markListened(context, vm, att.id, att.listenedByMe == true) // #351
+                // #351: прослушивание — только у голосовых (музыку не отмечаем)
+                if (att.kind == "VOICE") VoicePlayedStore.markListened(context, vm, att.id, att.listenedByMe == true) else VoicePlayedStore.mark(context, att.id)
                 startTicker()
             } catch (e: Exception) {
                 stop()

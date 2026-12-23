@@ -105,6 +105,19 @@ class ChatSnapshotTest {
         Snapshots.save("chat_polls_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #329: музыка — карточка трека. */
+    @Test fun music() {
+        val track = ru.spiritus.android.data.AttachmentResponse(id = "t1", kind = "AUDIO", fileName = "Кино - Группа крови.mp3",
+            contentType = "audio/mpeg", sizeBytes = 5_400_000, durationSec = 286)
+        val plain = ru.spiritus.android.data.AttachmentResponse(id = "t2", kind = "AUDIO", fileName = "demo_track.ogg",
+            contentType = "audio/ogg", sizeBytes = 900_000, durationSec = 62)
+        val msgs = listOf(
+            msg("1", "", false).copy(attachments = listOf(track)),
+            msg("2", "Послушай", true).copy(attachments = listOf(plain)),
+        )
+        Snapshots.save("chat_music_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     @Test fun channel() {
         val chat = ChatResponse(id = "news", type = "CHANNEL", title = "Новости проекта")
         val msgs = listOf(
