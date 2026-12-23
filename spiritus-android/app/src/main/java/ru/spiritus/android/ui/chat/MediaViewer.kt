@@ -60,6 +60,9 @@ class MediaViewer(
     private lateinit var counter: TextView
     private lateinit var pager: RecyclerView
     private lateinit var root: FrameLayout
+    private lateinit var topBar: View
+    /** #365: тап по фото — спрятать счётчик, кнопки и системные полосы; второй тап — вернуть. */
+    private val chrome by lazy { ViewerChrome(root) { listOf(topBar) } }
 
     override fun buildContent(): View {
         root = DismissFrame(context) { dismiss() }.apply { setBackgroundColor(0xFF000000.toInt()); isClickable = true }
@@ -87,6 +90,7 @@ class MediaViewer(
         top.addView(counter, LinearLayout.LayoutParams(0, WRAP, 1f))
         top.addView(icon(R.drawable.ic_download, R.string.media_save) { save() }, LinearLayout.LayoutParams(48.dp, 48.dp))
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        topBar = top
         return root
     }
 
@@ -113,7 +117,7 @@ class MediaViewer(
         override fun getItemCount() = list.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val box = FrameLayout(context).apply { layoutParams = RecyclerView.LayoutParams(parent.width.coerceAtLeast(1), MATCH) }
-            box.addView(ZoomImageView(context), FrameLayout.LayoutParams(MATCH, MATCH))
+            box.addView(ZoomImageView(context).apply { onSingleTap = { chrome.toggle() } }, FrameLayout.LayoutParams(MATCH, MATCH))
             box.addView(ProgressBar(context).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()) }, FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
             box.addView(context.textView(context.getString(R.string.action_download), Type.Strong).apply {
                 setTextColor(0xFFFFFFFF.toInt()); setPadding(20.dp, 12.dp, 20.dp, 12.dp); background = roundRect(0x8C000000.toInt(), 22f.dp)
@@ -152,6 +156,7 @@ class MediaViewer(
     /** Свайп вниз по незумленному фото закрывает просмотр (#165). */
     @SuppressLint("ViewConstructor")
     private inner class DismissFrame(context: Context, private val onDismiss: () -> Unit) : FrameLayout(context) {
+        override fun onDetachedFromWindow() { chrome.restore(); super.onDetachedFromWindow() } // #365
         private var y0 = 0f; private var x0 = 0f; private var dragging = false
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             val zoomed = (pager.findViewHolderForAdapterPosition(index)?.itemView as? FrameLayout)?.getChildAt(0)?.let { (it as ZoomImageView).zoomed } ?: false
@@ -186,6 +191,8 @@ class ZoomImageView(context: Context) : ImageView(context) {
     private var tx = 0f
     private var ty = 0f
     val zoomed: Boolean get() = scale > 1.01f
+    /** #365: одиночный тап (не двойной) — спрятать/показать элементы просмотра. */
+    var onSingleTap: (() -> Unit)? = null
 
     init { scaleType = ScaleType.MATRIX }
 
@@ -194,6 +201,7 @@ class ZoomImageView(context: Context) : ImageView(context) {
     })
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean { zoomTo(if (zoomed) 1f else 2.5f, e.x, e.y); return true }
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean { onSingleTap?.invoke(); return onSingleTap != null }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (!zoomed) return false
             tx -= dx; ty -= dy; apply(); return true
@@ -256,3 +264,36 @@ fun ru.spiritus.android.ui.AppScreen.showMediaViewer(images: List<AttachmentResp
         app.overlays.show(MediaViewer(context, vm, scope, images, initial, secretKey, auto) { app.toast(it) })
     }
 }
+
+/**
+ * #365: элементы просмотра по тапу — верхняя панель плавно прячется, строка состояния и навигация скрываются
+ * (вытягиваются свайпом от края); при закрытии просмотра — [restore].
+ */
+class ViewerChrome(private val root: View, private val chrome: () -> List<View>) {
+    var hidden = false
+        private set
+
+    private fun controller(): androidx.core.view.WindowInsetsControllerCompat? {
+        val window = (root.context as? android.app.Activity)?.window ?: return null
+        return androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+    }
+
+    fun toggle() = set(!hidden)
+
+    fun set(hide: Boolean) {
+        hidden = hide
+        for (v in chrome()) {
+            v.animate().cancel()
+            if (hide) v.animate().alpha(0f).setDuration(160).withEndAction { v.visibility = View.INVISIBLE }.start()
+            else { v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(160).start() }
+        }
+        controller()?.let { c ->
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hide) c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /** Вернуть системные полосы (закрытие просмотра). */
+    fun restore() { if (hidden) controller()?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()); hidden = false }
+}
+
