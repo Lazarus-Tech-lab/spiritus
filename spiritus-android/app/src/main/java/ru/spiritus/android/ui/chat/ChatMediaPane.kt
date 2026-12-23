@@ -57,7 +57,8 @@ class ChatMediaPane(
     var secretKey: ByteArray? = null
     private var tab = Tab.MEDIA
     private val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
-    private val body = FrameLayout(context)
+    /** #330: вкладки листаются свайпом по содержимому (горизонтальный жест; вертикальный — прокрутка профиля). */
+    private val body = SwipeFrame(context)
     private var job: Job? = null
 
     init {
@@ -86,9 +87,74 @@ class ChatMediaPane(
                     setTextColor(if (t == tab) p.link else p.muted)
                 }
                 addView(View(context).apply { background = if (t == tab) roundRect(p.brand, floatArrayOf(3f.dp, 3f.dp, 3f.dp, 3f.dp, 0f, 0f, 0f, 0f)) else null }, LayoutParams(MATCH, 3.dp))
-                clickable { tab = t; renderTabs(); load() }
+                clickable { selectTab(t) }
             }
             tabs.addView(col, LayoutParams(0, WRAP, 1f))
+        }
+    }
+
+    private fun selectTab(t: Tab) {
+        if (t == tab) return
+        tab = t; renderTabs(); load()
+    }
+
+    /** Соседняя вкладка: +1 — следующая, -1 — предыдущая; null — край. */
+    private fun neighbour(dir: Int): Tab? = Tab.entries.getOrNull(tab.ordinal + dir)
+
+    private inner class SwipeFrame(context: Context) : FrameLayout(context) {
+        private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        private var velocity: android.view.VelocityTracker? = null
+
+        override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; dragging = false
+                    velocity?.recycle(); velocity = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    velocity?.addMovement(e)
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
+                        dragging = true; downX = e.rawX
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (!dragging) return super.onTouchEvent(e)
+            velocity?.addMovement(e)
+            val dx = e.rawX - downX
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    // у края — сопротивление
+                    translationX = if (neighbour(if (dx < 0) 1 else -1) == null) dx / 4f else dx
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    velocity?.computeCurrentVelocity(1000)
+                    val vx = velocity?.xVelocity ?: 0f
+                    velocity?.recycle(); velocity = null
+                    val dir = if (dx < 0) 1 else -1
+                    val next = neighbour(dir)
+                    val go = e.actionMasked == android.view.MotionEvent.ACTION_UP && next != null &&
+                        (kotlin.math.abs(dx) > width / 5f || kotlin.math.abs(vx) > 1000f && kotlin.math.sign(vx) == -dir.toFloat())
+                    if (!go) { animate().translationX(0f).setDuration(160).start(); return true }
+                    animate().translationX(-dir * width.toFloat()).setDuration(140).withEndAction {
+                        selectTab(next!!)
+                        translationX = dir * width.toFloat()
+                        animate().translationX(0f).setDuration(180).start()
+                    }.start()
+                }
+            }
+            return true
         }
     }
 

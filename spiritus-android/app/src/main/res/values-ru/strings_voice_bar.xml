@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #330: мини-плеер голосового -->
+    <string name="voice_bar_title">Голосовое сообщение</string>
+    <string name="voice_bar_you">Вы</string>
+</resources>
