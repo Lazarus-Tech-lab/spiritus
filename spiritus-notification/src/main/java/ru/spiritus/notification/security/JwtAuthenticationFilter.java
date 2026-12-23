@@ -16,8 +16,12 @@ import java.util.List;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtVerifier jwtVerifier;
+    private final SessionStatusCache sessionStatus;
 
-    public JwtAuthenticationFilter(JwtVerifier jwtVerifier) { this.jwtVerifier = jwtVerifier; }
+    public JwtAuthenticationFilter(JwtVerifier jwtVerifier, SessionStatusCache sessionStatus) {
+        this.jwtVerifier = jwtVerifier;
+        this.sessionStatus = sessionStatus;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -26,8 +30,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
                 JwtVerifier.ParsedToken parsed = jwtVerifier.parse(token);
+                // #252: отозванная сессия к потоку событий не подключается.
+                if (!sessionStatus.isActive(parsed.sessionId())) {
+                    filterChain.doFilter(request, response);
+                    return;
+                }
                 var authentication = new UsernamePasswordAuthenticationToken(
-                        new AuthenticatedUser(parsed.userId(), parsed.username()), null, List.of());
+                        new AuthenticatedUser(parsed.userId(), parsed.username(), parsed.sessionId()), null, List.of());
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (RuntimeException ex) {
                 SecurityContextHolder.clearContext();

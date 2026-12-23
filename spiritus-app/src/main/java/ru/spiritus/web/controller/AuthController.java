@@ -36,13 +36,16 @@ public class AuthController {
     public static final String REFRESH_COOKIE = "refreshToken";
 
     private final AuthService authService;
+    private final ru.spiritus.infrastructure.security.SessionStatusCache sessionStatus;
     private final long refreshTtlDays;
     private final boolean cookieSecure;
 
     public AuthController(AuthService authService,
+                          ru.spiritus.infrastructure.security.SessionStatusCache sessionStatus,
                           @Value("${spiritus.security.refresh-token-ttl-days:7}") long refreshTtlDays,
                           @Value("${spiritus.security.cookie-secure:false}") boolean cookieSecure) {
         this.authService = authService;
+        this.sessionStatus = sessionStatus;
         this.refreshTtlDays = refreshTtlDays;
         this.cookieSecure = cookieSecure;
     }
@@ -89,6 +92,7 @@ public class AuthController {
     @Operation(summary = "Выйти из аккаунта: отозвать текущую сессию, очистить cookie")
     public ResponseEntity<Void> logout(@AuthenticationPrincipal AuthenticatedUser principal) {
         authService.logout(principal.sessionId());
+        sessionStatus.evict(principal.sessionId());
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, clearCookie())
                 .build();
@@ -99,6 +103,7 @@ public class AuthController {
     @Operation(summary = "Выйти со всех устройств: отозвать все сессии пользователя")
     public ResponseEntity<Void> logoutAll(@AuthenticationPrincipal AuthenticatedUser principal) {
         authService.logoutAll(principal.userId());
+        sessionStatus.clear(); // #252: все сессии пользователя — сразу
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, clearCookie())
                 .build();
@@ -119,6 +124,7 @@ public class AuthController {
     public ResponseEntity<Void> revokeSession(@AuthenticationPrincipal AuthenticatedUser principal,
                                               @PathVariable UUID sessionId) {
         authService.revokeSession(principal.userId(), sessionId);
+        sessionStatus.evict(sessionId); // #252: отзыв действует сразу, без ожидания TTL кэша
         var response = ResponseEntity.noContent();
         if (sessionId.equals(principal.sessionId())) {
             response.header(HttpHeaders.SET_COOKIE, clearCookie());

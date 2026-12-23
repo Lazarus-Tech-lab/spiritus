@@ -176,7 +176,7 @@ _Группы, помеченные как микросервисы, реали�
 | AuthController | POST | /api/auth/logout | Выйти из аккаунта: отозвать текущую сессию, очистить cookie |
 | AuthController | POST | /api/auth/logout-all | Выйти со всех устройств: отозвать все сессии пользователя |
 | AuthController | GET | /api/auth/sessions | Мои активные сессии (deviceName, userAgent, ipAddress, lastActivityAt, expiresAt) |
-| AuthController | DELETE | /api/auth/sessions/{sessionId} | Завершить указанную сессию (только свою) |
+| AuthController | DELETE | /api/auth/sessions/{sessionId} | Завершить указанную сессию (только свою). С #252 её access JWT сразу перестаёт приниматься (401), открытый SSE-поток закрывается на ближайшем heartbeat (~60 с) |
 | UserController | GET | /api/users/me | Мой профиль |
 | UserController | PATCH | /api/users/me | Обновить displayName и statusText (до 255 символов, без разметки и управляющих символов; пустая строка очищает статус) |
 | UserController | POST | /api/users/me/avatar | Установить аватарку (multipart; JPEG/PNG/WebP; до 10 МБ) |
@@ -296,7 +296,7 @@ _Ошибок не описано._
 | AuthService | login | текст | Проверить пароль; создать UserSession (deviceName/userAgent/ip из запроса, hash refresh-токена, expiresAt); выдать access JWT (короткий TTL, sid=sessionId) и refresh-token (httpOnly cookie). |
 | AuthService | refresh | текст | Сверить refresh-token hash сессии и срок; ротировать пару, обновить lastActivityAt сессии; при reuse — отозвать все сессии пользователя. |
 | AuthService | listSessions | текст | Активные сессии текущего пользователя: не отозваны и не истекли; пометить текущую (sid из токена). |
-| AuthService | logout | текст | Отозвать текущую сессию (revokedAt=now) и очистить cookie; access JWT stateless доживёт до конца TTL. |
+| AuthService | logout | текст | Отозвать текущую сессию (revokedAt=now) и очистить cookie. С #252 access JWT отозванной сессии не принимается: JWT-фильтр проверяет sid по `user_sessions` (кэш 30 с, сбрасывается при отзыве). |
 | AuthService | logoutAll | текст | Отозвать все активные сессии пользователя разом. |
 | AuthService | revokeSession | текст | Отозвать указанную сессию, только если она принадлежит текущему пользователю (иначе 404). |
 | UserService | getProfile | текст | Профиль current-user или по userId; обогатить avatarUrl (публичный), statusText, online (Redis EXISTS) и lastSeenAt (БД). В БД храним чистый текст, экранирование при выводе — на клиенте. |

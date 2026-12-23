@@ -93,7 +93,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val channelAvatar = ru.spiritus.android.ui.widgets.AvatarView(context, 34.dp)
     private val treeLine = TreeLineView(context)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    val bubble = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val bubble = BubbleColumn(context).apply { orientation = LinearLayout.VERTICAL }
     private val forwarded: TextView = context.textView(null, Type.CaptionBold)
     private val sender: TextView = context.textView(null, Type.Tab)
     private val reply = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -146,9 +146,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         bubble.addView(video, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 4.dp })
         bubble.addView(grid, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
         bubble.addView(attachments, LinearLayout.LayoutParams(WRAP, WRAP))
-        // #286: на всю ширину пузыря — время и галочки прижаты к его правому краю (пузырь шире текста
-        // из-за цитаты, медиа или минимальной ширины).
-        bubble.addView(text, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #286: время и галочки — у правого края пузыря, даже если он шире текста (цитата, медиа,
+        // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
+        // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
+        bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.stretch = text
         text.meta = meta
         // Кнопка комментариев поста канала (макет §2.4): граница сверху, значок, «N комментариев», стрелка.
         comments.gravity = Gravity.CENTER_VERTICAL
@@ -282,7 +284,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             if (m.editedAt != null && !m.deleted) append(context.getString(R.string.chat_edited)).append(" ")
             append(formatTimeOfDay(m.createdAt, localeOf(context)))
         }
-        val ticks = own && !m.deleted && chat?.type != "SELF"
+        // #299: в каналах галочек прочтения нет (у поста — просмотры), в «Избранном» — тоже.
+        val ticks = own && !m.deleted && chat?.type != "SELF" && chat?.type != "CHANNEL"
         val tickIcon = when { !ticks -> 0; m.readCount > 0 -> R.drawable.ic_done_all; else -> R.drawable.ic_check }
         val metaColor = withAlpha(fg, 0.7f)
         text.body.setTextColor(fg)
@@ -463,5 +466,26 @@ class TreeLineView(context: Context) : View(context) {
         path.quadTo(x, y, x + r, y)
         path.lineTo(width.toFloat() + 8f.dp, y)
         canvas.drawPath(path, paint)
+    }
+}
+
+/**
+ * Колонка пузыря: ширина — по самому широкому ребёнку, а [stretch] (текст со временем) затем
+ * дотягивается до этой ширины, чтобы время и галочки стояли у правого края (#286, без MATCH_PARENT).
+ */
+class BubbleColumn(context: Context) : LinearLayout(context) {
+    var stretch: View? = null
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val s = stretch ?: return
+        if (s.visibility == View.GONE) return
+        val inner = measuredWidth - paddingLeft - paddingRight
+        val lp = s.layoutParams as LayoutParams
+        if (s.measuredWidth + lp.leftMargin + lp.rightMargin >= inner) return
+        val old = lp.width
+        lp.width = inner - lp.leftMargin - lp.rightMargin
+        super.onMeasure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), heightMeasureSpec)
+        lp.width = old
     }
 }

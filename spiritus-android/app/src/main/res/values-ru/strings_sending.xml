@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #259: отмена отправки по удержанию -->
+    <string name="chat_cancel_sending">Отменить отправку?</string>
+    <string name="common_cancel_sending_yes">Отменить</string>
+</resources>

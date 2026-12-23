@@ -101,10 +101,14 @@ class V3FlowIntegrationTest {
         assertEquals(1, currentCount);
         assertNotNull(otherSessionId);
 
-        // отзыв второй сессии: её refresh перестаёт работать, access stateless ещё жив
+        // отзыв второй сессии: перестают работать и refresh, и access (#252 — сразу, не через 25 мин)
+        mockMvc.perform(get("/api/users/me").header("Authorization", bearer(second.token())))
+                .andExpect(status().isOk());
         mockMvc.perform(delete("/api/auth/sessions/{id}", otherSessionId).header("Authorization", bearer(alice.token())))
                 .andExpect(status().isNoContent());
         mockMvc.perform(post("/api/auth/refresh").header("Cookie", second.refreshCookie()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/users/me").header("Authorization", bearer(second.token())))
                 .andExpect(status().isUnauthorized());
 
         // чужая сессия по id — 404
@@ -113,11 +117,11 @@ class V3FlowIntegrationTest {
         mockMvc.perform(delete("/api/auth/sessions/{id}", bobSessionId).header("Authorization", bearer(alice.token())))
                 .andExpect(status().isNotFound());
 
-        // logout: сессия отозвана, cookie очищена; access stateless доживает
+        // logout: сессия отозвана, cookie очищена; access этой сессии больше не принимается (#252)
         mockMvc.perform(post("/api/auth/logout").header("Authorization", bearer(alice.token())))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/users/me").header("Authorization", bearer(alice.token())))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/auth/refresh").header("Cookie", alice.refreshCookie()))
                 .andExpect(status().isUnauthorized());
 

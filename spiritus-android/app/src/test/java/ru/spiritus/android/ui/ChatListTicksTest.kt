@@ -41,4 +41,9 @@ class ChatListTicksTest {
         assertNull(chatListTicks(msg("me", readByAll = true), "me", "SELF"))
         assertNull(chatListTicks(msg("me"), null, "DIRECT"))
     }
+
+    @org.junit.Test fun channelHasNoTicks() {
+        val m = ru.spiritus.android.data.MessageResponse(id = "m", chatId = "c", senderId = "me", createdAt = "2026-12-23T00:00:00Z")
+        org.junit.Assert.assertNull(chatListTicks(m, "me", "CHANNEL"))
+    }
 }

@@ -127,6 +127,9 @@ class ChatListPane(
     private val adapter = Adapter()
     private lateinit var swipe: FolderSwipeFrame
     private var lastRenderedChats: List<Any>? = null
+    /** #299: действие после того, как адаптер применил список (сравнение идёт в фоне) — въезд новой папки. */
+    private var afterCommit: (() -> Unit)? = null
+    private fun runAfterCommit() { afterCommit?.let { afterCommit = null; it() } }
     /** Каналы, под которыми сейчас стоит строка «Комментарии канала» (#45). */
     private var threadChatIds: Set<String> = emptySet()
 
@@ -274,9 +277,13 @@ class ChatListPane(
             val ids = chats.mapNotNullTo(HashSet()) { (it as? CommentThreadResponse)?.chatId }
             val treeChanged = ids != threadChatIds
             threadChatIds = ids
-            adapter.submitList(chats) { if (treeChanged) adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_TYPING) }
+            adapter.submitList(chats) {
+                if (treeChanged) adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_TYPING)
+                runAfterCommit()
+            }
         } else {
             adapter.notifyItemRangeChanged(0, adapter.itemCount, PAYLOAD_TYPING)
+            runAfterCommit()
         }
         placeholder.removeAllViews()
         when {
@@ -546,12 +553,19 @@ class ChatListPane(
         fun switchTo(next: String?, forward: Boolean) {
             val step = if (forward) 1 else -1
             val w = width.toFloat()
-            content.animate().translationX(if (step > 0) -w else w).alpha(0.6f).setDuration(140).withEndAction {
-                state.selectedFolder = next
-                list.scrollToPosition(0)
+            content.animate().translationX(if (step > 0) -w else w).alpha(0f).setDuration(140).withEndAction {
                 content.translationX = if (step > 0) w * 0.35f else -w * 0.35f
-                content.animate().translationX(0f).alpha(1f).setDuration(180)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+                // #299: въезд — только когда адаптер применил список новой папки; раньше въезжала старая
+                // папка и подменялась на лету (или подмена терялась при быстрых переключениях).
+                val slideIn = {
+                    list.scrollToPosition(0)
+                    content.animate().translationX(0f).alpha(1f).setDuration(180)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+                }
+                afterCommit = slideIn
+                state.selectedFolder = next
+                // Список не изменился (пустые папки) — commit-колбэка не будет; запасной запуск.
+                postDelayed({ if (afterCommit === slideIn) runAfterCommit() }, 300)
             }.start()
         }
     }

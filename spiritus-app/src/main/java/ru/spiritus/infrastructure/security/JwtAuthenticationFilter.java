@@ -17,8 +17,12 @@ import java.util.List;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final TokenPort tokenPort;
+    private final SessionStatusCache sessionStatus;
 
-    public JwtAuthenticationFilter(TokenPort tokenPort) { this.tokenPort = tokenPort; }
+    public JwtAuthenticationFilter(TokenPort tokenPort, SessionStatusCache sessionStatus) {
+        this.tokenPort = tokenPort;
+        this.sessionStatus = sessionStatus;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -27,6 +31,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
                 TokenPort.ParsedToken parsed = tokenPort.parseAccessToken(token);
+                // #252: отозванная сессия не аутентифицируется (→ 401, клиент выходит).
+                if (!sessionStatus.isActive(parsed.sessionId())) {
+                    filterChain.doFilter(request, response);
+                    return;
+                }
                 AuthenticatedUser principal = new AuthenticatedUser(parsed.userId(), parsed.username(), parsed.sessionId(), parsed.role());
                 var authority = new org.springframework.security.core.authority.SimpleGrantedAuthority(
                         "ROLE_" + (parsed.role() == null ? "USER" : parsed.role().name()));
