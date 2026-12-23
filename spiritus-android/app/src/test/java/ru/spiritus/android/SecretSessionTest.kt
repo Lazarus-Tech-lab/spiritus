@@ -33,6 +33,16 @@ class SecretSessionTest {
         override fun markSecretHelloSent(serverId: String, chatId: String) {
             helloSent += serverId to chatId
         }
+        private val verified = mutableMapOf<Pair<String, String>, String>()
+        private val changed = mutableSetOf<Pair<String, String>>()
+        override fun secretKeyVerified(serverId: String, chatId: String): String? = verified[serverId to chatId]
+        override fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?) {
+            if (hex == null) verified.remove(serverId to chatId) else verified[serverId to chatId] = hex
+        }
+        override fun secretKeyChanged(serverId: String, chatId: String): Boolean = (serverId to chatId) in changed
+        override fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean) {
+            if (changed) this.changed += serverId to chatId else this.changed -= serverId to chatId
+        }
     }
 
     private fun hello(session: SecretSession, chatId: String = CHAT) = MessageResponse(
@@ -95,6 +105,51 @@ class SecretSessionTest {
         val msg = MessageResponse(id = "m", chatId = CHAT, senderId = "u", createdAt = "0", nonce = enc.nonce)
         assertFalse(a.learnFromMessage(CHAT, msg))
         assertNull(a.peerPublic(CHAT))
+    }
+
+    @Test
+    fun fingerprintIsSameForBothSidesAndVerifyIsLocal() {
+        val a = SecretSession(InMemorySecretKeyStore(), "srv")
+        val b = SecretSession(InMemorySecretKeyStore(), "srv")
+        assertNull(a.fingerprint(CHAT))
+        a.learnFromMessage(CHAT, hello(b)); b.learnFromMessage(CHAT, hello(a))
+        assertEquals(a.fingerprint(CHAT), b.fingerprint(CHAT))
+        assertFalse(a.isVerified(CHAT))
+        a.setVerified(CHAT, true)
+        assertTrue(a.isVerified(CHAT))
+        assertFalse(b.isVerified(CHAT))
+        a.setVerified(CHAT, false)
+        assertFalse(a.isVerified(CHAT))
+    }
+
+    @Test
+    fun peerKeyChangeFlagsWarningAndDropsVerified() {
+        val a = SecretSession(InMemorySecretKeyStore(), "srv")
+        val b = SecretSession(InMemorySecretKeyStore(), "srv")
+        val b2 = SecretSession(InMemorySecretKeyStore(), "srv")
+        a.learnFromMessage(CHAT, hello(b))
+        assertFalse(a.keyChanged(CHAT)) // первое знакомство — не смена
+        a.setVerified(CHAT, true)
+        assertTrue(a.learnFromMessage(CHAT, hello(b2)))
+        assertTrue(a.keyChanged(CHAT))
+        assertFalse(a.isVerified(CHAT))
+        a.setVerified(CHAT, true)
+        assertFalse(a.keyChanged(CHAT))
+    }
+
+    @Test
+    fun repeatedHistoryWithTwoPeerHellosDoesNotRaiseFlag() {
+        val a = SecretSession(InMemorySecretKeyStore(), "srv")
+        val b = SecretSession(InMemorySecretKeyStore(), "srv")
+        val b2 = SecretSession(InMemorySecretKeyStore(), "srv")
+        val history = listOf(hello(b), hello(b2), hello(a))
+        a.learnFromMessages(CHAT, history)
+        assertFalse(a.keyChanged(CHAT))
+        a.setVerified(CHAT, true)
+        repeat(3) { a.learnFromMessages(CHAT, history) }
+        assertFalse(a.keyChanged(CHAT))
+        assertTrue(a.isVerified(CHAT))
+        assertArrayEquals(b2.identityPublic(), a.peerPublic(CHAT))
     }
 
     private companion object {

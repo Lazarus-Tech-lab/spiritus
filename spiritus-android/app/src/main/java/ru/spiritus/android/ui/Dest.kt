@@ -44,6 +44,8 @@ sealed interface Dest {
     data object AvatarPrivacy : Dest
     /** #327: новый опрос или список задач в чате. */
     data class CreatePoll(val chatId: String) : Dest
+    /** #29: проверка ключа секретного чата (эмодзи-отпечаток). */
+    data class SecretKeyVerify(val chatId: String) : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
@@ -83,6 +85,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
+    is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -125,6 +128,7 @@ fun destFromKey(s: String): Dest? {
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
+        "SecretKeyVerify" -> if (parts.size == 2) Dest.SecretKeyVerify(parts[1]) else null
         "ChatBackground" -> when (parts.size) {
             2 -> Dest.ChatBackground(parts[1].takeIf { it != "-" })
             3 -> Dest.ChatBackground(parts[1].takeIf { it != "-" }, forAll = parts[2] == "all")

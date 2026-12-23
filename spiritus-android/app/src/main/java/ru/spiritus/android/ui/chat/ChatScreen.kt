@@ -134,6 +134,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var subtitle: TextView
     private lateinit var loadingBar: ProgressBar
     private lateinit var pinnedBar: LinearLayout
+    private lateinit var keyWarningBar: LinearLayout
     private lateinit var pinnedText: TextView
     private lateinit var placeholder: FrameLayout
     private lateinit var scrollDown: ImageView
@@ -210,6 +211,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         buildHeader(column)
         buildPinned(column)
+        buildKeyWarning(column)
         buildList(column)
         buildComposer(column)
         // #257: нижний отступ — плавно вместе с клавиатурой; панель эмодзи считается занятым местом,
@@ -280,6 +282,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             clickable { chat?.pinnedMessage?.let { jumpTo(it.id) } }
         }
         column.add(View(context), MATCH, 1) { bg { it.line } }
+    }
+
+    /** #29: плашка «ключ собеседника изменился» в секретном чате — ведёт на экран проверки. */
+    private fun buildKeyWarning(column: LinearLayout) {
+        keyWarningBar = column.hbox {
+            minimumHeight = 48.dp
+            pad(16.dp, 8.dp, 16.dp, 8.dp)
+            themed { p -> setBackgroundColor(p.bg) }
+            visibility = View.GONE
+            text(context.getString(R.string.secret_key_changed_warning), Type.Preview) {
+                weight = 1f
+                themed { p -> setTextColor(p.danger) }
+            }
+            clickable { open(Dest.SecretKeyVerify(chatId)) }
+        }
+    }
+
+    private fun renderKeyWarning() {
+        val session = timeline.secretSession
+        keyWarningBar.visible = timeline.isSecretChat && timeline.secretKey != null && session?.keyChanged(chatId) == true
     }
 
     // ---------- Лента ----------
@@ -368,6 +390,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     override fun onShown() {
         if (!started) start()
         vm.setOpenChat(chatId)
+        renderKeyWarning() // #29: вернулись с экрана проверки ключа
         timeline.visible = true // #326: дослать отметку прочтения, отложенную, пока чат был скрыт
     }
 
@@ -493,6 +516,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         bindBackground() // #405: фон чата от администратора приходит со сведениями о чате
         renderHeader()
         renderPinned()
+        renderKeyWarning()
         renderList()
         renderComposer()
     }
@@ -1084,6 +1108,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val c = chat ?: return
         val items = ArrayList<MenuItem>()
         if (c.type != "SELF") items += MenuItem(string(if (c.type == "DIRECT" || c.type == "SECRET") R.string.redesign_profile else R.string.chat_info), R.drawable.ic_person) { openHeader() }
+        if (c.type == "SECRET") items += MenuItem(string(R.string.secret_verify_title), R.drawable.ic_lock) { open(Dest.SecretKeyVerify(chatId)) }
         items += MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
             launch {
                 runCatching { if (c.isPinned) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId) }
