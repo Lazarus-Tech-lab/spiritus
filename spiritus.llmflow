@@ -1534,7 +1534,7 @@
           "y": 760.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача).",
+          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача). #313: searchPacks/listMine — счётчики стикеров одним group by (countStickersByPackIds), установленные — одним findUserPacks, паки «моих» — одним findPacksByIds (раньше 2–3 запроса на пак). Пагинация каталога — отдельно (меняет контракт).",
           "desc": "Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebP с альфой, каталог, установка пака в профиль и снапшоты отправленных стикеров.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1619,7 +1619,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 7,
+          "template_version": 8,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -12938,6 +12938,12 @@
       "at": "2026-12-24 06:30:00",
       "kind": "perf",
       "text": "Удаление группы или канала: файлы стираются после сохранения изменений в базе (#313)."
+    },
+    {
+      "id": "changelog_313_sticker_batch",
+      "at": "2026-12-24 08:00:00",
+      "kind": "perf",
+      "text": "Панель стикеров открывается с меньшим числом запросов к базе (#313)."
     }
   ],
   "saved_services": [

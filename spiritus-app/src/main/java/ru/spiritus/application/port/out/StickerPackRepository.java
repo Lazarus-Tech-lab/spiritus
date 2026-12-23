@@ -19,6 +19,16 @@ public interface StickerPackRepository {
     Optional<Sticker> findStickerById(UUID stickerId);
     List<Sticker> findStickersByPackId(UUID packId);
     long countStickersByPackId(UUID packId);
+    /** #313: число неудалённых стикеров по пакам — одним group by. */
+    default java.util.Map<UUID, Long> countStickersByPackIds(java.util.Collection<UUID> packIds) {
+        java.util.Map<UUID, Long> out = new java.util.HashMap<>();
+        for (UUID id : packIds) out.put(id, countStickersByPackId(id));
+        return out;
+    }
+    /** #313: паки по id — одним запросом. */
+    default List<StickerPack> findPacksByIds(java.util.Collection<UUID> packIds) {
+        return packIds.stream().map(this::findPackById).flatMap(Optional::stream).toList();
+    }
 
     UserStickerPack saveUserPack(UserStickerPack userPack);
     Optional<UserStickerPack> findUserPack(UUID userId, UUID packId);

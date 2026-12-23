@@ -167,7 +167,7 @@ public class StickerPackService {
         for (StickerPack pub : repository.findPublicPacks(fragment)) {
             byId.putIfAbsent(pub.getId(), pub);
         }
-        return byId.values().stream().map(p -> toView(p, currentUserId)).toList();
+        return toViews(List.copyOf(byId.values()), currentUserId);
     }
 
     @Transactional(readOnly = true)
@@ -194,12 +194,15 @@ public class StickerPackService {
 
     @Transactional(readOnly = true)
     public List<PackView> listMine(UUID userId) {
+        // #313: паки и счётчики — пачкой (раньше 3 запроса на каждый установленный пак)
+        List<UUID> order = repository.findUserPacks(userId).stream().map(UserStickerPack::getPackId).toList();
+        Map<UUID, StickerPack> byId = new java.util.HashMap<>();
+        for (StickerPack p : repository.findPacksByIds(order)) byId.put(p.getId(), p);
+        List<StickerPack> packs = order.stream().map(byId::get)
+                .filter(java.util.Objects::nonNull).filter(p -> !p.isDeleted()).toList();
+        Map<UUID, Long> counts = repository.countStickersByPackIds(packs.stream().map(StickerPack::getId).toList());
         List<PackView> result = new ArrayList<>();
-        for (UserStickerPack installed : repository.findUserPacks(userId)) {
-            repository.findPackById(installed.getPackId())
-                    .filter(p -> !p.isDeleted())
-                    .ifPresent(pack -> result.add(toView(pack, userId)));
-        }
+        for (StickerPack pack : packs) result.add(new PackView(pack, counts.getOrDefault(pack.getId(), 0L), true));
         return result;
     }
 
@@ -238,6 +241,15 @@ public class StickerPackService {
         } catch (RuntimeException e) {
             throw ApiException.notFound("sticker");
         }
+    }
+
+    /** #313: список паков — счётчики одним group by, установленные — одним запросом. */
+    private List<PackView> toViews(List<StickerPack> packs, UUID currentUserId) {
+        if (packs.isEmpty()) return List.of();
+        Map<UUID, Long> counts = repository.countStickersByPackIds(packs.stream().map(StickerPack::getId).toList());
+        java.util.Set<UUID> installed = currentUserId == null ? java.util.Set.of()
+                : repository.findUserPacks(currentUserId).stream().map(UserStickerPack::getPackId).collect(java.util.stream.Collectors.toSet());
+        return packs.stream().map(p -> new PackView(p, counts.getOrDefault(p.getId(), 0L), installed.contains(p.getId()))).toList();
     }
 
     private PackView toView(StickerPack pack, UUID currentUserId) {
