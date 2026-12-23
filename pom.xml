@@ -9,7 +9,7 @@
   </parent>
   <groupId>ru.spiritus</groupId>
   <artifactId>spiritus-parent</artifactId>
-  <version>1.30.0</version>
+  <version>1.31.0</version>
   <packaging>pom</packaging>
   <name>spiritus-parent</name>
   <properties>
