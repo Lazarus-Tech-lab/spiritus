@@ -1,35 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Бэкенд не настраивает CORS, а refresh-cookie живёт на path /api/auth.
-// Поэтому клиент ходит в same-origin /api, а Vite проксирует:
-//   /api/*          -> spiritus-app         (REST, по умолчанию localhost:8080)
-//   /api/events/*   -> spiritus-notification (SSE, по умолчанию localhost:8081)
-// В docker-compose цели задаются через VITE_API_PROXY_TARGET / VITE_SSE_PROXY_TARGET.
-const apiTarget = process.env.VITE_API_PROXY_TARGET || 'http://localhost:8080';
-const sseTarget = process.env.VITE_SSE_PROXY_TARGET || 'http://localhost:8081';
-
-const proxy = {
-  '/api/events/stream': {
-    target: sseTarget,
-    changeOrigin: true,
-  },
-  '/api': {
-    target: apiTarget,
-    changeOrigin: true,
-  },
-};
-
+// Прокси нет (#275): фронт и API — один origin. Фронт раздаётся тем же nginx,
+// что и бэк: nginx/location / -> spiritus-web:9845, /api/** -> бэкенд.
+// Cookie refresh живёт на path /api/auth, CORS не нужен.
+//
+// Локальная разработка — через общий стек: `docker compose up --build`
+// (фронт на https://localhost:7788/). `npm run dev` без стека API не видит.
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 9845,
     host: true,
-    proxy,
   },
   preview: {
     port: 9845,
     host: true,
-    proxy,
   },
 });

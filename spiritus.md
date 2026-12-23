@@ -16,7 +16,7 @@
 | ID | Тип | Название | Примечания |
 | --- | --- | --- | --- |
 | arch_client | Клиент | Клиент (web/mobile) | REST (JSON) для команд и чтения; SSE — подписка на события после входа. Весь входящий трафик идёт через NGINX. |
-| arch_nginx | API-шлюз | NGINX (reverse proxy / TLS) | Терминирует HTTPS (443), HTTP (80) редиректит на HTTPS. Маршруты: /api/** и /api/public/avatars/** -> spiritus-app; /api/events/stream -> SSE-upstream (proxy_buffering off, длинный read-timeout, chunked). client_max_body_size=100m (админ-лимит загрузки 1-4096 МБ применяется приложением; большие файлы клиент грузит чанками по 512 КБ), limit_req на /api/auth/*. Статику фронтенда не раздаёт. |
+| arch_nginx | API-шлюз | NGINX (reverse proxy / TLS) | Терминирует HTTPS (443), HTTP (80) редиректит на HTTPS. Маршруты: / -> spiritus-web (статика фронтенда, vite preview :9845 внутри сети), /api/** и /api/public/avatars/** -> spiritus-app; /api/events/stream -> SSE-upstream (proxy_buffering off, длинный read-timeout, chunked). Сжатие gzip на периметре (gzip_proxied any, json/text/css/js/svg, min 1024; SSE и медиа не сжимаются) — плюс server.compression у бэка, двойного сжатия нет. client_max_body_size=100m (админ-лимит загрузки 1-4096 МБ применяется приложением; большие файлы клиент грузит чанками по 512 КБ), limit_req на /api/auth/*. |
 | arch_ctrl_auth | Контроллер | AuthController | Регистрация, вход, обновление access-токена, активные сессии и выход из аккаунта. |
 | arch_ctrl_user | Контроллер | UserController | Профиль текущего пользователя и просмотр профиля по id. |
 | arch_ctrl_chat | Контроллер | ChatController | Чаты 1-на-1, беседы, каналы и «Избранное» (SELF): создание, список, участники, роли, папки. |
@@ -69,6 +69,7 @@
 | 7 | NGINX (reverse proxy / TLS) | EventController (SSE) | Зависимость | /api/events/stream -> SSE-upstream: buffering off, длинный timeout |
 | 8 | NGINX (reverse proxy / TLS) | AdminController | Зависимость | /api/admin/** -> spiritus-app (только ADMIN) |
 | 9 | NGINX (reverse proxy / TLS) | StickerPackController | Зависимость | /api/sticker-packs/** -> spiritus-app |
+| 10 | NGINX (reverse proxy / TLS) | Статика фронтенда (spiritus-web) | Зависимость | / -> spiritus-web:9845 (vite preview, тот же origin, что и API) |
 | — | UserController | Авторизация (Spring Security, JWT) | Зависимость | проверка access JWT (401 без токена) |
 | — | ChatController | Авторизация (Spring Security, JWT) | Зависимость | проверка access JWT (401 без токена) |
 | — | MessageController | Авторизация (Spring Security, JWT) | Зависимость | проверка access JWT (401 без токена) |

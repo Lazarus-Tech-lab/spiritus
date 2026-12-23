@@ -7,24 +7,24 @@ Web-клиент мессенджера spiritus на React + Vite по конт
 
 ```bash
 npm install
-npm run dev        # http://localhost:9845
+npm run dev        # http://localhost:9845 (только UI, API не видит — см. ниже)
 ```
 
 Production-сборка: `npm run build` + `npm run preview` (тоже порт 9845),
-либо `docker compose up spiritus-web --build` из корня репозитория (порт 9845:9845).
+либо полный стек из корня репозитория: `docker compose up --build`.
 
-## Почему прокси, а не прямой CORS
+## Один origin: фронт и API через nginx
 
-В Spring-конфигах бэка CORS не настроен, а refresh-токен — httpOnly cookie
-на `path=/api/auth`. Поэтому Vite проксирует same-origin запросы клиента:
+Vite-прокси убран (#275): фронт раздаётся тем же nginx, что и API, на `/`
+(https://localhost:7788 или 80). nginx роутит: `/api/**` → бэкенд,
+`/` → контейнер spiritus-web (vite preview, порт 9845 внутри сети compose,
+наружу не публикуется). Клиент ходит в same-origin `/api`, refresh-cookie
+живёт на `path=/api/auth` — CORS не нужен.
 
-| Клиент | Куда проксируется | Зачем |
-| --- | --- | --- |
-| `/api/*` | `spiritus-app` (`localhost:8080`) | REST, cookie refresh |
-| `/api/events/stream` | `spiritus-notification` (`localhost:8081`) | SSE |
-
-Цели настраиваются env: `VITE_API_PROXY_TARGET`, `VITE_SSE_PROXY_TARGET`
-(в docker-compose — `http://spiritus-app:8080` и `http://spiritus-notification:8081`).
+Локальная разработка фронта — через общий стек (`docker compose up --build`):
+без него `npm run dev` API не видит (прокси в vite.config.js нет). Ответы
+сжимаются gzip на nginx и `server.compression` у бэка; SSE и медиа не
+сжимаются.
 
 ## Что умеет клиент (по API бэка)
 
