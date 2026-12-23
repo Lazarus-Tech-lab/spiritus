@@ -193,6 +193,11 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | POST | /api/users/me/chat-folders | Создать папку (title до 64 символов, color, sortOrder) |
 | UserController | PATCH | /api/users/me/chat-folders/{folderId} | Переименовать / перекрасить / пересортировать папку |
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
+| UserController | GET | /api/users/me/contact-overrides | #333: мои имена и фото для контактов `[{userId, displayName, avatarUrl, updatedAt}]` |
+| UserController | PUT | /api/users/{userId}/contact/name | #333: своё имя для пользователя `{displayName}` (≤128; пусто — настоящее), видно только мне → UserResponse |
+| UserController | POST | /api/users/{userId}/contact/avatar | #333: своё фото для пользователя (multipart `file`) → UserResponse |
+| UserController | DELETE | /api/users/{userId}/contact/avatar | #333: убрать своё фото → UserResponse |
+| PublicAvatarController | GET | /api/public/contact-avatars/{overrideId}/{photoId} | #333: своё фото контакта без токена (ссылка не угадывается) |
 | UserController | GET | /api/users/me/privacy/avatar | #332: кто видит фото профиля — `{visibility: EVERYBODY\|NOBODY, allowUserIds, denyUserIds, allowChatIds, denyChatIds, publicPhotoUrl}` |
 | UserController | PUT | /api/users/me/privacy/avatar | #332: задать: при EVERYBODY действуют deny*, при NOBODY — allow*; чаты — только свои (404), ≤ 500 исключений; рассылает `user.updated` |
 | UserController | POST | /api/users/me/public-photo | #332: публичное фото (multipart `file`) — его видят те, кому основное не видно |
@@ -924,4 +929,10 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 иначе основное видят те, кто подходит под правило (при «все» — не в списке «скрыть», при «никто» — в списке «показать»;
 список — пользователи и участники чатов), остальным — публичное фото или `null`. Ссылки на фото содержат id фото и не угадываются;
 старая ссылка `/api/public/avatars/{userId}` (без зрителя) отдаёт основное фото, только если оно открыто всем без исключений, иначе публичное.
+
+### Свои имена и фото контактов (#333)
+
+Имя и фото, заданные мной для другого пользователя, сервер подставляет **только в ответы мне** — в профиль, участников чатов,
+превью ответов, «Просмотры» и реакции; `realDisplayName` — настоящее имя (null, если не переименован). Своё фото контакта
+важнее его фото и настроек приватности (#332); изменения самого пользователя на мои переименования не влияют.
 
