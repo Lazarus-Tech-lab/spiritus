@@ -47,7 +47,16 @@ public class ReactionService {
     }
 
     /** Сводка по эмодзи: сколько поставили и есть ли среди них текущий пользователь. */
-    public record ReactionSummary(String emoji, long count, boolean mine) {}
+    /**
+     * #408: [userIds] — кто поставил эту реакцию (свежие первыми), только если на сообщении всего не больше
+     * [AVATAR_LIMIT] поставивших и это не пост канала (там реакции анонимны, #404); иначе пусто — клиент показывает число.
+     */
+    public record ReactionSummary(String emoji, long count, boolean mine, List<UUID> userIds) {
+        public ReactionSummary(String emoji, long count, boolean mine) { this(emoji, count, mine, List.of()); }
+    }
+
+    /** #408: при скольких поставивших (всего на сообщении) клиент показывает аватарки вместо числа. */
+    public static final int AVATAR_LIMIT = 3;
 
     @Transactional
     public Message react(UUID userId, UUID chatId, UUID messageId, String emoji) {
@@ -63,7 +72,7 @@ public class ReactionService {
             return message; // уже стоит — идемпотентно, без события
         }
         reactionRepository.save(MessageReaction.create(messageId, userId, normalized));
-        publish(chatId, userId, messageId);
+        publish(chatId, eventActor(message, userId), messageId);
         return message;
     }
 
@@ -72,13 +81,13 @@ public class ReactionService {
         Message message = requireReactable(userId, chatId, messageId);
         if (reactionRepository.find(messageId, userId).isPresent()) {
             reactionRepository.delete(messageId, userId);
-            publish(chatId, userId, messageId);
+            publish(chatId, eventActor(message, userId), messageId);
         }
         return message;
     }
 
     public List<ReactionSummary> summary(UUID messageId, UUID viewerId) {
-        return summarize(reactionRepository.findByMessageId(messageId), viewerId);
+        return summaries(List.of(messageId), viewerId).getOrDefault(messageId, List.of());
     }
 
     /** Строка «кто поставил реакцию» (#59): пользователь + его эмодзи, свежие сверху. */
@@ -134,14 +143,31 @@ public class ReactionService {
 
     /** Сводки сразу для страницы ленты. */
     public Map<UUID, List<ReactionSummary>> summaries(Collection<UUID> messageIds, UUID viewerId) {
-        return reactionRepository.findByMessageIds(messageIds).stream()
-                .collect(Collectors.groupingBy(MessageReaction::getMessageId, LinkedHashMap::new, Collectors.toList()))
-                .entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> summarize(e.getValue(), viewerId)));
+        Map<UUID, List<MessageReaction>> byMessage = reactionRepository.findByMessageIds(messageIds).stream()
+                .collect(Collectors.groupingBy(MessageReaction::getMessageId, LinkedHashMap::new, Collectors.toList()));
+        // #408: аватарки — только у сообщений с ≤ AVATAR_LIMIT поставивших и не у постов канала (сообщения и чаты — пачкой)
+        java.util.Set<UUID> small = byMessage.entrySet().stream()
+                .filter(e -> e.getValue().stream().map(MessageReaction::getUserId).distinct().count() <= AVATAR_LIMIT)
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
+        java.util.Set<UUID> withUsers = new java.util.HashSet<>();
+        if (!small.isEmpty()) {
+            Map<UUID, Boolean> channelByChat = new java.util.HashMap<>();
+            for (Message m : messageRepository.findAllById(small)) {
+                boolean channel = channelByChat.computeIfAbsent(m.getChatId(),
+                        id -> chatRepository.findChatById(id).map(c -> c.isChannel()).orElse(false));
+                if (!(channel && m.getParentMessageId() == null)) withUsers.add(m.getId());
+            }
+        }
+        return byMessage.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> summarize(e.getValue(), viewerId, withUsers.contains(e.getKey()))));
     }
 
     /** Порядок — по числу (больше — левее), при равенстве — кто раньше появился. */
     static List<ReactionSummary> summarize(List<MessageReaction> reactions, UUID viewerId) {
+        return summarize(reactions, viewerId, false);
+    }
+
+    static List<ReactionSummary> summarize(List<MessageReaction> reactions, UUID viewerId, boolean withUsers) {
         Map<String, long[]> counts = new LinkedHashMap<>();
         Map<String, Boolean> mine = new LinkedHashMap<>();
         reactions.stream()
@@ -151,7 +177,10 @@ public class ReactionService {
                     if (r.getUserId().equals(viewerId)) mine.put(r.getEmoji(), true);
                 });
         List<ReactionSummary> out = new ArrayList<>();
-        counts.forEach((emoji, c) -> out.add(new ReactionSummary(emoji, c[0], mine.getOrDefault(emoji, false))));
+        counts.forEach((emoji, c) -> out.add(new ReactionSummary(emoji, c[0], mine.getOrDefault(emoji, false),
+                !withUsers ? List.of() : reactions.stream().filter(r -> r.getEmoji().equals(emoji))
+                        .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+                        .map(MessageReaction::getUserId).distinct().limit(AVATAR_LIMIT).toList())));
         out.sort((a, b) -> Long.compare(b.count(), a.count())); // стабильная сортировка сохраняет порядок появления
         return out;
     }
@@ -168,6 +197,16 @@ public class ReactionService {
             throw ApiException.validation("cannot react to a deleted message");
         }
         return message;
+    }
+
+    /**
+     * #408: в событии message.reactions на пост канала — не тот, кто поставил реакцию (уходит всем подписчикам и
+     * раскрывал бы анонимные реакции, #404), а автор поста. Клиенты по событию лишь перечитывают сообщение.
+     */
+    private UUID eventActor(Message message, UUID reactorId) {
+        if (message.getParentMessageId() != null) return reactorId;
+        boolean channel = chatRepository.findChatById(message.getChatId()).map(c -> c.isChannel()).orElse(false);
+        return channel ? message.getSenderId() : reactorId;
     }
 
     private void publish(UUID chatId, UUID userId, UUID messageId) {

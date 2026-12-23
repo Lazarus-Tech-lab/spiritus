@@ -123,6 +123,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     }
     private val meta: TextView = context.textView(null, Type.Time)
     private val reactions = FlowLayout(context, 6.dp)
+    /** #408: капсулы реакций внутри пузыря, под текстом (снаружи — только у стикеров и кружков). */
+    private val reactionsIn = FlowLayout(context, 6.dp)
     private val comments = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val commentsLabel: TextView = context.textView(null, Type.Tab)
     private val commentsIcon = ImageView(context)
@@ -228,6 +230,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
         bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.addView(reactionsIn, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 7.dp })
         bubble.stretch = text
         bubble.stretchAlso += reply // #402: цитата ответа на всю ширину пузыря
         text.meta = meta
@@ -428,19 +431,28 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             comments.background = rippleBg(null, 18f.dp)
         }
 
-        // Реакции (#9): чипы под пузырём; моя — акцентной подложкой. Тап — поставить/снять, долгое — кто поставил.
-        reactions.removeAllViews()
-        reactions.visibility = if (!m.deleted && m.reactions.isNotEmpty()) View.VISIBLE else View.GONE
+        // Реакции (#9, #408): капсулы внутри пузыря под текстом (у стикеров и кружков — под ними). Эмодзи и аватарки
+        // поставивших, если их немного (сервер присылает userIds), иначе — число; в постах канала — всегда число.
+        // Моя — заметнее. Тап — поставить/снять, долгое — кто поставил.
+        reactions.removeAllViews(); reactionsIn.removeAllViews()
+        val hasReactions = !m.deleted && m.reactions.isNotEmpty()
+        val box = if (bare) reactions else reactionsIn
+        reactions.visibility = if (hasReactions && bare) View.VISIBLE else View.GONE
+        reactionsIn.visibility = if (hasReactions && !bare) View.VISIBLE else View.GONE
+        val pillTone = if (bare) p.chip else if (own && !channelPost) fg else p.accent
         for (rc in m.reactions) {
-            val chip = context.textView("${rc.emoji} ${rc.count}", Type.Tab)
-            chip.setPadding(10.dp, 4.dp, 10.dp, 4.dp)
-            chip.background = roundRect(if (rc.mine) p.soft else withAlpha(p.bubbleIn, 0.9f), 14f.dp, if (rc.mine) p.accent else p.line, 1.dp)
-            chip.setTextColor(if (rc.mine) p.link else p.text)
+            val users = if (channelPost) emptyList() else rc.userIds.mapNotNull { id -> chat?.participants?.firstOrNull { it.userId == id } }
+            val chip = ReactionPill(context, rc.emoji, if (users.isEmpty()) rc.count else null, if (bare) p.onChip else fg,
+                withAlpha(pillTone, if (rc.mine) 0.30f else 0.14f), if (rc.mine) withAlpha(pillTone, 0.55f) else 0)
+            for (u in users.take(3)) chip.addAvatar { av ->
+                av.set(u.displayName.ifBlank { u.username }, u.userId,
+                    ru.spiritus.android.ui.Images.versioned(u.avatarUrl?.let { url -> env.vmOrNull?.api?.absoluteUrl(url) }, u.updatedAt), env.scope)
+            }
             chip.setOnClickListener { actions.onReact(m, rc.emoji) }
             // #404: в посте канала реакции анонимны — список поставивших только модераторам
             if (ru.spiritus.android.ui.canSeeReactors(m, chat?.type, chat?.role)) chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
             else chip.setOnLongClickListener(null)
-            reactions.addView(chip)
+            box.addView(chip)
         }
         contentDescription = (participant?.displayName?.let { "$it: " } ?: "") + (bodyText ?: "") + ", " + metaText
     }
@@ -600,3 +612,35 @@ class BubbleColumn(context: Context) : LinearLayout(context) {
 
 /** #324: пункт «Цитировать» в меню выделения текста. */
 private const val QUOTE_ITEM = 0x5150
+
+/**
+ * #408: капсула реакции — скругление на всю высоту (~34 dp), полупрозрачный фон в тон пузыря, отступы 4–5 dp;
+ * эмодзи ~26 dp и справа — круглые аватарки поставивших (с наложением) или число.
+ */
+@SuppressLint("ViewConstructor")
+class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int, fill: Int, stroke: Int) : LinearLayout(context) {
+    private val avatars = LinearLayout(context).apply { orientation = HORIZONTAL }
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = 34.dp
+        setPadding(6.dp, 4.dp, 5.dp, 4.dp)
+        background = roundRect(fill, 999f, stroke, if (stroke != 0) 1.dp else 0)
+        val e = context.textView(emoji, Type.Body).apply { textSize = 19f; includeFontPadding = false }
+        addView(e, LayoutParams(WRAP, WRAP))
+        if (count != null) {
+            addView(context.textView(count.toString(), Type.Tab).apply { setTextColor(textColor) },
+                LayoutParams(WRAP, WRAP).apply { marginStart = 5.dp; marginEnd = 4.dp })
+        }
+        addView(avatars, LayoutParams(WRAP, WRAP).apply { marginStart = 5.dp })
+        contentDescription = if (count != null) "$emoji $count" else emoji
+    }
+
+    /** Аватарка поставившего (до трёх, следующие наползают на предыдущую). */
+    fun addAvatar(bind: (ru.spiritus.android.ui.widgets.AvatarView) -> Unit) {
+        val av = ru.spiritus.android.ui.widgets.AvatarView(context, 26.dp)
+        avatars.addView(av, LayoutParams(26.dp, 26.dp).apply { if (avatars.childCount > 0) marginStart = (-8).dp })
+        bind(av)
+    }
+}

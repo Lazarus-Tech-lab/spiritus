@@ -87,6 +87,9 @@ class ChatSnapshotTest {
             msg("1", "Привет! Посмотришь новые макеты сегодня вечером, когда будет время?", false),
             msg("2", "Ок", false),
             msg("3", "Да, открываю", true),
+            // #408: капсула реакции с аватаром поставившего
+            msg("4", "Макеты готовы, ссылка в закрепе", true,
+                reactions = listOf(ReactionCount("❤️", 1, false, userIds = listOf("anna")))),
         )
         Snapshots.save("chat_group_light", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
     }

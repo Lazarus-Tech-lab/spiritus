@@ -260,7 +260,20 @@ class V3FlowIntegrationTest {
         mockMvc.perform(put("/api/chats/{c}/messages/{m}/reaction", channel, post).header("Authorization", bearer(sub.token()))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"🔥\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reactions[0].count").value(1));
+                .andExpect(jsonPath("$.reactions[0].count").value(1))
+                // #408: у поста канала поставившие в сводке не раскрываются
+                .andExpect(jsonPath("$.reactions[0].userIds").isEmpty());
+        // #408: в личном чате — кто поставил (аватарки в капсуле реакции)
+        String direct = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + sub.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String dm = sendText(direct, owner.token(), "hi");
+        mockMvc.perform(put("/api/chats/{c}/messages/{m}/reaction", direct, dm).header("Authorization", bearer(sub.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"❤️\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/chats/{c}/messages", direct).header("Authorization", bearer(owner.token())))
+                .andExpect(jsonPath("$.items[0].reactions[0].userIds[0]").value(sub.userId()));
         // подписчик не видит, кто поставил; владелец видит
         mockMvc.perform(get("/api/chats/{c}/messages/{m}/reactions", channel, post).header("Authorization", bearer(sub.token())))
                 .andExpect(status().isForbidden());
