@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

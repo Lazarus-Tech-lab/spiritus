@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

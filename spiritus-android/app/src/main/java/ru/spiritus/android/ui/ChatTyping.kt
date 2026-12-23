@@ -1,6 +1,10 @@
 package ru.spiritus.android.ui
 
+
 import ru.spiritus.android.data.ParticipantResponse
+
+/** «печатает…» показываем столько после последнего события (лента и список чатов; клиент шлёт раз в 4 с). */
+const val TYPING_SHOW_MS = 6_000L
 
 /**
  * Подпись «печатает…» (#60): для шапки открытого чата и строки в списке чатов.
@@ -11,7 +15,7 @@ import ru.spiritus.android.data.ParticipantResponse
  */
 
 /**
- * Готовые строки/формы. Собираются один раз через [typingStrings] — из @Composable-контекста
+ * Готовые строки/формы. Собираются один раз через [typingStrings] — из контекста экрана
  * (stringResource/plurals нельзя прятать в лямбду: компилятор ругается на вложенный composable-вызов).
  */
 class TypingStrings(

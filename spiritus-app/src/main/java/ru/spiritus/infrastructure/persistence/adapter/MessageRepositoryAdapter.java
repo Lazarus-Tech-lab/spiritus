@@ -85,6 +85,32 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return rows.stream().map(MessageRepositoryAdapter::toDomain).toList();
     }
 
+    @Override public List<Message> findChannelComments(UUID chatId, Instant cursorAt, UUID cursorId, int limit) {
+        var pageable = PageRequest.of(0, Math.max(1, limit));
+        var rows = cursorAt == null
+                ? jpa.findChannelComments(chatId, pageable)
+                : jpa.findChannelCommentsAfterCursor(chatId, cursorAt, cursorId, pageable);
+        return rows.stream().map(MessageRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override public Map<UUID, Message> findLastCommentsByChatIds(Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Message> result = new HashMap<>();
+        for (var e : jpa.findLastCommentCandidatesByChatIds(chatIds)) {
+            result.merge(e.getChatId(), toDomain(e), (a, b) -> a.getId().compareTo(b.getId()) >= 0 ? a : b);
+        }
+        return result;
+    }
+
+    @Override public Map<UUID, Map<UUID, Long>> countUnreadCommentsByChatIds(UUID readerId, Collection<UUID> chatIds) {
+        if (readerId == null || chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Map<UUID, Long>> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadCommentsByChatIds(readerId, chatIds)) {
+            result.computeIfAbsent((UUID) row[0], k -> new HashMap<>()).put((UUID) row[1], ((Number) row[2]).longValue());
+        }
+        return result;
+    }
+
     @Override public long countComments(UUID postId) {
         return jpa.countByParentMessageId(postId);
     }
@@ -117,7 +143,7 @@ public class MessageRepositoryAdapter implements MessageRepository {
     }
 
     @Override public Optional<Message> findLastByChatId(UUID chatId) {
-        return jpa.findFirstByChatIdOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
+        return jpa.findFirstByChatIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
     }
 
     @Override public Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds) {

@@ -103,13 +103,59 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
                                                    @Param("cursorAt") Instant cursorAt, @Param("cursorId") UUID cursorId,
                                                    Pageable pageable);
 
-    Optional<MessageJpaEntity> findFirstByChatIdOrderByCreatedAtDescIdDesc(UUID chatId);
-
-    /** Кандидаты на последнее сообщение по чатам (берём max createdAt; tie по id добираем в Java). */
+    /** #253: комментарии всех постов канала, новейшие первыми (без удалённых). */
     @Query("""
             select m from MessageJpaEntity m
-            where m.chatId in :chatIds and m.createdAt = (
-                select max(m2.createdAt) from MessageJpaEntity m2 where m2.chatId = m.chatId
+            where m.chatId = :chatId and m.parentMessageId is not null and m.deletedAt is null
+            order by m.createdAt desc, m.id desc
+            """)
+    List<MessageJpaEntity> findChannelComments(@Param("chatId") UUID chatId, Pageable pageable);
+
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId = :chatId and m.parentMessageId is not null and m.deletedAt is null
+              and (m.createdAt < :cursorAt or (m.createdAt = :cursorAt and m.id < :cursorId))
+            order by m.createdAt desc, m.id desc
+            """)
+    List<MessageJpaEntity> findChannelCommentsAfterCursor(@Param("chatId") UUID chatId,
+                                                          @Param("cursorAt") Instant cursorAt, @Param("cursorId") UUID cursorId,
+                                                          Pageable pageable);
+
+    /** #253: кандидаты на последний комментарий по каналам (tie по id добираем в Java). */
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId in :chatIds and m.parentMessageId is not null and m.deletedAt is null
+              and m.createdAt = (
+                select max(m2.createdAt) from MessageJpaEntity m2
+                where m2.chatId = m.chatId and m2.parentMessageId is not null and m2.deletedAt is null
+              )
+            """)
+    List<MessageJpaEntity> findLastCommentCandidatesByChatIds(@Param("chatIds") Collection<UUID> chatIds);
+
+    /** #253: непрочитанные комментарии (chatId, postId, число) — чужие, без отметки (user, post) новее комментария. */
+    @Query("""
+            select m.chatId, m.parentMessageId, count(m) from MessageJpaEntity m
+            where m.chatId in :chatIds and m.parentMessageId is not null
+              and m.deletedAt is null and m.senderId <> :readerId
+              and not exists (
+                select r.id from PostCommentReadJpaEntity r
+                where r.postId = m.parentMessageId and r.userId = :readerId and r.readAt >= m.createdAt
+              )
+            group by m.chatId, m.parentMessageId
+            """)
+    List<Object[]> countUnreadCommentsByChatIds(@Param("readerId") UUID readerId, @Param("chatIds") Collection<UUID> chatIds);
+
+    /** #262: последнее неудалённое — в превью ленты чатов «Сообщение удалено» не показываем. */
+    Optional<MessageJpaEntity> findFirstByChatIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(UUID chatId);
+
+    /**
+     * Кандидаты на последнее сообщение по чатам (берём max createdAt; tie по id добираем в Java).
+     * #262: только неудалённые — удалив последнее, видим предыдущее; удалены все — превью пустое.
+     */
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId in :chatIds and m.deletedAt is null and m.createdAt = (
+                select max(m2.createdAt) from MessageJpaEntity m2 where m2.chatId = m.chatId and m2.deletedAt is null
             )
             """)
     List<MessageJpaEntity> findLastCandidatesByChatIds(@Param("chatIds") Collection<UUID> chatIds);

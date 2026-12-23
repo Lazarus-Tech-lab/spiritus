@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.os.bundleOf
 import androidx.lifecycle.lifecycleScope
@@ -14,7 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.spiritus.android.data.SseHub
-import ru.spiritus.android.ui.AppRoot
+import ru.spiritus.android.ui.App
 import ru.spiritus.android.ui.ShareIntents
 import ru.spiritus.android.ui.SharePayload
 import java.util.Locale
@@ -46,8 +45,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
-        setContent { AppRoot() }
+        // #249: пересоздание (смена языка, тема) восстанавливает стек само — старый intent
+        // не перечитываем, иначе open_chat_id из давнего уведомления снова открывает чат.
+        // Запуск из «Недавних» несёт исходный intent — его тоже не повторяем.
+        val fromHistory = intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) handleIntent(intent)
+        app = App(this, savedInstanceState)
+    }
+
+    /** Корень UI на View (#253). */
+    private lateinit var app: App
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::app.isInitialized) app.saveState(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::app.isInitialized) app.onConfigurationChanged(newConfig)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,7 +74,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         val chatId = intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)
-        if (!chatId.isNullOrBlank()) pendingChatId.value = chatId
+        if (!chatId.isNullOrBlank()) {
+            pendingChatId.value = chatId
+            // Одноразово: intent остаётся у Activity и вернётся при её пересоздании.
+            intent.removeExtra(EXTRA_OPEN_CHAT_ID)
+        }
         if (intent != null && ShareIntents.isShare(intent)) {
             // Право на чтение чужих Uri временное — копируем в кэш сразу, вне главного потока.
             lifecycleScope.launch {

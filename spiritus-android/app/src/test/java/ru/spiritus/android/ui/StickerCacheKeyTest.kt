@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import ru.spiritus.android.data.AttachmentResponse

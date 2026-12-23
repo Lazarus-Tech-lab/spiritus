@@ -345,7 +345,7 @@
     <string name="secret_placeholder">Secret message</string>
     <string name="secret_undecryptable">🔒 Encrypted message</string>
     <string name="secret_hint_expires">End-to-end encrypted · server keeps ciphertext for 24 hours</string>
-    <string name="read_receipts_title">Read receipts</string>
+    <string name="read_receipts_title">Views</string>
     <string name="read_by_section">Read</string>
     <string name="read_not_section">Not read yet</string>
     <string name="sticker_send_desc">Send sticker</string>

@@ -1,6 +1,6 @@
 # Spiritus Android
 
-Android-клиент мессенджера Spiritus на Kotlin + Jetpack Compose (Material 3).
+Android-клиент мессенджера Spiritus на Kotlin + Android View (без Compose, разметка — Kotlin-DSL `ui/kit`; телефон и планшет).
 Бэкенд: `spiritus-app` (:8080, REST) и `spiritus-notification` (:8081, SSE) —
 контракты берутся из DTO в `spiritus-app/src/main/java/ru/spiritus/web/dto`
 и документации `spiritus.md` в корне репозитория.

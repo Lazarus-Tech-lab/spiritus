@@ -43,6 +43,9 @@ public class ChatRepositoryAdapter implements ChatRepository {
                 : chats.findChatsByUserIdAfterCursor(userId, cursorUpdatedAt, cursorId, pageable);
         return rows.stream().map(ChatRepositoryAdapter::toDomain).toList();
     }
+    @Override public List<Chat> findAdministeredChannels(UUID userId) {
+        return chats.findAdministeredChannels(userId).stream().map(ChatRepositoryAdapter::toDomain).toList();
+    }
     @Override public Optional<UUID> findDirectChatIdByPair(UUID userA, UUID userB) {
         Set<UUID> aChats = participants.findByUserId(userA).stream()
                 .map(ChatParticipantJpaEntity::getChatId).collect(Collectors.toSet());
@@ -94,6 +97,9 @@ public class ChatRepositoryAdapter implements ChatRepository {
     }
     @Override public Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId) {
         return participants.findByChatIdAndUserId(chatId, userId).map(ChatRepositoryAdapter::toParticipantDomain);
+    }
+    @Override public long countPinnedChats(UUID userId) {
+        return participants.countByUserIdAndPinnedAtIsNotNull(userId);
     }
     @Override public ChatParticipant saveParticipant(ChatParticipant participant) {
         return toParticipantDomain(participants.save(toParticipantEntity(participant)));

@@ -1,0 +1,104 @@
+package ru.spiritus.android.ui.snapshots
+
+import android.app.Application
+import android.view.View
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.MainScope
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import ru.spiritus.android.data.ChatResponse
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ReactionCount
+import ru.spiritus.android.data.ReplyPreview
+import ru.spiritus.android.ui.chat.BubbleEnv
+import ru.spiritus.android.ui.chat.ComposerActions
+import ru.spiritus.android.ui.chat.ComposerView
+import ru.spiritus.android.ui.chat.MessageActions
+import ru.spiritus.android.ui.chat.MessageBindState
+import ru.spiritus.android.ui.chat.MessageView
+import ru.spiritus.android.ui.chat.RichInput
+import ru.spiritus.android.ui.kit.Theme
+import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.kit.dp
+import ru.spiritus.android.ui.kit.vbox
+
+/** Снимки ленты и поля ввода чата (#253/#261). Запуск: ./gradlew testDebugUnitTest -Psnapshots=1 */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+class ChatSnapshotTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
+    private val env by lazy { BubbleEnv(null, MainScope(), {}, {}, {}) }
+    private val noop = object : MessageActions {
+        override fun onTap(m: MessageResponse, anchor: View) {}
+        override fun onLongPress(m: MessageResponse, anchor: View) {}
+        override fun onDoubleTap(m: MessageResponse) {}
+        override fun onReplyClick(messageId: String) {}
+        override fun onReact(m: MessageResponse, emoji: String) {}
+        override fun onReactionUsers(m: MessageResponse, emoji: String) {}
+        override fun onComments(m: MessageResponse) {}
+        override fun onOpenUser(userId: String) {}
+        override fun onHashtag(tag: String) {}
+        override fun onVoicePlay(attId: String) {}
+    }
+
+    @Before fun enabled() = Snapshots.requireEnabled()
+
+    private fun msg(id: String, body: String, own: Boolean, reply: ReplyPreview? = null, reactions: List<ReactionCount> = emptyList(), comments: Long = 0) =
+        MessageResponse(id = id, chatId = "c", senderId = if (own) "me" else "anna", body = body, createdAt = "2026-12-22T12:41:00Z",
+            replyTo = reply, reactions = reactions, commentCount = comments, readCount = if (own) 1 else 0)
+
+    private fun feed(dark: Boolean, chat: ChatResponse?, msgs: List<MessageResponse>) = run {
+        Snapshots.theme(dark)
+        ctx.vbox {
+            bg { it.chatBg }
+            setPadding(0, 8.dp, 0, 8.dp)
+            for (m in msgs) addView(MessageView(ctx, env, noop).apply {
+                bind(m, MessageBindState(chat, "me", false, false, false, false, 390.dp, false))
+            })
+        }
+    }
+
+    @Test fun bubbles() {
+        val msgs = listOf(
+            msg("1", "Привет! Посмотришь новые макеты?", false),
+            msg("2", "Да, открываю", true),
+            msg("3", "Ок", true, reply = ReplyPreview("1", "anna", "Анна Котова", "Привет! Посмотришь новые макеты?")),
+            msg("4", "Бокового меню больше нет, внизу три раздела: чаты, профиль и настройки. А на планшете список и чат рядом", true,
+                reactions = listOf(ReactionCount("👍", 2, true), ReactionCount("🔥", 1, false))),
+            msg("5", "**Жирный**, __курсив__, `код` и ссылка https://example.com", false),
+        )
+        Snapshots.save("chat_bubbles_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+        Snapshots.save("chat_bubbles_dark", feed(true, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
+    @Test fun channel() {
+        val chat = ChatResponse(id = "news", type = "CHANNEL", title = "Новости проекта")
+        val msgs = listOf(
+            msg("1", "Неделя исправлений: быстрее открывается список чатов.", false, comments = 8),
+            msg("2", "Вышла версия для планшетов. Расскажите, что неудобно.", false),
+        )
+        Snapshots.save("chat_channel", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
+    }
+
+    @Test fun composer() {
+        Snapshots.theme(false)
+        val c = ComposerView(ctx, RichInput(ctx), object : ComposerActions {
+            override fun onTogglePanel() {}
+            override fun onAttach() {}
+            override fun onSend() {}
+            override fun onCancelReply() {}
+            override fun onReplyClick() {}
+            override fun onRecordStart(mode: String) = false
+            override fun onRecordEnd(mode: String, started: Boolean, cancelled: Boolean, locked: Boolean, heldMs: Long) {}
+            override fun onRecordZones(cancelled: Boolean, locked: Boolean) {}
+            override fun onVoiceAskDiscard() {}
+        })
+        c.setReply(msg("1", "x", false), "Ответ: Анна Котова", "Привет! Посмотришь новые макеты?")
+        Snapshots.save("chat_composer", c, 390, background = Theme.palette.chatBg)
+    }
+}

@@ -168,6 +168,39 @@ class ChatServiceTest {
     }
 
     @Test
+    void pinnedChatsLimit() {
+        UUID chatId = UUID.randomUUID();
+        Chat chat = existingChat(chatId);
+        ChatParticipant me = new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null);
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(me));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of(me));
+        when(chatRepository.saveParticipant(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.findPinnedMessage(chatId)).thenReturn(Optional.empty());
+
+        // #254: закреплено уже 10 — 11-й не закрепить, понятный код ошибки.
+        when(chatRepository.countPinnedChats(alice)).thenReturn((long) ChatService.MAX_PINNED_CHATS);
+        ApiException limit = assertThrows(ApiException.class, () -> service.setChatPinned(alice, chatId, true));
+        assertEquals("err_pin_limit", limit.getCode());
+        assertFalse(me.isPinned());
+
+        // 9 закреплено — можно.
+        when(chatRepository.countPinnedChats(alice)).thenReturn(9L);
+        service.setChatPinned(alice, chatId, true);
+        assertTrue(me.isPinned());
+        Instant pinnedAt = me.getPinnedAt();
+
+        // Повторное закрепление уже закреплённого — не ошибка даже на лимите, порядок не меняется.
+        org.mockito.Mockito.lenient().when(chatRepository.countPinnedChats(alice)).thenReturn(12L);
+        service.setChatPinned(alice, chatId, true);
+        assertEquals(pinnedAt, me.getPinnedAt());
+
+        // Снять закрепление можно всегда.
+        service.setChatPinned(alice, chatId, false);
+        assertFalse(me.isPinned());
+    }
+
+    @Test
     void chatSettingsPinAndClearHistory() {
         UUID chatId = UUID.randomUUID();
         Chat chat = existingChat(chatId);

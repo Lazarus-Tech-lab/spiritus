@@ -25,7 +25,7 @@ object StorageStats {
         }
     }
 
-    /** Санитайзер ключа — как в [ru.spiritus.android.ui.components.AttachmentCache.file]. */
+    /** Санитайзер ключа — как в [ru.spiritus.android.ui.AttachmentCache.file]. */
     fun sanitizeKey(key: String): String = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     /**

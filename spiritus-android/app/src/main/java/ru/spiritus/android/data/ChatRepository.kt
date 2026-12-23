@@ -265,6 +265,13 @@ class ChatRepository(
             } catch (e: Exception) {
                 return SendOutcome.Failed(e)
             }
+            // #261: сначала — более старые строки очереди этого чата. Иначе после восстановления
+            // связи новое сообщение уходит сразу, а «Отправляется…» висят до backoff воркера
+            // (и порядок сообщений в чате нарушается).
+            val older = runCatching { dao().outbox() }.getOrDefault(emptyList())
+                .filter { it.chatId == spec.chatId && it.id != rowId && it.status != OutboxEntry.STATUS_ERROR }
+                .sortedBy { it.createdAt }
+            for (o in older) sendRowOwned(o.id)
             val rowSend = sendRowOwned(rowId)
             sentOk = rowSend is RowSend.Sent
             return toOutcome(rowSend)

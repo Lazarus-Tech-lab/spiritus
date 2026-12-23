@@ -1,0 +1,119 @@
+package ru.spiritus.android.ui
+
+/**
+ * Места назначения навигации. Стек экранов сохраняется между пересозданиями Activity
+ * как список строк ([encode] / [destFromKey], #41).
+ */
+sealed interface Dest {
+    data object Main : Dest
+    data class Chat(val chatId: String, val highlightId: String? = null) : Dest
+    data object SharePicker : Dest
+    data class ChatInfo(val chatId: String) : Dest
+    data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
+    /** #253: «Комментарии канала» — все комментарии канала одной лентой (админам). */
+    data class ChannelComments(val chatId: String) : Dest
+    data class UserProfile(val userId: String) : Dest
+    data object NewChat : Dest
+    data object CreateGroup : Dest
+    data object CreateChannel : Dest
+    data object Folders : Dest
+    data object Sessions : Dest
+    data object Admin : Dest
+    data object ThemePicker : Dest
+    data object LanguagePicker : Dest
+    data object Permissions : Dest
+    data object ServerManage : Dest
+    data class SearchInChat(val chatId: String, val query: String = "") : Dest
+    data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
+    data object Stickers : Dest
+    data object GlobalSearch : Dest
+    data object Notifications : Dest
+    data object DataStorage : Dest
+    /** #24: автозагрузка фото/видео/файлов по Wi-Fi и мобильной сети + лимит размера. */
+    data object AutoDownload : Dest
+    data object EditProfile : Dest
+    data class StickerPack(val packId: String) : Dest
+    /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
+    data class StickerEditor(val packId: String) : Dest
+    /** #261: выбор реакций быстрого ряда. */
+    data object ReactionSettings : Dest
+}
+
+// #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
+// Поворот экрана пересоздаёт Activity, и без этого стек навигации сбрасывался к [Dest.Main].
+private const val FIELD_SEP = "\u001F"
+
+fun Dest.encode(): String = when (this) {
+    Dest.Main -> "Main"
+    is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}"
+    Dest.SharePicker -> "SharePicker"
+    is Dest.ChatInfo -> "ChatInfo$FIELD_SEP$chatId"
+    is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
+    is Dest.UserProfile -> "UserProfile$FIELD_SEP$userId"
+    Dest.NewChat -> "NewChat"
+    Dest.CreateGroup -> "CreateGroup"
+    Dest.CreateChannel -> "CreateChannel"
+    Dest.Folders -> "Folders"
+    Dest.Sessions -> "Sessions"
+    Dest.Admin -> "Admin"
+    Dest.ThemePicker -> "ThemePicker"
+    Dest.LanguagePicker -> "LanguagePicker"
+    Dest.Permissions -> "Permissions"
+    Dest.ServerManage -> "ServerManage"
+    is Dest.SearchInChat ->
+        if (query.isBlank()) "SearchInChat$FIELD_SEP$chatId" else "SearchInChat$FIELD_SEP$chatId$FIELD_SEP$query"
+    is Dest.ForwardPicker -> "ForwardPicker$FIELD_SEP$sourceChatId$FIELD_SEP${sourceMessageIds.joinToString(",")}"
+    Dest.Stickers -> "Stickers"
+    Dest.GlobalSearch -> "GlobalSearch"
+    Dest.Notifications -> "Notifications"
+    Dest.DataStorage -> "DataStorage"
+    Dest.AutoDownload -> "AutoDownload"
+    Dest.EditProfile -> "EditProfile"
+    is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
+    is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
+    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
+    Dest.ReactionSettings -> "ReactionSettings"
+}
+
+// Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
+fun destFromKey(s: String): Dest? {
+    val parts = s.split(FIELD_SEP)
+    return when (parts[0]) {
+        "Main" -> Dest.Main
+        "Chat" -> if (parts.size == 3) Dest.Chat(parts[1], parts[2].ifEmpty { null }) else null
+        "SharePicker" -> Dest.SharePicker
+        "ChatInfo" -> if (parts.size == 2) Dest.ChatInfo(parts[1]) else null
+        "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
+        "UserProfile" -> if (parts.size == 2) Dest.UserProfile(parts[1]) else null
+        "NewChat" -> Dest.NewChat
+        "CreateGroup" -> Dest.CreateGroup
+        "CreateChannel" -> Dest.CreateChannel
+        "Folders" -> Dest.Folders
+        "Sessions" -> Dest.Sessions
+        "Admin" -> Dest.Admin
+        "ThemePicker" -> Dest.ThemePicker
+        "LanguagePicker" -> Dest.LanguagePicker
+        "Permissions" -> Dest.Permissions
+        "ServerManage" -> Dest.ServerManage
+        "SearchInChat" -> when (parts.size) {
+            2 -> Dest.SearchInChat(parts[1])
+            3 -> Dest.SearchInChat(parts[1], parts[2])
+            else -> null
+        }
+        "ForwardPicker" -> if (parts.size == 3) {
+            Dest.ForwardPicker(parts[1], parts[2].split(",").filter { it.isNotEmpty() })
+        } else null
+        "Stickers" -> Dest.Stickers
+        "GlobalSearch" -> Dest.GlobalSearch
+        "Notifications" -> Dest.Notifications
+        "DataStorage" -> Dest.DataStorage
+        "AutoDownload" -> Dest.AutoDownload
+        "EditProfile" -> Dest.EditProfile
+        "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
+        "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
+        "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
+        "ReactionSettings" -> Dest.ReactionSettings
+        else -> null
+    }
+}
+

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строки редизайна #253 (UI на View). -->
+<resources>
+    <string name="redesign_theme_toggle">Сменить тему</string>
+    <string name="redesign_collapse_list">Сжать список до аватарок</string>
+    <string name="redesign_expand_list">Развернуть список</string>
+    <string name="redesign_chats_empty">Чатов пока нет. Нажмите «+», чтобы найти людей или создать группу.</string>
+    <string name="redesign_folder_all">Все</string>
+    <string name="redesign_more">Ещё</string>
+    <string name="redesign_status_empty">без статуса</string>
+    <string name="redesign_share_profile">Поделиться профилем</string>
+    <string name="redesign_profile_edit">Редактировать профиль</string>
+    <string name="redesign_pick_chat">Выберите чат слева</string>
+    <string name="redesign_settings_group_chat">Общение</string>
+    <string name="redesign_settings_group_look">Внешний вид</string>
+    <string name="redesign_settings_group_data">Данные и связь</string>
+    <string name="redesign_settings_group_security">Безопасность</string>
+    <string name="redesign_settings_group_about">О приложении</string>
+    <string name="redesign_tablet_folders">Папки на планшете</string>
+    <string name="redesign_tablet_folders_side">Сбоку</string>
+    <string name="redesign_tablet_folders_top">Как на телефоне</string>
+    <string name="redesign_scroll_on_keyboard">Прокрутка вниз при клавиатуре</string>
+    <string name="redesign_admin_tag">админ</string>
+    <string name="redesign_invite_server">Сервер: %1$s</string>
+    <string name="redesign_invite_app">Приложение: %1$s</string>
+    <string name="redesign_download_size">Скачать · %1$s</string>
+    <string name="redesign_comment_action">Комментировать</string>
+    <plurals name="redesign_comments">
+        <item quantity="one">%d комментарий</item>
+        <item quantity="few">%d комментария</item>
+        <item quantity="many">%d комментариев</item>
+        <item quantity="other">%d комментария</item>
+    </plurals>
+    <plurals name="redesign_comments_new">
+        <item quantity="one">%1$d комм. · %2$d новый</item>
+        <item quantity="few">%1$d комм. · %2$d новых</item>
+        <item quantity="many">%1$d комм. · %2$d новых</item>
+        <item quantity="other">%1$d комм. · %2$d новых</item>
+    </plurals>
+    <string name="redesign_emoji_stickers">Эмодзи и стикеры</string>
+    <string name="redesign_all_reactions">Все реакции</string>
+    <string name="redesign_chat_menu">Меню чата</string>
+    <string name="redesign_search_in_chat">Поиск в чате</string>
+    <string name="redesign_attachments">Вложения</string>
+    <string name="redesign_connecting">Подключение…</string>
+    <string name="redesign_updating">Обновление…</string>
+    <string name="redesign_select">Выбрать</string>
+    <string name="redesign_new_post">Новый пост</string>
+    <string name="redesign_profile">Профиль</string>
+    <string name="redesign_save_media">Сохранить на устройство</string>
+    <string name="redesign_close_panel">Закрыть панель</string>
+    <string name="redesign_stickers_panel">Стикеры</string>
+    <string name="redesign_media_tab">Медиа</string>
+    <string name="redesign_files_tab">Файлы</string>
+    <string name="redesign_links_tab">Ссылки</string>
+    <string name="redesign_link_title">Добавить ссылку</string>
+    <string name="redesign_reactions_title">Реакции</string>
+    <string name="redesign_reactions_hint">Выберите реакции для быстрого ряда в меню сообщения. Весь набор всегда доступен свайпом вниз или кнопкой ⌄.</string>
+    <string name="redesign_reactions_reset">Вернуть по умолчанию</string>
+    <string name="redesign_reactions_min">Оставьте хотя бы три реакции</string>
+    <string name="redesign_selected">выбрано</string>
+    <string name="redesign_search_people">Поиск людей</string>
+    <string name="redesign_people">Люди</string>
+    <string name="redesign_post_open">Пост · открыть в канале</string>
+    <string name="redesign_search_hint">Найдите чат или человека</string>
+    <string name="redesign_share_to">Отправить в…</string>
+    <string name="redesign_crop_title">Кадрирование</string>
+    <string name="redesign_channel_comments">Комментарии канала</string>
+    <string name="redesign_channel_comments_sub">%1$s · видно администраторам</string>
+    <string name="redesign_no_channel_comments">Комментариев в канале пока нет</string>
+</resources>

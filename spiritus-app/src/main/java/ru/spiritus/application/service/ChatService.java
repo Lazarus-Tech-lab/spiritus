@@ -34,6 +34,8 @@ import java.util.UUID;
 @Service
 public class ChatService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ChatService.class);
+    /** #254: не больше стольких закреплённых чатов на пользователя. */
+    public static final int MAX_PINNED_CHATS = 10;
     public record ChatView(Chat chat, List<ChatParticipant> participants, Message lastMessage, long unreadCount,
                            ParticipantRole myRole, UUID myFolderId, long mentionUnreadCount,
                            ChatParticipant mine, Message pinnedMessage) {}
@@ -512,6 +514,13 @@ public class ChatService {
     @Transactional
     public ChatView setChatPinned(UUID currentUserId, UUID chatId, boolean pinned) {
         ChatParticipant me = requireParticipant(chatId, currentUserId);
+        // #254: лимит только на новое закрепление; повтор для уже закреплённого — не ошибка
+        // (порядок не меняем), а снять можно всегда. Если закреплено больше лимита (было до
+        // #254) — эти чаты остаются, новые ждут, пока не станет меньше.
+        if (pinned && me.getPinnedAt() != null) return getChatView(currentUserId, chatId);
+        if (pinned && chatRepository.countPinnedChats(currentUserId) >= MAX_PINNED_CHATS) {
+            throw ApiException.pinLimit(MAX_PINNED_CHATS);
+        }
         me.setPinnedAt(pinned ? Instant.now() : null);
         chatRepository.saveParticipant(me);
         publishChatUpdated(chatId, currentUserId);

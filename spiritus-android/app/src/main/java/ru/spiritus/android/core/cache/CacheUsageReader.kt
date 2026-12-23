@@ -3,7 +3,7 @@ package ru.spiritus.android.core.cache
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import ru.spiritus.android.ui.components.AttachmentCache
+import ru.spiritus.android.ui.AttachmentCache
 import java.io.File
 
 /**

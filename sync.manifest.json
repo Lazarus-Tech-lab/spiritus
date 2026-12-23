@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 119,
+      "spec_version": 136,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,13 +13,13 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 117,
+        "expected_version": 133,
         "expected_files": []
       },
       "arch_nginx": {
         "element_id": "arch_nginx",
         "kind": "gateway",
-        "expected_version": 3,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_ctrl_auth": {
@@ -37,13 +37,13 @@
       "arch_ctrl_chat": {
         "element_id": "arch_ctrl_chat",
         "kind": "controller",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_ctrl_message": {
         "element_id": "arch_ctrl_message",
         "kind": "controller",
-        "expected_version": 8,
+        "expected_version": 9,
         "expected_files": []
       },
       "arch_ctrl_attachment": {
@@ -85,13 +85,13 @@
       "arch_svc_chat": {
         "element_id": "arch_svc_chat",
         "kind": "service",
-        "expected_version": 7,
+        "expected_version": 9,
         "expected_files": []
       },
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 12,
+        "expected_version": 13,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -151,13 +151,13 @@
       "arch_repo_chat": {
         "element_id": "arch_repo_chat",
         "kind": "repository",
-        "expected_version": 2,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_repo_message": {
         "element_id": "arch_repo_message",
         "kind": "repository",
-        "expected_version": 5,
+        "expected_version": 7,
         "expected_files": []
       },
       "arch_repo_attachment": {
@@ -691,7 +691,7 @@
       "arch_repo_postcommentread": {
         "element_id": "arch_repo_postcommentread",
         "kind": "repository",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "table_message_send_dedup": {
@@ -703,6 +703,18 @@
       "entity_message_send_dedup": {
         "element_id": "entity_message_send_dedup",
         "kind": "entity",
+        "expected_version": 1,
+        "expected_files": []
+      },
+      "dto_channel_comments_response": {
+        "element_id": "dto_channel_comments_response",
+        "kind": "component:dto",
+        "expected_version": 1,
+        "expected_files": []
+      },
+      "dto_comment_thread_response": {
+        "element_id": "dto_comment_thread_response",
+        "kind": "component:dto",
         "expected_version": 1,
         "expected_files": []
       }

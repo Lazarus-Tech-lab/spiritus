@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val repo = ChatRepository(context.applicationContext, api, settings)
 }
 
-class SpiritusApp : Application() {
+open class SpiritusApp : Application() {
     lateinit var container: AppContainer
         private set
 
@@ -38,5 +38,22 @@ class SpiritusApp : Application() {
         // #24: автоочистка кэша старше N дней — на старте процесса (не чаще раза в 6 ч).
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
             .launch { runCatching { CacheCleaner.autoClean(this@SpiritusApp, container.settings) } }
+        watchNetwork()
+    }
+
+    /**
+     * #261: появилась сеть — сразу проталкиваем очередь исходящих в процессе. Воркер WorkManager
+     * после неудачи ждёт экспоненциальный backoff (30 с → 60 с → …), и «Отправляется…» висели.
+     */
+    private fun watchNetwork() {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    scope.launch { runCatching { container.repo.flush() } }
+                }
+            })
+        }
     }
 }
