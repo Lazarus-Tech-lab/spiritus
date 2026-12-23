@@ -34,6 +34,9 @@ public class AttachmentService {
     private final MediaEventPublisher mediaEventPublisher;
     private final UploadSessionRepository uploadSessionRepository;
     private final java.nio.file.Path uploadTmpDir;
+    /** #405: картинка фона чата — доступ участникам; в unit-тестах может отсутствовать. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ru.spiritus.application.port.out.ChatWallpaperRepository wallpaperRepository;
     /** #313: очистка брошенных дозагрузок (RetentionJob); в unit-тестах может отсутствовать. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ru.spiritus.application.port.out.RetentionPort retentionPort;
@@ -292,7 +295,9 @@ public class AttachmentService {
             }
             chatRepository.findParticipant(message.getChatId(), currentUserId)
                     .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
-        } else if (!attachment.getUploaderId().equals(currentUserId)) {
+        } else if (!attachment.getUploaderId().equals(currentUserId)
+                && (wallpaperRepository == null || !wallpaperRepository.isWallpaperOfChatWith(attachmentId, currentUserId))) {
+            // #405: картинку фона чата от администратора видят участники этого чата
             throw ApiException.forbidden("attachment is not attached to any message");
         }
         if ("thumb".equals(variant) && attachment.hasThumb()) {

@@ -25,4 +25,9 @@
     <!-- #401 -->
     <string name="bg_fixed">Fit to screen</string>
     <string name="bg_fixed_hint">The background keeps the screen size and is cropped at the bottom when the keyboard is open, instead of shrinking</string>
+    <!-- #405 -->
+    <string name="bg_title_for_all">Background for everyone</string>
+    <string name="bg_for_all_hint">All participants will see this background. Each of them can turn it off in the chat settings.</string>
+    <string name="bg_show_chat_wallpaper">Show chat background</string>
+    <string name="bg_show_chat_wallpaper_desc">Background set by the chat admins</string>
 </resources>

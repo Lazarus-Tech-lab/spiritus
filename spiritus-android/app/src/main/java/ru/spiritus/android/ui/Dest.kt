@@ -38,7 +38,8 @@ sealed interface Dest {
     /** #261: выбор реакций быстрого ряда. */
     data object ReactionSettings : Dest
     /** #318: фон чата; chatId null — общий фон для всех чатов. */
-    data class ChatBackground(val chatId: String?) : Dest
+    /** #318: свой фон (chatId null — общий); #405: [forAll] — фон чата для всех участников (администратор). */
+    data class ChatBackground(val chatId: String?, val forAll: Boolean = false) : Dest
     /** #332: кто видит фото профиля. */
     data object AvatarPrivacy : Dest
     /** #327: новый опрос или список задач в чате. */
@@ -79,7 +80,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
     Dest.ReactionSettings -> "ReactionSettings"
-    is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}"
+    is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
 }
@@ -124,7 +125,11 @@ fun destFromKey(s: String): Dest? {
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
-        "ChatBackground" -> if (parts.size == 2) Dest.ChatBackground(parts[1].takeIf { it != "-" }) else null
+        "ChatBackground" -> when (parts.size) {
+            2 -> Dest.ChatBackground(parts[1].takeIf { it != "-" })
+            3 -> Dest.ChatBackground(parts[1].takeIf { it != "-" }, forAll = parts[2] == "all")
+            else -> null
+        }
         else -> null
     }
 }
