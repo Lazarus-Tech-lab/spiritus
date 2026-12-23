@@ -43,6 +43,9 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         service = new UserService(userRepository, presencePort, fileStorage, settingsRepository, chatRepository, eventPublisher, photoRepository);
+        // #313: присутствие пачкой и счётчики папок — через одиночные заглушки
+        org.mockito.Mockito.lenient().when(presencePort.onlineAmong(org.mockito.ArgumentMatchers.any())).thenCallRealMethod();
+        org.mockito.Mockito.lenient().when(userRepository.countChatsByFolder(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenCallRealMethod();
         alice = User.create("alice", "Alice", "hash");
         // выравниваем id для предсказуемости моков
         alice = new User(aliceId, "alice", "Alice", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, alice.getCreatedAt(), alice.getUpdatedAt());

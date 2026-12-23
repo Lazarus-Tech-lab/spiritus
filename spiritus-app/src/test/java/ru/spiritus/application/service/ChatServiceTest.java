@@ -6,7 +6,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.spiritus.application.exception.ApiException;
-import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.MessageEventPublisher;
@@ -31,7 +30,6 @@ class ChatServiceTest {
     @Mock ChatRepository chatRepository;
     @Mock UserRepository userRepository;
     @Mock MessageRepository messageRepository;
-    @Mock ChatCachePort chatCachePort;
     @Mock MessageEventPublisher eventPublisher;
     @Mock ru.spiritus.application.port.out.MessageMentionRepository mentionRepository;
     @Mock ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
@@ -43,7 +41,7 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(chatRepository, userRepository, messageRepository, chatCachePort, eventPublisher, mentionRepository, attachmentRepository, fileStorage);
+        service = new ChatService(chatRepository, userRepository, messageRepository, eventPublisher, mentionRepository, attachmentRepository, fileStorage);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }

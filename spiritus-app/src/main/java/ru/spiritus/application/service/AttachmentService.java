@@ -233,6 +233,10 @@ public class AttachmentService {
     @Transactional
     public void claimForMessage(UUID senderId, UUID messageId, Collection<UUID> attachmentIds) {
         if (attachmentIds == null || attachmentIds.isEmpty()) return;
+        // #313: сообщение и чат — один раз, а не на каждое вложение. Секретные шифрованные файлы медиа-воркер пропускает.
+        boolean secret = messageRepository.findById(messageId)
+                .flatMap(m -> chatRepository.findChatById(m.getChatId()))
+                .map(c -> c.isSecret()).orElse(false);
         for (UUID attachmentId : attachmentIds) {
             if (attachmentId == null) continue;
             Attachment attachment = attachmentRepository.findById(attachmentId)
@@ -244,11 +248,7 @@ public class AttachmentService {
                 throw ApiException.validation("attachment is already attached to a message");
             }
             attachment.attachTo(messageId);
-            // Секретные шифрованные файлы медиа-воркер пропускает.
-            messageRepository.findById(messageId)
-                    .flatMap(m -> chatRepository.findChatById(m.getChatId()))
-                    .filter(c -> c.isSecret())
-                    .ifPresent(c -> attachment.setProcessingStatus(Attachment.STATUS_SKIPPED));
+            if (secret) attachment.setProcessingStatus(Attachment.STATUS_SKIPPED);
             attachmentRepository.save(attachment);
         }
     }

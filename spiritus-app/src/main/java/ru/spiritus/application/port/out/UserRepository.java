@@ -15,6 +15,10 @@ public interface UserRepository {
     Optional<User> findByUsername(String username);
     /** Поиск без учёта регистра (#25: разбор @ник обращается к сохранённому логину как есть). */
     Optional<User> findByUsernameIgnoreCase(String username);
+    /** #313: пользователи по нескольким никам (без учёта регистра) — одним запросом. */
+    default List<User> findByUsernamesIgnoreCase(java.util.Collection<String> usernames) {
+        return usernames.stream().map(this::findByUsernameIgnoreCase).flatMap(Optional::stream).toList();
+    }
     boolean existsByUsername(String username);
     /** Пачкой по идентификаторам (#59: список поставивших реакцию — без N+1). */
     List<User> findAllById(Collection<UUID> ids);
@@ -28,5 +32,11 @@ public interface UserRepository {
     long countFoldersByUserId(UUID userId);
     void deleteFolder(ChatFolder folder);
     long countChatsInFolder(UUID userId, UUID folderId);
+    /** #313: число чатов в каждой папке пользователя — одним group by. */
+    default java.util.Map<UUID, Long> countChatsByFolder(UUID userId, java.util.Collection<UUID> folderIds) {
+        java.util.Map<UUID, Long> out = new java.util.HashMap<>();
+        for (UUID f : folderIds) out.put(f, countChatsInFolder(userId, f));
+        return out;
+    }
     void clearFolderAssignments(UUID folderId);
 }

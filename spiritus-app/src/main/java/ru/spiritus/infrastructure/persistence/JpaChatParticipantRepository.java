@@ -23,6 +23,9 @@ public interface JpaChatParticipantRepository extends JpaRepository<ChatParticip
 
     /** #7: закреплённые чаты пользователя, свежие закрепления первыми. */
     List<ChatParticipantJpaEntity> findByUserIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(UUID userId);
+    @Query("select p.chatFolderId, count(p) from ChatParticipantJpaEntity p where p.userId = :userId and p.chatFolderId in :folderIds group by p.chatFolderId")
+    java.util.List<Object[]> countByUserIdGroupByFolder(@Param("userId") java.util.UUID userId, @Param("folderIds") java.util.Collection<java.util.UUID> folderIds);
+
 
     @Modifying
     @Query("update ChatParticipantJpaEntity p set p.chatFolderId = null where p.chatFolderId = :folderId")
