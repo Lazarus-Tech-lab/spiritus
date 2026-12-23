@@ -50,6 +50,9 @@ class PhotoHistoryViewer(
     private var index = 0
     private lateinit var counter: TextView
     private lateinit var pager: RecyclerView
+    private lateinit var topBar: View
+    /** #365: тап по фото — спрятать панель и системные полосы. */
+    private val chrome by lazy { ru.spiritus.android.ui.chat.ViewerChrome(pager) { listOf(topBar) } }
 
     override fun buildContent(): View {
         val root = DismissFrame(context).apply { setBackgroundColor(0xFF000000.toInt()); isClickable = true }
@@ -76,6 +79,7 @@ class PhotoHistoryViewer(
         top.addView(counter, LinearLayout.LayoutParams(0, WRAP, 1f))
         if (own) top.addView(icon(R.drawable.ic_more, R.string.photos_actions) { menu() }, LinearLayout.LayoutParams(48.dp, 48.dp))
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        topBar = top
         renderCounter()
         return root
     }
@@ -119,7 +123,7 @@ class PhotoHistoryViewer(
         override fun getItemCount() = list.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val box = FrameLayout(context).apply { layoutParams = RecyclerView.LayoutParams(parent.width.coerceAtLeast(1), MATCH) }
-            box.addView(ZoomImageView(context), FrameLayout.LayoutParams(MATCH, MATCH))
+            box.addView(ZoomImageView(context).apply { onSingleTap = { chrome.toggle() } }, FrameLayout.LayoutParams(MATCH, MATCH))
             box.addView(ProgressBar(context).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt()) },
                 FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
             return object : RecyclerView.ViewHolder(box) {}
@@ -145,6 +149,7 @@ class PhotoHistoryViewer(
 
     /** Свайп вниз по незумленному фото закрывает просмотр (как в MediaViewer). */
     private inner class DismissFrame(context: Context) : FrameLayout(context) {
+        override fun onDetachedFromWindow() { chrome.restore(); super.onDetachedFromWindow() } // #365
         private var y0 = 0f; private var x0 = 0f; private var dragging = false
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             val zoomed = (pager.findViewHolderForAdapterPosition(index)?.itemView as? FrameLayout)?.getChildAt(0)?.let { (it as ZoomImageView).zoomed } ?: false
