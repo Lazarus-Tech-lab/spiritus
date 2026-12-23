@@ -35,6 +35,16 @@ class ChatEventServiceTest {
         lenient().when(eventStreamService.isOnline(actor)).thenReturn(true);
         lenient().when(eventStreamService.isOnline(other)).thenReturn(true);
         lenient().when(eventStreamService.isOnline(offline)).thenReturn(false);
+        lenient().when(eventStreamService.hasSubscribers()).thenReturn(true);
+    }
+
+    /** #313: на узле нет ни одной SSE-подписки — участники из БД не читаются. */
+    @Test
+    void noSubscribersSkipsParticipantQuery() {
+        when(eventStreamService.hasSubscribers()).thenReturn(false);
+        int sent = service.dispatch(new ChatEventMessage(ChatEventMessage.CHAT_TYPING, chatId, actor, null, java.time.Instant.now()));
+        org.junit.jupiter.api.Assertions.assertEquals(0, sent);
+        org.mockito.Mockito.verifyNoInteractions(participantReader);
     }
 
     @Test

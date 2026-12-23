@@ -39,6 +39,8 @@ public class ChatEventService {
             throw new IllegalArgumentException("chat event is incomplete or unknown");
         }
         int sent = 0;
+        // #313: никого не слушает — участников из БД не читаем
+        if (!eventStreamService.hasSubscribers()) return 0;
         if (ChatEventMessage.USER_UPDATED.equals(event.type())) {
             for (UUID userId : participantReader.findCoParticipantUserIds(event.actorId())) {
                 if (!eventStreamService.isOnline(userId)) continue;
