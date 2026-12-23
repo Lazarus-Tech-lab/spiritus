@@ -835,11 +835,22 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         override fun onLongPress(m: MessageResponse, anchor: View) {
             when {
-                // #155: повторное долгое нажатие на единственном выбранном — выделение текста.
-                selectedIds == setOf(m.id) && !m.body.isNullOrBlank() -> { textSelectId = m.id; renderList() }
                 selectedIds.isNotEmpty() -> setSelection(selectedIds.toggle(m.id))
                 else -> setSelection(setOf(m.id))
             }
+        }
+        // #155/#324: повторное удержание единственного выбранного — выделение текста под пальцем.
+        override fun wantsTextSelection(m: MessageResponse) =
+            selectedIds == setOf(m.id) && !m.body.isNullOrBlank() && !m.deleted && !m.isUnsupported &&
+                ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) == null
+        override fun onTextSelectionStarted(m: MessageResponse) { textSelectId = m.id }
+        override fun canQuote(m: MessageResponse) = timeline.chat?.canPost ?: true
+        override fun onQuoteFragment(m: MessageResponse, fragment: String) {
+            setSelection(emptySet())
+            replyTo = m
+            val q = MessageQuote.build(fragment)
+            if (q.isNotEmpty()) input.appendMarkdown(q)
+            renderComposer(); input.focusAndShowKeyboard()
         }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
