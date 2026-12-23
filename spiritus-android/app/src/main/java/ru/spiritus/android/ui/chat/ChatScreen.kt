@@ -755,12 +755,33 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
     private fun renderStickerHints() {
-        val emoji = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
-        if (emoji == stickerHintsFor) return
-        stickerHintsFor = emoji
+        val single = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
+        // #319: эмодзи вместе с другим текстом — подсказки своих смайликов (замена эмодзи перед курсором).
+        val inline = if (single != null || timeline.isSecretChat || !stickerHintsOn) null
+            else ru.spiritus.android.ui.emojiBeforeCursor(input.text.toString(), input.selectionStart)
+        val key = single ?: inline?.let { "c:$it" }
+        if (key == stickerHintsFor) return
+        stickerHintsFor = key
         stickerHints.removeAllViews()
         stickerHints.visible = false
-        if (emoji == null) return
+        if (inline != null) {
+            launch {
+                val items = ru.spiritus.android.ui.StickerEmojiIndex.customFor(vm, inline)
+                if (stickerHintsFor != key || items.isEmpty()) return@launch
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 4.dp, 12.dp, 4.dp) }
+                for ((packId, st) in items) row.addView(android.widget.ImageView(context).apply {
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    contentDescription = st.emoji
+                    setOnClickListener { input.replaceBeforeCursorWithCustomEmoji(inline.length, inline, packId, st.id) }
+                    bindSticker(scope, vm, packId, st.id)
+                }, LinearLayout.LayoutParams(40.dp, 40.dp).apply { marginEnd = 8.dp })
+                stickerHints.addView(row)
+                stickerHints.themed { p -> setBackgroundColor(p.surf) }
+                stickerHints.visible = true
+            }
+            return
+        }
+        val emoji = single ?: return
         launch {
             val items = ru.spiritus.android.ui.StickerEmojiIndex.forEmoji(vm, emoji)
             if (stickerHintsFor != emoji || items.isEmpty()) return@launch
@@ -859,7 +880,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             if (m.deleted) return
             // #318: присланный фон — предложить применить.
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body)?.let { spec -> askApplyBackground(spec); return }
-            showMessageMenu(m, anchor)
+            openMessageMenu(m, anchor)
         }
         override fun onLongPress(m: MessageResponse, anchor: View) {
             when {
@@ -915,6 +936,32 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     .onFailure { app.toast(apiErrorText(context, it)) }
             }
         }
+    }
+
+    /**
+     * #366: меню при открытой клавиатуре. Меню само закрывает клавиатуру (#302), лента от этого вырастает и сообщение
+     * уезжает, а копия в меню оставалась на старом месте. Теперь сначала клавиатура уезжает и лента перестраивается,
+     * потом меню открывается у актуального положения сообщения (вид ищется заново по id).
+     */
+    private fun openMessageMenu(m: MessageResponse, anchor: View) {
+        val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+        fun keyboardShown() = androidx.core.view.ViewCompat.getRootWindowInsets(list)?.isVisible(ime) == true
+        if (!keyboardShown()) { showMessageMenu(m, anchor); return }
+        input.hideKeyboard()
+        var waited = 0
+        fun attempt() {
+            if (!keyboardShown() || waited >= 600) {
+                // ещё кадр — лента применяет новую высоту
+                list.postDelayed({ showMessageMenu(m, messageBubble(m.id) ?: anchor) }, 32)
+            } else { waited += 40; list.postDelayed({ attempt() }, 40) }
+        }
+        attempt()
+    }
+
+    /** Пузырь сообщения на экране (null — не видно). */
+    private fun messageBubble(id: String): View? {
+        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }.takeIf { it >= 0 } ?: return null
+        return (lm.findViewByPosition(idx) as? MessageView)?.bubble?.takeIf { it.isAttachedToWindow }
     }
 
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
@@ -1166,6 +1213,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
                 }
             }
+            // #329: музыка — аудиофайлы, сервер помечает их AUDIO (карточка трека в ленте)
+            override fun music() {
+                app.launch(ActivityResultContracts.OpenMultipleDocuments(), arrayOf("audio/*")) { uris ->
+                    if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
+                }
+            }
             override fun confirm(uris: List<Uri>) = openPreview(uris, previewCaptionFromInput(input.markdown()))
             override fun requestMedia(onDone: () -> Unit) =
                 app.requestPermissions(AppPermissions.media(), R.string.perm_media_denied, { AppPermissions.hasAnyMedia(context) }) { onDone() }
@@ -1254,6 +1307,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             panel.addView(MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
                 override fun emoji(e: String) = input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) }
                 override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
+            override fun customEmoji(packId: String, stickerId: String, emoji: String) = input.insertCustomEmoji(emoji, packId, stickerId) // #319
                 override fun openPack(packId: String) = open(Dest.StickerPack(packId))
                 override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
                 override fun toast(text: CharSequence) = app.toast(text)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #319: свои смайлики -->
+    <string name="emoji_custom">Mine</string>
+    <string name="emoji_custom_empty">No custom emoji yet — create an emoji pack in Stickers</string>
+    <string name="emoji_pack_switch">Emoji pack</string>
+    <string name="emoji_pack_hint">Custom emoji in text, the size of an emoji</string>
+</resources>

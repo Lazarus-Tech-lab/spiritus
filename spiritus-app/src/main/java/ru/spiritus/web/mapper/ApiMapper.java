@@ -340,7 +340,7 @@ public class ApiMapper {
         return new StickerWebDtos.StickerPackResponse(
                 pack.getId(), pack.getOwnerId(), pack.getTitle(), pack.getDescription(),
                 pack.getPreviewStickerId(), pack.isPublic(), pack.getCreatedAt(), pack.getUpdatedAt(),
-                view.stickerCount(), view.installedByMe());
+                view.stickerCount(), view.installedByMe(), pack.getKind());
     }
 
     public StickerWebDtos.StickerResponse toStickerResponse(ru.spiritus.domain.Sticker sticker) {

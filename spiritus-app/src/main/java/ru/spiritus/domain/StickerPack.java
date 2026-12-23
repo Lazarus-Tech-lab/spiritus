@@ -14,6 +14,17 @@ public class StickerPack {
     private Instant createdAt;
     private Instant updatedAt;
     private Instant deletedAt;
+    /** #319: STICKER — стикеры, EMOJI — свои смайлики (в тексте размером с эмодзи). */
+    private String kind = STICKER;
+    public static final String STICKER = "STICKER";
+    public static final String EMOJI = "EMOJI";
+
+    public String getKind() { return kind; }
+
+    public StickerPack withKind(String kind) {
+        this.kind = EMOJI.equals(kind) ? EMOJI : STICKER;
+        return this;
+    }
 
     public StickerPack(UUID id, UUID ownerId, String title, String description, UUID previewStickerId,
                        boolean isPublic, Instant createdAt, Instant updatedAt, Instant deletedAt) {

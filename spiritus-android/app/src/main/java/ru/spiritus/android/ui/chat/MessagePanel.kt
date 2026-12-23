@@ -49,6 +49,8 @@ import ru.spiritus.android.ui.stickers.bindSticker
 interface PanelActions {
     fun emoji(e: String)
     fun sticker(packId: String, stickerId: String)
+    /** #319: вставить свой смайлик в текст. */
+    fun customEmoji(packId: String, stickerId: String, emoji: String) {}
     fun openPack(packId: String)
     fun pickGif(onPicked: (android.net.Uri) -> Unit)
     fun toast(text: CharSequence)
@@ -98,7 +100,7 @@ class MessagePanel(
     private fun renderTabs() {
         tabs.removeAllViews()
         val p = Theme.palette
-        for ((key, label) in listOf("emoji" to R.string.emoji_smileys, "stickers" to R.string.stickers_title, "gif" to R.string.gif_title)) {
+        for ((key, label) in listOf("emoji" to R.string.emoji_smileys, "custom" to R.string.emoji_custom, "stickers" to R.string.stickers_title, "gif" to R.string.gif_title)) {
             tabs.addView(context.textView(context.getString(label), Type.Tab).apply {
                 setPadding(12.dp, 8.dp, 12.dp, 8.dp)
                 val on = key == tab
@@ -115,7 +117,8 @@ class MessagePanel(
         body.removeAllViews()
         when (tab) {
             "emoji" -> body.addView(emojiTab())
-            "stickers" -> body.addView(stickersTab())
+            "stickers" -> body.addView(stickersTab(emojiMode = false))
+            "custom" -> body.addView(stickersTab(emojiMode = true)) // #319: свои смайлики
             else -> body.addView(gifTab())
         }
         Theme.apply(body)
@@ -179,9 +182,10 @@ class MessagePanel(
 
     private sealed class Cell { class Header(val title: String) : Cell(); class Sticker(val packId: String, val s: StickerResponse) : Cell() }
 
-    private fun stickersTab(): View {
+    /** Стикеры или (#319) свои смайлики — паки нужного вида, у смайликов сетка мельче и тап вставляет в текст. */
+    private fun stickersTab(emojiMode: Boolean): View {
         val box = FrameLayout(context)
-        val loaded = packs
+        val loaded = packs?.filter { (it.kind == "EMOJI") == emojiMode }
         if (loaded == null) {
             box.addView(context.progress(), FrameLayout.LayoutParams(36.dp, 36.dp, Gravity.CENTER))
             scope.launch {
@@ -192,14 +196,14 @@ class MessagePanel(
                     details = map
                     packs = mine.filter { it.title != GIF_PACK_TITLE }
                 } catch (e: Exception) { packs = emptyList(); actions.toast(apiErrorText(context, e)) }
-                if (tab == "stickers") renderBody()
+                if (tab == "stickers" || tab == "custom") renderBody()
             }
             return box
         }
         scope.launch {
             val recents = vm.settings.stickerRecents.first()
             val cells = ArrayList<Cell>()
-            if (query.isEmpty()) {
+            if (query.isEmpty() && !emojiMode) {
                 val rec = recents.mapNotNull { pair -> pair.split(":").takeIf { it.size == 2 }?.let { (pid, sid) -> details[pid]?.firstOrNull { it.id == sid }?.let { Cell.Sticker(pid, it) } } }
                 if (rec.isNotEmpty()) { cells += Cell.Header(context.getString(R.string.stickers_recent)); cells += rec }
             }
@@ -220,27 +224,28 @@ class MessagePanel(
                 cells += shown.map { Cell.Sticker(p.id, it) }
             }
             box.removeAllViews()
-            if (cells.isEmpty()) { box.addView(context.emptyState(context.getString(R.string.stickers_empty_mine))); Theme.apply(box); return@launch }
-            val glm = GridLayoutManager(context, 4)
-            glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (cells[position] is Cell.Header) 4 else 1 }
+            if (cells.isEmpty()) { box.addView(context.emptyState(context.getString(if (emojiMode) R.string.emoji_custom_empty else R.string.stickers_empty_mine))); Theme.apply(box); return@launch }
+            val span = if (emojiMode) 7 else 4
+            val glm = GridLayoutManager(context, span)
+            glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (cells[position] is Cell.Header) span else 1 }
             box.addView(RecyclerView(context).apply {
                 layoutManager = glm
                 setPadding(8.dp, 0, 8.dp, 8.dp)
                 clipToPadding = false
-                adapter = StickerAdapter(cells)
+                adapter = StickerAdapter(cells, emojiMode)
             }, FrameLayout.LayoutParams(MATCH, MATCH))
             Theme.apply(box)
         }
         return box
     }
 
-    private inner class StickerAdapter(private val cells: List<Cell>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private inner class StickerAdapter(private val cells: List<Cell>, private val emojiMode: Boolean = false) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = cells.size
         override fun getItemViewType(position: Int) = if (cells[position] is Cell.Header) 0 else 1
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val v: View = if (viewType == 0) context.textView(null, Type.Section).apply { setTextColor(Theme.palette.muted); setPadding(6.dp, 12.dp, 6.dp, 6.dp) }
             else ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(4.dp, 4.dp, 4.dp, 4.dp); background = rippleBg(null, 12f.dp) }
-            v.layoutParams = RecyclerView.LayoutParams(MATCH, if (viewType == 0) WRAP else 84.dp)
+            v.layoutParams = RecyclerView.LayoutParams(MATCH, if (viewType == 0) WRAP else if (emojiMode) 48.dp else 84.dp)
             return object : RecyclerView.ViewHolder(v) {}
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
@@ -251,6 +256,8 @@ class MessagePanel(
                     bindSticker(iv, c.packId, c.s.id)
                     iv.contentDescription = c.s.emoji ?: context.getString(R.string.chat_preview_sticker)
                     iv.setOnClickListener {
+                        // #319: свой смайлик — в текст, стикер — отправка
+                        if (emojiMode) { actions.customEmoji(c.packId, c.s.id, c.s.emoji ?: "🙂"); return@setOnClickListener }
                         scope.launch { vm.settings.pushStickerRecent("${c.packId}:${c.s.id}") }
                         actions.sticker(c.packId, c.s.id)
                     }

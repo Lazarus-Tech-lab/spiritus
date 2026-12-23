@@ -181,8 +181,10 @@ class ChatMediaPane(
     private fun renderMedia(msgs: List<MessageResponse>) {
         val atts = msgs.asReversed().flatMap { m -> m.attachments.filter { (it.isImage || it.isVideo) && !it.isSticker && it.kind != "VIDEO_MESSAGE" } }
         if (atts.isEmpty()) { empty(); return }
-        val grid = FlowLayout(context, 4.dp)
-        val cell = ((width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - 8.dp - 8.dp) / 3
+        // #355: квадратные ячейки по 1/3 фактической ширины (раньше ширина бралась до вёрстки — от экрана, и в профиле
+        // с отступами помещалось 2 колонки).
+        val grid = SquareGrid(context, columns = 3, gap = 4.dp)
+        val cell = ((width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - 16.dp) / 3 // только для размера миниатюры
         val images = atts.filter { it.isImage }
         for (a in atts) {
             val iv = ImageView(context).apply {
@@ -199,7 +201,7 @@ class ChatMediaPane(
             if (a.isVideo) box.addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_play); imageTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
             }, FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER))
-            grid.addView(box, LayoutParams(cell, cell))
+            grid.addView(box)
         }
         body.addView(grid, FrameLayout.LayoutParams(MATCH, WRAP).apply { setMargins(4.dp, 8.dp, 4.dp, 8.dp) })
     }
@@ -238,5 +240,25 @@ class ChatMediaPane(
         clickable(10f.dp) { onClick() }
     }
 
+}
+
+/** #355: сетка квадратов — [columns] в ряд по фактической ширине, промежуток [gap]. */
+class SquareGrid(context: android.content.Context, private val columns: Int, private val gap: Int) : android.view.ViewGroup(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val cell = ((w - gap * (columns - 1)) / columns).coerceAtLeast(0)
+        val spec = MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) getChildAt(i).measure(spec, spec)
+        val rows = (childCount + columns - 1) / columns
+        setMeasuredDimension(w, if (rows == 0) 0 else rows * cell + (rows - 1) * gap)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val cell = ((r - l - gap * (columns - 1)) / columns).coerceAtLeast(0)
+        for (i in 0 until childCount) {
+            val x = (i % columns) * (cell + gap); val y = (i / columns) * (cell + gap)
+            getChildAt(i).layout(x, y, x + cell, y + cell)
+        }
+    }
 }
 

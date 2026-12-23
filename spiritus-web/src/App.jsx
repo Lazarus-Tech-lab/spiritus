@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MessageBody from './MessageBody.jsx';
 import Poll from './Poll.jsx';
+import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText, isUuid } from './lib/api.js';
 
@@ -200,7 +201,7 @@ function lastMessagePreview(chat) {
   if (!msg) return 'Нет сообщений';
   if (msg.deleted) return 'Сообщение удалено';
   // #148: превью без разметки (в SECRET тело — шифротекст, его не трогаем).
-  if (msg.body) return msg.nonce ? msg.body : stripTextStyles(msg.body);
+  if (msg.body) return msg.nonce ? msg.body : customEmojiFallback(stripTextStyles(msg.body)); // #319: смайлик — его эмодзи
   if (msg.attachments?.length) return `Вложение: ${msg.attachments[0].fileName}`;
   return '';
 }

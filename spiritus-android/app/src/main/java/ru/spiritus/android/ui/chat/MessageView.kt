@@ -35,7 +35,7 @@ import ru.spiritus.android.ui.widgets.avatarColor
 /** Подпись цитаты: первая строка текста, а без текста — вид вложения. */
 fun replySnippet(context: Context, reply: ReplyPreview): String {
     if (reply.deleted) return context.getString(R.string.reply_deleted)
-    val text = TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())
+    val text = ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())) // #319
     if (text.isNotEmpty()) return text
     return context.getString(when (reply.kind) {
         "IMAGE" -> R.string.reply_kind_photo
@@ -443,7 +443,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
 
     private fun addAttachment(att: AttachmentResponse, width: Int) {
         attachments.visibility = View.VISIBLE
-        val v: View = if (att.isAudio) VoiceView(context, env).apply {
+        // #329: музыка (не голосовое) — карточка трека.
+        val v: View = if (att.kind == "AUDIO") MusicView(context, env).apply {
+            bind(att, own)
+            meta = { VoicePlayer.Meta(msg?.chatId, trackTitle(att.fileName).let { (a, t) -> if (a != null) "$a — $t" else t }) }
+        } else if (att.isAudio) VoiceView(context, env).apply {
             bind(att, own)
             onUserPlay = { actions.onVoicePlay(it) }
             meta = { VoicePlayer.Meta(msg?.chatId, voiceTitle) }

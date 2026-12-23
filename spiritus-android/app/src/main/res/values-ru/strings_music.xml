@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #329: музыка -->
+    <string name="music_attach">Музыка</string>
+    <string name="music_play">Воспроизвести трек</string>
+</resources>

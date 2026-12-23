@@ -66,7 +66,7 @@ fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
         }
         !last.body.isNullOrBlank() -> {
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) context.getString(R.string.chat_you) + ": " else ""
-            prefix + TextStyles.strip(last.body)
+            prefix + ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.strip(last.body))
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> context.getString(R.string.stickers_title)
         last.attachments.isNotEmpty() -> mediaPreview(context, last)
