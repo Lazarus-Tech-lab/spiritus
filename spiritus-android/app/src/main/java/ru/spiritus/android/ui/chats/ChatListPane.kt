@@ -487,6 +487,8 @@ class ChatListPane(
         private var downY = 0f
         private var dragging = false
         private var velocity: android.view.VelocityTracker? = null
+        /** #352: незавершённое переключение (уезд ещё идёт) — новое касание доводит его сразу. */
+        private var switching: (() -> Unit)? = null
 
         private fun enabled() = showTabs && state.folders.isNotEmpty() && mode != ChatListMode.COLLAPSED
         private fun target(step: Int): String? {
@@ -502,7 +504,7 @@ class ChatListPane(
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.x; downY = ev.y; dragging = false
                     velocity?.recycle(); velocity = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
-                    content.animate().cancel()
+                    settle()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     velocity?.addMovement(ev)
@@ -550,22 +552,41 @@ class ChatListPane(
             switchTo(next, step > 0)
         }
 
+        /**
+         * #352: касание во время анимации. Отменённая анимация не вызывает withEndAction — раньше папка не менялась,
+         * а лента оставалась сдвинутой и прозрачной («диалоги не отображаются»). Теперь переключение доводится
+         * сразу, лента — на месте и видима; следующий жест считается от новой папки.
+         */
+        private fun settle() {
+            val pending = switching
+            content.animate().cancel()
+            if (pending != null) { switching = null; pending() }
+            content.translationX = 0f
+            content.alpha = 1f
+        }
+
         fun switchTo(next: String?, forward: Boolean) {
             val step = if (forward) 1 else -1
             val w = width.toFloat()
-            content.animate().translationX(if (step > 0) -w else w).alpha(0f).setDuration(140).withEndAction {
+            lateinit var finishOut: () -> Unit
+            finishOut = {
                 content.translationX = if (step > 0) w * 0.35f else -w * 0.35f
                 // #299: въезд — только когда адаптер применил список новой папки; раньше въезжала старая
                 // папка и подменялась на лету (или подмена терялась при быстрых переключениях).
                 val slideIn = {
                     list.scrollToPosition(0)
-                    content.animate().translationX(0f).alpha(1f).setDuration(180)
+                    // #352: палец уже ведёт ленту — въезд не перебивает жест
+                    if (!dragging) content.animate().translationX(0f).alpha(1f).setDuration(180)
                         .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
                 }
                 afterCommit = slideIn
                 state.selectedFolder = next
                 // Список не изменился (пустые папки) — commit-колбэка не будет; запасной запуск.
                 postDelayed({ if (afterCommit === slideIn) runAfterCommit() }, 300)
+            }
+            switching = finishOut
+            content.animate().translationX(if (step > 0) -w else w).alpha(0f).setDuration(140).withEndAction {
+                if (switching === finishOut) { switching = null; finishOut() }
             }.start()
         }
     }
