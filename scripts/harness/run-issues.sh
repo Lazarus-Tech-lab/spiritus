@@ -26,7 +26,7 @@ done
 [ ${#ISSUES[@]} -gt 0 ] || { sed -n '2,13p' "$0"; exit 1; }
 mkdir -p .harness/logs
 
-ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *)'
+ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *) Bash(git switch*) Bash(git show*) Bash(git ls-files*) Bash(git merge-base*) Bash(git rev-parse*) Bash(git branch*) Bash(git stash*) Bash(gh pr list*) Bash(gh pr checks*) Bash(jq *) Bash(cat *) Bash(head *) Bash(tail *) Bash(wc *) Bash(find *) Bash(sed -n*) Bash(mkdir -p .harness*) Bash(python3 *)'
 
 run_one() {
   local n="$1" kind="feature" wt
