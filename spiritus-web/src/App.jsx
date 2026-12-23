@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MessageBody from './MessageBody.jsx';
+import Poll from './Poll.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText, isUuid } from './lib/api.js';
 
@@ -1751,7 +1752,10 @@ export default function App() {
                           </span>
                         ) : (
                           <>
-                            {message.body && (
+                            {message.poll ? (
+                              <Poll chatId={selectedChatId} message={message} onError={showToast}
+                                    onUpdated={(updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))} />
+                            ) : message.body && (
                               <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
                             )}
                             {!!message.attachments?.length && (() => {

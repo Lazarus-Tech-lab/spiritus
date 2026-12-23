@@ -246,12 +246,14 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         row.addView(speed)
         speed.setPadding(8.dp, 2.dp, 0, 2.dp)
         speed.setOnClickListener { VoicePlayer.cycleSpeed() }
-        button.setOnClickListener { att?.let { VoicePlayer.toggle(context, env.vm, it, env.secretKey); onUserPlay?.invoke(it.id) } }
+        button.setOnClickListener { att?.let { VoicePlayer.toggle(context, env.vm, it, env.secretKey, meta?.invoke()); onUserPlay?.invoke(it.id) } }
         button.contentDescription = context.getString(R.string.chat_preview_voice, "")
         wave.onSeek = { f -> if (VoicePlayer.currentId == att?.id) VoicePlayer.seekTo((f * VoicePlayer.durationMs).toInt()) }
     }
 
     var onUserPlay: ((String) -> Unit)? = null
+    /** #330: что показать в мини-плеере (чат и имя отправителя). */
+    var meta: (() -> VoicePlayer.Meta)? = null
 
     fun bind(a: AttachmentResponse, isOwn: Boolean) {
         att = a

@@ -31,6 +31,24 @@ object VoicePlayer : Reactive() {
     var positionMs by state(0); private set
     var durationMs by state(0); private set
     var speed by state(1f); private set
+    /** #330: что играет — для мини-плеера (чат и подпись: имя отправителя). */
+    var chatId by state<String?>(null); private set
+    var title by state<String?>(null); private set
+
+    data class Meta(val chatId: String?, val title: String?)
+
+    /** #330: скорость запоминается между запусками. */
+    private const val PREFS = "voice_player"
+    private var prefs: android.content.SharedPreferences? = null
+
+    fun init(context: Context) {
+        val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = p
+        speed = p.getFloat("speed", 1f).takeIf { it == 1f || it == 1.5f || it == 2f } ?: 1f
+    }
+
+    /** #330: пауза/продолжение из мини-плеера. */
+    fun togglePause() { if (playing) pause() else resume() }
 
     /** Вызывается по окончании голосового: экран чата решает, что играть дальше (#42). */
     var onFinished: ((String) -> Unit)? = null
@@ -40,17 +58,21 @@ object VoicePlayer : Reactive() {
     private var ticker: Job? = null
     private val scope: CoroutineScope = MainScope()
 
-    fun toggle(context: Context, vm: MainViewModel, att: AttachmentResponse, secretKey: ByteArray?) {
+    fun toggle(context: Context, vm: MainViewModel, att: AttachmentResponse, secretKey: ByteArray?, meta: Meta? = null) {
         if (currentId == att.id && player != null) {
             if (playing) pause() else resume()
             return
         }
-        play(context, vm, att, secretKey)
+        play(context, vm, att, secretKey, meta)
     }
 
-    fun play(context: Context, vm: MainViewModel, att: AttachmentResponse, secretKey: ByteArray?) {
+    fun play(context: Context, vm: MainViewModel, att: AttachmentResponse, secretKey: ByteArray?, meta: Meta? = null) {
+        if (prefs == null) init(context)
+        val keepMeta = meta ?: Meta(chatId, title) // следующее голосовое из того же чата (#42)
         stop()
         currentId = att.id
+        chatId = keepMeta.chatId
+        title = keepMeta.title
         positionMs = 0
         durationMs = (att.durationSec ?: 0) * 1000
         val f = MediaAudioFocus(context.applicationContext, AudioAttributes.CONTENT_TYPE_SPEECH) { pause() }
@@ -115,6 +137,8 @@ object VoicePlayer : Reactive() {
         loading = false
         currentId = null
         positionMs = 0
+        chatId = null
+        title = null
     }
 
     fun seekTo(ms: Int) {
@@ -127,6 +151,7 @@ object VoicePlayer : Reactive() {
 
     fun cycleSpeed() {
         speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
+        prefs?.edit()?.putFloat("speed", speed)?.apply()
         applySpeed()
     }
 

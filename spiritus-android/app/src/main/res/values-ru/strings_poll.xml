@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #327: опросы и списки задач -->
+    <string name="poll_attach">Опрос</string>
+    <string name="poll_new">Новый опрос</string>
+    <string name="poll_question">Вопрос</string>
+    <string name="poll_question_hint">Задайте вопрос…</string>
+    <string name="poll_options">Варианты</string>
+    <string name="poll_option_hint">Вариант %1$d</string>
+    <string name="poll_checklist_mode">Список задач</string>
+    <string name="poll_checklist_hint">Участники отмечают пункты вместо голосования</string>
+    <string name="poll_anonymous_switch">Анонимное голосование</string>
+    <string name="poll_multiple_switch">Несколько ответов</string>
+    <string name="poll_create">Создать</string>
+    <string name="poll_limits">До 12 вариантов, по 100 символов.</string>
+    <string name="poll_need_question">Введите вопрос</string>
+    <string name="poll_need_options">Нужно хотя бы два варианта</string>
+    <string name="poll_need_item">Нужен хотя бы один пункт</string>
+    <string name="poll_anonymous">Анонимный опрос</string>
+    <string name="poll_public">Открытый опрос</string>
+    <string name="poll_closed">Итоги опроса</string>
+    <string name="poll_checklist">Список задач</string>
+    <string name="poll_vote">Голосовать</string>
+    <string name="poll_done_of">Выполнено %1$d из %2$d</string>
+    <string name="poll_retract">Отозвать голос</string>
+    <string name="poll_close">Завершить опрос</string>
+    <string name="poll_close_list">Закрыть список</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%d голос</item>
+        <item quantity="few">%d голоса</item>
+        <item quantity="many">%d голосов</item>
+        <item quantity="other">%d голоса</item>
+    </plurals>
+</resources>

@@ -65,6 +65,9 @@ interface MessageActions {
     fun onOpenUser(userId: String)
     fun onHashtag(tag: String)
     fun onVoicePlay(attId: String)
+    /** #327: голос в опросе и отметка пункта списка. */
+    fun onPollVote(m: MessageResponse, optionIds: List<String>) {}
+    fun onPollToggle(m: MessageResponse, optionId: String) {}
     /** #324: повторное удержание выделяет текст (а не меняет выбор) — например, единственное выбранное сообщение. */
     fun wantsTextSelection(m: MessageResponse): Boolean = false
     /** #324: выделение текста началось — экран держит текст выделяемым при перепривязке. */
@@ -113,6 +116,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val grid = ImageGridView(context, env)
     private val attachments = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val text = BubbleTextLayout(context)
+    /** #327: опрос / список задач. */
+    private val pollView = PollView(context).apply {
+        onVote = { m, ids -> actions.onPollVote(m, ids) }
+        onToggle = { m, id -> actions.onPollToggle(m, id) }
+    }
     private val meta: TextView = context.textView(null, Type.Time)
     private val reactions = FlowLayout(context, 6.dp)
     private val comments = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -186,6 +194,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         }
     }
     private var own = false
+    /** #330: подпись мини-плеера для голосовых этого сообщения. */
+    private var voiceTitle: String? = null
     private val messageText = MessageText(text.body, { actions.onOpenUser(it) }, { actions.onHashtag(it) })
 
     init {
@@ -212,6 +222,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         bubble.addView(video, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 4.dp })
         bubble.addView(grid, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
         bubble.addView(attachments, LinearLayout.LayoutParams(WRAP, WRAP))
+        bubble.addView(pollView, LinearLayout.LayoutParams(260.dp, WRAP).apply { bottomMargin = 2.dp })
+        pollView.visibility = View.GONE
         // #286: время и галочки — у правого края пузыря, даже если он шире текста (цитата, медиа,
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
@@ -294,6 +306,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         forwarded.setTextColor(if (own && !channelPost) fg else p.link)
         val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted && !bare
         val participant = chat?.participants?.firstOrNull { it.userId == m.senderId }
+        voiceTitle = if (own) context.getString(R.string.voice_bar_you) else participant?.displayName ?: chat?.title
         sender.visibility = if (showName && participant != null) View.VISIBLE else View.GONE
         sender.text = participant?.displayName
         sender.setTextColor(avatarColor(m.senderId))
@@ -344,6 +357,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val bodyText: String? = when {
             m.deleted -> context.getString(R.string.chat_deleted_message)
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
+            m.poll != null -> null // #327: вопрос показывает PollView
             // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
@@ -356,6 +370,10 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val ticks = own && !m.deleted && chat?.type != "SELF" && chat?.type != "CHANNEL"
         val tickIcon = when { !ticks -> 0; m.readCount > 0 -> R.drawable.ic_done_all; else -> R.drawable.ic_check }
         val metaColor = withAlpha(fg, 0.7f)
+        // #327: опрос или список задач — вместо текста.
+        val poll = m.poll.takeIf { !m.deleted }
+        pollView.visibility = if (poll != null) View.VISIBLE else View.GONE
+        if (poll != null) pollView.bind(m, poll, own)
         text.body.setTextColor(fg)
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
         text.body.setTextIsSelectable(s.textSelectable)
@@ -428,6 +446,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val v: View = if (att.isAudio) VoiceView(context, env).apply {
             bind(att, own)
             onUserPlay = { actions.onVoicePlay(it) }
+            meta = { VoicePlayer.Meta(msg?.chatId, voiceTitle) }
         } else FileView(context, env).apply { bind(att, own) }
         attachments.addView(v, LinearLayout.LayoutParams(if (att.isAudio) WRAP else width.coerceAtMost(280.dp), WRAP).apply { bottomMargin = 4.dp })
     }

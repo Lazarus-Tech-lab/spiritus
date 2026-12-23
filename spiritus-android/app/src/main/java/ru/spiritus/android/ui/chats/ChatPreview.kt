@@ -59,6 +59,11 @@ fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
         last.deleted -> context.getString(R.string.chat_deleted_message)
         // #318: присланный фон — не служебный текст, а «🎨 Фон чата».
         ru.spiritus.android.core.ChatBackgroundSpec.parseShare(last.body) != null -> context.getString(R.string.bg_shared_preview)
+        // #327: опрос и список — значок перед вопросом.
+        last.poll != null -> {
+            val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) context.getString(R.string.chat_you) + ": " else ""
+            prefix + (if (last.poll.kind == "CHECKLIST") "☑️ " else "📊 ") + last.poll.question
+        }
         !last.body.isNullOrBlank() -> {
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) context.getString(R.string.chat_you) + ": " else ""
             prefix + TextStyles.strip(last.body)

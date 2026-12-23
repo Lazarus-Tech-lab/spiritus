@@ -130,6 +130,8 @@ public class ApiMapper {
         // Участники нужны для статистики прочтений; на страницу обычно один чат, но запрос на каждый уникальный.
         // #204: превью ответов страницы — тремя запросами на всю страницу, а не по 3–4 на сообщение.
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(messages);
+        // #327: опросы страницы — батчем (кэш запроса, дальше toMessageResponse берёт оттуда).
+        if (polls != null) polls.forMessages(ids, viewer);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
                     .collect(java.util.stream.Collectors.toMap(id -> id, messageService::getParticipants));
@@ -173,8 +175,23 @@ public class ApiMapper {
                 message.getReplyToMessageId(),
                 deleted ? null : (preloadedReplies != null && preloadedReplies.containsKey(message.getId())
                         ? preloadedReplies.get(message.getId()) : toReplyPreview(message)),
-                deleted ? List.of() : reactions);
+                deleted ? List.of() : reactions,
+                deleted ? null : poll(message));
     }
+
+    /** #327: опрос сообщения для зрителя (из кэша страницы или одним заходом). */
+    private MessageWebDtos.PollResponse poll(Message message) {
+        if (polls == null) return null;
+        var v = polls.forMessage(message.getId(), currentUserId());
+        if (v == null) return null;
+        return new MessageWebDtos.PollResponse(v.id(), v.kind(), v.question(), v.multiple(), v.anonymous(), v.closed(), v.voters(),
+                v.options().stream().map(o -> new MessageWebDtos.PollOptionResponse(o.id(), o.text(), o.votes(), o.chosen(), o.doneBy(), o.doneAt())).toList());
+    }
+
+    private ru.spiritus.application.service.PollService polls;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPolls(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.PollService s) { this.polls = s; }
 
     private List<MessageWebDtos.ReactionResponse> reactions(Message message) {
         UUID viewer = currentUserId();
@@ -302,7 +319,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions());
+                r.reactions(), null);
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -342,6 +359,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
                 (viewer == null || lastIds.isEmpty()) ? java.util.Map.of() : reactionService.summaries(lastIds, viewer);
+        if (polls != null && !lastIds.isEmpty()) polls.forMessages(lastIds, viewer); // #327: опросы последних сообщений — батчем
         // #204: превью ответов последних сообщений и профили всех участников — пачкой на весь список.
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(views.stream().map(ChatService.ChatView::lastMessage)
                 .filter(java.util.Objects::nonNull).toList());

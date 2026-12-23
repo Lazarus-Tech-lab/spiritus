@@ -32,6 +32,8 @@ open class SpiritusApp : Application() {
         super.onCreate()
         // #87: журнал для отладки (файл с ротацией + падения процесса).
         ru.spiritus.android.core.AppLog.init(this)
+        // #330: сохранённая скорость голосовых — до первого показа пузырей.
+        ru.spiritus.android.ui.chat.VoicePlayer.init(this)
         container = AppContainer(this)
         // #31: строки, не отправленные до убийства процесса, доработает воркер (ждёт сети).
         OutboxWork.schedule(this)

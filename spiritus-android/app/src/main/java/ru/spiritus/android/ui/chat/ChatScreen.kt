@@ -285,6 +285,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     // ---------- Лента ----------
 
     private fun buildList(column: LinearLayout) {
+        // #330: мини-плеер голосового — под шапкой (голосовое из другого чата открывает тот чат).
+        column.addView(VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }, LinearLayout.LayoutParams(MATCH, WRAP))
         val box = FrameLayout(context)
         column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // #318: фон чата (свой или общий) под лентой; без фона — цвет темы.
@@ -439,7 +441,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     override fun onDestroy() {
         saveDraftNow()
         setSecureWindow(context as? android.app.Activity, false)
-        VoicePlayer.stop()
+        // #330: голосовое доигрывает и вне чата (мини-плеер); SECRET — останавливаем вместе с экраном.
+        if (timeline.isSecretChat) VoicePlayer.stop()
         voice.release()
         video.release()
         vm.setOpenChat(null)
@@ -589,8 +592,27 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
     }
 
+    /** #349: переход к первому непрочитанному ещё не делался (ждём свежие сведения о чате). */
+    private var unreadPending = true
+
+    /**
+     * #349: есть непрочитанные — к первому из них (в т.ч. при переходе из уведомления). Граница — моя отметка
+     * прочтения из свежих сведений о чате (кэш устаревает); пока их нет, экран не отмечает прочтение сам.
+     */
+    private fun jumpToFirstUnread(msgs: List<MessageResponse>) {
+        if (!unreadPending || !timeline.chatFresh || msgs.isEmpty()) return
+        val readAt = timeline.chat?.participants?.firstOrNull { it.userId == selfId }?.lastReadAt
+        val id = ru.spiritus.android.ui.firstUnreadId(msgs, selfId, readAt)
+        if (id == null) { unreadPending = false; return } // непрочитанных нет
+        // сообщение ещё не в адаптере (лента из кэша) — попробуем при следующем обновлении
+        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }.takeIf { it >= 0 } ?: return
+        unreadPending = false
+        lm.scrollToPositionWithOffset(idx, 24.dp)
+    }
+
     /** Прокрутка после смены ленты: первая загрузка — к сохранённой позиции (#152), новое — вниз. */
     private fun afterListChanged(msgs: List<MessageResponse>, wasAtBottom: Boolean) {
+        jumpToFirstUnread(msgs)
         val target = highlightId
         if (target != null && !timeline.loading) {
             if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target) }
@@ -609,7 +631,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         } else if (last.senderId == selfId || wasAtBottom) {
             scrollToBottom(true)
         }
-        timeline.markReadUpTo(last.createdAt)
+        // #349: по кэшу не отмечаем — иначе сервер прочитает всё до того, как узнаем границу непрочитанного.
+        if (timeline.chatFresh) timeline.markReadUpTo(last.createdAt)
     }
 
     private fun scrollToBottom(smooth: Boolean) {
@@ -857,6 +880,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             if (q.isNotEmpty()) input.appendMarkdown(q)
             renderComposer(); input.focusAndShowKeyboard()
         }
+        // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
+        override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
+            launch { runCatching { vm.api.votePoll(chatId, m.id, optionIds) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+        }
+        override fun onPollToggle(m: MessageResponse, optionId: String) {
+            launch { runCatching { vm.api.togglePollItem(chatId, m.id, optionId) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+        }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
@@ -935,6 +965,15 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         if (c?.type != "SECRET" && !m.deleted && m.nonce == null) items.add((items.indexOfFirst { it.icon == R.drawable.ic_pin || it.icon == R.drawable.ic_unpin } + 1).coerceIn(0, items.size),
             MenuItem(string(R.string.chat_forward), R.drawable.ic_forward) { open(Dest.ForwardPicker(chatId, listOf(m.id))) })
         items += MenuItem(string(R.string.redesign_select), R.drawable.ic_check) { setSelection(setOf(m.id)) }
+        // #327: отозвать голос; завершить опрос — автор.
+        m.poll?.let { poll ->
+            if (poll.kind == "POLL" && !poll.closed && poll.options.any { it.chosen }) items += MenuItem(string(R.string.poll_retract), R.drawable.ic_close) {
+                launch { runCatching { vm.api.votePoll(chatId, m.id, emptyList()) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+            }
+            if (!poll.closed && m.senderId == selfId) items += MenuItem(string(if (poll.kind == "CHECKLIST") R.string.poll_close_list else R.string.poll_close), R.drawable.ic_check) {
+                launch { runCatching { vm.api.closePoll(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+            }
+        }
         if (canDelete(m)) items += MenuItem(string(R.string.common_delete), R.drawable.ic_trash, danger = true) {
             app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_confirm), string(R.string.common_delete), danger = true) {
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
@@ -1130,6 +1169,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             override fun confirm(uris: List<Uri>) = openPreview(uris, previewCaptionFromInput(input.markdown()))
             override fun requestMedia(onDone: () -> Unit) =
                 app.requestPermissions(AppPermissions.media(), R.string.perm_media_denied, { AppPermissions.hasAnyMedia(context) }) { onDone() }
+            // #327: опросы — не в секретных чатах (текст шифруется).
+            override val poll: (() -> Unit)? get() = if (timeline.isSecretChat) null else ({ open(Dest.CreatePoll(chatId)) })
         }))
     }
 

@@ -184,6 +184,11 @@ class ApiClient {
     return this.request(path, { method: 'PATCH', body });
   }
 
+  // #327: PUT (голос в опросе)
+  put(path, body) {
+    return this.request(path, { method: 'PUT', body });
+  }
+
   del(path) {
     return this.request(path, { method: 'DELETE' });
   }
