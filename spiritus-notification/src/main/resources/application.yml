@@ -20,9 +20,8 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:spiritus}
     password: ${RABBITMQ_PASSWORD:spiritus}
-  listener:
-    simple:
-      acknowledge-mode: manual
+  # Слушатели RabbitMQ (ручное подтверждение, prefetch) настроены в коде — RabbitConfig.rabbitListenerContainerFactory;
+  # прежний блок spring.listener.simple здесь не действовал (#313).
 server:
   port: 8081
 spiritus:
