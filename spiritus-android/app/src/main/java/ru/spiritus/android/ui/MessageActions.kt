@@ -17,8 +17,22 @@ data class MessageActionContext(
     val chatType: String?,
     val canPost: Boolean,
     val pinned: Boolean = false,
-    val singleAttachment: Boolean = false
+    val singleAttachment: Boolean = false,
+    /** #404: видно ли, кто поставил реакции (в посте канала — только владельцу и администраторам). */
+    val canSeeReactors: Boolean = true,
 )
+
+/** #404: реакции на пост канала анонимны — кто поставил, видят только владелец и администраторы (как на сервере). */
+fun canSeeReactors(msg: MessageResponse, chatType: String?, role: String?): Boolean =
+    !(chatType == "CHANNEL" && msg.parentMessageId == null) || role == "OWNER" || role == "ADMIN"
+
+/** #404: счётчик просмотров поста — 999, 1,2K, 15K, 1,3M. */
+fun compactCount(n: Long): String = when {
+    n < 1_000 -> n.toString()
+    n < 10_000 -> String.format(java.util.Locale.ROOT, "%.1fK", n / 1_000.0).replace(".0K", "K")
+    n < 1_000_000 -> "${n / 1_000}K"
+    else -> String.format(java.util.Locale.ROOT, "%.1fM", n / 1_000_000.0).replace(".0M", "M")
+}
 
 /**
  * #274: можно ли удалить сообщение — своё всегда; чужое — владелец или администратор группы/канала
@@ -41,7 +55,7 @@ fun availableMessageActions(msg: MessageResponse, context: MessageActionContext)
     if (!msg.body.isNullOrBlank()) actions += MessageAction.COPY
     if (context.canPost) actions += MessageAction.PIN
     if (context.isOwn && context.chatType != "SELF") actions += MessageAction.RECEIPTS
-    if (msg.reactions.isNotEmpty()) actions += MessageAction.REACTIONS
+    if (msg.reactions.isNotEmpty() && context.canSeeReactors) actions += MessageAction.REACTIONS
     if (msg.attachments.isNotEmpty()) actions += MessageAction.SAVE_MEDIA
     if (context.singleAttachment) actions += MessageAction.OPEN_MEDIA
     return actions

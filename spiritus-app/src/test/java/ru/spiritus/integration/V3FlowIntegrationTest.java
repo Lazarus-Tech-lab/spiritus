@@ -247,6 +247,34 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** #404: реакции на пост канала анонимны для подписчиков; просмотры — readCount по прочитавшим. */
+    @Test
+    void channelReactionsAnonymousAndViews() throws Exception {
+        Auth owner = register("chrowner");
+        Auth sub = register("chrsub");
+        String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"c\",\"subscriberIds\":[\"" + sub.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String post = sendText(channel, owner.token(), "news");
+        mockMvc.perform(put("/api/chats/{c}/messages/{m}/reaction", channel, post).header("Authorization", bearer(sub.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"🔥\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].count").value(1));
+        // подписчик не видит, кто поставил; владелец видит
+        mockMvc.perform(get("/api/chats/{c}/messages/{m}/reactions", channel, post).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/chats/{c}/messages/{m}/reactions", channel, post).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value(sub.userId()));
+        // просмотр: подписчик прочитал — у поста readCount 1
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(1));
+    }
+
     /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
     private String bgBody(String spec) throws Exception { return objectMapper.writeValueAsString(java.util.Map.of("spec", spec)); }
 
