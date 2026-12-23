@@ -21,7 +21,7 @@ import java.util.List;
 public class SecurityConfig {
     public static final String[] PUBLIC_PATHS = {
             "/api/auth/register", "/api/auth/login", "/api/auth/refresh",
-            "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health", "/error", "/api/public/avatars/**", "/api/public/contact-avatars/**",
+            "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health", "/error", "/api/public/avatars/**", "/api/features", "/api/public/contact-avatars/**",
             "/api/public/chats/*/avatar"
     };
 

@@ -968,3 +968,12 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 В тексте сообщения смайлик — токен `<:😀:packId:stickerId>`: клиент показывает картинку размером с эмодзи, а не умеющий —
 запасной эмодзи из токена (его же — в превью, уведомлениях и цитатах).
 
+### Расшифровка голосовых (#371)
+
+Включается переменной `TRANSCRIBE_API_URL` — адрес OpenAI-совместимого сервиса распознавания (Whisper, faster-whisper-server,
+LocalAI, OpenAI): сервер шлёт `POST {url}/audio/transcriptions` (multipart `file`, `model` = `TRANSCRIBE_MODEL`, опционально
+`language` = `TRANSCRIBE_LANGUAGE`, `Authorization: Bearer TRANSCRIBE_API_KEY`). `GET /api/features` (без токена) → `{transcription}`.
+`POST /api/attachments/{id}/transcription` — поставить голосовое/кружок в очередь (один поток; участник чата; SECRET — 400;
+готовое не пересчитывается, после сбоя — повтор) → `{status: PENDING|DONE|FAILED, text}`. Результат — в
+`AttachmentResponse.transcription` (одна расшифровка на вложение, общая для участников), готовность — `message.updated`.
+

@@ -132,7 +132,9 @@ data class AttachmentResponse(
     val waveform: String? = null,
     /** #351: голосовое/кружок прослушано мной (на всех устройствах) и кем-то кроме отправителя. */
     val listenedByMe: Boolean? = null,
-    val listened: Boolean? = null
+    val listened: Boolean? = null,
+    /** #371: расшифровка голосового (null — не запрашивали). */
+    val transcription: TranscriptionResponse? = null
 ) {
     /** #167: отправлено «как файл» — показываем документом, даже если внутри картинка/видео. */
     val isDocument: Boolean get() = kind == "DOCUMENT"
@@ -605,3 +607,12 @@ data class PollVoteRequest(val optionIds: List<String>)
 
 @Serializable
 data class PollVotersResponse(val optionId: String, val users: List<ReactionUserResponse> = emptyList())
+
+/** #371: status — PENDING | DONE | FAILED. */
+@Serializable
+data class TranscriptionResponse(val status: String, val text: String? = null)
+
+/** #371: возможности сервера. */
+@Serializable
+data class FeaturesResponse(val transcription: Boolean = false)
+
