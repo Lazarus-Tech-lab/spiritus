@@ -93,4 +93,41 @@ class AttachmentServiceTest {
         verify(fileStorage).put(startsWith("attachments/"), any(), eq(8L));
         verify(mediaEventPublisher).enqueueProcessing(att);
     }
+
+    /** #421: кусок записан, а receivedSize в БД не сдвинулся (рестарт/откат) — повтор того же куска не дублирует данные. */
+    @Test
+    void repeatedChunkAfterLostCommitDoesNotDuplicate() throws Exception {
+        UUID uploader = UUID.randomUUID();
+        org.mockito.Mockito.lenient().when(settingsRepository.findByKey(any())).thenReturn(java.util.Optional.empty());
+        when(uploadSessionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(attachmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var session = service.startUpload(uploader, "note.mp4", "video/mp4", 6, "VIDEO_MESSAGE", 3, null);
+        when(uploadSessionRepository.findById(session.getId())).thenReturn(java.util.Optional.of(session));
+        java.nio.file.Path temp = java.nio.file.Path.of(System.getProperty("java.io.tmpdir") + "/spiritus-test-uploads").resolve(session.getTempFile());
+        java.nio.file.Files.createDirectories(temp.getParent());
+        // первая попытка дописала кусок в файл, но до сохранения сессии не дошла
+        java.nio.file.Files.write(temp, new byte[]{1, 2, 3});
+
+        service.appendChunk(uploader, session.getId(), 0, new byte[]{1, 2, 3});
+        service.appendChunk(uploader, session.getId(), 3, new byte[]{4, 5, 6});
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 5, 6}, java.nio.file.Files.readAllBytes(temp));
+
+        var captured = org.mockito.ArgumentCaptor.forClass(java.io.InputStream.class);
+        service.completeUpload(uploader, session.getId());
+        verify(fileStorage).put(startsWith("attachments/"), captured.capture(), eq(6L));
+    }
+
+    /** #421: кусок больше объявленного остатка отклоняется до записи — файл не портится. */
+    @Test
+    void oversizeChunkRejectedBeforeWrite() throws Exception {
+        UUID uploader = UUID.randomUUID();
+        when(uploadSessionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        var session = service.startUpload(uploader, "note.mp4", "video/mp4", 4, "VIDEO_MESSAGE", 3, null);
+        when(uploadSessionRepository.findById(session.getId())).thenReturn(java.util.Optional.of(session));
+        service.appendChunk(uploader, session.getId(), 0, new byte[]{1, 2});
+        ApiException ex = assertThrows(ApiException.class, () -> service.appendChunk(uploader, session.getId(), 2, new byte[]{3, 4, 5}));
+        assertEquals("err_validation", ex.getCode());
+        java.nio.file.Path temp = java.nio.file.Path.of(System.getProperty("java.io.tmpdir") + "/spiritus-test-uploads").resolve(session.getTempFile());
+        assertArrayEquals(new byte[]{1, 2}, java.nio.file.Files.readAllBytes(temp));
+    }
 }
