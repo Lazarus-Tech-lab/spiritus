@@ -96,7 +96,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // #318: фоны — сначала из кэша (виден сразу), затем с сервера после входа.
         viewModelScope.launch {
             loadCachedBackgrounds()
-            _loggedIn.collect { if (it) refreshBackgrounds() }
+            _loggedIn.collect { if (it) { refreshBackgrounds(); refreshFeatures() } }
         }
         viewModelScope.launch {
             val server = settings.currentServerOnce()
@@ -356,6 +356,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onProfileUpdated(user: UserResponse) {
         _selfUser.value = user
+    }
+
+    // ---------------- #371: возможности сервера ----------------
+
+    /** Сервер умеет расшифровывать голосовые (TRANSCRIBE_API_URL). */
+    private val _transcription = MutableStateFlow(false)
+    val transcriptionEnabled: StateFlow<Boolean> = _transcription.asStateFlow()
+
+    fun refreshFeatures() {
+        viewModelScope.launch { runCatching { api.features() }.onSuccess { _transcription.value = it.transcription } }
     }
 
     // ---------------- #318: фоны чатов ----------------

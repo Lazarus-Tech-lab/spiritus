@@ -422,6 +422,15 @@ class ApiClient(
     suspend fun deletePublicPhoto(): AvatarPrivacyResponse =
         requestJson(builder("/api/users/me/public-photo").delete().build(), "/api/users/me/public-photo")
 
+    /** #371: возможности сервера (расшифровка голосовых и т.п.). */
+    suspend fun features(): FeaturesResponse = requestJson(builder("/api/features").get().build(), "/api/features")
+
+    /** #371: расшифровать голосовое (очередь на сервере; готовое придёт с message.updated). */
+    suspend fun requestTranscription(attachmentId: String): TranscriptionResponse {
+        val path = "/api/attachments/$attachmentId/transcription"
+        return requestJson(builder(path).post(ByteArray(0).toRequestBody(null)).build(), path)
+    }
+
     /** #351: отметить прослушивание голосового или кружка. */
     suspend fun markListened(attachmentId: String) {
         val path = "/api/attachments/$attachmentId/listened"

@@ -535,7 +535,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun renderPinned() {
         val pm = chat?.pinnedMessage
         pinnedBar.visible = pm != null && chat?.type != "COMMENTS"
-        pinnedText.text = pm?.let { TextStyles.strip(it.body.orEmpty()).ifBlank { string(R.string.chat_attachment) } }
+        pinnedText.text = pm?.let { TextStyles.preview(it.body.orEmpty()).ifBlank { string(R.string.chat_attachment) } }
     }
 
     private fun renderList() {

@@ -390,7 +390,7 @@ class ChatListPane(
         val text = when {
             last == null -> context.getString(R.string.redesign_no_channel_comments)
             last.deleted -> context.getString(R.string.chat_deleted_message)
-            !last.body.isNullOrBlank() -> TextStyles.strip(last.body)
+            !last.body.isNullOrBlank() -> TextStyles.preview(last.body)
             else -> mediaPreview(context, last)
         }
         // Название канала — в строке выше, к ней ведёт линия (#45).

@@ -118,6 +118,17 @@ class ChatSnapshotTest {
         Snapshots.save("chat_music_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #371: голосовое с расшифровкой (раскрыта) и в ожидании. */
+    @Test fun voiceTranscript() {
+        val done = ru.spiritus.android.data.AttachmentResponse(id = "v1", kind = "VOICE", fileName = "v.ogg", contentType = "audio/ogg", durationSec = 7,
+            transcription = ru.spiritus.android.data.TranscriptionResponse("DONE", "Привет! Буду через десять минут, возьми, пожалуйста, хлеб."))
+        val pending = ru.spiritus.android.data.AttachmentResponse(id = "v2", kind = "VOICE", fileName = "v.ogg", contentType = "audio/ogg", durationSec = 3,
+            transcription = ru.spiritus.android.data.TranscriptionResponse("PENDING"))
+        ru.spiritus.android.ui.chat.TranscriptState.request("v1")
+        val msgs = listOf(msg("1", "", false).copy(attachments = listOf(done)), msg("2", "", true).copy(attachments = listOf(pending)))
+        Snapshots.save("chat_voice_transcript_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     @Test fun channel() {
         val chat = ChatResponse(id = "news", type = "CHANNEL", title = "Новости проекта")
         val msgs = listOf(

@@ -96,7 +96,8 @@ public class ApiMapper {
                 attachment.getStickerId(), attachment.getStickerPackId(), attachment.getProcessingStatus(),
                 attachment.getProcessedContentType(), attachment.getProcessedSizeBytes(), attachment.getCreatedAt(),
                 attachment.getWaveform(),
-                listen == null ? null : listen.listenedByMe(), listen == null ? null : listen.listened());
+                listen == null ? null : listen.listenedByMe(), listen == null ? null : listen.listened(),
+                transcriptionOf(attachment));
     }
 
     private ru.spiritus.application.service.VoiceListenService listens;
@@ -104,10 +105,21 @@ public class ApiMapper {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setListens(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.VoiceListenService s) { this.listens = s; }
 
-    /** #351: вложения с прослушиваниями — одним запросом на набор. */
+    /** #351: вложения с прослушиваниями — одним запросом на набор. #371: и расшифровки. */
     private List<Attachment> withListens(List<Attachment> list) {
         if (listens != null) listens.prefetch(list, currentUserId());
+        if (transcriptions != null) transcriptions.prefetch(list);
         return list;
+    }
+
+    private ru.spiritus.application.service.TranscriptionService transcriptions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTranscriptions(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.TranscriptionService s) { this.transcriptions = s; }
+
+    private AttachmentWebDtos.TranscriptionResponse transcriptionOf(Attachment a) {
+        var s = transcriptions == null ? null : transcriptions.stateFor(a);
+        return s == null ? null : new AttachmentWebDtos.TranscriptionResponse(s.status(), s.text());
     }
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message) {

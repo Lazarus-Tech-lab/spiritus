@@ -42,6 +42,19 @@ public class AttachmentController {
     @org.springframework.beans.factory.annotation.Autowired
     private ru.spiritus.application.service.VoiceListenService voiceListens;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.TranscriptionService transcriptions;
+
+    /** #371: расшифровать голосовое или кружок (очередь; результат — в transcription вложения, событие message.updated). */
+    @PostMapping("/{attachmentId}/transcription")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Расшифровать голосовое (сервер с TRANSCRIBE_API_URL)")
+    public AttachmentWebDtos.TranscriptionResponse transcribe(@org.springframework.security.core.annotation.AuthenticationPrincipal
+                                                              ru.spiritus.infrastructure.security.AuthenticatedUser principal,
+                                                              @PathVariable UUID attachmentId) {
+        var s = transcriptions.request(principal.userId(), attachmentId);
+        return new AttachmentWebDtos.TranscriptionResponse(s.status(), s.text());
+    }
+
     /** #351: отметить, что я прослушал голосовое или кружок (синхронно на всех устройствах; отправитель увидит). */
     @PostMapping("/{attachmentId}/listened")
     @io.swagger.v3.oas.annotations.Operation(summary = "Отметить прослушивание голосового или кружка")

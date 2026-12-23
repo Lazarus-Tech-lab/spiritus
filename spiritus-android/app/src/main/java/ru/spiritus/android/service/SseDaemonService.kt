@@ -253,7 +253,7 @@ class SseDaemonService : Service() {
             message.deleted -> getString(R.string.chat_deleted_message)
             // #318: присланный фон — «🎨 Фон чата», а не служебная строка.
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(message.body) != null -> getString(R.string.bg_shared_preview)
-            !message.body.isNullOrBlank() && showTextPref -> ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.strip(message.body))
+            !message.body.isNullOrBlank() && showTextPref -> ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.preview(message.body))
             !message.body.isNullOrBlank() -> getString(R.string.notif_new_message)
             message.attachments.isNotEmpty() -> {
                 val att = message.attachments.first()

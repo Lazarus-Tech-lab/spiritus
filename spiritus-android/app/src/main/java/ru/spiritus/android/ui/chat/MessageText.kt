@@ -47,6 +47,10 @@ class MessageText(
     private var participants: List<ParticipantResponse> = emptyList()
     private var expandedQuotes: Set<Int> = emptySet()
     private var revealed: Set<Int> = emptySet()
+    private var key: String? = null
+    /** #368: скрытые спойлеры текущего текста — мерцают, пока виден текст. */
+    private val spoilerSpans = ArrayList<SpoilerSpan>()
+    private var shimmer: android.animation.ValueAnimator? = null
     private var palette: Palette? = null
     private var onBubble: Int = 0
 
@@ -55,10 +59,19 @@ class MessageText(
 
     init {
         view.setOnTouchListener(MessageTextTouch { offset -> handleTap(offset) })
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = updateShimmer()
+            override fun onViewDetachedFromWindow(v: View) { shimmer?.cancel(); shimmer = null }
+        })
     }
 
-    fun set(body: String, participants: List<ParticipantResponse>, p: Palette, textColor: Int) {
-        if (body != this.body) { expandedQuotes = emptySet(); revealed = emptySet() }
+    /** #368: [key] — id сообщения: открытые спойлеры помнятся при перерисовке и прокрутке (на время работы приложения). */
+    fun set(body: String, participants: List<ParticipantResponse>, p: Palette, textColor: Int, key: String? = null) {
+        if (body != this.body || key != this.key) {
+            expandedQuotes = emptySet()
+            revealed = key?.let { SpoilerReveals.get(it) } ?: emptySet()
+        }
+        this.key = key
         this.body = body
         this.participants = participants
         this.palette = p
@@ -66,8 +79,36 @@ class MessageText(
         render()
     }
 
+    private fun reveal(sp: SpoilerSpan, start: Int) {
+        revealed = revealed + start
+        key?.let { SpoilerReveals.put(it, revealed) }
+        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            addUpdateListener { sp.reveal = it.animatedValue as Float; view.invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { render() }
+            })
+            start()
+        }
+    }
+
+    /** Мерцание скрытых спойлеров — пока TextView на экране. */
+    private fun updateShimmer() {
+        val need = spoilerSpans.isNotEmpty()
+        if (!need) { shimmer?.cancel(); shimmer = null; return }
+        if (shimmer != null) return
+        shimmer = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1200
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { a -> val f = a.animatedValue as Float; for (sp in spoilerSpans) sp.phase = f; view.invalidate() }
+            start()
+        }
+    }
+
     private fun render() {
         val p = palette ?: return
+        spoilerSpans.clear()
         val full = TextStyles.parse(body)
         val collapse = collapseQuotes(full, expandedQuotes)
         val parsed = collapse.parsed
@@ -78,6 +119,7 @@ class MessageText(
         )
         taps.clear()
         val emojiSize = (view.textSize * 1.2f).toInt() // #319: свои смайлики — размером с эмодзи
+        shimmer?.cancel(); shimmer = null
         if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty()) {
             if (ru.spiritus.android.ui.CustomEmoji.has(parsed.plain)) {
                 val sb = SpannableStringBuilder(parsed.plain)
@@ -103,9 +145,11 @@ class MessageText(
                 taps += Triple(s.start, s.end) { copy(code) }
             }
             StyleKind.SPOILER -> if (s.start !in revealed) {
-                span(ForegroundColorSpan(0), s.start, s.end)
-                span(BackgroundColorSpan(withAlpha(onBubble, 0.35f)), s.start, s.end)
-                taps += Triple(s.start, s.end) { revealed = revealed + s.start; render() }
+                // #368: скрытый текст мерцает; тап — плавно проявляется, состояние помнится по id сообщения
+                val sp = SpoilerSpan(onBubble)
+                spoilerSpans += sp
+                span(sp, s.start, s.end)
+                taps += Triple(s.start, s.end) { reveal(sp, s.start) }
             }
             StyleKind.LINK -> {
                 span(ForegroundColorSpan(accent), s.start, s.end)
@@ -145,6 +189,7 @@ class MessageText(
         }
         ru.spiritus.android.ui.CustomEmoji.apply(view, sb, emojiSize)
         view.text = sb
+        updateShimmer()
     }
 
     private fun handleTap(offset: Int): Boolean {
@@ -197,6 +242,25 @@ class MessageText(
             if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return -1
             return layout.getOffsetForHorizontal(line, x)
         }
+    }
+}
+
+/** #368: открытые спойлеры по id сообщения (на время работы приложения). */
+object SpoilerReveals {
+    private val map = object : LinkedHashMap<String, Set<Int>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Set<Int>>?) = size > 500
+    }
+    fun get(key: String): Set<Int> = map[key] ?: emptySet()
+    fun put(key: String, value: Set<Int>) { map[key] = value }
+}
+
+/** #368: скрытый текст — фон мерцает ([phase] 0..1), при открытии ([reveal] 0..1) текст проявляется, фон гаснет. */
+class SpoilerSpan(private val base: Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+    var phase = 0f
+    var reveal = 0f
+    override fun updateDrawState(tp: android.text.TextPaint) {
+        tp.color = withAlpha(tp.color, reveal)
+        tp.bgColor = withAlpha(base, (1f - reveal) * (0.22f + 0.2f * phase))
     }
 }
 

@@ -22,7 +22,7 @@ fun mediaPreview(context: Context, last: MessageResponse): String {
 
 /** #258: текст черновика для строки ленты — без маркеров стилей, в одну строку. */
 fun draftPreview(markdown: String): String =
-    TextStyles.strip(markdown).replace(Regex("\\s+"), " ").trim()
+    TextStyles.preview(markdown).replace(Regex("\\s+"), " ").trim()
 
 /**
  * #263: иконка перед превью в ленте, если последнее сообщение — медиа без подписи. Вместо эмодзи
@@ -66,7 +66,7 @@ fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
         }
         !last.body.isNullOrBlank() -> {
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) context.getString(R.string.chat_you) + ": " else ""
-            prefix + ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.strip(last.body))
+            prefix + ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.preview(last.body))
         }
         last.stickerId != null || last.attachments.any { it.isSticker } -> context.getString(R.string.stickers_title)
         last.attachments.isNotEmpty() -> mediaPreview(context, last)

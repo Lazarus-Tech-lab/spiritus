@@ -25,7 +25,12 @@ public final class AttachmentWebDtos {
             String waveform,
             /** #351: голосовое/кружок прослушано мной; прослушано кем-то кроме отправителя (null — не голосовое). */
             Boolean listenedByMe,
-            Boolean listened) {}
+            Boolean listened,
+            /** #371: расшифровка голосового/кружка (null — не запрашивали). */
+            TranscriptionResponse transcription) {}
+
+    /** #371: status — PENDING | DONE | FAILED; text — при DONE. */
+    public record TranscriptionResponse(String status, String text) {}
 
     /** #84: старт resumable-загрузки (те же поля, что у multipart-загрузки). */
     public record StartUploadRequest(

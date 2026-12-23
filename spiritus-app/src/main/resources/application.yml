@@ -47,6 +47,12 @@ spiritus:
     local-dir: ${STORAGE_DIR:./data/spiritus-files}
   presence:
     ttl-seconds: 150
+  # #371: расшифровка голосовых — OpenAI-совместимый сервис (Whisper и т.п.); url пустой — функции нет.
+  transcribe:
+    url: ${TRANSCRIBE_API_URL:}
+    api-key: ${TRANSCRIBE_API_KEY:}
+    model: ${TRANSCRIBE_MODEL:whisper-1}
+    language: ${TRANSCRIBE_LANGUAGE:}
 management:
   endpoints:
     web:
