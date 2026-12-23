@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #371: расшифровка голосовых -->
+    <string name="transcribe_action">Расшифровать</string>
+    <string name="transcribe_failed">Не удалось расшифровать — нажмите →A ещё раз</string>
+    <string name="transcribe_empty">Речь не распознана</string>
+</resources>

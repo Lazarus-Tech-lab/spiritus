@@ -225,6 +225,10 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
     private val wave = WaveformView(context)
     private val time: TextView = context.textView(null, Type.Time)
     private val speed: TextView = context.textView(null, Type.CaptionBold)
+    /** #371: «→A» — расшифровать; текст расшифровки под волной. */
+    private val transcribe: TextView = context.textView("→A", Type.CaptionBold).apply { setPadding(8.dp, 2.dp, 8.dp, 2.dp) }
+    private val transcript: TextView = context.textView(null, Type.Preview).apply { visibility = View.GONE }
+    private var pulse: android.animation.ObjectAnimator? = null
     private var att: AttachmentResponse? = null
     private var own = false
     private var unsubscribe: (() -> Unit)? = null
@@ -244,7 +248,13 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         row.addView(time)
         row.addView(dot, LayoutParams(7.dp, 7.dp).apply { marginStart = 6.dp })
         row.addView(View(context), LayoutParams(0, 0, 1f))
+        row.addView(transcribe, LayoutParams(WRAP, WRAP).apply { marginEnd = 4.dp })
         row.addView(speed)
+        col.addView(transcript, LayoutParams(MATCH, WRAP).apply { topMargin = 4.dp })
+        // с раскрытой расшифровкой кнопка — у волны, а не посередине
+        (button.layoutParams as LayoutParams).gravity = Gravity.TOP
+        transcribe.contentDescription = context.getString(R.string.transcribe_action)
+        transcribe.setOnClickListener { onTranscribe() }
         speed.setPadding(8.dp, 2.dp, 0, 2.dp)
         speed.setOnClickListener { VoicePlayer.cycleSpeed() }
         button.setOnClickListener { att?.let { VoicePlayer.toggle(context, env.vm, it, env.secretKey, meta?.invoke()); onUserPlay?.invoke(it.id) } }
@@ -253,6 +263,20 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
     }
 
     var onUserPlay: ((String) -> Unit)? = null
+
+    /** #371: тап по «→A»: готово — показать/скрыть текст; иначе — запросить (повтор после сбоя). */
+    private fun onTranscribe() {
+        val a = att ?: return
+        val t = a.transcription
+        if (t?.status == "DONE") { TranscriptState.toggle(a.id); render(); return }
+        if (t?.status == "PENDING" || TranscriptState.isRequested(a.id)) return
+        TranscriptState.request(a.id)
+        render()
+        env.scope.launch {
+            runCatching { env.vm.api.requestTranscription(a.id) }
+                .onFailure { TranscriptState.failed(a.id); render(); android.widget.Toast.makeText(context, ru.spiritus.android.ui.apiErrorText(context, it), android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
     /** #330: что показать в мини-плеере (чат и имя отправителя). */
     var meta: (() -> VoicePlayer.Meta)? = null
 
@@ -297,6 +321,26 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         dot.visibility = if (VoicePlayedStore.unplayedDot(context, a, own)) View.VISIBLE else View.GONE
         dot.background = oval(accent)
         speed.visibility = if (current) View.VISIBLE else View.GONE
+        // #371: расшифровка — если сервер умеет, не в секретном чате, только голосовые
+        val canTranscribe = a.kind == "VOICE" && env.secretKey == null && env.vmOrNull?.transcriptionEnabled?.value == true
+        val tr = a.transcription
+        val pending = tr?.status == "PENDING" || (TranscriptState.isRequested(a.id) && tr?.status != "DONE" && tr?.status != "FAILED")
+        transcribe.visibility = if (canTranscribe || tr != null) View.VISIBLE else View.GONE
+        transcribe.setTextColor(accent)
+        transcribe.background = roundRect(withAlpha(accent, 0.14f), 8f.dp)
+        if (pending) {
+            if (pulse == null) pulse = android.animation.ObjectAnimator.ofFloat(transcribe, View.ALPHA, 1f, 0.35f).apply {
+                duration = 600; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+            }
+        } else { pulse?.cancel(); pulse = null; transcribe.alpha = 1f }
+        val showText = tr?.status == "DONE" && TranscriptState.isOpen(a.id)
+        transcript.visibility = if (showText || tr?.status == "FAILED" && TranscriptState.isRequested(a.id)) View.VISIBLE else View.GONE
+        transcript.text = when {
+            tr?.status == "FAILED" -> context.getString(R.string.transcribe_failed)
+            tr?.text.isNullOrBlank() -> context.getString(R.string.transcribe_empty)
+            else -> tr?.text
+        }
+        transcript.setTextColor(if (tr?.status == "FAILED") withAlpha(fg, 0.6f) else fg)
         val sp = VoicePlayer.speed
         speed.text = "×" + if (sp == 1f) "1" else if (sp == 1.5f) "1.5" else "2"
         speed.setTextColor(accent)
@@ -816,3 +860,17 @@ class RingView(context: Context) : View(context) {
         return true
     }
 }
+
+/**
+ * #371: какие расшифровки я запросил (готовая — раскрывается сама) и какие раскрыты. На время работы приложения.
+ */
+object TranscriptState {
+    private val requested = HashSet<String>()
+    private val open = HashSet<String>()
+    fun request(id: String) { requested += id; open += id }
+    fun failed(id: String) { requested -= id }
+    fun isRequested(id: String) = id in requested
+    fun isOpen(id: String) = id in open
+    fun toggle(id: String) { if (!open.remove(id)) open += id }
+}
+

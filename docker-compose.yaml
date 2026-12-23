@@ -61,6 +61,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
       SPIRITUS_ADMIN_USERNAMES: ${SPIRITUS_ADMIN_USERNAMES:-}
       STORAGE_DIR: /data/spiritus-files
+      # #371: расшифровка голосовых — адрес OpenAI-совместимого сервиса (напр. http://whisper:8000/v1); пусто — выключено.
+      TRANSCRIBE_API_URL: ${TRANSCRIBE_API_URL:-}
+      TRANSCRIBE_API_KEY: ${TRANSCRIBE_API_KEY:-}
+      TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-whisper-1}
+      TRANSCRIBE_LANGUAGE: ${TRANSCRIBE_LANGUAGE:-}
     volumes:
       - files:/data/spiritus-files
     depends_on:
