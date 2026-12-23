@@ -115,14 +115,27 @@ public class AttachmentService {
         if (offset != session.getReceivedSize()) {
             throw ApiException.conflict("offset must be " + session.getReceivedSize());
         }
+        // #421: размер — до записи (раньше доменная проверка срабатывала уже после того, как кусок попал в файл)
+        if (chunk.length > session.getTotalSize() - offset) {
+            throw ApiException.validation("chunk exceeds declared size");
+        }
         try {
             java.nio.file.Files.createDirectories(uploadTmpDir);
-            try (var out = java.nio.file.Files.newOutputStream(uploadTmpDir.resolve(session.getTempFile()),
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
-                out.write(chunk);
+            // #421: кусок пишется ровно по позиции offset, хвост за ней отрезается. Раньше — APPEND до сохранения
+            // receivedSize в БД: если сохранение не прошло (рестарт, откат), повтор того же куска дописывался второй раз
+            // и файл (кружок, видео) становился невоспроизводимым.
+            try (var ch = java.nio.channels.FileChannel.open(uploadTmpDir.resolve(session.getTempFile()),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)) {
+                if (ch.size() < offset) {
+                    throw ApiException.conflict("upload data is missing before offset " + offset + "; restart the upload");
+                }
+                ch.truncate(offset);
+                ch.position(offset);
+                var buf = java.nio.ByteBuffer.wrap(chunk);
+                while (buf.hasRemaining()) ch.write(buf);
             }
         } catch (java.io.IOException e) {
-            throw new IllegalStateException("failed to append chunk", e);
+            throw new IllegalStateException("failed to write chunk", e);
         }
         session.addChunk(offset, chunk.length);
         return uploadSessionRepository.save(session);
