@@ -264,9 +264,10 @@ public class UserService {
             throw ApiException.validation("search query must be at least 1 character");
         }
         String prefix = normalized.toLowerCase(Locale.ROOT);
-        return userRepository.searchByPrefix(prefix, currentUserId, 20).stream()
-                .map(u -> new ProfileView(u, presencePort.isOnline(u.getId())))
-                .toList();
+        var found = userRepository.searchByPrefix(prefix, currentUserId, 20);
+        // #313: присутствие пачкой (MGET), а не hasKey на каждого найденного
+        var online = presencePort.onlineAmong(found.stream().map(u -> u.getId()).toList());
+        return found.stream().map(u -> new ProfileView(u, online.contains(u.getId()))).toList();
     }
 
 
@@ -274,9 +275,10 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<ChatFolderView> listChatFolders(UUID userId) {
-        return userRepository.findFoldersByUserId(userId).stream()
-                .map(folder -> new ChatFolderView(folder, userRepository.countChatsInFolder(userId, folder.getId())))
-                .toList();
+        var folders = userRepository.findFoldersByUserId(userId);
+        // #313: счётчики чатов всех папок — одним group by
+        var counts = userRepository.countChatsByFolder(userId, folders.stream().map(f -> f.getId()).toList());
+        return folders.stream().map(folder -> new ChatFolderView(folder, counts.getOrDefault(folder.getId(), 0L))).toList();
     }
 
     @Transactional

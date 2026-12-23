@@ -622,12 +622,11 @@ public class MessageService {
         if (!tokens.isEmpty()) {
             java.util.Set<UUID> participantIds = chatRepository.findParticipants(chatId).stream()
                     .map(ChatParticipant::getUserId).collect(java.util.stream.Collectors.toSet());
-            for (String token : tokens) {
-                userRepository.findByUsernameIgnoreCase(token).ifPresent(u -> {
-                    if (!u.getId().equals(senderId) && participantIds.contains(u.getId())) {
-                        mentioned.add(u.getId());
-                    }
-                });
+            // #313: все @-токены — одним запросом, а не по запросу на токен
+            for (var u : userRepository.findByUsernamesIgnoreCase(tokens)) {
+                if (!u.getId().equals(senderId) && participantIds.contains(u.getId())) {
+                    mentioned.add(u.getId());
+                }
             }
         }
         mentionRepository.replaceForMessage(messageId, mentioned, Instant.now());
