@@ -53,6 +53,10 @@ interface AttachActions {
 @SuppressLint("ViewConstructor")
 class AttachSheet(context: Context, private val scope: CoroutineScope, private val actions: AttachActions) : Sheet(context) {
     private val selected = ArrayList<Uri>()
+    /** #321: миниатюры галереи в памяти (~1/16 кучи) — при прокрутке и перерисовке не грузятся заново. */
+    private val thumbs = object : android.util.LruCache<Uri, android.graphics.Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+        override fun sizeOf(key: Uri, value: android.graphics.Bitmap) = value.byteCount
+    }
     private var media: List<GalleryItem> = emptyList()
     private lateinit var grid: RecyclerView
     private lateinit var bottom: LinearLayout
@@ -152,25 +156,48 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
             val item = media[position - 1]
             h.image.scaleType = ImageView.ScaleType.CENTER_CROP
             h.image.imageTintList = null
-            h.image.setImageDrawable(null)
             h.root.background = roundRect(p.surf, 6f.dp)
-            h.image.tag = item.uri
-            scope.launch {
-                val bmp = withContext(Dispatchers.IO) { runCatching { loadThumbnail(context, item.uri) }.getOrNull() }
-                if (h.image.tag == item.uri) h.image.setImageBitmap(bmp)
+            // #321: миниатюра уже в ячейке — не сбрасываем; иначе из кэша или с диска.
+            if (h.image.tag != item.uri || h.image.drawable == null) {
+                h.image.tag = item.uri
+                val cached = thumbs.get(item.uri)
+                if (cached != null) h.image.setImageBitmap(cached)
+                else {
+                    h.image.setImageDrawable(null)
+                    scope.launch {
+                        val bmp = withContext(Dispatchers.IO) { runCatching { loadThumbnail(context, item.uri) }.getOrNull() }
+                        if (bmp != null) thumbs.put(item.uri, bmp)
+                        if (h.image.tag == item.uri) h.image.setImageBitmap(bmp)
+                    }
+                }
             }
-            val order = selected.indexOf(item.uri)
+            bindBadge(h, item.uri)
+            h.duration.visibility = if (item.isVideo) View.VISIBLE else View.GONE
+            h.duration.text = formatGalleryDuration(item.durationMs)
+            h.root.setOnClickListener {
+                // Порядок — на момент тапа (а не при bind), меняются только номера выбора.
+                if (item.uri in selected) selected.remove(item.uri) else selected.add(item.uri)
+                notifyItemRangeChanged(1, media.size, BADGE)
+                renderBottom()
+            }
+        }
+
+        /** #321: смена выбора — только номер в кружке, без перерисовки миниатюр. */
+        override fun onBindViewHolder(h: Cell, position: Int, payloads: MutableList<Any>) {
+            if (position > 0 && payloads.isNotEmpty() && payloads.all { it == BADGE }) bindBadge(h, media[position - 1].uri)
+            else onBindViewHolder(h, position)
+        }
+
+        private fun bindBadge(h: Cell, uri: Uri) {
+            val p = Theme.palette
+            val order = selected.indexOf(uri)
             h.badge.visibility = View.VISIBLE
             h.badge.text = if (order >= 0) (order + 1).toString() else ""
             h.badge.background = if (order >= 0) oval(p.accent) else roundRect(0x40000000, 12f.dp, 0xFFFFFFFF.toInt(), 2.dp)
             h.badge.setTextColor(p.onAccent)
-            h.duration.visibility = if (item.isVideo) View.VISIBLE else View.GONE
-            h.duration.text = formatGalleryDuration(item.durationMs)
-            h.root.setOnClickListener {
-                if (order >= 0) selected.remove(item.uri) else selected.add(item.uri)
-                notifyItemRangeChanged(1, media.size)
-                renderBottom()
-            }
         }
     }
 }
+
+/** Payload смены выбора в сетке медиа (#321). */
+private const val BADGE = "badge"
