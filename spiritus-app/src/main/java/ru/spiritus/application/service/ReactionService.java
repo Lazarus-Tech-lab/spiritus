@@ -113,7 +113,7 @@ public class ReactionService {
     }
 
     private String avatarUrl(User user) {
-        return user.getAvatarStorageKey() == null ? null : "/api/public/avatars/" + user.getId();
+        return ru.spiritus.web.mapper.ApiMapper.avatarUrlOf(user);
     }
 
     /** Сводки сразу для страницы ленты. */

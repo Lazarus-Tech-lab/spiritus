@@ -11,6 +11,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
+import ru.spiritus.android.ui.profile.showPhotoHistory
 import ru.spiritus.android.ui.Images
 import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.kit.Dialog
@@ -59,7 +60,12 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
                 pad(16.dp, if (tablet) 80.dp else 48.dp, 16.dp, 24.dp)
                 add(avatar, 112.dp, 112.dp) {
                     contentDescription = ctx.getString(R.string.profile_edit_title)
-                    clickable(56f.dp) { owner.open(Dest.EditProfile) }
+                    // #331: тап — история фото (листание до прошлых); без фото — редактирование профиля.
+                    clickable(56f.dp) {
+                        val me = vm.selfUser.value
+                        if (me?.avatarUrl == null) owner.open(Dest.EditProfile)
+                        else owner.showPhotoHistory(me.id, own = true, onEdit = { owner.open(Dest.EditProfile) }, onEmpty = { owner.open(Dest.EditProfile) })
+                    }
                 }
                 name = text("", Type.Screen) { margins(top = 12.dp); gravity = Gravity.CENTER }
                 sub = text("", Type.Preview) {

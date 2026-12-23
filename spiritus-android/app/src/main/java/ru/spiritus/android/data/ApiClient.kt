@@ -368,6 +368,24 @@ class ApiClient(
         return user
     }
 
+    // ---------------- #331: история фото профиля ----------------
+
+    suspend fun userPhotos(userId: String): List<UserPhotoResponse> {
+        val path = "/api/users/$userId/photos"
+        val resp = execute(builder(path).get().build()).requireSuccess(path)
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    suspend fun deletePhoto(photoId: String): UserResponse {
+        val path = "/api/users/me/photos/$photoId"
+        return requestJson<UserResponse>(builder(path).delete().build(), path).also { storeProfile(it) }
+    }
+
+    suspend fun setMainPhoto(photoId: String): UserResponse {
+        val path = "/api/users/me/photos/$photoId/main"
+        return requestJson<UserResponse>(builder(path).put(ByteArray(0).toRequestBody(null)).build(), path).also { storeProfile(it) }
+    }
+
     // ---------------- chat folders ----------------
 
     suspend fun chatFolders(): List<ChatFolderResponse> {

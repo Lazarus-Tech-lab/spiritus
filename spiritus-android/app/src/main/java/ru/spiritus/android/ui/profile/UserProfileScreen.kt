@@ -124,6 +124,8 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
         val u = user ?: return
         avatar.set(u.displayName, u.id, Images.versioned(u.avatarUrl?.let { vm.api.absoluteUrl(it) }, u.updatedAt), scope)
         avatar.setOnline(u.online)
+        // #331: тап по аватарке — история фото.
+        avatar.setOnClickListener(if (u.avatarUrl == null) null else View.OnClickListener { showPhotoHistory(u.id, own = u.id == vm.selfUser.value?.id) })
         name.text = u.displayName
         status.text = when {
             u.online -> string(R.string.presence_online)
