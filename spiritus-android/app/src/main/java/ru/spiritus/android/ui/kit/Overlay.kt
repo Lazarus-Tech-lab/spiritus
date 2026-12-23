@@ -136,7 +136,8 @@ open class Sheet(context: Context, private val title: CharSequence? = null, priv
         buildBody(col)
         scroll.addView(col)
         scroll.insetsPadding(bottom = true)
-        return scroll
+        // #307: свайп вниз закрывает лист (если содержимое под пальцем у верха).
+        return SheetDragFrame(context) { dismiss() }.apply { addView(scroll, FrameLayout.LayoutParams(MATCH, WRAP)) }
     }
 
     override fun contentParams() = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
