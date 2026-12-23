@@ -589,8 +589,27 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
     }
 
+    /** #349: переход к первому непрочитанному ещё не делался (ждём свежие сведения о чате). */
+    private var unreadPending = true
+
+    /**
+     * #349: есть непрочитанные — к первому из них (в т.ч. при переходе из уведомления). Граница — моя отметка
+     * прочтения из свежих сведений о чате (кэш устаревает); пока их нет, экран не отмечает прочтение сам.
+     */
+    private fun jumpToFirstUnread(msgs: List<MessageResponse>) {
+        if (!unreadPending || !timeline.chatFresh || msgs.isEmpty()) return
+        val readAt = timeline.chat?.participants?.firstOrNull { it.userId == selfId }?.lastReadAt
+        val id = ru.spiritus.android.ui.firstUnreadId(msgs, selfId, readAt)
+        if (id == null) { unreadPending = false; return } // непрочитанных нет
+        // сообщение ещё не в адаптере (лента из кэша) — попробуем при следующем обновлении
+        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }.takeIf { it >= 0 } ?: return
+        unreadPending = false
+        lm.scrollToPositionWithOffset(idx, 24.dp)
+    }
+
     /** Прокрутка после смены ленты: первая загрузка — к сохранённой позиции (#152), новое — вниз. */
     private fun afterListChanged(msgs: List<MessageResponse>, wasAtBottom: Boolean) {
+        jumpToFirstUnread(msgs)
         val target = highlightId
         if (target != null && !timeline.loading) {
             if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target) }
@@ -609,7 +628,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         } else if (last.senderId == selfId || wasAtBottom) {
             scrollToBottom(true)
         }
-        timeline.markReadUpTo(last.createdAt)
+        // #349: по кэшу не отмечаем — иначе сервер прочитает всё до того, как узнаем границу непрочитанного.
+        if (timeline.chatFresh) timeline.markReadUpTo(last.createdAt)
     }
 
     private fun scrollToBottom(smooth: Boolean) {
