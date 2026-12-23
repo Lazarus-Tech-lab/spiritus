@@ -83,6 +83,9 @@ public class RabbitConfig {
         factory.setMessageConverter(converter);
         factory.setAcknowledgeMode(org.springframework.amqp.core.AcknowledgeMode.MANUAL);
         factory.setDefaultRequeueRejected(false);
+        // #313: SSE отправляется в полосах (EventStreamService), консьюмер не блокируется — держим без подтверждения
+        // не больше 50 сообщений (по умолчанию 250). Консьюмер один: события одного чата — по порядку.
+        factory.setPrefetchCount(50);
         return factory;
     }
 }
