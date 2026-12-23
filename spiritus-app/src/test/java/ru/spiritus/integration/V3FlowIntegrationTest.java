@@ -206,6 +206,8 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         for (JsonNode p : chat.get("participants")) if (userId.equals(p.get("userId").asText())) return p;
         throw new AssertionError("participant not found");
+    }
+
     private String sendText(String chatId, String token, String body) throws Exception {
         return json(mockMvc.perform(post("/api/chats/{chatId}/messages", chatId).header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"" + body + "\"}"))
