@@ -163,6 +163,34 @@ class ThemePickerScreen : SettingsScreenBase() {
                 }, LinearLayout.LayoutParams(w, WRAP))
             }
         }
+        // #395: иконка приложения — два варианта, тематическая (Monet) повторяет выбранный
+        col.settingsGroup(string(R.string.app_icon_title)) {
+            val current = ru.spiritus.android.core.AppIcon.current(context)
+            for ((variant, label, icon) in listOf(
+                Triple(ru.spiritus.android.core.AppIconVariant.STANDARD, R.string.app_icon_standard, R.mipmap.ic_launcher),
+                Triple(ru.spiritus.android.core.AppIconVariant.MINIMAL, R.string.app_icon_minimal, R.mipmap.ic_launcher_minimal),
+            )) {
+                hbox {
+                    minimumHeight = 64.dp
+                    pad(14.dp, 6.dp, 18.dp, 6.dp)
+                    gravity = Gravity.CENTER_VERTICAL
+                    add(android.widget.ImageView(context).apply { setImageResource(icon) }, 48.dp, 48.dp)
+                    text(string(label), Type.Body) { weight = 1f; margins(start = 14.dp) }
+                    val selected = variant == current
+                    add(View(context), 20.dp, 20.dp) {
+                        background = if (selected) android.graphics.drawable.LayerDrawable(arrayOf(oval(Theme.palette.accent), oval(Theme.palette.bg), oval(Theme.palette.accent))).apply {
+                            setLayerInset(1, 2.dp, 2.dp, 2.dp, 2.dp); setLayerInset(2, 5.dp, 5.dp, 5.dp, 5.dp)
+                        } else roundRect(0, 10f.dp, Theme.palette.muted, 2.dp)
+                    }
+                    clickable {
+                        ru.spiritus.android.core.AppIcon.set(context, variant)
+                        rebuild()
+                    }
+                    contentDescription = string(label)
+                }
+            }
+            text(string(R.string.app_icon_hint), Type.Caption, MATCH) { pad(18.dp, 2.dp, 18.dp, 10.dp); color { it.muted } }
+        }
     }
 
     private fun pickTime(minutes: Int, onPick: (Int) -> Unit) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #395: выбор иконки приложения -->
+    <string name="app_icon_title">App icon</string>
+    <string name="app_icon_standard">Standard</string>
+    <string name="app_icon_minimal">Minimal</string>
+    <string name="app_icon_hint">The launcher may take a few seconds to update the icon. The themed icon follows the chosen variant.</string>
+</resources>

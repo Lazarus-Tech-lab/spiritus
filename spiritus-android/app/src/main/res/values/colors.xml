@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#4D84D8</color>
+    <!-- #395: фон минималистичной иконки (первый контур design/icon/app_icon_minimal.svg) -->
+    <color name="ic_launcher_minimal_background">#3C76C5</color>
 </resources>
