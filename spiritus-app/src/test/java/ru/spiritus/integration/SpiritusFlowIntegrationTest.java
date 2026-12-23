@@ -269,17 +269,47 @@ class SpiritusFlowIntegrationTest {
 
         MockMultipartFile png = new MockMultipartFile("file", "a.png", "image/png",
                 "PNGDATA".getBytes(StandardCharsets.UTF_8));
-        mockMvc.perform(multipart("/api/users/me/avatar")
+        String firstUrl = json(mockMvc.perform(multipart("/api/users/me/avatar")
                         .file(png).header("Authorization", bearer(aliceToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.avatarUrl").value("/api/public/avatars/" + aliceId))
-                .andExpect(jsonPath("$.avatarStorageKey").doesNotExist());
+                .andExpect(jsonPath("$.avatarUrl").value(org.hamcrest.Matchers.startsWith("/api/public/avatars/" + aliceId + "/photos/")))
+                .andExpect(jsonPath("$.avatarStorageKey").doesNotExist())
+                .andReturn()).get("avatarUrl").asText();
+        mockMvc.perform(get(firstUrl)).andExpect(status().isOk()).andExpect(content().string("PNGDATA"));
 
-        // публичная отдача без токена
+        // #331: вторая аватарка — первая остаётся в истории
+        MockMultipartFile png2 = new MockMultipartFile("file", "b.png", "image/png", "PNG2".getBytes(StandardCharsets.UTF_8));
+        String secondUrl = json(mockMvc.perform(multipart("/api/users/me/avatar")
+                        .file(png2).header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk()).andReturn()).get("avatarUrl").asText();
+        assertNotEquals(firstUrl, secondUrl);
+        mockMvc.perform(get("/api/users/{id}/photos", aliceId).header("Authorization", bearer(bobToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].url").value(secondUrl))
+                .andExpect(jsonPath("$[1].url").value(firstUrl));
+        mockMvc.perform(get(firstUrl)).andExpect(status().isOk()).andExpect(content().string("PNGDATA"));
+        String firstId = firstUrl.substring(firstUrl.lastIndexOf('/') + 1);
+        // снова основной — первая; чужое фото не трогается
+        mockMvc.perform(put("/api/users/me/photos/{id}/main", firstId).header("Authorization", bearer(bobToken)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/users/me/photos/{id}/main", firstId).header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").value(firstUrl));
+        // удаление текущего — основной становится вторая, история из одного фото
+        mockMvc.perform(delete("/api/users/me/photos/{id}", firstId).header("Authorization", bearer(aliceToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").value(secondUrl));
+        mockMvc.perform(get(firstUrl)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/users/{id}/photos", aliceId).header("Authorization", bearer(aliceToken)))
+                .andExpect(jsonPath("$.length()").value(1));
+        final String aliceAvatarUrl = secondUrl;
+
+        // публичная отдача без токена (старая ссылка — текущее фото)
         mockMvc.perform(get("/api/public/avatars/{userId}", aliceId))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_PNG))
-                .andExpect(content().string("PNGDATA"));
+                .andExpect(content().string("PNG2"));
 
         // поиск по @nickname: боб находит алису, алиса себя не находит
         mockMvc.perform(get("/api/users/search").param("q", "@profa")
@@ -287,7 +317,7 @@ class SpiritusFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].username").value("profalice"))
                 .andExpect(jsonPath("$[0].statusText").value("busy"))
-                .andExpect(jsonPath("$[0].avatarUrl").value("/api/public/avatars/" + aliceId));
+                .andExpect(jsonPath("$[0].avatarUrl").value(aliceAvatarUrl));
         mockMvc.perform(get("/api/users/search").param("q", "profa")
                         .header("Authorization", bearer(aliceToken)))
                 .andExpect(status().isOk())
@@ -325,7 +355,7 @@ class SpiritusFlowIntegrationTest {
         boolean aliceAvatarFound = false;
         for (JsonNode participant : participants) {
             if (aliceId.equals(participant.get("userId").asText())) {
-                aliceAvatarFound = ("/api/public/avatars/" + aliceId).equals(participant.get("avatarUrl").asText());
+                aliceAvatarFound = aliceAvatarUrl.equals(participant.get("avatarUrl").asText());
             }
         }
         assertTrue(aliceAvatarFound, "alice participant carries her public avatarUrl");

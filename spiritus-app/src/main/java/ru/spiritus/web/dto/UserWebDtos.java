@@ -31,6 +31,9 @@ public final class UserWebDtos {
             @Size(max = 16) String color,
             Integer sortOrder) {}
 
+    /** #331: фото профиля из истории; url — /api/public/avatars/{userId}/photos/{id}. */
+    public record UserPhotoResponse(java.util.UUID id, String url, java.time.Instant createdAt) {}
+
     /** #318: фон чата. chatId null — общий фон; spec — JSON-описание фона клиента. */
     public record ChatBackgroundResponse(java.util.UUID chatId, String spec, java.time.Instant updatedAt) {}
 

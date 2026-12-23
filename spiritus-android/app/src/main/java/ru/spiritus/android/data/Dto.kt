@@ -523,3 +523,7 @@ data class ChatBackgroundResponse(
 
 @Serializable
 data class ChatBackgroundRequest(val spec: String)
+
+/** #331: фото профиля из истории (url — /api/public/avatars/{userId}/photos/{id}). */
+@Serializable
+data class UserPhotoResponse(val id: String, val url: String, val createdAt: String? = null)

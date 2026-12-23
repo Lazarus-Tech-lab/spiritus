@@ -2804,6 +2804,114 @@
           ]
         }
       }
+    },
+    {
+      "name": "Photos — history (#331)",
+      "request": {
+        "name": "List chat folders",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/{{userId}}/photos",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "{{userId}}",
+            "photos"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Photos — delete (#331)",
+      "request": {
+        "name": "List chat folders",
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/photos/{{photoId}}",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "photos",
+            "{{photoId}}"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Photos — set main (#331)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/photos/{{photoId}}/main",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "photos",
+            "{{photoId}}",
+            "main"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ]
 }

@@ -36,9 +36,17 @@ public class ApiMapper {
 
     private final ru.spiritus.application.service.ReactionService reactionService;
 
-    public String avatarUrl(User user) {
-        return user.getAvatarStorageKey() == null ? null : "/api/public/avatars/" + user.getId();
+    /** #331: ссылка на текущее фото — по id фото (не угадывается, новая на каждую смену аватарки). */
+    public String avatarUrl(User user) { return avatarUrlOf(user); }
+
+    public static String avatarUrlOf(User user) {
+        String key = user.getAvatarStorageKey();
+        if (key == null) return null;
+        UUID photoId = ru.spiritus.domain.UserPhoto.idFromKey(key);
+        return photoId == null ? "/api/public/avatars/" + user.getId() : photoUrl(user.getId(), photoId);
     }
+
+    public static String photoUrl(UUID userId, UUID photoId) { return "/api/public/avatars/" + userId + "/photos/" + photoId; }
 
     /** #82: публичный URL аватарки чата (GROUP/CHANNEL), отдаётся без токена. */
     public String chatAvatarUrl(ru.spiritus.domain.Chat chat) {
