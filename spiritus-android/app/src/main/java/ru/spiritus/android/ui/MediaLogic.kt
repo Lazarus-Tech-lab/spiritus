@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import java.util.Base64
 import kotlin.math.log10
@@ -79,6 +80,21 @@ object VoicePlayedStore {
         val set = (p.getStringSet("ids", emptySet()) ?: emptySet()).toMutableSet()
         if (set.add(id)) p.edit().putStringSet("ids", set).apply()
     }
+
+    /**
+     * #351: прослушано — локально и на сервере (синхронно на моих устройствах, отправитель увидит). Своё сервер не
+     * отмечает; уже отмеченное ([alreadyOnServer]) не шлём повторно.
+     */
+    fun markListened(context: Context, vm: ru.spiritus.android.ui.MainViewModel, id: String, alreadyOnServer: Boolean) {
+        mark(context, id)
+        if (alreadyOnServer) return
+        kotlinx.coroutines.MainScope().launch { runCatching { vm.api.markListened(id) } }
+    }
+
+    /** #351: показывать ли точку «не прослушано»: у получателя — пока он не прослушал, у отправителя — пока не прослушали его. */
+    fun unplayedDot(context: Context, att: ru.spiritus.android.data.AttachmentResponse, own: Boolean): Boolean =
+        if (own) att.listened == false
+        else att.listenedByMe != true && !isPlayed(context, att.id)
 }
 
 fun applyVideoTransform(view: android.view.TextureView, videoW: Int, videoH: Int, viewW: Int, viewH: Int, centerCrop: Boolean) {

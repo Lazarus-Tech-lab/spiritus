@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #351: голосовое без длительности; в уведомлении — 🎙 и время в скобках -->
+    <string name="chat_preview_voice_plain">🎤 Голосовое сообщение</string>
+    <string name="notif_voice">🎙 Голосовое сообщение (%1$s)</string>
+    <string name="notif_voice_plain">🎙 Голосовое сообщение</string>
+</resources>

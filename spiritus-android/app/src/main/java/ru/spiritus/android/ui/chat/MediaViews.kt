@@ -236,10 +236,11 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         button.addView(icon, FrameLayout.LayoutParams(MATCH, MATCH))
         button.addView(spinner, FrameLayout.LayoutParams(24.dp, 24.dp, Gravity.CENTER))
         val col = LinearLayout(context).apply { orientation = VERTICAL }
-        addView(col, LayoutParams(160.dp, WRAP).apply { marginStart = 10.dp })
+        // #351: отступ от кнопки и между волной и временем.
+        addView(col, LayoutParams(160.dp, WRAP).apply { marginStart = 12.dp })
         col.addView(wave, LayoutParams(MATCH, 26.dp))
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        col.addView(row, LayoutParams(MATCH, WRAP))
+        col.addView(row, LayoutParams(MATCH, WRAP).apply { topMargin = 4.dp })
         row.addView(time)
         row.addView(dot, LayoutParams(7.dp, 7.dp).apply { marginStart = 6.dp })
         row.addView(View(context), LayoutParams(0, 0, 1f))
@@ -247,7 +248,7 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         speed.setPadding(8.dp, 2.dp, 0, 2.dp)
         speed.setOnClickListener { VoicePlayer.cycleSpeed() }
         button.setOnClickListener { att?.let { VoicePlayer.toggle(context, env.vm, it, env.secretKey, meta?.invoke()); onUserPlay?.invoke(it.id) } }
-        button.contentDescription = context.getString(R.string.chat_preview_voice, "")
+        button.contentDescription = context.getString(R.string.chat_preview_voice_plain)
         wave.onSeek = { f -> if (VoicePlayer.currentId == att?.id) VoicePlayer.seekTo((f * VoicePlayer.durationMs).toInt()) }
     }
 
@@ -292,8 +293,8 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         wave.progress = if (current && dur > 0) VoicePlayer.positionMs.toFloat() / dur else 0f
         time.text = formatDuration(((if (current && VoicePlayer.positionMs > 0) VoicePlayer.positionMs else dur) / 1000).takeIf { it > 0 })
         time.setTextColor(withAlpha(fg, 0.75f))
-        val played = VoicePlayedStore.isPlayed(context, a.id)
-        dot.visibility = if (played || own) View.GONE else View.VISIBLE
+        // #351: точка видна и отправителю — пока голосовое не прослушали (синхронно с сервером).
+        dot.visibility = if (VoicePlayedStore.unplayedDot(context, a, own)) View.VISIBLE else View.GONE
         dot.background = oval(accent)
         speed.visibility = if (current) View.VISIBLE else View.GONE
         val sp = VoicePlayer.speed
@@ -699,6 +700,8 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         VoicePlayer.stop()
         mp.setVolume(1f, 1f)
         mp.start()
+        // #351: кружок прослушан — синхронно и видно отправителю.
+        att?.takeIf { round }?.let { VoicePlayedStore.markListened(context, env.vm, it.id, it.listenedByMe == true) }
         if (round) setExpanded(true)
         progressJob?.cancel()
         progressJob = env.scope.launch {

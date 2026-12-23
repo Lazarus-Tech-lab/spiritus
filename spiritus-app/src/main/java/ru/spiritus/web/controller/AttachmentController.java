@@ -39,6 +39,18 @@ import java.util.UUID;
 public class AttachmentController {
     private final AttachmentService attachmentService;
     private final ApiMapper mapper;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.VoiceListenService voiceListens;
+
+    /** #351: отметить, что я прослушал голосовое или кружок (синхронно на всех устройствах; отправитель увидит). */
+    @PostMapping("/{attachmentId}/listened")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Отметить прослушивание голосового или кружка")
+    public org.springframework.http.ResponseEntity<Void> listened(@org.springframework.security.core.annotation.AuthenticationPrincipal
+                                                                 ru.spiritus.infrastructure.security.AuthenticatedUser principal,
+                                                                 @PathVariable UUID attachmentId) {
+        voiceListens.mark(principal.userId(), attachmentId);
+        return org.springframework.http.ResponseEntity.noContent().build();
+    }
 
     public AttachmentController(AttachmentService attachmentService, ApiMapper mapper) {
         this.attachmentService = attachmentService;
