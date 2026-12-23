@@ -30,6 +30,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Тесты и сборка spiritus-app / notification / media
         run: mvn -B -ntp verify
+      - name: Миграции в настоящем PostgreSQL 16 (тесты на H2 их не проверяют, #313)
+        run: mvn -B -ntp -q -f scripts/pgcheck/pom.xml compile exec:java -Dexec.args="$GITHUB_WORKSPACE/spiritus-app/src/main/resources/db/migration"
       - name: Отчёты тестов при падении
         if: failure()
         uses: actions/upload-artifact@v7
@@ -51,6 +53,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
+      # Robolectric скачивает android-all при первом тесте; сбой скачивания ронял все Robolectric-тесты (#313) — кэшируем.
       - name: Юнит-тесты и debug-APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: APK

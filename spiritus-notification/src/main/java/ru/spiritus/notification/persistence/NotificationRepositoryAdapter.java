@@ -22,6 +22,15 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
             throw e;
         }
     }
+    @Override public java.util.Set<UUID> recipientIdsByMessageId(UUID messageId) {
+        return messageId == null ? java.util.Set.of() : new java.util.HashSet<>(jpa.findRecipientIdsByMessageId(messageId));
+    }
+
+    @Override public List<Notification> saveAll(List<Notification> notifications) {
+        return jpa.saveAll(notifications.stream().map(NotificationRepositoryAdapter::toEntity).toList()).stream()
+                .map(NotificationRepositoryAdapter::toDomain).toList();
+    }
+
     @Override public boolean existsByMessageIdAndRecipientId(UUID messageId, UUID recipientId) {
         return messageId != null && jpa.existsByMessageIdAndRecipientId(messageId, recipientId);
     }

@@ -26,9 +26,41 @@ public class EventStreamService {
 
     private final Map<UUID, Set<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
     private final LastSeenWriter lastSeenWriter;
+    /**
+     * #313 (P0 #3): отправка — не из потока консьюмера RabbitMQ (медленный клиент останавливал весь реалтайм), а в
+     * «полосах»: однопоточные исполнители, подписка закреплена за полосой (порядок её событий сохраняется), медленный
+     * клиент тормозит только свою полосу. Очередь полосы ограничена — лишнее отбрасывается (клиент догружает при
+     * переподключении). null — синхронно (юнит-тесты).
+     */
+    private final java.util.concurrent.ExecutorService[] lanes;
+    /** Данные события сериализуются один раз на событие, а не на каждое соединение. */
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
+    static final int LANE_QUEUE = 5000;
 
     public EventStreamService(LastSeenWriter lastSeenWriter) {
+        this(lastSeenWriter, 0, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public EventStreamService(LastSeenWriter lastSeenWriter,
+                              @org.springframework.beans.factory.annotation.Value("${spiritus.sse.lanes:8}") int laneCount,
+                              com.fasterxml.jackson.databind.ObjectMapper json) {
         this.lastSeenWriter = lastSeenWriter;
+        this.json = json;
+        if (laneCount <= 0) { this.lanes = null; return; }
+        this.lanes = new java.util.concurrent.ExecutorService[laneCount];
+        for (int i = 0; i < laneCount; i++) {
+            final int n = i;
+            lanes[i] = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(LANE_QUEUE),
+                    r -> { Thread t = new Thread(r, "sse-lane-" + n); t.setDaemon(true); return t; },
+                    (r, ex) -> log.warn("sse lane {} overflow: event dropped", n));
+        }
+    }
+
+    @jakarta.annotation.PreDestroy
+    void shutdownLanes() {
+        if (lanes != null) for (var l : lanes) l.shutdownNow();
     }
 
     /** #252: проверка сессии потока; без неё (тесты) потоки не закрываются по отзыву. */
@@ -61,13 +93,29 @@ public class EventStreamService {
     public void publish(UUID userId, String eventName, Object data) {
         Set<SseEmitter> set = emittersByUser.get(userId);
         if (set == null || set.isEmpty()) return;
+        Object payload = serialized(data);
         for (SseEmitter emitter : Set.copyOf(set)) {
-            try {
-                emitter.send(SseEmitter.event().name(eventName).data(data));
-            } catch (IOException | IllegalStateException e) {
-                log.debug("sse publish failed for user {}: {}", userId, e.getMessage());
-                onDisconnect(userId, emitter);
-            }
+            if (lanes == null) { sendNow(userId, emitter, eventName, payload); continue; }
+            lanes[Math.floorMod(System.identityHashCode(emitter), lanes.length)].execute(() -> sendNow(userId, emitter, eventName, payload));
+        }
+    }
+
+    /** JSON-строка один раз на событие (строки — как есть); без ObjectMapper (тесты) — объект как есть. */
+    private Object serialized(Object data) {
+        if (json == null || data == null || data instanceof String) return data;
+        try { return json.writeValueAsString(data); } catch (Exception e) { return data; }
+    }
+
+    /** Отправка одного события одному соединению (в полосе или синхронно); переопределяется в тестах. */
+    void sendNow(UUID userId, SseEmitter emitter, String eventName, Object payload) {
+        try {
+            var event = SseEmitter.event().name(eventName);
+            if (json != null && payload instanceof String str) event.data(str, org.springframework.http.MediaType.APPLICATION_JSON);
+            else event.data(payload);
+            emitter.send(event);
+        } catch (IOException | IllegalStateException e) {
+            log.debug("sse publish failed for user {}: {}", userId, e.getMessage());
+            onDisconnect(userId, emitter);
         }
     }
 

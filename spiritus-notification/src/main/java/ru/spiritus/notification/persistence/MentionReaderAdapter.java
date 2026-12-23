@@ -18,6 +18,11 @@ public class MentionReaderAdapter implements MentionReader {
         this.jpa = jpa;
     }
 
+    @Override public java.util.Set<UUID> mentionedUserIds(UUID messageId) {
+        if (messageId == null) return java.util.Set.of();
+        return jpa.findByMessageIdIn(java.util.List.of(messageId)).stream().map(e -> e.getUserId()).collect(java.util.stream.Collectors.toSet());
+    }
+
     @Override public boolean isMentioned(UUID messageId, UUID userId) {
         return messageId != null && userId != null && jpa.existsByMessageIdAndUserId(messageId, userId);
     }
