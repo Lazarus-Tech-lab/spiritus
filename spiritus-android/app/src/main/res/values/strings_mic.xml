@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #350: микрофон для голосовых -->
+    <string name="mic_title">Microphone for voice messages</string>
+    <string name="mic_auto">Automatic</string>
+    <string name="mic_phone">Phone microphone</string>
+    <string name="mic_headset">Headset microphone</string>
+    <string name="mic_headset_absent">not connected</string>
+</resources>

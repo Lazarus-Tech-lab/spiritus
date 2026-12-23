@@ -55,6 +55,8 @@ class VoiceRecorder(
         effect(scope, { previewPlaying }) { trackPreview() }
     }
     var recorder by state<MediaRecorder?>(null); private set
+    /** #350: канал Bluetooth-гарнитуры на время записи. */
+    private var micRoute: ru.spiritus.android.core.MicSource.Route? = null
     var file by state<File?>(null); private set
     var sec by state(0); private set
     var state by state("idle") // idle|holding|locked|preview
@@ -85,7 +87,9 @@ class VoiceRecorder(
         } else {
             @Suppress("DEPRECATION") MediaRecorder()
         }
-        rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+        // #350: микрофон телефона или гарнитуры — по настройке (Bluetooth — через канал связи).
+        micRoute?.release()
+        micRoute = ru.spiritus.android.core.MicSource.configure(context, rec)
         rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         rec.setAudioEncodingBitRate(64000)
@@ -113,6 +117,7 @@ class VoiceRecorder(
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
+        micRoute?.release(); micRoute = null // #350
         audioFocus.abandon()
         runCatching { previewPlayer?.release() }
         previewPlayer = null
@@ -147,6 +152,7 @@ class VoiceRecorder(
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
+        micRoute?.release(); micRoute = null // #350
         setSending(true)
         scope.launch {
             onSend(f, durationSec, lv)
@@ -163,6 +169,7 @@ class VoiceRecorder(
         runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
+        micRoute?.release(); micRoute = null // #350
         paused = false
         previewPlaying = false
         previewPosMs = 0
@@ -272,6 +279,7 @@ class VoiceRecorder(
     fun release() {
         audioFocus.abandon()
         try { recorder?.release() } catch (e: Exception) { }
+        micRoute?.release(); micRoute = null
         try { previewPlayer?.release() } catch (e: Exception) { }
     }
 }
