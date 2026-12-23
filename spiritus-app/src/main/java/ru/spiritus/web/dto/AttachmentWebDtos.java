@@ -22,7 +22,10 @@ public final class AttachmentWebDtos {
             String processedContentType,
             Long processedSizeBytes,
             Instant createdAt,
-            String waveform) {}
+            String waveform,
+            /** #351: голосовое/кружок прослушано мной; прослушано кем-то кроме отправителя (null — не голосовое). */
+            Boolean listenedByMe,
+            Boolean listened) {}
 
     /** #84: старт resumable-загрузки (те же поля, что у multipart-загрузки). */
     public record StartUploadRequest(

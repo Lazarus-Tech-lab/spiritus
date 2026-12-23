@@ -954,4 +954,10 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 `MessageResponse.poll` — `{id, kind, question, multiple, anonymous, closed, voters, options: [{id, text, votes, chosen, doneBy, doneAt}]}`;
 сводка грузится батчем на страницу ленты. Голос и отметка рассылают `message.updated`.
+### Прослушивание голосовых (#351)
+
+`POST /api/attachments/{attachmentId}/listened` — отметить, что я прослушал голосовое (`VOICE`) или кружок (`VIDEO_MESSAGE`):
+только участник чата сообщения, своё — без изменений, другие виды — 400; рассылает `message.updated`.
+`AttachmentResponse.listenedByMe` — прослушано мной (на всех устройствах), `listened` — прослушано кем-то кроме отправителя
+(null — не голосовое и не кружок); считается батчем на страницу.
 

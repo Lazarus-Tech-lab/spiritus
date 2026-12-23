@@ -86,12 +86,33 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         for (i in 1 until col.childCount) (col.getChildAt(i).layoutParams as LinearLayout.LayoutParams).topMargin = 12.dp
     }
 
+    private var micRow: ru.spiritus.android.ui.widgets.SettingsRowView? = null
+
+    private fun micLabel(): String = ctx.getString(when (ru.spiritus.android.core.MicSource.get(ctx)) {
+        ru.spiritus.android.core.MicSource.PHONE -> R.string.mic_phone
+        ru.spiritus.android.core.MicSource.HEADSET -> R.string.mic_headset
+        else -> R.string.mic_auto
+    })
+
+    /** #350: выбор микрофона для голосовых; гарнитура не подключена — подсказка, что сейчас запишет телефон. */
+    private fun pickMic() {
+        val values = listOf(ru.spiritus.android.core.MicSource.AUTO, ru.spiritus.android.core.MicSource.PHONE, ru.spiritus.android.core.MicSource.HEADSET)
+        val labels = listOf(ctx.getString(R.string.mic_auto), ctx.getString(R.string.mic_phone), ctx.getString(R.string.mic_headset) +
+            if (ru.spiritus.android.core.MicSource.headsetConnected(ctx)) "" else " · " + ctx.getString(R.string.mic_headset_absent))
+        owner.app.overlays.choose(ctx, ctx.getString(R.string.mic_title), labels, values.indexOf(ru.spiritus.android.core.MicSource.get(ctx))) { i ->
+            ru.spiritus.android.core.MicSource.set(ctx, values[i])
+            micRow?.setValue(micLabel())
+        }
+    }
+
     private fun groupChat(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_chat), tablet) {
         settingsRow(ctx.getString(R.string.settings_notifications)) { owner.open(Dest.Notifications) }
         settingsRow(ctx.getString(R.string.settings_folders)) { owner.open(Dest.Folders) }
         settingsRow(ctx.getString(R.string.settings_stickers)) { owner.open(Dest.Stickers) }
         settingsRow(ctx.getString(R.string.redesign_reactions_title)) { owner.open(Dest.ReactionSettings) }
         settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
+        // #350: микрофон для голосовых — авто / телефон / гарнитура.
+        micRow = settingsRow(ctx.getString(R.string.mic_title), micLabel()) { pickMic() }
         settingsRow(ctx.getString(R.string.drawer_invite)) { inviteFriends(ctx, vm.currentServer.value) }
     }
 

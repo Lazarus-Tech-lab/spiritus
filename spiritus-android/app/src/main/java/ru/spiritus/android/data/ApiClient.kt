@@ -422,6 +422,12 @@ class ApiClient(
     suspend fun deletePublicPhoto(): AvatarPrivacyResponse =
         requestJson(builder("/api/users/me/public-photo").delete().build(), "/api/users/me/public-photo")
 
+    /** #351: отметить прослушивание голосового или кружка. */
+    suspend fun markListened(attachmentId: String) {
+        val path = "/api/attachments/$attachmentId/listened"
+        execute(builder(path).post(ByteArray(0).toRequestBody(null)).build()).requireSuccess(path).close()
+    }
+
     // ---------------- chat folders ----------------
 
     suspend fun chatFolders(): List<ChatFolderResponse> {

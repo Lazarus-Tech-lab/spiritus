@@ -129,7 +129,10 @@ data class AttachmentResponse(
     val processedSizeBytes: Long? = null,
     val createdAt: String? = null,
     /** Форма волны голосового: base64 от ≤100 байт громкости 0..255 (с бэкенда 1.2.0). */
-    val waveform: String? = null
+    val waveform: String? = null,
+    /** #351: голосовое/кружок прослушано мной (на всех устройствах) и кем-то кроме отправителя. */
+    val listenedByMe: Boolean? = null,
+    val listened: Boolean? = null
 ) {
     /** #167: отправлено «как файл» — показываем документом, даже если внутри картинка/видео. */
     val isDocument: Boolean get() = kind == "DOCUMENT"
