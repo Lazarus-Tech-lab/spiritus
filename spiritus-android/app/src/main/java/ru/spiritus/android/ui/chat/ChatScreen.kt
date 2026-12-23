@@ -366,6 +366,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     override fun onShown() {
         if (!started) start()
         vm.setOpenChat(chatId)
+        timeline.visible = true // #326: дослать отметку прочтения, отложенную, пока чат был скрыт
     }
 
     private fun start() {
@@ -429,6 +430,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     override fun onHidden() {
+        timeline.visible = false // #326: скрытый чат не читаем
         saveAnchor()
         saveDraftNow()
         if (VoicePlayer.onFinished != null) VoicePlayer.onFinished = null
