@@ -598,13 +598,15 @@ public class ChatService {
             throw ApiException.forbidden("only the chat owner can delete the chat");
         }
         List<UUID> memberIds = chatRepository.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList();
+        // #313: файлы удаляются после коммита — дисковый I/O не держит транзакцию, откат не оставит строк без файлов
+        List<String> files = new java.util.ArrayList<>();
         List<Message> page;
         do {
             page = messageRepository.findAllInChat(chatId, 200);
             for (Message message : page) {
                 for (ru.spiritus.domain.Attachment attachment : attachmentRepository.findByMessageId(message.getId())) {
-                    deleteFileQuietly(attachment.getStorageKey());
-                    if (attachment.getProcessedStorageKey() != null) deleteFileQuietly(attachment.getProcessedStorageKey());
+                    files.add(attachment.getStorageKey());
+                    if (attachment.getProcessedStorageKey() != null) files.add(attachment.getProcessedStorageKey());
                     attachmentRepository.delete(attachment);
                 }
                 messageRepository.deleteNotificationsByMessageId(message.getId());
@@ -617,6 +619,15 @@ public class ChatService {
             chatRepository.deleteParticipant(chatId, memberId);
         }
         chatRepository.deleteChat(chatId);
+        if (!files.isEmpty()) {
+            Runnable removeFiles = () -> files.forEach(this::deleteFileQuietly);
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCommit() { removeFiles.run(); }
+                        });
+            } else removeFiles.run();
+        }
         chatCachePort.invalidateChatLists(memberIds);
         // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
         publishChatUpdated(chatId, currentUserId);
