@@ -43,9 +43,8 @@ class NotificationServiceTest {
     @Test
     void createsNotificationForEveryoneExceptSenderAndDispatches() {
         when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(false);
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r2)).thenReturn(false);
-        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.recipientIdsByMessageId(messageId)).thenReturn(java.util.Set.of());
+        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         var created = service.onMessageCreated(event());
         org.junit.jupiter.api.Assertions.assertEquals(2, created.size());
@@ -71,9 +70,8 @@ class NotificationServiceTest {
     void pushPingSentToAllUnmutedRecipients() {
         // #11: пуш-.ping {chatId, messageId} уходит всем получателям без mute; SSE-публикация не меняется.
         when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(false);
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r2)).thenReturn(false);
-        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.recipientIdsByMessageId(messageId)).thenReturn(java.util.Set.of());
+        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         service.onMessageCreated(event());
 
@@ -86,9 +84,8 @@ class NotificationServiceTest {
     void pushPingSuppressedForMutedRecipient() {
         // #11: mute чата (#7/#85) подавляет пуш; SSE-событие при этом всё равно уходит.
         when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(false);
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r2)).thenReturn(false);
-        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.recipientIdsByMessageId(messageId)).thenReturn(java.util.Set.of());
+        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         when(participantReader.mutedUntilByUserId(chatId))
                 .thenReturn(java.util.Map.of(r1, Instant.now().plusSeconds(3600)));
 
@@ -99,14 +96,32 @@ class NotificationServiceTest {
         verify(eventStreamService, times(2)).publish(any(), eq("notification.created"), any());
     }
 
+    /** #313: упоминания — одним запросом на сообщение, а не на каждого получателя. */
+    @Test
+    void mentionsLoadedOncePerMessage() {
+        when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1, r2));
+        when(notificationRepository.recipientIdsByMessageId(messageId)).thenReturn(java.util.Set.of());
+        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(mentionReader.mentionedUserIds(messageId)).thenReturn(java.util.Set.of(r2));
+
+        service.onMessageCreated(event());
+
+        verify(mentionReader, times(1)).mentionedUserIds(messageId);
+        verify(mentionReader, never()).isMentioned(any(), any());
+        org.mockito.ArgumentCaptor<Object> payload = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(eventStreamService).publish(eq(r2), eq("notification.created"), payload.capture());
+        org.junit.jupiter.api.Assertions.assertTrue(((ru.spiritus.notification.web.dto.NotificationResponse) payload.getValue()).mentioned());
+    }
+
     @Test
     void duplicateEventIsIdempotent() {
         when(participantReader.findUserIdsByChatId(chatId)).thenReturn(List.of(sender, r1));
-        when(notificationRepository.existsByMessageIdAndRecipientId(messageId, r1)).thenReturn(true);
+        when(notificationRepository.recipientIdsByMessageId(messageId)).thenReturn(java.util.Set.of(r1));
 
         var created = service.onMessageCreated(event());
         org.junit.jupiter.api.Assertions.assertTrue(created.isEmpty());
         verify(notificationRepository, never()).save(any());
+        verify(notificationRepository, never()).saveAll(any());
         verify(eventStreamService, never()).publish(any(), anyString(), any());
     }
 }

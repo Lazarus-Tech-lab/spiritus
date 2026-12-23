@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.UUID;
 
 public interface JpaNotificationRepository extends JpaRepository<NotificationJpaEntity, UUID> {
+    /** #313: кому уже создано уведомление по сообщению (дедуп пачкой). */
+    @Query("select n.recipientId from NotificationJpaEntity n where n.messageId = :messageId")
+    List<UUID> findRecipientIdsByMessageId(@Param("messageId") UUID messageId);
+
     boolean existsByMessageIdAndRecipientId(UUID messageId, UUID recipientId);
     List<NotificationJpaEntity> findByRecipientIdAndReadFalseOrderByCreatedAtDesc(UUID recipientId);
     List<NotificationJpaEntity> findByRecipientIdAndReadFalseAndCreatedAtAfterOrderByCreatedAtDesc(

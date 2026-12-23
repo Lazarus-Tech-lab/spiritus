@@ -47,23 +47,36 @@ public class NotificationService {
         if (event == null || event.id() == null || event.chatId() == null || event.senderId() == null) {
             throw new IllegalArgumentException("message.created event is incomplete");
         }
-        List<UUID> recipients = participantReader.findUserIdsByChatId(event.chatId()).stream()
-                .filter(id -> !id.equals(event.senderId()))
+        // #313 (P0 #2): дедуп, сохранение и упоминания — пачкой (раньше 2–3 запроса на получателя: группа на 500 ≈ 2000
+        // запросов в одной транзакции), SSE и push — после коммита, а не из транзакции.
+        java.util.Set<UUID> already = notificationRepository.recipientIdsByMessageId(event.id());
+        List<Notification> fresh = participantReader.findUserIdsByChatId(event.chatId()).stream()
+                .filter(id -> !id.equals(event.senderId()) && !already.contains(id))
+                .distinct()
+                .map(id -> Notification.create(id, event.chatId(), event.id()))
                 .toList();
-        List<Notification> created = new ArrayList<>();
-        for (UUID recipientId : recipients) {
-            if (notificationRepository.existsByMessageIdAndRecipientId(event.id(), recipientId)) {
-                continue;
-            }
-            Notification notification = Notification.create(recipientId, event.chatId(), event.id());
-            try {
-                created.add(notificationRepository.save(notification));
-            } catch (DataIntegrityViolationException e) {
-                log.debug("duplicate notification skipped for message {} recipient {}", event.id(), recipientId);
+        if (fresh.isEmpty()) return List.of();
+        List<Notification> created;
+        try {
+            created = new ArrayList<>(notificationRepository.saveAll(fresh));
+        } catch (DataIntegrityViolationException e) {
+            // гонка с повторной доставкой — по одному, дубли пропускаем
+            created = new ArrayList<>();
+            for (Notification n : fresh) {
+                try { created.add(notificationRepository.save(n)); }
+                catch (DataIntegrityViolationException dup) { log.debug("duplicate notification skipped for message {} recipient {}", event.id(), n.getRecipientId()); }
             }
         }
         java.util.Map<UUID, Instant> mutedByUser = participantReader.mutedUntilByUserId(event.chatId());
-        created.forEach(n -> dispatch(n, mutedByUser));
+        java.util.Set<UUID> mentioned = mentionReader.mentionedUserIds(event.id());
+        List<Notification> toSend = List.copyOf(created);
+        Runnable send = () -> toSend.forEach(n -> dispatch(n, mutedByUser, mentioned.contains(n.getRecipientId())));
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { send.run(); }
+                    });
+        } else send.run();
         return created;
     }
 
@@ -74,7 +87,10 @@ public class NotificationService {
 
     /** SSE + push-.ping всем endpoint'ам дистрибьюторов получателя (#11); mute подавляет только пуш, SSE не трогаем. */
     private void dispatch(Notification notification, java.util.Map<UUID, Instant> mutedByUser) {
-        boolean mentioned = mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId());
+        dispatch(notification, mutedByUser, mentionReader.isMentioned(notification.getMessageId(), notification.getRecipientId()));
+    }
+
+    private void dispatch(Notification notification, java.util.Map<UUID, Instant> mutedByUser, boolean mentioned) {
         Instant mutedUntil = mutedByUser.get(notification.getRecipientId());
         boolean muted = mutedUntil != null && mutedUntil.isAfter(Instant.now());
         eventStreamService.publish(notification.getRecipientId(), "notification.created",
