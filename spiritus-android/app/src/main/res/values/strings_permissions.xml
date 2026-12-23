@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_video_denied">Camera or microphone access is off. Allow both in app settings to record video messages with sound.</string>
+</resources>
