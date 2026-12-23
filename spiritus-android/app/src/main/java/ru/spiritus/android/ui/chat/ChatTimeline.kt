@@ -103,6 +103,7 @@ class ChatTimeline(
                     val first = seen == 0L
                     seen = tick
                     if (!first) { refreshChatInfo(); runCatching { fetchNewer() } }
+                    flushPendingRead()
                 }
             }
         }
@@ -141,8 +142,39 @@ class ChatTimeline(
         }
     }
 
+    /** #326: чат на экране (ChatScreen.onShown/onHidden). */
+    var visible = true
+        set(v) { field = v; if (v) flushPendingRead() }
+    /** #326: отметка, отложенная, пока пользователь чат не видит (экран выключен, заблокирован, приложение в фоне). */
+    private var pendingRead: String? = null
+    private var flushJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Отметить прочитанным до [lastIso] — только если пользователь реально видит чат (#326: раньше сообщения
+     * читались при заблокированном телефоне, если был открыт диалог). Иначе отметка откладывается до возврата.
+     */
     fun markReadUpTo(lastIso: String?) {
-        if (lastIso != null) scope.launch { runCatching { vm.api.markRead(chatId, lastIso) } }
+        if (lastIso == null) return
+        if (!ReadGate.canRead(context, visible)) {
+            if (pendingRead == null || lastIso > pendingRead!!) pendingRead = lastIso
+            return
+        }
+        pendingRead = null
+        scope.launch { runCatching { vm.api.markRead(chatId, lastIso) } }
+    }
+
+    /** #326: дослать отложенную отметку; экран ещё под блокировкой — повтор раз в секунду, пока приложение открыто. */
+    fun flushPendingRead() {
+        if (pendingRead == null) return
+        flushJob?.cancel()
+        flushJob = scope.launch {
+            repeat(60) {
+                val iso = pendingRead ?: return@launch
+                if (ReadGate.canRead(context, visible)) { markReadUpTo(iso); return@launch }
+                if (!SseHub.appInForeground || !visible) return@launch
+                delay(1000)
+            }
+        }
     }
 
     suspend fun loadInitial() {
@@ -279,5 +311,21 @@ class ChatTimeline(
                 messages = messages + msg
             }
         }
+    }
+}
+
+/** #326: видит ли пользователь чат — экран на переднем плане, включён и не заблокирован. */
+internal object ReadGate {
+    /** Для тестов: подменить проверку устройства. */
+    internal var deviceCheck: ((Context) -> Boolean)? = null
+
+    fun canRead(context: Context, visible: Boolean): Boolean {
+        if (!visible || !SseHub.appInForeground) return false
+        deviceCheck?.let { return it(context) }
+        val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        if (power != null && !power.isInteractive) return false
+        if (keyguard != null && keyguard.isKeyguardLocked) return false
+        return true
     }
 }
