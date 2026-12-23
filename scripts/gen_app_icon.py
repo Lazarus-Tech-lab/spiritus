@@ -1,11 +1,12 @@
-"""#338: иконка приложения Android из макета (призрак).
+"""#338, #395: иконки приложения Android из макета (призрак) — два варианта на выбор в настройках.
 
-Вход — design/icon/app_icon_standard.svg и app_icon_minimal.svg (VTracer, из issue #338).
-Выход:
-  - drawable/ic_launcher_foreground.xml — передний план адаптивной иконки (стандартный вариант без фона,
-    уменьшен до безопасной зоны); цвет фона — @color/ic_launcher_background (первый контур SVG);
-  - drawable-<dpi>/ic_launcher_monochrome.png — тематическая иконка Android 13+ и
-    drawable-<dpi>/ic_stat_note.png — значок уведомлений: силуэт минимального варианта, глаза и рот прозрачные.
+Вход — design/icon/app_icon_standard.svg и app_icon_minimal.svg (VTracer, из issue #338/#395).
+Выход для каждого варианта (standard — без суффикса, minimal — суффикс _minimal):
+  - drawable/ic_launcher[_minimal]_foreground.xml — передний план адаптивной иконки (без фона, уменьшен до
+    безопасной зоны); цвет фона — первый контур SVG (печатается, кладётся в values/colors.xml);
+  - drawable-<dpi>/ic_launcher[_minimal]_monochrome.png — тематическая иконка Android 13+ (Monet): силуэт
+    ТОГО ЖЕ варианта (#395: обычная и тематическая иконки не должны расходиться), глаза и рот прозрачные.
+Значок уведомлений drawable-<dpi>/ic_stat_note.png — всегда силуэт минимального варианта (#395).
 Нужны Pillow и rsvg-convert. Запуск: python scripts/gen_app_icon.py
 """
 import os, re, subprocess, tempfile
@@ -30,10 +31,10 @@ def svg_paths(path):
         out.append((' '.join(res), fill))
     return out
 
-def foreground(svg, scale, out):
+def foreground(svg, scale, out, bg_name='ic_launcher_background'):
     paths = svg_paths(svg)
     lines = ['<?xml version="1.0" encoding="utf-8"?>',
-             '<!-- #338: иконка приложения — призрак (макет из issue, scripts/gen_app_icon.py); фон — @color/ic_launcher_background. -->',
+             f'<!-- #338/#395: иконка приложения — призрак (макет из issue, scripts/gen_app_icon.py); фон — @color/{bg_name}. -->',
              '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
              '    android:width="108dp"', '    android:height="108dp"',
              '    android:viewportWidth="2048"', '    android:viewportHeight="2048">',
@@ -57,13 +58,19 @@ def silhouette(png, size, pad, out):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     canvas.convert('RGBA').save(out, optimize=True)
 
+VARIANTS = {'': 'app_icon_standard.svg', '_minimal': 'app_icon_minimal.svg'}
+DENSITIES = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
+
 if __name__ == '__main__':
-    bg = foreground(os.path.join(SRC, 'app_icon_standard.svg'), 0.6, os.path.join(RES, 'drawable', 'ic_launcher_foreground.xml'))
-    print('фон иконки (values/colors.xml ic_launcher_background):', bg)
     with tempfile.TemporaryDirectory() as tmp:
-        png = os.path.join(tmp, 'minimal.png')
-        subprocess.run(['rsvg-convert', '-w', '2048', '-h', '2048', os.path.join(SRC, 'app_icon_minimal.svg'), '-o', png], check=True)
-        for name, k in {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}.items():
-            silhouette(png, int(24 * k), 0.04, os.path.join(RES, f'drawable-{name}', 'ic_stat_note.png'))
-            silhouette(png, int(108 * k), 0.2, os.path.join(RES, f'drawable-{name}', 'ic_launcher_monochrome.png'))
+        for suffix, svg in VARIANTS.items():
+            bg_name = f'ic_launcher{suffix}_background'
+            bg = foreground(os.path.join(SRC, svg), 0.6, os.path.join(RES, 'drawable', f'ic_launcher{suffix}_foreground.xml'), bg_name)
+            print(f'фон иконки (values/colors.xml {bg_name}):', bg)
+            png = os.path.join(tmp, f'icon{suffix}.png')
+            subprocess.run(['rsvg-convert', '-w', '2048', '-h', '2048', os.path.join(SRC, svg), '-o', png], check=True)
+            for name, k in DENSITIES.items():
+                silhouette(png, int(108 * k), 0.2, os.path.join(RES, f'drawable-{name}', f'ic_launcher{suffix}_monochrome.png'))
+                if suffix == '_minimal':
+                    silhouette(png, int(24 * k), 0.04, os.path.join(RES, f'drawable-{name}', 'ic_stat_note.png'))
     print('ok')
