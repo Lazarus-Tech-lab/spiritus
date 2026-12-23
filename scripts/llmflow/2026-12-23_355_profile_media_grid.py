@@ -1,0 +1,20 @@
+"""#355: Медиа в профиле снова в 3 колонки (#355)."""
+import json, sys
+sys.stdout.reconfigure(encoding='utf-8')
+root = sys.argv[1]
+LF, MF = root + '/spiritus.llmflow', root + '/sync.manifest.json'
+load = lambda p: json.loads(open(p, 'rb').read().decode('utf-8'))
+def save(p, d):
+    open(p, 'wb').write((json.dumps(d, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+d = load(LF); m = load(MF)
+el = m['intent']['elements']
+n = next(x for x in d['diagrams'][0]['nodes'] if x['id'] == 'arch_client')
+n['notes'] = (n.get('notes') or '').rstrip() + ' ' + "#355: медиа в профиле и информации о чате — SquareGrid, 3 колонки по фактической ширине (раньше размер ячейки считался до вёрстки от ширины экрана, и в профиле с отступами помещалось 2)."
+n['template_version'] = int(n['template_version']) + 1
+el['arch_client']['expected_version'] = n['template_version']
+d['changelog'].append({'id': 'changelog_355_profile_media_grid', 'at': '2026-12-24 01:50:00', 'kind': 'fix',
+                       'text': "Медиа в профиле снова в 3 колонки (#355)."})
+save(LF, d)
+m['intent']['project_info']['spec_version'] += 1
+save(MF, m)
+print('arch_client', n['template_version'], 'spec', m['intent']['project_info']['spec_version'])
