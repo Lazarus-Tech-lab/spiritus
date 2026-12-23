@@ -237,9 +237,11 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
     }
 
     private fun menu(m: MessageResponse) {
-        if (m.senderId != vm.selfUser.value?.id || m.deleted) return
-        app.overlays.show(Sheet(context, null, listOf(
-            MenuItem(string(R.string.common_edit), R.drawable.ic_edit) {
+        val own = m.senderId == vm.selfUser.value?.id
+        // #274: владелец/админ канала удаляет чужие комментарии; править — только свои.
+        if (m.deleted || !ru.spiritus.android.ui.canDeleteMessage(m, vm.selfUser.value?.id, chat?.type, chat?.role)) return
+        app.overlays.show(Sheet(context, null, listOfNotNull(
+            if (!own) null else MenuItem(string(R.string.common_edit), R.drawable.ic_edit) {
                 app.overlays.prompt(context, string(R.string.common_edit), m.body.orEmpty(), string(R.string.chat_edit_hint), string(R.string.common_save)) { t ->
                     val body = t.trim()
                     if (body.isNotEmpty()) launch {

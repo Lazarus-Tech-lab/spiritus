@@ -164,7 +164,7 @@
     <string name="chat_forward_unavailable">Nothing to forward</string>
     <string name="chat_selected_count">Selected: %1$d</string>
     <string name="chat_delete_selected_confirm">Delete selected messages (%1$d)?</string>
-    <string name="chat_delete_own_only">You can delete only your own messages</string>
+    <string name="chat_delete_own_only">Some messages can\'t be deleted: only owners and admins can delete others\' messages</string>
     <string name="chat_notifications">Notifications</string>
     <string name="chat_muted">Muted</string>
     <string name="chat_mute_1h">Mute for 1 hour</string>

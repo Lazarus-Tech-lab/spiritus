@@ -20,6 +20,16 @@ data class MessageActionContext(
     val singleAttachment: Boolean = false
 )
 
+/**
+ * #274: можно ли удалить сообщение — своё всегда; чужое — владелец или администратор группы/канала
+ * (как проверяет сервер, MessageService.requireCanDelete).
+ */
+fun canDeleteMessage(msg: MessageResponse, selfId: String?, chatType: String?, role: String?): Boolean {
+    if (msg.deleted) return false
+    if (selfId != null && msg.senderId == selfId) return true
+    return (chatType == "GROUP" || chatType == "CHANNEL") && (role == "OWNER" || role == "ADMIN")
+}
+
 /** #101: какие действия доступны для сообщения; порядок — как кнопки в нижней панели. */
 fun availableMessageActions(msg: MessageResponse, context: MessageActionContext): List<MessageAction> {
     if (msg.deleted) return emptyList()
