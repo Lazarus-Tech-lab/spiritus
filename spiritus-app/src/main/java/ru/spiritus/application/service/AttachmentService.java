@@ -34,6 +34,9 @@ public class AttachmentService {
     private final MediaEventPublisher mediaEventPublisher;
     private final UploadSessionRepository uploadSessionRepository;
     private final java.nio.file.Path uploadTmpDir;
+    /** #313: очистка брошенных дозагрузок (RetentionJob); в unit-тестах может отсутствовать. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ru.spiritus.application.port.out.RetentionPort retentionPort;
 
     public AttachmentService(AttachmentRepository attachmentRepository, FileStorage fileStorage,
                              ChatRepository chatRepository, MessageRepository messageRepository,
@@ -152,6 +155,21 @@ public class AttachmentService {
         uploadSessionRepository.save(session);
         try { java.nio.file.Files.deleteIfExists(temp); } catch (java.io.IOException ignored) {}
         return saved;
+    }
+
+    /**
+     * #313: брошенные дозагрузки (не обновлялись с [before]) — строки и временные файлы, порцией до [limit].
+     * Файл удаляется после удаления строки: при сбое остаётся «лишний» файл, а не строка без файла.
+     */
+    public int purgeStaleUploads(java.time.Instant before, int limit) {
+        if (retentionPort == null) return 0;
+        var stale = retentionPort.findStaleUploads(before, limit);
+        if (stale.isEmpty()) return 0;
+        retentionPort.deleteUploads(stale.stream().map(ru.spiritus.application.port.out.RetentionPort.StaleUpload::id).toList());
+        for (var u : stale) {
+            try { java.nio.file.Files.deleteIfExists(uploadTmpDir.resolve(u.tempFile())); } catch (java.io.IOException | RuntimeException ignored) {}
+        }
+        return stale.size();
     }
 
     /** Отменить дозагрузку и убрать временный файл. */
