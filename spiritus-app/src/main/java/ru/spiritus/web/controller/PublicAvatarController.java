@@ -21,6 +21,8 @@ import java.util.UUID;
 public class PublicAvatarController {
     private final UserService userService;
     private final ChatService chatService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.ContactOverrideService contacts;
 
     public PublicAvatarController(UserService userService, ChatService chatService) {
         this.userService = userService;
@@ -42,6 +44,16 @@ public class PublicAvatarController {
         var avatar = userService.getPublicPhoto(userId, photoId);
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)).cachePublic().immutable())
+                .contentType(MediaType.parseMediaType(avatar.contentType()))
+                .body(new InputStreamResource(avatar.input()));
+    }
+
+    @GetMapping("/contact-avatars/{overrideId}/{photoId}")
+    @Operation(summary = "#333: своё фото контакта (видно владельцу; ссылка не угадывается)")
+    public ResponseEntity<InputStreamResource> contactAvatar(@PathVariable UUID overrideId, @PathVariable UUID photoId) {
+        var avatar = contacts.getAvatar(overrideId, photoId);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)).cachePrivate().immutable())
                 .contentType(MediaType.parseMediaType(avatar.contentType()))
                 .body(new InputStreamResource(avatar.input()));
     }

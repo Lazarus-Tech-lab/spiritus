@@ -129,6 +129,13 @@ public class UserService {
 
     /** #331: проверить и сохранить файл фото, добавить запись в user_photos; вернуть ключ. */
     String storePhoto(UUID userId, String kind, String contentType, long sizeBytes, InputStream input) {
+        String newKey = storeFile(contentType, sizeBytes, input);
+        photoRepository.save(new UserPhoto(UserPhoto.idFromKey(newKey), userId, kind, newKey, Instant.now()));
+        return newKey;
+    }
+
+    /** #333: проверить и сохранить файл изображения (avatars/{uuid}.{ext}) без записи в историю. */
+    String storeFile(String contentType, long sizeBytes, InputStream input) {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
@@ -141,10 +148,8 @@ public class UserService {
         if (extension == null) {
             throw ApiException.validation("avatar must be JPEG, PNG, GIF or WebP");
         }
-        UUID photoId = UUID.randomUUID();
-        String newKey = "avatars/" + photoId + "." + extension;
+        String newKey = "avatars/" + UUID.randomUUID() + "." + extension;
         fileStorage.put(newKey, input, sizeBytes);
-        photoRepository.save(new UserPhoto(photoId, userId, kind, newKey, Instant.now()));
         return newKey;
     }
 
@@ -365,6 +370,9 @@ public class UserService {
             userRepository.save(user);
         });
     }
+
+    /** #333: удалить файл после коммита. */
+    void deleteFileLater(String storageKey) { deleteFileAfterCommit(storageKey); }
 
     private void deleteFileAfterCommit(String storageKey) {
         Runnable delete = () -> {

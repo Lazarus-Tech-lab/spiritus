@@ -17,6 +17,7 @@ import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.chat.ChatMediaPane
 import ru.spiritus.android.ui.downloadPossiblyDecrypted
 import ru.spiritus.android.ui.formatChatListTime
+import ru.spiritus.android.ui.kit.prompt
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
@@ -60,6 +61,8 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
     override fun build(): View = context.vbox {
         bg { it.surf }
         topBar("", onBack = { close() }) {
+            // #333: своё имя и фото для этого пользователя (видно только мне).
+            if (userId != vm.selfUser.value?.id) iconButton(R.drawable.ic_edit, string(R.string.contact_edit), { it.text }) { editContact() }
             iconButton(R.drawable.ic_share, string(R.string.redesign_share_profile), { it.text }) { share() }
         }
         val scroll = ScrollView(context)
@@ -120,6 +123,51 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
         }
     }
 
+    /** #333: переименовать, задать или убрать своё фото — видно только мне, на всех моих устройствах. */
+    private fun editContact() {
+        val u = user ?: return
+        val items = ArrayList<ru.spiritus.android.ui.kit.MenuItem>()
+        items += ru.spiritus.android.ui.kit.MenuItem(string(R.string.contact_rename), R.drawable.ic_edit) {
+            app.overlays.prompt(context, string(R.string.contact_rename), u.displayName, confirm = string(R.string.common_save)) { name ->
+                applyContact { vm.api.setContactName(userId, name) }
+                true
+            }
+        }
+        if (u.realDisplayName != null) items += ru.spiritus.android.ui.kit.MenuItem(string(R.string.contact_reset_name), R.drawable.ic_close) {
+            applyContact { vm.api.setContactName(userId, null) }
+        }
+        items += ru.spiritus.android.ui.kit.MenuItem(string(R.string.contact_set_photo), R.drawable.ic_image) { pickContactPhoto() }
+        items += ru.spiritus.android.ui.kit.MenuItem(string(R.string.contact_reset_photo), R.drawable.ic_trash) {
+            applyContact { vm.api.resetContactAvatar(userId) }
+        }
+        app.overlays.show(ru.spiritus.android.ui.kit.Sheet(context, string(R.string.contact_edit_hint), items))
+    }
+
+    private fun applyContact(block: suspend () -> ru.spiritus.android.data.UserResponse) {
+        launch {
+            runCatching { block() }
+                .onSuccess { user = it; render(); runCatching { vm.repo.refreshUser(userId) } }
+                .onFailure { app.toast(apiErrorText(context, it)) }
+        }
+    }
+
+    private fun pickContactPhoto() = app.launch(androidx.activity.result.contract.ActivityResultContracts.GetContent(), "image/*") { uri: android.net.Uri? ->
+        uri ?: return@launch
+        launch {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+            } ?: run { app.toast(string(R.string.common_error_generic)); return@launch }
+            app.overlays.show(ru.spiritus.android.ui.widgets.CropDialog(context, bmp) { cropped ->
+                launch {
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        java.io.ByteArrayOutputStream().also { cropped.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+                    }
+                    applyContact { vm.api.setContactAvatar(userId, bytes) }
+                }
+            })
+        }
+    }
+
     private fun render() {
         val u = user ?: return
         avatar.set(u.displayName, u.id, Images.versioned(u.avatarUrl?.let { vm.api.absoluteUrl(it) }, u.updatedAt), scope)
@@ -133,6 +181,8 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
             else -> string(R.string.presence_offline)
         }
         info.removeAllViews()
+        // #333: я переименовал пользователя — показываем и настоящее имя.
+        u.realDisplayName?.let { infoRow(it, string(R.string.contact_real_name)) }
         infoRow("@" + u.username, string(R.string.profile_username_caption))
         u.statusText?.takeIf { it.isNotBlank() }?.let { infoRow(it, string(R.string.profile_about_caption)) }
         ru.spiritus.android.ui.kit.Theme.apply(info)

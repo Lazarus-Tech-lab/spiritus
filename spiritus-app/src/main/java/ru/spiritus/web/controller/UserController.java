@@ -42,6 +42,8 @@ public class UserController {
     private final ru.spiritus.application.service.ChatBackgroundService chatBackgroundService;
     @org.springframework.beans.factory.annotation.Autowired
     private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.ContactOverrideService contactOverrides;
 
     public UserController(UserService userService, PushService pushService, ApiMapper mapper,
                           ru.spiritus.application.service.ChatBackgroundService chatBackgroundService) {
@@ -138,6 +140,46 @@ public class UserController {
         return userService.photos(userId, ru.spiritus.domain.UserPhoto.MAIN).stream()
                 .map(p -> new UserWebDtos.UserPhotoResponse(p.getId(), ApiMapper.photoUrl(userId, p.getId()), p.getCreatedAt()))
                 .toList();
+    }
+
+    // ---------- #333: своё имя и фото для контакта (видно только мне) ----------
+
+    @GetMapping("/me/contact-overrides")
+    @Operation(summary = "Мои имена и фото для контактов")
+    public java.util.List<UserWebDtos.ContactOverrideResponse> contactOverrides(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return contactOverrides.list(principal.userId()).stream().map(UserController::toOverride).toList();
+    }
+
+    @PutMapping("/{userId}/contact/name")
+    @Operation(summary = "Своё имя для пользователя (пусто — вернуть настоящее)")
+    public UserWebDtos.UserResponse setContactName(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId,
+                                                   @Valid @RequestBody UserWebDtos.ContactNameRequest r) {
+        contactOverrides.setName(principal.userId(), userId, r.displayName());
+        return mapper.toUserResponse(userService.getProfileView(userId));
+    }
+
+    @PostMapping(value = "/{userId}/contact/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Своё фото для пользователя (видно только мне)")
+    public UserWebDtos.UserResponse setContactAvatar(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId,
+                                                     @RequestParam("file") MultipartFile file) {
+        try {
+            contactOverrides.setAvatar(principal.userId(), userId, file.getContentType(), file.getSize(), file.getInputStream());
+        } catch (IOException e) {
+            throw ApiException.validation("failed to read uploaded file");
+        }
+        return mapper.toUserResponse(userService.getProfileView(userId));
+    }
+
+    @DeleteMapping("/{userId}/contact/avatar")
+    @Operation(summary = "Убрать своё фото для пользователя")
+    public UserWebDtos.UserResponse resetContactAvatar(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
+        contactOverrides.resetAvatar(principal.userId(), userId);
+        return mapper.toUserResponse(userService.getProfileView(userId));
+    }
+
+    private static UserWebDtos.ContactOverrideResponse toOverride(ru.spiritus.domain.ContactOverride o) {
+        return new UserWebDtos.ContactOverrideResponse(o.targetId(), o.displayName(),
+                o.avatarStorageKey() == null ? null : ru.spiritus.application.service.ContactOverrideService.urlOf(o), o.updatedAt());
     }
 
     // ---------- #332: приватность фото профиля ----------

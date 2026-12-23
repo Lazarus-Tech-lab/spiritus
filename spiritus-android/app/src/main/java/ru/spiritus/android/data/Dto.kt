@@ -63,7 +63,9 @@ data class UserResponse(
     val statusText: String? = null,
     val online: Boolean = false,
     val lastSeenAt: String? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    /** #333: настоящее имя, если я переименовал этого пользователя. */
+    val realDisplayName: String? = null,
 )
 
 @Serializable
@@ -103,7 +105,9 @@ data class ParticipantResponse(
     val role: String? = null,
     val joinedAt: String? = null,
     /** Профиль пользователя участнику (#48): версия для сброса кэша аватарки (AvatarCircle version). */
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    /** #333: настоящее имя, если я переименовал этого пользователя. */
+    val realDisplayName: String? = null,
 )
 
 @Serializable
@@ -547,3 +551,7 @@ data class AvatarPrivacyRequest(
     val allowChatIds: List<String>,
     val denyChatIds: List<String>,
 )
+
+/** #333: своё имя для пользователя (null/пусто — настоящее). */
+@Serializable
+data class ContactNameRequest(val displayName: String?)

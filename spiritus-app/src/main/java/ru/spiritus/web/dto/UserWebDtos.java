@@ -24,7 +24,14 @@ public final class UserWebDtos {
             String statusText,
             boolean online,
             Instant lastSeenAt,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            /** #333: настоящее имя, если я переименовал этого пользователя (иначе null). */
+            String realDisplayName) {}
+
+    /** #333: моё имя/фото для пользователя (видно только мне). */
+    public record ContactOverrideResponse(java.util.UUID userId, String displayName, String avatarUrl, Instant updatedAt) {}
+
+    public record ContactNameRequest(@Size(max = 128) String displayName) {}
 
     public record ChatFolderRequest(
             @NotBlank @Size(max = 64) String title,
