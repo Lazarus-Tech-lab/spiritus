@@ -170,7 +170,7 @@ public class ApiMapper {
             long comments = commentCounts.getOrDefault(message.getId(), 0L);
             long unread = unreadComments.getOrDefault(message.getId(), 0L);
             List<MessageWebDtos.ReactionResponse> reactions = reactionsByMessage.getOrDefault(message.getId(), List.of()).stream()
-                    .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine())).toList();
+                    .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine(), r.userIds())).toList();
             List<ChatParticipant> participants = participantsByChat.getOrDefault(message.getChatId(), List.of());
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
@@ -225,7 +225,7 @@ public class ApiMapper {
     private List<MessageWebDtos.ReactionResponse> reactions(Message message) {
         UUID viewer = currentUserId();
         return reactionService.summary(message.getId(), viewer).stream()
-                .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine()))
+                .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine(), r.userIds()))
                 .toList();
     }
 
@@ -438,7 +438,7 @@ public class ApiMapper {
                     : messageService.countComments(lastMsg.getId());
             List<MessageWebDtos.ReactionResponse> reactions = preloadedReactions.containsKey(lastMsg.getId())
                     ? preloadedReactions.getOrDefault(lastMsg.getId(), List.of()).stream()
-                        .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine())).toList()
+                        .map(r -> new MessageWebDtos.ReactionResponse(r.emoji(), r.count(), r.mine(), r.userIds())).toList()
                     : reactions(lastMsg);
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)

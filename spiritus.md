@@ -713,7 +713,7 @@ _Сценариев нет._
 
 ### Сущность: MessageReaction (#9)
 
-Таблица `message_reactions` (V8): одна реакция на пользователя на сообщение (UNIQUE message_id + user_id), каскадно удаляется вместе с сообщением. В `MessageResponse.reactions` — сводка `[{emoji, count, mine}]`, по убыванию count; у удалённого сообщения пусто. Кто поставил (#59): `GET …/messages/{messageId}/reactions` — `ReactionUserResponse {userId, displayName, username, avatarUrl, emoji, createdAt}`, свежие сверху; удалённых пользователей пропускает.
+Таблица `message_reactions` (V8): одна реакция на пользователя на сообщение (UNIQUE message_id + user_id), каскадно удаляется вместе с сообщением. В `MessageResponse.reactions` — сводка `[{emoji, count, mine, userIds}]`, по убыванию count; у удалённого сообщения пусто. #408: `userIds` — кто поставил (≤ 3, свежие первыми), только если на сообщении всего ≤ 3 поставивших и это не пост канала; иначе пусто (клиент показывает число). Событие `message.reactions` на пост канала несёт `actorId` автора поста, а не поставившего (анонимность, #404). Кто поставил (#59): `GET …/messages/{messageId}/reactions` — `ReactionUserResponse {userId, displayName, username, avatarUrl, emoji, createdAt}`, свежие сверху; удалённых пользователей пропускает.
 
 **Поля:**
 | Поле | Тип |

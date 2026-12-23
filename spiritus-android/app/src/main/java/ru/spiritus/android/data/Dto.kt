@@ -224,7 +224,9 @@ data class ChatNotificationSettingsRequest(
 data class ReactionCount(
     val emoji: String,
     val count: Long = 0,
-    val mine: Boolean = false
+    val mine: Boolean = false,
+    /** #408: кто поставил (≤ 3, свежие первыми); пусто — показывать число (много поставивших или пост канала). */
+    val userIds: List<String> = emptyList(),
 )
 
 @Serializable

@@ -38,7 +38,8 @@ public final class MessageWebDtos {
     public record ReactionRequest(@NotBlank String emoji) {}
 
     /** Реакция в ответе: эмодзи, сколько поставили, есть ли среди них я. */
-    public record ReactionResponse(String emoji, long count, boolean mine) {}
+    /** #408: userIds — кто поставил (≤ 3, свежие первыми); пусто — показывать число (много поставивших или пост канала). */
+    public record ReactionResponse(String emoji, long count, boolean mine, List<UUID> userIds) {}
 
     /** Кто поставил реакцию (#59): пользователь + его эмодзи; avatarUrl — как в UserResponse. */
     public record ReactionUserResponse(UUID userId, String displayName, String username, String avatarUrl,
