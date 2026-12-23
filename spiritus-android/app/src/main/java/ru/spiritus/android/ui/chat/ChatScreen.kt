@@ -859,7 +859,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             if (m.deleted) return
             // #318: присланный фон — предложить применить.
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body)?.let { spec -> askApplyBackground(spec); return }
-            showMessageMenu(m, anchor)
+            openMessageMenu(m, anchor)
         }
         override fun onLongPress(m: MessageResponse, anchor: View) {
             when {
@@ -915,6 +915,32 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     .onFailure { app.toast(apiErrorText(context, it)) }
             }
         }
+    }
+
+    /**
+     * #366: меню при открытой клавиатуре. Меню само закрывает клавиатуру (#302), лента от этого вырастает и сообщение
+     * уезжает, а копия в меню оставалась на старом месте. Теперь сначала клавиатура уезжает и лента перестраивается,
+     * потом меню открывается у актуального положения сообщения (вид ищется заново по id).
+     */
+    private fun openMessageMenu(m: MessageResponse, anchor: View) {
+        val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+        fun keyboardShown() = androidx.core.view.ViewCompat.getRootWindowInsets(list)?.isVisible(ime) == true
+        if (!keyboardShown()) { showMessageMenu(m, anchor); return }
+        input.hideKeyboard()
+        var waited = 0
+        fun attempt() {
+            if (!keyboardShown() || waited >= 600) {
+                // ещё кадр — лента применяет новую высоту
+                list.postDelayed({ showMessageMenu(m, messageBubble(m.id) ?: anchor) }, 32)
+            } else { waited += 40; list.postDelayed({ attempt() }, 40) }
+        }
+        attempt()
+    }
+
+    /** Пузырь сообщения на экране (null — не видно). */
+    private fun messageBubble(id: String): View? {
+        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }.takeIf { it >= 0 } ?: return null
+        return (lm.findViewByPosition(idx) as? MessageView)?.bubble?.takeIf { it.isAttachedToWindow }
     }
 
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
