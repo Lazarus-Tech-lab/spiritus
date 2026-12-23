@@ -14,7 +14,20 @@
       "Bash(gh pr list*)",
       "Bash(gh pr checks*)",
       "Bash(gh issue view*)",
-      "Bash(gh issue list*)"
+      "Bash(gh issue list*)",
+      "Bash(gh issue create*)",
+      "Bash(gh issue edit*)",
+      "Bash(gh pr create*)",
+      "Bash(gh search*)",
+      "Bash(jq *)",
+      "Bash(mkdir -p .harness*)",
+      "Bash(git switch*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git push -u origin feature/*)",
+      "Bash(git push -u origin fix/*)",
+      "Bash(git push origin feature/*)",
+      "Bash(git push origin fix/*)"
     ]
   },
   "hooks": {
