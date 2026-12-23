@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -2631,6 +2631,167 @@
         ],
         "url": {
           "raw": "{{baseUrlApp}}/api/sticker-packs/{packId}/stickers/{stickerId}/content"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — list (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — set default (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/default",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "default"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"spec\": \"{\\\"type\\\":\\\"gradient\\\",\\\"color\\\":\\\"#FF8EC5FC\\\",\\\"color2\\\":\\\"#FFE0C3FC\\\",\\\"angle\\\":45,\\\"dim\\\":0.1}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — set for chat (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/{{chatId}}",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "{{chatId}}"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"spec\": \"{\\\"type\\\":\\\"color\\\",\\\"color\\\":\\\"#FF1E2530\\\"}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — reset for chat (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/{{chatId}}",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "{{chatId}}"
+          ]
         },
         "auth": {
           "type": "bearer",

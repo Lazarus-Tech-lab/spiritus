@@ -37,6 +37,8 @@ sealed interface Dest {
     data class StickerEditor(val packId: String) : Dest
     /** #261: выбор реакций быстрого ряда. */
     data object ReactionSettings : Dest
+    /** #318: фон чата; chatId null — общий фон для всех чатов. */
+    data class ChatBackground(val chatId: String?) : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
@@ -73,6 +75,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
     is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
     Dest.ReactionSettings -> "ReactionSettings"
+    is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -113,6 +116,7 @@ fun destFromKey(s: String): Dest? {
         "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
+        "ChatBackground" -> if (parts.size == 2) Dest.ChatBackground(parts[1].takeIf { it != "-" }) else null
         else -> null
     }
 }

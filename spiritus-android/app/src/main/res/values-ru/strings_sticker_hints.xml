@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #317: подсказки стикеров при вводе эмодзи -->
+    <string name="settings_sticker_hints">Подсказки стикеров</string>
+</resources>

@@ -93,6 +93,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // #93: presence держим, только пока экран на переднем плане и есть сессия.
         viewModelScope.launch { _loggedIn.collect { syncPresence() } }
+        // #318: фоны — сначала из кэша (виден сразу), затем с сервера после входа.
+        viewModelScope.launch {
+            loadCachedBackgrounds()
+            _loggedIn.collect { if (it) refreshBackgrounds() }
+        }
         viewModelScope.launch {
             val server = settings.currentServerOnce()
             api.switchServer(server)
@@ -113,6 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     event.payload.actorId == _selfUser.value?.id
                 ) {
                     refreshProfile()
+                    refreshBackgrounds() // #318: фоны синхронизируются тем же событием
                 }
             }
         }
@@ -350,6 +356,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onProfileUpdated(user: UserResponse) {
         _selfUser.value = user
+    }
+
+    // ---------------- #318: фоны чатов ----------------
+
+    /** Фоны пользователя: ключ — chatId, null — общий. Кэш в настройках — фон виден сразу, без сети. */
+    private val _backgrounds = MutableStateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>>(emptyMap())
+    val backgrounds: StateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>> = _backgrounds.asStateFlow()
+
+    /** Фон чата: свой или общий (null — фон темы). */
+    fun backgroundFor(chatId: String?): ru.spiritus.android.core.ChatBackgroundSpec? =
+        _backgrounds.value[chatId] ?: _backgrounds.value[null]
+
+    private fun publishBackgrounds(list: List<ru.spiritus.android.data.ChatBackgroundResponse>) {
+        _backgrounds.value = list.mapNotNull { r -> ru.spiritus.android.core.ChatBackgroundSpec.fromJson(r.spec)?.let { r.chatId to it } }.toMap()
+    }
+
+    fun refreshBackgrounds() {
+        viewModelScope.launch {
+            runCatching { api.backgrounds() }.onSuccess { list ->
+                publishBackgrounds(list)
+                settings.setBackgroundsCache(api.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ru.spiritus.android.data.ChatBackgroundResponse.serializer()), list))
+            }
+        }
+    }
+
+    private suspend fun loadCachedBackgrounds() {
+        val raw = settings.backgroundsCacheOnce() ?: return
+        runCatching { api.json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ru.spiritus.android.data.ChatBackgroundResponse.serializer()), raw) }
+            .onSuccess { publishBackgrounds(it) }
+    }
+
+    /** Задать фон ([chatId] null — общий); локально сразу, на сервер — следом. */
+    suspend fun setBackground(chatId: String?, spec: ru.spiritus.android.core.ChatBackgroundSpec): Result<Unit> {
+        _backgrounds.value = _backgrounds.value + (chatId to spec)
+        return runCatching { api.setBackground(chatId, spec.toJson()); Unit }.also { refreshBackgrounds() }
+    }
+
+    suspend fun resetBackground(chatId: String?): Result<Unit> {
+        _backgrounds.value = _backgrounds.value - chatId
+        return runCatching { api.resetBackground(chatId) }.also { refreshBackgrounds() }
     }
 
     suspend fun refreshProfile() {

@@ -388,6 +388,24 @@ class ApiClient(
             "/api/users/me/chat-folders/$id"
         )
 
+    // ---------------- #318: фоны чатов ----------------
+
+    suspend fun backgrounds(): List<ChatBackgroundResponse> {
+        val resp = execute(builder("/api/users/me/backgrounds").get().build()).requireSuccess("/api/users/me/backgrounds")
+        return json.decodeFromString(resp.body?.string() ?: "[]")
+    }
+
+    /** [chatId] null — общий фон. */
+    suspend fun setBackground(chatId: String?, spec: String): ChatBackgroundResponse {
+        val path = "/api/users/me/backgrounds/${chatId ?: "default"}"
+        return requestJson(builder(path).put(jsonBody(ChatBackgroundRequest(spec))).build(), path)
+    }
+
+    suspend fun resetBackground(chatId: String?) {
+        val path = "/api/users/me/backgrounds/${chatId ?: "default"}"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
     suspend fun deleteChatFolder(id: String) {
         execute(builder("/api/users/me/chat-folders/$id").delete().build())
             .requireSuccess("/api/users/me/chat-folders/$id").close()

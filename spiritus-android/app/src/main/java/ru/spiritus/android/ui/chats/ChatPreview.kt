@@ -57,6 +57,8 @@ fun chatPreview(context: Context, chat: ChatResponse, selfId: String?): String {
         chat.type == "SECRET" -> context.getString(R.string.secret_placeholder)
         last == null -> ""
         last.deleted -> context.getString(R.string.chat_deleted_message)
+        // #318: присланный фон — не служебный текст, а «🎨 Фон чата».
+        ru.spiritus.android.core.ChatBackgroundSpec.parseShare(last.body) != null -> context.getString(R.string.bg_shared_preview)
         !last.body.isNullOrBlank() -> {
             val prefix = if (chat.type != "DIRECT" && chat.type != "SELF" && last.senderId == selfId) context.getString(R.string.chat_you) + ": " else ""
             prefix + TextStyles.strip(last.body)

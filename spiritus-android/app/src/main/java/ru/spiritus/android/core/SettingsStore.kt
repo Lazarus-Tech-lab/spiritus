@@ -67,6 +67,10 @@ class SettingsStore(context: Context) {
     private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
     /** #211: прокручивать ленту к последнему сообщению при открытии клавиатуры. */
     private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
+    /** #318: кэш фонов чатов (JSON списка с сервера) — фон виден сразу при старте. */
+    private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
+    /** #317: подсказки стикеров при вводе одного эмодзи (#169). */
+    private val stickerHintsKey = androidx.datastore.preferences.core.booleanPreferencesKey("sticker_hints")
     // #253: папки на планшете — «side» (в полосе разделов) или «top» (вкладками, как на телефоне).
     private val tabletFoldersKey = androidx.datastore.preferences.core.stringPreferencesKey("tablet_folders")
     private val pushEndpointIdKey = stringPreferencesKey("push_endpoint_id")
@@ -93,6 +97,7 @@ class SettingsStore(context: Context) {
     /** Keep the background SSE daemon running (default on). */
     val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
+    val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     val tabletFolders: Flow<String> = ds.data.map { it[tabletFoldersKey] ?: "side" }
 
     suspend fun serversOnce(): List<ServerConfig> = servers.first()
@@ -142,6 +147,9 @@ class SettingsStore(context: Context) {
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
     suspend fun setScrollOnKeyboard(enabled: Boolean) = ds.edit { it[scrollOnKeyboardKey] = enabled }
+    suspend fun backgroundsCacheOnce(): String? = ds.data.first()[backgroundsCacheKey]
+    suspend fun setBackgroundsCache(json: String) = ds.edit { it[backgroundsCacheKey] = json }
+    suspend fun setStickerHints(enabled: Boolean) = ds.edit { it[stickerHintsKey] = enabled }
     suspend fun setTabletFolders(mode: String) = ds.edit { it[tabletFoldersKey] = mode }
 
     /** "voice" or "video" — remembered record button mode (spec section 11). */
