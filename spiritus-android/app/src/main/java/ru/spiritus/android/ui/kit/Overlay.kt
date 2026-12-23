@@ -23,13 +23,23 @@ class OverlayHost(private val root: FrameLayout) {
     private val stack = ArrayList<Overlay>()
     val isEmpty: Boolean get() = stack.isEmpty()
 
+    /** Корень, в который добавляются слои (для координат). */
+    val rootView: FrameLayout get() = root
+    private val blurred = ArrayList<View>()
+
+    /** Сколько видов сейчас размыто (для тестов: после закрытия всегда 0). */
+    val blurredCount: Int get() = blurred.size
+    fun isBlurred(v: View): Boolean = v in blurred
+
     fun show(o: Overlay) {
         // #302: просмотр фото/видео, меню, листы и диалоги открываются без клавиатуры (диалог с полем
         // ввода откроет её сам после показа).
         hideKeyboard(root)
         stack += o
         o.host = this
-        root.addView(o.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        val v = o.view // строит содержимое (координаты считаются до добавления)
+        if (o.blurBehind) applyBlur(v)
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
         Theme.apply(o.view)
         o.animateIn()
     }
@@ -37,6 +47,25 @@ class OverlayHost(private val root: FrameLayout) {
     fun remove(o: Overlay) {
         stack -= o
         root.removeView(o.view)
+        if (stack.none { it.blurBehind }) clearBlur()
+    }
+
+    /** #260: размытие экрана под слоем (API 31+); оверлеи в корне не размываются. */
+    private fun applyBlur(except: View) {
+        if (android.os.Build.VERSION.SDK_INT < 31 || blurred.isNotEmpty()) return
+        // Слой оверлеев — сосед контента экрана: размываем соседей слоя в его родителе.
+        val parent = root.parent as? ViewGroup ?: return
+        for (i in 0 until parent.childCount) {
+            val c = parent.getChildAt(i)
+            if (c === root || c === except) continue
+            c.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(24f, 24f, android.graphics.Shader.TileMode.CLAMP))
+            blurred += c
+        }
+    }
+
+    private fun clearBlur() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) blurred.forEach { it.setRenderEffect(null) }
+        blurred.clear()
     }
 
     fun handleBack(): Boolean {
@@ -56,6 +85,9 @@ abstract class Overlay(val context: Context) {
     private var dismissed = false
 
     protected open val scrimStrong: Boolean = false
+
+    /** #260: размывать экран под слоем (RenderEffect на API 31+). */
+    open val blurBehind: Boolean = false
 
     val view: FrameLayout by lazy {
         FrameLayout(context).apply {
