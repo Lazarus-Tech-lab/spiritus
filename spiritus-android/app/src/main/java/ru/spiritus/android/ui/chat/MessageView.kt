@@ -186,6 +186,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         }
     }
     private var own = false
+    /** #330: подпись мини-плеера для голосовых этого сообщения. */
+    private var voiceTitle: String? = null
     private val messageText = MessageText(text.body, { actions.onOpenUser(it) }, { actions.onHashtag(it) })
 
     init {
@@ -294,6 +296,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         forwarded.setTextColor(if (own && !channelPost) fg else p.link)
         val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted && !bare
         val participant = chat?.participants?.firstOrNull { it.userId == m.senderId }
+        voiceTitle = if (own) context.getString(R.string.voice_bar_you) else participant?.displayName ?: chat?.title
         sender.visibility = if (showName && participant != null) View.VISIBLE else View.GONE
         sender.text = participant?.displayName
         sender.setTextColor(avatarColor(m.senderId))
@@ -428,6 +431,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val v: View = if (att.isAudio) VoiceView(context, env).apply {
             bind(att, own)
             onUserPlay = { actions.onVoicePlay(it) }
+            meta = { VoicePlayer.Meta(msg?.chatId, voiceTitle) }
         } else FileView(context, env).apply { bind(att, own) }
         attachments.addView(v, LinearLayout.LayoutParams(if (att.isAudio) WRAP else width.coerceAtMost(280.dp), WRAP).apply { bottomMargin = 4.dp })
     }

@@ -285,6 +285,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     // ---------- Лента ----------
 
     private fun buildList(column: LinearLayout) {
+        // #330: мини-плеер голосового — под шапкой (голосовое из другого чата открывает тот чат).
+        column.addView(VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }, LinearLayout.LayoutParams(MATCH, WRAP))
         val box = FrameLayout(context)
         column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // #318: фон чата (свой или общий) под лентой; без фона — цвет темы.
@@ -439,7 +441,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     override fun onDestroy() {
         saveDraftNow()
         setSecureWindow(context as? android.app.Activity, false)
-        VoicePlayer.stop()
+        // #330: голосовое доигрывает и вне чата (мини-плеер); SECRET — останавливаем вместе с экраном.
+        if (timeline.isSecretChat) VoicePlayer.stop()
         voice.release()
         video.release()
         vm.setOpenChat(null)

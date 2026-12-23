@@ -68,6 +68,8 @@ class HomeScreen : AppScreen(), HomeHost {
             bg { it.bg }
             sections = frame(MATCH, 0) { weight = 1f }
             sections.addView(chatList, FrameLayout.LayoutParams(MATCH, MATCH))
+            // #330: мини-плеер голосового над нижней панелью — голосовое доигрывает и вне чата.
+            addView(ru.spiritus.android.ui.chat.VoicePlayerBar(context) { id -> open(Dest.Chat(id)) }, LinearLayout.LayoutParams(MATCH, WRAP))
             buildNav(this)
             showSection()
         }
