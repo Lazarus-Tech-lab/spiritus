@@ -36,6 +36,16 @@ public class PublicAvatarController {
                 .body(new InputStreamResource(avatar.input()));
     }
 
+    @GetMapping("/avatars/{userId}/photos/{photoId}")
+    @Operation(summary = "#331: фото профиля по id (текущее или из истории; без авторизации, id не угадывается)")
+    public ResponseEntity<InputStreamResource> photo(@PathVariable UUID userId, @PathVariable UUID photoId) {
+        var avatar = userService.getPublicPhoto(userId, photoId);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)).cachePublic().immutable())
+                .contentType(MediaType.parseMediaType(avatar.contentType()))
+                .body(new InputStreamResource(avatar.input()));
+    }
+
     @GetMapping("/chats/{chatId}/avatar")
     @Operation(summary = "Публичная отдача аватарки чата (GROUP/CHANNEL, без авторизации)")
     public ResponseEntity<InputStreamResource> chatAvatar(@PathVariable UUID chatId) {

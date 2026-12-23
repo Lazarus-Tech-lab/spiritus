@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #331: история фото профиля -->
+    <string name="photos_title">Profile photo</string>
+    <string name="photos_counter">Photo %1$d of %2$d</string>
+    <string name="photos_actions">Photo actions</string>
+    <string name="photos_change">Change photo</string>
+    <string name="photos_set_main">Set as main photo</string>
+    <string name="photos_delete">Delete photo</string>
+    <string name="photos_delete_confirm">Delete this photo?</string>
+</resources>

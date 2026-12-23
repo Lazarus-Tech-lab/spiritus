@@ -35,6 +35,8 @@ import ru.spiritus.android.ui.kit.weight
  * Главный экран телефона (#253): боковое меню убрано, внизу три раздела — «Чаты», «Профиль»,
  * «Настройки» (макет §2.1 п.6). Вкладка «Контакты» убрана: люди, группа и канал — по «+».
  */
+private fun abs(v: Float) = kotlin.math.abs(v)
+
 class HomeScreen : AppScreen(), HomeHost {
     override val dest: Dest get() = Dest.Main
     override val swipeBack: Boolean get() = false
@@ -91,6 +93,96 @@ class HomeScreen : AppScreen(), HomeHost {
         profile?.view?.visible = section == 1
         settings?.view?.visible = section == 2
         navItems.forEachIndexed { i, item -> item.setActive(i == section) }
+        moveIndicator(section, animate = indicatorPlaced)
+    }
+
+    // ---------- #310: общая «таблетка» докбара — плавно переезжает между вкладками и за пальцем ----------
+
+    private lateinit var navBox: DockFrame
+    private lateinit var nav: LinearLayout
+    private lateinit var indicator: View
+    private var indicatorPlaced = false
+    private var indicatorAnim: android.animation.ValueAnimator? = null
+
+    /** Положение таблетки вкладки [i] в координатах navBox: x, y, ширина, высота. */
+    private fun pillBounds(i: Int): FloatArray? {
+        val item = navItems.getOrNull(i) ?: return null
+        if (item.pill.width == 0) return null
+        return floatArrayOf((nav.left + item.view.left + item.pill.left).toFloat(), (nav.top + item.view.top + item.pill.top).toFloat(),
+            item.pill.width.toFloat(), item.pill.height.toFloat())
+    }
+
+    private fun placeIndicator(x: Float, y: Float, w: Float, h: Float) {
+        val lp = indicator.layoutParams
+        if (lp.width != w.toInt() || lp.height != h.toInt()) { lp.width = w.toInt(); lp.height = h.toInt(); indicator.layoutParams = lp }
+        indicator.translationX = x; indicator.translationY = y
+    }
+
+    private fun moveIndicator(i: Int, animate: Boolean) {
+        val to = pillBounds(i) ?: run { navBox.post { if (pillBounds(i) != null) moveIndicator(i, false) }; return }
+        indicatorAnim?.cancel()
+        if (!animate) { placeIndicator(to[0], to[1], to[2], to[3]); indicatorPlaced = true; return }
+        val fromX = indicator.translationX; val fromW = indicator.layoutParams.width.toFloat()
+        indicatorAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 320
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { a ->
+                val t = a.animatedValue as Float
+                placeIndicator(fromX + (to[0] - fromX) * t, to[1], fromW + (to[2] - fromW) * t, to[3])
+            }
+            start()
+        }
+    }
+
+    /** Палец ведёт по докбару: таблетка по центру пальца, ширина — между соседними вкладками. */
+    private fun dragIndicator(xInBox: Float) {
+        val b = navItems.indices.mapNotNull { pillBounds(it) }
+        if (b.size != navItems.size || b.isEmpty()) return
+        indicatorAnim?.cancel()
+        val centers = b.map { it[0] + it[2] / 2f }
+        val cx = xInBox.coerceIn(centers.first(), centers.last())
+        val k = centers.indexOfLast { it <= cx }.coerceIn(0, centers.size - 1)
+        val n = (k + 1).coerceAtMost(centers.size - 1)
+        val f = if (n == k) 0f else (cx - centers[k]) / (centers[n] - centers[k])
+        val w = b[k][2] + (b[n][2] - b[k][2]) * f
+        placeIndicator(cx - w / 2f, b[k][1], w, b[k][3])
+    }
+
+    private fun nearestTab(xInBox: Float): Int =
+        navItems.indices.minByOrNull { i -> pillBounds(i)?.let { abs(it[0] + it[2] / 2f - xInBox) } ?: Float.MAX_VALUE } ?: section
+
+    /** Карточка докбара: горизонтальное ведение пальцем перехватывается и двигает таблетку (#310). */
+    private inner class DockFrame(context: android.content.Context) : FrameLayout(context) {
+        private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        var dragging = false
+            private set
+
+        override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false }
+                android.view.MotionEvent.ACTION_MOVE ->
+                    if (abs(e.x - downX) > slop && abs(e.x - downX) > abs(e.y - downY)) {
+                        dragging = true; parent?.requestDisallowInterceptTouchEvent(true); return true
+                    }
+            }
+            return false
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (!dragging) return super.onTouchEvent(e)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> dragIndicator(e.x)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    val target = nearestTab(e.x)
+                    if (target != section) section = target else moveIndicator(section, true)
+                }
+            }
+            return true
+        }
     }
 
     override fun onBack(): Boolean {
@@ -106,15 +198,22 @@ class HomeScreen : AppScreen(), HomeHost {
             clipToPadding = false
             insetsPadding(bottom = true)
         }, MATCH, WRAP)
-        val nav = LinearLayout(context).apply {
+        // #310: карточка — DockFrame; таблетка активной вкладки — один indicator за пунктами.
+        navBox = DockFrame(context).apply {
+            elevation = 6f.dp
+            themed { p -> background = roundRect(p.surf, 28f.dp, p.line, 1) }
+        }
+        dock.addView(navBox, FrameLayout.LayoutParams(MATCH, WRAP))
+        indicator = View(context).apply { themed { p -> background = roundRect(p.soft, 20f.dp) } }
+        navBox.addView(indicator, FrameLayout.LayoutParams(0, 0))
+        nav = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = 64.dp
             setPadding(6.dp, 6.dp, 6.dp, 6.dp)
-            elevation = 6f.dp
-            themed { p -> background = roundRect(p.surf, 28f.dp, p.line, 1) }
         }
-        dock.addView(nav, FrameLayout.LayoutParams(MATCH, WRAP))
+        navBox.addView(nav, FrameLayout.LayoutParams(MATCH, WRAP))
+        navBox.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (indicatorAnim?.isRunning != true && !navBox.dragging) moveIndicator(section, false) }
         val defs = listOf(
             Triple(R.string.nav_chats, R.drawable.ic_chats, R.drawable.ic_chats_filled),
             Triple(R.string.nav_profile, R.drawable.ic_person, R.drawable.ic_person),
@@ -131,7 +230,7 @@ class HomeScreen : AppScreen(), HomeHost {
      * волна нажатия — внутри таблетки (без квадратной подложки на всю ширину пункта).
      */
     private class NavItem(parent: LinearLayout, label: String, private val icon: Int, private val activeIcon: Int, onClick: () -> Unit) {
-        private lateinit var pill: LinearLayout
+        lateinit var pill: LinearLayout
         private lateinit var image: ImageView
         private lateinit var text: TextView
         private var active = false
@@ -157,7 +256,8 @@ class HomeScreen : AppScreen(), HomeHost {
         fun setActive(a: Boolean) { active = a; render(Theme.palette) }
 
         private fun render(p: ru.spiritus.android.ui.kit.Palette) {
-            pill.background = rippleBg(if (active) roundRect(p.soft, 20f.dp) else null, 20f.dp, p.ripple)
+            // #310: заливку активной вкладки рисует общий indicator (переезжает), здесь — только волна нажатия.
+            pill.background = rippleBg(null, 20f.dp, p.ripple)
             image.setImageResource(if (active) activeIcon else icon)
             image.imageTintList = android.content.res.ColorStateList.valueOf(if (active) p.accent else p.muted)
             text.setTextColor(if (active) p.text else p.muted)

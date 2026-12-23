@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #331: история фото профиля -->
+    <string name="photos_title">Фото профиля</string>
+    <string name="photos_counter">Фото %1$d из %2$d</string>
+    <string name="photos_actions">Действия с фото</string>
+    <string name="photos_change">Изменить фото</string>
+    <string name="photos_set_main">Сделать основным</string>
+    <string name="photos_delete">Удалить фото</string>
+    <string name="photos_delete_confirm">Удалить это фото?</string>
+</resources>

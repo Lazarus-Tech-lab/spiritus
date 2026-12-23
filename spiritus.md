@@ -193,6 +193,10 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | POST | /api/users/me/chat-folders | Создать папку (title до 64 символов, color, sortOrder) |
 | UserController | PATCH | /api/users/me/chat-folders/{folderId} | Переименовать / перекрасить / пересортировать папку |
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
+| UserController | GET | /api/users/{userId}/photos | #331: история фото профиля `[{id, url, createdAt}]`, новые первыми (первое — текущее) |
+| UserController | DELETE | /api/users/me/photos/{photoId} | #331: удалить своё фото из истории; текущее — основным становится предыдущее → UserResponse |
+| UserController | PUT | /api/users/me/photos/{photoId}/main | #331: снова сделать фото основным → UserResponse |
+| PublicAvatarController | GET | /api/public/avatars/{userId}/photos/{photoId} | #331: фото по id без токена (id не угадывается; `avatarUrl` указывает сюда) |
 | UserController | GET | /api/users/me/backgrounds | #318: мои фоны чатов — `[{chatId (null — общий), spec, updatedAt}]`; фоны личные |
 | UserController | PUT | /api/users/me/backgrounds/{default\|chatId} | #318: задать фон `{spec}` — JSON-объект клиента ≤ 2000 символов с `type` color/gradient/image; чат — только участнику (иначе 404); рассылает `user.updated` |
 | UserController | DELETE | /api/users/me/backgrounds/{default\|chatId} | #318: сбросить фон (чат — вернуть общий, default — фон темы) → 204 |

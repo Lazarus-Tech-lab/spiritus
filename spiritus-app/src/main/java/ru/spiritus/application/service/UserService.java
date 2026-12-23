@@ -13,11 +13,13 @@ import ru.spiritus.application.port.out.FileStorage;
 import ru.spiritus.application.port.out.MessageEventPublisher;
 import ru.spiritus.application.port.out.PresencePort;
 import ru.spiritus.application.port.out.SystemSettingRepository;
+import ru.spiritus.application.port.out.UserPhotoRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.ChatFolder;
 import ru.spiritus.domain.ChatParticipant;
 import ru.spiritus.domain.SystemSetting;
 import ru.spiritus.domain.User;
+import ru.spiritus.domain.UserPhoto;
 
 import java.io.InputStream;
 import java.time.Instant;
@@ -49,10 +51,12 @@ public class UserService {
     private final SystemSettingRepository settingsRepository;
     private final ChatRepository chatRepository;
     private final MessageEventPublisher eventPublisher;
+    private final UserPhotoRepository photoRepository;
 
     public UserService(UserRepository userRepository, PresencePort presencePort, FileStorage fileStorage,
                        SystemSettingRepository settingsRepository, ChatRepository chatRepository,
-                       MessageEventPublisher eventPublisher) {
+                       MessageEventPublisher eventPublisher, UserPhotoRepository photoRepository) {
+        this.photoRepository = photoRepository;
         this.userRepository = userRepository;
         this.presencePort = presencePort;
         this.fileStorage = fileStorage;
@@ -109,9 +113,22 @@ public class UserService {
         return user;
     }
 
-    /** Только JPEG/PNG/WebP, не больше MIN(лимит платформы, 10 МБ) (413). Ключ avatars/{uuid}.{ext}; старый файл удаляется после коммита best-effort. */
+    /**
+     * Только JPEG/PNG/GIF/WebP, не больше MIN(лимит платформы, 10 МБ) (413). Ключ avatars/{uuid}.{ext}.
+     * #331: прошлая аватарка не удаляется — остаётся в истории (user_photos, id = uuid ключа).
+     */
     @Transactional
     public User setAvatar(UUID userId, String contentType, long sizeBytes, InputStream input) {
+        User user = getProfile(userId);
+        String newKey = storePhoto(userId, UserPhoto.MAIN, contentType, sizeBytes, input);
+        user.setAvatarStorageKey(newKey);
+        User saved = userRepository.save(user);
+        publishUserUpdated(userId);
+        return saved;
+    }
+
+    /** #331: проверить и сохранить файл фото, добавить запись в user_photos; вернуть ключ. */
+    String storePhoto(UUID userId, String kind, String contentType, long sizeBytes, InputStream input) {
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
                 .orElse(SystemSetting.DEFAULT_MAX_UPLOAD_SIZE_MB);
@@ -124,31 +141,83 @@ public class UserService {
         if (extension == null) {
             throw ApiException.validation("avatar must be JPEG, PNG, GIF or WebP");
         }
-        User user = getProfile(userId);
-        String oldKey = user.getAvatarStorageKey();
-        String newKey = "avatars/" + UUID.randomUUID() + "." + extension;
+        UUID photoId = UUID.randomUUID();
+        String newKey = "avatars/" + photoId + "." + extension;
         fileStorage.put(newKey, input, sizeBytes);
-        user.setAvatarStorageKey(newKey);
-        User saved = userRepository.save(user);
-        publishUserUpdated(userId);
-        if (oldKey != null && !oldKey.equals(newKey)) {
-            deleteFileAfterCommit(oldKey);
-        }
-        return saved;
+        photoRepository.save(new UserPhoto(photoId, userId, kind, newKey, Instant.now()));
+        return newKey;
     }
 
+    /** Удалить текущую аватарку: #331 — из истории тоже, основной становится предыдущая. */
     @Transactional
     public User deleteAvatar(UUID userId) {
         User user = getProfile(userId);
-        String oldKey = user.getAvatarStorageKey();
-        if (oldKey == null) {
+        String key = user.getAvatarStorageKey();
+        if (key == null) {
             return user;
         }
+        UUID currentId = UserPhoto.idFromKey(key);
+        UserPhoto current = currentId == null ? null : photoRepository.findById(currentId).filter(p -> p.getUserId().equals(userId)).orElse(null);
+        if (current != null) return deletePhoto(userId, current.getId());
         user.clearAvatar();
         User saved = userRepository.save(user);
         publishUserUpdated(userId);
-        deleteFileAfterCommit(oldKey);
+        deleteFileAfterCommit(key);
         return saved;
+    }
+
+    /** #331: история основных фото, новые первыми (первое — текущее). */
+    @Transactional(readOnly = true)
+    public List<UserPhoto> photos(UUID userId, String kind) {
+        return photoRepository.findByUser(userId, kind);
+    }
+
+    /** #331: удалить своё фото из истории; текущее — основным становится следующее по свежести (или без аватарки). */
+    @Transactional
+    public User deletePhoto(UUID userId, UUID photoId) {
+        UserPhoto photo = ownPhoto(userId, photoId);
+        User user = getProfile(userId);
+        photoRepository.delete(photo.getId());
+        deleteFileAfterCommit(photo.getStorageKey());
+        if (UserPhoto.MAIN.equals(photo.getKind()) && photo.getStorageKey().equals(user.getAvatarStorageKey())) {
+            var next = photoRepository.findByUser(userId, UserPhoto.MAIN).stream().filter(p -> !p.getId().equals(photoId)).findFirst();
+            if (next.isPresent()) user.setAvatarStorageKey(next.get().getStorageKey());
+            else user.clearAvatar();
+            user = userRepository.save(user);
+        }
+        publishUserUpdated(userId);
+        return user;
+    }
+
+    /** #331: снова сделать фото из истории основным (оно поднимается наверх истории). */
+    @Transactional
+    public User setMainPhoto(UUID userId, UUID photoId) {
+        UserPhoto photo = ownPhoto(userId, photoId);
+        if (!UserPhoto.MAIN.equals(photo.getKind())) throw ApiException.validation("photo is not a profile photo");
+        photo.touch(Instant.now());
+        photoRepository.save(photo);
+        User user = getProfile(userId);
+        user.setAvatarStorageKey(photo.getStorageKey());
+        User saved = userRepository.save(user);
+        publishUserUpdated(userId);
+        return saved;
+    }
+
+    private UserPhoto ownPhoto(UUID userId, UUID photoId) {
+        return photoRepository.findById(photoId).filter(p -> p.getUserId().equals(userId))
+                .orElseThrow(() -> ApiException.notFound("photo"));
+    }
+
+    /** #331: отдача фото по id без авторизации (id не угадывается); 404 — нет такого фото у пользователя. */
+    @Transactional(readOnly = true)
+    public PublicAvatar getPublicPhoto(UUID userId, UUID photoId) {
+        UserPhoto photo = photoRepository.findById(photoId).filter(p -> p.getUserId().equals(userId))
+                .orElseThrow(() -> ApiException.notFound("avatar"));
+        try {
+            return new PublicAvatar(fileStorage.get(photo.getStorageKey()), contentTypeOf(photo.getStorageKey()));
+        } catch (RuntimeException e) {
+            throw ApiException.notFound("avatar");
+        }
     }
 
     /** Публичная отдача без авторизации: 404, если аватарки нет. storageKey наружу не отдаём. */

@@ -80,6 +80,8 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
     fun remove(screen: Screen, animate: Boolean = true) {
         val idx = stack.indexOf(screen)
         if (idx < 0) return
+        // #308: уход с экрана («Назад», жест, закрытие) убирает клавиатуру — как переход вперёд (#302).
+        if (idx == stack.lastIndex) hideKeyboard(this)
         finishAnimation()
         val isTop = idx == stack.lastIndex
         stack.removeAt(idx)
@@ -218,6 +220,7 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
                 val dy = ev.y - downY
                 if (dx > slop && dx > abs(dy) * 2f) {
                     dragging = true
+                    hideKeyboard(this) // #308: свайп назад с открытой клавиатурой — она уезжает сразу
                     downX = ev.x
                     stack[stack.lastIndex - 1].view.visibility = View.VISIBLE
                     dimView = stack[stack.lastIndex - 1].view

@@ -121,6 +121,30 @@ public class UserController {
         return mapper.toUserResponse(updated, userService.getProfileView(principal.userId()).online());
     }
 
+    // ---------- #331: история фото профиля ----------
+
+    @GetMapping("/{userId}/photos")
+    @Operation(summary = "История фото профиля, новые первыми (первое — текущее)")
+    public java.util.List<UserWebDtos.UserPhotoResponse> photos(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
+        return userService.photos(userId, ru.spiritus.domain.UserPhoto.MAIN).stream()
+                .map(p -> new UserWebDtos.UserPhotoResponse(p.getId(), ApiMapper.photoUrl(userId, p.getId()), p.getCreatedAt()))
+                .toList();
+    }
+
+    @DeleteMapping("/me/photos/{photoId}")
+    @Operation(summary = "Удалить своё фото из истории (текущее — основным станет предыдущее)")
+    public UserWebDtos.UserResponse deletePhoto(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID photoId) {
+        User updated = userService.deletePhoto(principal.userId(), photoId);
+        return mapper.toUserResponse(updated, userService.getProfileView(principal.userId()).online());
+    }
+
+    @PutMapping("/me/photos/{photoId}/main")
+    @Operation(summary = "Снова сделать фото из истории основным")
+    public UserWebDtos.UserResponse setMainPhoto(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID photoId) {
+        User updated = userService.setMainPhoto(principal.userId(), photoId);
+        return mapper.toUserResponse(updated, userService.getProfileView(principal.userId()).online());
+    }
+
     @GetMapping("/search")
     @Operation(summary = "Поиск по @nickname: префикс username без учёта регистра, min 1 символ, limit 20, без себя")
     public List<UserWebDtos.UserResponse> search(@AuthenticationPrincipal AuthenticatedUser principal,

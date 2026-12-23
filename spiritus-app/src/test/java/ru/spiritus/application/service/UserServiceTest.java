@@ -34,6 +34,7 @@ class UserServiceTest {
     @Mock SystemSettingRepository settingsRepository;
     @Mock ChatRepository chatRepository;
     @Mock MessageEventPublisher eventPublisher;
+    @Mock ru.spiritus.application.port.out.UserPhotoRepository photoRepository;
 
     UserService service;
     UUID aliceId = UUID.randomUUID();
@@ -41,7 +42,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, presencePort, fileStorage, settingsRepository, chatRepository, eventPublisher);
+        service = new UserService(userRepository, presencePort, fileStorage, settingsRepository, chatRepository, eventPublisher, photoRepository);
         alice = User.create("alice", "Alice", "hash");
         // выравниваем id для предсказуемости моков
         alice = new User(aliceId, "alice", "Alice", "hash", ru.spiritus.domain.SystemRole.USER, null, null, null, alice.getCreatedAt(), alice.getUpdatedAt());
