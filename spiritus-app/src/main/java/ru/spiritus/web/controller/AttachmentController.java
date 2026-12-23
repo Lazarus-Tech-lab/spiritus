@@ -99,9 +99,20 @@ public class AttachmentController {
     public ResponseEntity<InputStreamResource> content(@AuthenticationPrincipal AuthenticatedUser principal,
                                                        @PathVariable UUID attachmentId,
                                                        @RequestParam(required = false) String variant,
-                                                       @RequestHeader(value = HttpHeaders.RANGE, required = false) String range) {
+                                                       @RequestHeader(value = HttpHeaders.RANGE, required = false) String range,
+                                                       @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         var content = attachmentService.getContent(principal.userId(), attachmentId, variant);
         long total = content.sizeBytes();
+        // #313 (P1 #12): кэш клиента. Явный вариант (thumb/preview/original) не меняется — 30 дней; без варианта ответ
+        // может смениться (превью дозреет) — с проверкой по ETag. Права проверены выше, 304 отдаётся только своим.
+        String etag = contentEtag(attachmentId, variant, total);
+        org.springframework.http.CacheControl cache = variant != null && !variant.isBlank()
+                ? org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)).cachePrivate()
+                : org.springframework.http.CacheControl.noCache().cachePrivate();
+        if (range == null && etagMatches(ifNoneMatch, etag)) {
+            try { content.input().close(); } catch (java.io.IOException ignored) { }
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(cache).build();
+        }
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(content.fileName(), StandardCharsets.UTF_8)
                 .build();
@@ -119,6 +130,7 @@ public class AttachmentController {
         if (bounds == null) {
             // Без Range (или заголовок не поддерживаем): полный ответ + Accept-Ranges.
             return ResponseEntity.ok()
+                    .eTag(etag).cacheControl(cache)
                     .header(HttpHeaders.ACCEPT_RANGES, "bytes")
                     .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                     .contentType(MediaType.parseMediaType(content.contentType()))
@@ -129,6 +141,7 @@ public class AttachmentController {
         long end = bounds[1];
         long length = end - start + 1;
         return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                .eTag(etag).cacheControl(cache)
                 .header(HttpHeaders.ACCEPT_RANGES, "bytes")
                 .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + total)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
@@ -142,6 +155,23 @@ public class AttachmentController {
      * {@code bytes=-suffix}. {@code null} — заголовок отсутствует/неподдерживаем (ответ 200);
      * {@link IllegalArgumentException} — файл не покрывает диапазон (416).
      */
+    /** #313: ETag отданного файла — вложение, вариант и размер (превью и оригинал различаются размером). */
+    static String contentEtag(UUID attachmentId, String variant, long size) {
+        return "\"" + attachmentId + "-" + (variant == null || variant.isBlank() ? "auto" : variant) + "-" + size + "\"";
+    }
+
+    /** If-None-Match: список ETag через запятую, «*», слабые W/"…" сравниваются по значению. */
+    static boolean etagMatches(String header, String etag) {
+        if (header == null || header.isBlank()) return false;
+        for (String part : header.split(",")) {
+            String t = part.trim();
+            if (t.equals("*")) return true;
+            if (t.startsWith("W/")) t = t.substring(2);
+            if (t.equals(etag)) return true;
+        }
+        return false;
+    }
+
     static long[] parseRange(String header, long total) {
         if (header == null || !header.startsWith("bytes=")) return null;
         String spec = header.substring("bytes=".length()).trim();

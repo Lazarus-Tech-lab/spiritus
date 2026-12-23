@@ -138,7 +138,9 @@ public class StickerPackController {
                                                        @PathVariable UUID packId,
                                                        @PathVariable UUID stickerId) {
         var content = stickerPackService.getStickerContent(principal.userId(), packId, stickerId);
+        // #313 (P1 #12): файл стикера по id не меняется — клиент кэширует (private: ответ под авторизацией)
         return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)).cachePrivate())
                 .contentType(MediaType.parseMediaType(content.contentType()))
                 .contentLength(content.sizeBytes())
                 .body(new InputStreamResource(content.input()));
