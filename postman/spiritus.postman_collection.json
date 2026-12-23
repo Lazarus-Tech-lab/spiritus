@@ -2643,6 +2643,167 @@
           ]
         }
       }
+    },
+    {
+      "name": "Backgrounds — list (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — set default (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/default",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "default"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"spec\": \"{\\\"type\\\":\\\"gradient\\\",\\\"color\\\":\\\"#FF8EC5FC\\\",\\\"color2\\\":\\\"#FFE0C3FC\\\",\\\"angle\\\":45,\\\"dim\\\":0.1}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — set for chat (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/{{chatId}}",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "{{chatId}}"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"spec\": \"{\\\"type\\\":\\\"color\\\",\\\"color\\\":\\\"#FF1E2530\\\"}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Backgrounds — reset for chat (#318)",
+      "request": {
+        "name": "List chat folders",
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/backgrounds/{{chatId}}",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "backgrounds",
+            "{{chatId}}"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ]
 }

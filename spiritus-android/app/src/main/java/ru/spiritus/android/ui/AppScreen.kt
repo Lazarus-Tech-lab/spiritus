@@ -50,6 +50,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.Main -> HomeScreen()
     is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
     Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
+    is Dest.ChatBackground -> ru.spiritus.android.ui.settings.ChatBackgroundScreen(dest.chatId)
     Dest.ThemePicker -> ru.spiritus.android.ui.settings.ThemePickerScreen()
     Dest.Notifications -> ru.spiritus.android.ui.settings.NotificationSettingsScreen()
     Dest.Folders -> ru.spiritus.android.ui.settings.FoldersScreen()

@@ -6,6 +6,8 @@ import { parseTextStyles, segmentText, safeUrl } from './lib/textStyles.js';
 export default function MessageBody({ body, raw = false, onHashtag }) {
   const [revealed, setRevealed] = useState(false);
   const parsed = useMemo(() => (raw ? null : parseTextStyles(body)), [body, raw]);
+  // #318: присланный с Android фон чата — в вебе только подпись (применять фон веб не умеет).
+  if (body && body.startsWith('spiritus-bg:v1:')) return <span className="message-body">🎨 Фон чата</span>;
   if (raw || !parsed) return <span className="message-body">{body}</span>;
 
   const quoteCuts = parsed.quotes.flatMap((q) => [q.start, q.end]);

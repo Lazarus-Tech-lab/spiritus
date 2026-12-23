@@ -91,6 +91,7 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         settingsRow(ctx.getString(R.string.settings_folders)) { owner.open(Dest.Folders) }
         settingsRow(ctx.getString(R.string.settings_stickers)) { owner.open(Dest.Stickers) }
         settingsRow(ctx.getString(R.string.redesign_reactions_title)) { owner.open(Dest.ReactionSettings) }
+        settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
         settingsRow(ctx.getString(R.string.drawer_invite)) { inviteFriends(ctx, vm.currentServer.value) }
     }
 

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -38,11 +39,14 @@ public class UserController {
     private final UserService userService;
     private final PushService pushService;
     private final ApiMapper mapper;
+    private final ru.spiritus.application.service.ChatBackgroundService chatBackgroundService;
 
-    public UserController(UserService userService, PushService pushService, ApiMapper mapper) {
+    public UserController(UserService userService, PushService pushService, ApiMapper mapper,
+                          ru.spiritus.application.service.ChatBackgroundService chatBackgroundService) {
         this.userService = userService;
         this.pushService = pushService;
         this.mapper = mapper;
+        this.chatBackgroundService = chatBackgroundService;
     }
 
     @GetMapping("/me")
@@ -128,6 +132,38 @@ public class UserController {
         return userService.searchByNickname(principal.userId(), raw).stream()
                 .map(mapper::toUserResponse)
                 .toList();
+    }
+
+    // ---------- #318: фоны чатов ----------
+
+    @GetMapping("/me/backgrounds")
+    @Operation(summary = "Мои фоны чатов: общий (chatId = null) и свои для чатов")
+    public java.util.List<UserWebDtos.ChatBackgroundResponse> backgrounds(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return chatBackgroundService.list(principal.userId()).stream()
+                .map(b -> new UserWebDtos.ChatBackgroundResponse(b.getChatId(), b.getSpec(), b.getUpdatedAt()))
+                .toList();
+    }
+
+    @PutMapping("/me/backgrounds/{target}")
+    @Operation(summary = "Задать фон: target = default (общий) или id чата (только участник)")
+    public UserWebDtos.ChatBackgroundResponse setBackground(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                            @PathVariable String target,
+                                                            @Valid @RequestBody UserWebDtos.ChatBackgroundRequest request) {
+        var b = chatBackgroundService.set(principal.userId(), backgroundTarget(target), request.spec());
+        return new UserWebDtos.ChatBackgroundResponse(b.getChatId(), b.getSpec(), b.getUpdatedAt());
+    }
+
+    @DeleteMapping("/me/backgrounds/{target}")
+    @Operation(summary = "Сбросить фон: чат — вернуть общий, default — фон темы")
+    public ResponseEntity<Void> resetBackground(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable String target) {
+        chatBackgroundService.reset(principal.userId(), backgroundTarget(target));
+        return ResponseEntity.noContent().build();
+    }
+
+    private static UUID backgroundTarget(String target) {
+        if ("default".equals(target)) return null;
+        try { return UUID.fromString(target); }
+        catch (IllegalArgumentException e) { throw ru.spiritus.application.exception.ApiException.validation("target must be default or chat id"); }
     }
 
     @GetMapping("/me/chat-folders")

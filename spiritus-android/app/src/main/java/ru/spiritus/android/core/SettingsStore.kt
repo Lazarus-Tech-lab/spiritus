@@ -67,6 +67,8 @@ class SettingsStore(context: Context) {
     private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
     /** #211: прокручивать ленту к последнему сообщению при открытии клавиатуры. */
     private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
+    /** #318: кэш фонов чатов (JSON списка с сервера) — фон виден сразу при старте. */
+    private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
     /** #317: подсказки стикеров при вводе одного эмодзи (#169). */
     private val stickerHintsKey = androidx.datastore.preferences.core.booleanPreferencesKey("sticker_hints")
     // #253: папки на планшете — «side» (в полосе разделов) или «top» (вкладками, как на телефоне).
@@ -145,6 +147,8 @@ class SettingsStore(context: Context) {
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
     suspend fun setScrollOnKeyboard(enabled: Boolean) = ds.edit { it[scrollOnKeyboardKey] = enabled }
+    suspend fun backgroundsCacheOnce(): String? = ds.data.first()[backgroundsCacheKey]
+    suspend fun setBackgroundsCache(json: String) = ds.edit { it[backgroundsCacheKey] = json }
     suspend fun setStickerHints(enabled: Boolean) = ds.edit { it[stickerHintsKey] = enabled }
     suspend fun setTabletFolders(mode: String) = ds.edit { it[tabletFoldersKey] = mode }
 
