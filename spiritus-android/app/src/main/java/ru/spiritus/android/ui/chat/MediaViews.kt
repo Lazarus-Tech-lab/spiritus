@@ -234,14 +234,16 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
     private var unsubscribe: (() -> Unit)? = null
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(button, LayoutParams(40.dp, 40.dp))
+        // #402: сверху — кнопка и волна, под ними расшифровка на всю ширину (раньше — в колонке справа от кнопки)
+        orientation = VERTICAL
+        val top = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        addView(top, LayoutParams(WRAP, WRAP))
+        top.addView(button, LayoutParams(40.dp, 40.dp))
         button.addView(icon, FrameLayout.LayoutParams(MATCH, MATCH))
         button.addView(spinner, FrameLayout.LayoutParams(24.dp, 24.dp, Gravity.CENTER))
         val col = LinearLayout(context).apply { orientation = VERTICAL }
         // #351: отступ от кнопки и между волной и временем.
-        addView(col, LayoutParams(160.dp, WRAP).apply { marginStart = 12.dp })
+        top.addView(col, LayoutParams(160.dp, WRAP).apply { marginStart = 12.dp })
         col.addView(wave, LayoutParams(MATCH, 26.dp))
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         col.addView(row, LayoutParams(MATCH, WRAP).apply { topMargin = 4.dp })
@@ -250,9 +252,7 @@ class VoiceView(context: Context, private val env: BubbleEnv) : LinearLayout(con
         row.addView(View(context), LayoutParams(0, 0, 1f))
         row.addView(transcribe, LayoutParams(WRAP, WRAP).apply { marginEnd = 4.dp })
         row.addView(speed)
-        col.addView(transcript, LayoutParams(MATCH, WRAP).apply { topMargin = 4.dp })
-        // с раскрытой расшифровкой кнопка — у волны, а не посередине
-        (button.layoutParams as LayoutParams).gravity = Gravity.TOP
+        addView(transcript, LayoutParams(MATCH, WRAP).apply { topMargin = 6.dp })
         transcribe.contentDescription = context.getString(R.string.transcribe_action)
         transcribe.setOnClickListener { onTranscribe() }
         speed.setPadding(8.dp, 2.dp, 0, 2.dp)
