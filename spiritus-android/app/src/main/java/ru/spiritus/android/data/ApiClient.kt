@@ -948,7 +948,10 @@ class ApiClient(
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             if (++attempt >= 3) throw e
                             kotlinx.coroutines.delay(500L * attempt)
-                            offset = runCatching { uploadStatus(session.uploadId).receivedSize }.getOrDefault(offset)
+                            // #421: сервер мог принять кусок, а ответ потеряться. Тогда его смещение уже другое — и данные
+                            // надо перечитать с него, а не слать старый кусок по новому смещению (дубль → битый файл).
+                            val server = runCatching { uploadStatus(session.uploadId).receivedSize }.getOrDefault(offset)
+                            if (server != offset) { offset = server; onProgress?.invoke(offset, session.totalSize); break }
                         }
                     }
                 }
