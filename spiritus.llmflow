@@ -2245,7 +2245,7 @@
           "y": 160.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений. Порт PostgreSQL публикуется только на 127.0.0.1 хоста. #31: таблица message_send_dedup — миграция V20261219_1__message_send_dedup.sql (датированная нумерация по TEAM.md), unique (sender_id, chat_id, client_nonce). #204: миграция V20261221_1__perf_indexes — idx_messages_parent (частичный, parent_message_id IS NOT NULL) и idx_stickers_pack; spring.flyway.out-of-order=true (датированные миграции по docs/TEAM.md).",
+          "notes": "Основная БД: JPA/HikariCP, Flyway-миграции. Источник истины для чатов, сообщений и уведомлений. Порт PostgreSQL публикуется только на 127.0.0.1 хоста. #31: таблица message_send_dedup — миграция V20261219_1__message_send_dedup.sql (датированная нумерация по TEAM.md), unique (sender_id, chat_id, client_nonce). #204: миграция V20261221_1__perf_indexes — idx_messages_parent (частичный, parent_message_id IS NOT NULL) и idx_stickers_pack; spring.flyway.out-of-order=true (датированные миграции по docs/TEAM.md). #313: индексы V20261224_3 — users(lower(username) text_pattern_ops), chats(updated_at desc, id), sticker_packs(owner_id), sticker_packs(is_public, updated_at desc), notifications(created_at), notifications(chat_id). Все миграции проверяются во встроенном PostgreSQL 16 (scripts/pgcheck, шаг CI).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "PostgreSQL",
@@ -2257,7 +2257,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -12749,6 +12749,12 @@
       "at": "2026-12-24 02:25:00",
       "kind": "fix",
       "text": "Меню сообщения при открытой клавиатуре открывается у самого сообщения, а не там, где оно было до закрытия клавиатуры (#366)."
+    },
+    {
+      "id": "changelog_313_audit_indexes",
+      "at": "2026-12-24 04:00:00",
+      "kind": "perf",
+      "text": "Индексы под частые запросы (поиск по нику, список чатов, паки, очистка уведомлений); миграции проверяются в настоящем PostgreSQL в CI (#313)."
     }
   ],
   "saved_services": [
