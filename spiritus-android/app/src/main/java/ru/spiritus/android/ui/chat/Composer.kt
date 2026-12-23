@@ -68,6 +68,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
     private val attach = ImageView(context)
     val button = RecordButton(context, actions)
     private val voicePanel = VoicePanel(context, actions)
+    /** #390: поле ввода и панель записи — в одной ячейке строки (панель поверх поля), высота строки не меняется. */
+    private val inputCell = android.widget.FrameLayout(context)
 
     init {
         orientation = VERTICAL
@@ -99,7 +101,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
 
         row.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
         addView(row, LayoutParams(MATCH, WRAP))
-        row.addView(pill, LayoutParams(0, WRAP, 1f))
+        row.addView(inputCell, LayoutParams(0, WRAP, 1f))
+        inputCell.addView(pill, android.widget.FrameLayout.LayoutParams(MATCH, WRAP))
         emoji.scaleType = ImageView.ScaleType.CENTER
         emoji.contentDescription = context.getString(R.string.redesign_emoji_stickers)
         emoji.clickableBorderless { actions.onTogglePanel() }
@@ -113,7 +116,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         pill.addView(attach, LayoutParams(46.dp, 48.dp))
         row.addView(button, LayoutParams(48.dp, 48.dp).apply { marginStart = 8.dp })
         voicePanel.visibility = View.GONE
-        addView(voicePanel, LayoutParams(MATCH, WRAP))
+        voicePanel.isClickable = true // касания не проходят к полю под панелью
+        inputCell.addView(voicePanel, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
 
         input.view.formatItems = listOf(
             FormatItem(RichKind.BOLD, context.getString(R.string.fmt_bold)),
@@ -169,8 +173,11 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
     fun renderVoice(voice: VoiceRecorder, sending: Boolean, cancelled: Boolean) {
         val panel = voice.state == "locked" || voice.state == "preview" || voice.state == "holding"
         voicePanel.visibility = if (panel) View.VISIBLE else View.GONE
-        pill.visibility = if (voice.state == "locked" || voice.state == "preview") View.GONE else View.VISIBLE
-        button.visibility = pill.visibility
+        // #390: поле остаётся видимым под непрозрачной панелью (GONE/INVISIBLE сняли бы фокус и закрыли клавиатуру) —
+        // строка не меняет высоту; кнопка записи на месте, пока палец её держит, и прячется только в «замке»/
+        // предпрослушивании (там своя «Отправить»).
+        pill.visibility = View.VISIBLE
+        button.visibility = if (voice.state == "locked" || voice.state == "preview") View.GONE else View.VISIBLE
         if (panel) voicePanel.render(voice, sending, cancelled)
     }
 
@@ -183,6 +190,11 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
  */
 @SuppressLint("ViewConstructor")
 class RecordButton(context: Context, private val actions: ComposerActions) : FrameLayout(context) {
+    companion object {
+        /** #390: свайп вверх до замка и влево до отмены, dp. */
+        const val LOCK_DISTANCE = 64
+        const val CANCEL_DISTANCE = 100
+    }
     private val icon = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER }
     private val progress = ProgressBar(context).apply { isIndeterminate = true; visibility = View.GONE }
     private var canSend = false
@@ -237,21 +249,30 @@ class RecordButton(context: Context, private val actions: ComposerActions) : Fra
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.rawX - downX; val dy = e.rawY - downY
-                val c = dx < -100.dp
-                val l = dy < -100.dp && !c
-                if (l && !locked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                cancelled = c; locked = l
+                // #390: замок «липкий» и ближе (раньше 100 dp и сбрасывался, если палец чуть съезжал обратно)
+                if (!locked) {
+                    val c = dx < -CANCEL_DISTANCE.dp && -dy < LOCK_DISTANCE.dp
+                    val l = !c && -dy >= LOCK_DISTANCE.dp
+                    if (l) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    cancelled = c; locked = l
+                }
                 actions.onRecordZones(cancelled, locked)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val held = System.currentTimeMillis() - downTime
                 actions.onRecordZones(false, false)
-                actions.onRecordEnd(modeAtStart, started, cancelled || e.actionMasked == MotionEvent.ACTION_CANCEL, locked, held)
+                // #390: перехват касания родителем после замка не отменяет запись
+                val cancel = !locked && (cancelled || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                actions.onRecordEnd(modeAtStart, started, cancel, locked, held)
             }
         }
         return true
     }
 }
+
+/** #390: цвет поля без прозрачности — панель записи лежит поверх поля ввода и не должна его просвечивать. */
+private fun solidField(p: ru.spiritus.android.ui.kit.Palette): Int =
+    androidx.core.graphics.ColorUtils.compositeColors(p.field, p.chatBg)
 
 /** Панели голосового: удержание (таймер, волна, подсказка), замок (пауза/отправка), предпрослушивание с обрезкой. */
 @SuppressLint("ViewConstructor")
@@ -269,8 +290,8 @@ class VoicePanel(context: Context, private val actions: ComposerActions) : Linea
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(8.dp, 8.dp, 8.dp, 8.dp)
-        minimumHeight = 64.dp
+        setPadding(4.dp, 0, 0, 0)
+        minimumHeight = 48.dp
         for ((v, ic) in listOf(discard to R.drawable.ic_trash, pause to R.drawable.ic_pause, send to R.drawable.ic_send)) {
             v.setImageResource(ic); v.scaleType = ImageView.ScaleType.CENTER
         }
@@ -294,7 +315,7 @@ class VoicePanel(context: Context, private val actions: ComposerActions) : Linea
         val p = Theme.palette
         val holding = v.state == "holding"
         val preview = v.state == "preview"
-        setBackgroundColor(if (holding && cancelled) withAlpha(p.danger, 0.15f) else p.bar())
+        background = roundRect(if (holding && cancelled) androidx.core.graphics.ColorUtils.compositeColors(withAlpha(p.danger, 0.15f), solidField(p)) else solidField(p), 24f.dp)
         discard.visibility = if (holding) View.GONE else View.VISIBLE
         pause.visibility = if (holding) View.GONE else View.VISIBLE
         send.visibility = if (holding) View.GONE else View.VISIBLE
