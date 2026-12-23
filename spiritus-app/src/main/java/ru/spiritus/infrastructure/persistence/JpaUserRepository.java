@@ -12,6 +12,8 @@ import java.util.UUID;
 
 public interface JpaUserRepository extends JpaRepository<UserJpaEntity, UUID> {
     Optional<UserJpaEntity> findByUsername(String username);
+    @org.springframework.data.jpa.repository.Query("select u from UserJpaEntity u where lower(u.username) in :names")
+    List<UserJpaEntity> findByLowerUsernameIn(@org.springframework.data.repository.query.Param("names") java.util.Collection<String> names);
     Optional<UserJpaEntity> findByUsernameIgnoreCase(String username);
     boolean existsByUsername(String username);
 

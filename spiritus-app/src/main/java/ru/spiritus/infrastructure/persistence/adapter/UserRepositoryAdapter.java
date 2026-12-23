@@ -38,6 +38,12 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override public Optional<User> findByUsername(String username) {
         return jpa.findByUsername(username).map(UserRepositoryAdapter::toDomain);
     }
+    @Override public List<User> findByUsernamesIgnoreCase(java.util.Collection<String> usernames) {
+        if (usernames == null || usernames.isEmpty()) return List.of();
+        java.util.Set<String> lower = usernames.stream().map(u -> u.toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        return jpa.findByLowerUsernameIn(lower).stream().map(UserRepositoryAdapter::toDomain).toList();
+    }
+
     @Override public Optional<User> findByUsernameIgnoreCase(String username) {
         return jpa.findByUsernameIgnoreCase(username).map(UserRepositoryAdapter::toDomain);
     }
@@ -70,6 +76,13 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override public void deleteFolder(ChatFolder folder) {
         folders.deleteById(folder.getId());
     }
+    @Override public java.util.Map<UUID, Long> countChatsByFolder(UUID userId, java.util.Collection<UUID> folderIds) {
+        java.util.Map<UUID, Long> out = new java.util.HashMap<>();
+        if (folderIds == null || folderIds.isEmpty()) return out;
+        for (Object[] row : participants.countByUserIdGroupByFolder(userId, folderIds)) out.put((UUID) row[0], (Long) row[1]);
+        return out;
+    }
+
     @Override public long countChatsInFolder(UUID userId, UUID folderId) {
         return participants.countByUserIdAndChatFolderId(userId, folderId);
     }

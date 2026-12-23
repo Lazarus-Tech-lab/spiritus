@@ -49,6 +49,8 @@ class MessageServiceTest {
     @BeforeEach
     void setUp() {
         service = new MessageService(messageRepository, chatRepository, attachmentService, attachmentRepository, publisher, userRepository, stickerPackService, fileStorage, mentionRepository, postCommentReadRepository);
+        // #313: пакетный поиск по никам — через одиночные заглушки ниже
+        org.mockito.Mockito.lenient().when(userRepository.findByUsernamesIgnoreCase(any())).thenCallRealMethod();
     }
 
     private ChatParticipant participant(UUID userId) {
