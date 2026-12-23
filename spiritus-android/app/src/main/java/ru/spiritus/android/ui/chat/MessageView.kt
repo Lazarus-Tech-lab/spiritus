@@ -614,8 +614,8 @@ class BubbleColumn(context: Context) : LinearLayout(context) {
 private const val QUOTE_ITEM = 0x5150
 
 /**
- * #408: капсула реакции — скругление на всю высоту (~34 dp), полупрозрачный фон в тон пузыря, отступы 4–5 dp;
- * эмодзи ~26 dp и справа — круглые аватарки поставивших (с наложением) или число.
+ * #408/#426: капсула реакции — скругление на всю высоту (~28 dp), полупрозрачный фон в тон пузыря, отступы 3–5 dp;
+ * эмодзи 16 sp и справа — круглые аватарки поставивших (с наложением) или число.
  */
 @SuppressLint("ViewConstructor")
 class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int, fill: Int, stroke: Int) : LinearLayout(context) {
@@ -624,10 +624,10 @@ class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = 34.dp
-        setPadding(6.dp, 4.dp, 5.dp, 4.dp)
+        minimumHeight = 28.dp
+        setPadding(5.dp, 3.dp, 4.dp, 3.dp)
         background = roundRect(fill, 999f, stroke, if (stroke != 0) 1.dp else 0)
-        val e = context.textView(emoji, Type.Body).apply { textSize = 19f; includeFontPadding = false }
+        val e = context.textView(emoji, Type.Body).apply { textSize = 16f; includeFontPadding = false }
         addView(e, LayoutParams(WRAP, WRAP))
         if (count != null) {
             addView(context.textView(count.toString(), Type.Tab).apply { setTextColor(textColor) },
@@ -639,8 +639,8 @@ class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int
 
     /** Аватарка поставившего (до трёх, следующие наползают на предыдущую). */
     fun addAvatar(bind: (ru.spiritus.android.ui.widgets.AvatarView) -> Unit) {
-        val av = ru.spiritus.android.ui.widgets.AvatarView(context, 26.dp)
-        avatars.addView(av, LayoutParams(26.dp, 26.dp).apply { if (avatars.childCount > 0) marginStart = (-8).dp })
+        val av = ru.spiritus.android.ui.widgets.AvatarView(context, 20.dp)
+        avatars.addView(av, LayoutParams(20.dp, 20.dp).apply { if (avatars.childCount > 0) marginStart = (-6).dp })
         bind(av)
     }
 }
