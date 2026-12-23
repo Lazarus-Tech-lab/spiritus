@@ -77,7 +77,8 @@ class WelcomeScreen(private val onStart: () -> Unit) : AppScreen() {
         logo()
         text(string(R.string.app_name), Type.Screen) { layoutGravity = Gravity.CENTER_HORIZONTAL; margins(top = 20.dp) }
         text(string(R.string.welcome_tagline), Type.Body, MATCH) { gravity = Gravity.CENTER; color { it.muted }; margins(top = 8.dp, bottom = 32.dp) }
-        button(string(R.string.welcome_start)) { onStart() }
+        // #353: кнопка на всю ширину формы (была по содержимому и прижималась влево).
+        button(string(R.string.welcome_start)) { onStart() }.also { (it.layoutParams as LinearLayout.LayoutParams).width = MATCH }
         lang = text(null, Type.Tab) {
             layoutGravity = Gravity.CENTER_HORIZONTAL; color { it.link }; pad(16.dp, 14.dp); margins(top = 12.dp)
             clickable(16f.dp) { pickLanguage() }
