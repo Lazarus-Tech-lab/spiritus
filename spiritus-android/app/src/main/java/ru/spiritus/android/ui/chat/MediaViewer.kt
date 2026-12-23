@@ -158,19 +158,19 @@ class MediaViewer(
             if (zoomed) return false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { y0 = e.rawY; x0 = e.rawX; dragging = false }
-                MotionEvent.ACTION_MOVE -> if (e.rawY - y0 > 24.dp && abs(e.rawY - y0) > abs(e.rawX - x0) * 1.5f) { dragging = true; return true }
+                MotionEvent.ACTION_MOVE -> if (abs(e.rawY - y0) > 24.dp && abs(e.rawY - y0) > abs(e.rawX - x0) * 1.5f) { dragging = true; return true }
             }
             return false
         }
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (!dragging) return super.onTouchEvent(e)
-            val dy = (e.rawY - y0).coerceAtLeast(0f)
+            val dy = e.rawY - y0 // #345: закрывается свайпом и вниз, и вверх
             when (e.actionMasked) {
-                MotionEvent.ACTION_MOVE -> { pager.translationY = dy; alpha = 1f - (dy / height).coerceIn(0f, 0.6f) }
+                MotionEvent.ACTION_MOVE -> { pager.translationY = dy; alpha = 1f - (abs(dy) / height).coerceIn(0f, 0.6f) }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragging = false
-                    if (dy > 120.dp) onDismiss() else { pager.animate().translationY(0f).setDuration(150).start(); animate().alpha(1f).setDuration(150).start() }
+                    if (abs(dy) > 120.dp) onDismiss() else { pager.animate().translationY(0f).setDuration(150).start(); animate().alpha(1f).setDuration(150).start() }
                 }
             }
             return true
