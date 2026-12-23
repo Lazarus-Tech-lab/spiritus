@@ -394,9 +394,19 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             bareMeta.visibility = View.GONE
             text.visibility = View.VISIBLE
             text.body.visibility = if (bodyText != null) View.VISIBLE else View.GONE
-            meta.text = metaText
             meta.setTextColor(metaColor)
-            setTickIcon(meta, tickIcon, if (own && m.isReadByAll) fg else metaColor)
+            if (channelPost) {
+                // #404: просмотры поста — глаз и число прочитавших подписчиков (readCount с сервера)
+                meta.text = ru.spiritus.android.ui.compactCount(m.readCount) + "  " + metaText
+                val eye = context.getDrawable(R.drawable.ic_eye)!!.mutate().apply { setBounds(0, 0, 14.dp, 14.dp); setTint(metaColor) }
+                meta.setCompoundDrawables(eye, null, null, null)
+                meta.compoundDrawablePadding = 3.dp
+                meta.contentDescription = context.resources.getQuantityString(R.plurals.channel_views, m.readCount.toInt().coerceAtMost(Int.MAX_VALUE), m.readCount) + ", " + metaText
+            } else {
+                meta.text = metaText
+                meta.contentDescription = null
+                setTickIcon(meta, tickIcon, if (own && m.isReadByAll) fg else metaColor)
+            }
         }
 
         // Комментарии поста канала (#83: непрочитанные — акцентом).
@@ -426,7 +436,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             chip.background = roundRect(if (rc.mine) p.soft else withAlpha(p.bubbleIn, 0.9f), 14f.dp, if (rc.mine) p.accent else p.line, 1.dp)
             chip.setTextColor(if (rc.mine) p.link else p.text)
             chip.setOnClickListener { actions.onReact(m, rc.emoji) }
-            chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
+            // #404: в посте канала реакции анонимны — список поставивших только модераторам
+            if (ru.spiritus.android.ui.canSeeReactors(m, chat?.type, chat?.role)) chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
+            else chip.setOnLongClickListener(null)
             reactions.addView(chip)
         }
         contentDescription = (participant?.displayName?.let { "$it: " } ?: "") + (bodyText ?: "") + ", " + metaText

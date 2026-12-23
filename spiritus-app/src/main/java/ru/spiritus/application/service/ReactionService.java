@@ -88,12 +88,16 @@ public class ReactionService {
     /** Доступ — как у чтения сообщений: участник чата (в канале — подписчик); чужое сообщение → 404. */
     @Transactional(readOnly = true)
     public List<ReactedUser> reactedUsers(UUID viewerId, UUID chatId, UUID messageId) {
-        chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
-        chatRepository.findParticipant(chatId, viewerId)
+        var chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
+        var viewer = chatRepository.findParticipant(chatId, viewerId)
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         Message message = messageRepository.findById(messageId)
                 .filter(m -> m.getChatId().equals(chatId))
                 .orElseThrow(() -> ApiException.notFound("message"));
+        // #404: реакции на пост канала анонимны — кто поставил, видят только владелец и администраторы
+        if (chat.isChannel() && message.getParentMessageId() == null && !viewer.isOwner() && !viewer.isAdmin()) {
+            throw ApiException.forbidden("channel post reactions are anonymous");
+        }
         if (message.isDeleted()) return List.of(); // как сводка в MessageResponse: у удалённого реакций нет
         List<MessageReaction> reactions = reactionRepository.findByMessageId(messageId);
         if (reactions.isEmpty()) return List.of();

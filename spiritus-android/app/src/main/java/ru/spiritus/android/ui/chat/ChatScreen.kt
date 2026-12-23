@@ -967,7 +967,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
         val c = chat
         val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
-            pinned = c?.pinnedMessage?.id == m.id, singleAttachment = m.attachments.size == 1)
+            pinned = c?.pinnedMessage?.id == m.id, singleAttachment = m.attachments.size == 1,
+            canSeeReactors = ru.spiritus.android.ui.canSeeReactors(m, c?.type, c?.role))
         val acts = availableMessageActions(m, ctx)
         val items = ArrayList<MenuItem>()
         for (a in acts) items += when (a) {
