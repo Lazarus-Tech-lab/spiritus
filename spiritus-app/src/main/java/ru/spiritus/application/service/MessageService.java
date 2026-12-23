@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.AttachmentRepository;
-import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.FileStorage;
@@ -57,7 +56,6 @@ public class MessageService {
     private final AttachmentService attachmentService;
     private final AttachmentRepository attachmentRepository;
     private final MessageEventPublisher messageEventPublisher;
-    private final ChatCachePort chatCachePort;
     private final UserRepository userRepository;
     private final StickerPackService stickerPackService;
     private final FileStorage fileStorage;
@@ -66,7 +64,7 @@ public class MessageService {
 
     public MessageService(MessageRepository messageRepository, ChatRepository chatRepository,
                           AttachmentService attachmentService, AttachmentRepository attachmentRepository,
-                          MessageEventPublisher messageEventPublisher, ChatCachePort chatCachePort,
+                          MessageEventPublisher messageEventPublisher,
                           UserRepository userRepository, StickerPackService stickerPackService,
                           FileStorage fileStorage, MessageMentionRepository mentionRepository,
                           PostCommentReadRepository postCommentReadRepository) {
@@ -75,7 +73,6 @@ public class MessageService {
         this.attachmentService = attachmentService;
         this.attachmentRepository = attachmentRepository;
         this.messageEventPublisher = messageEventPublisher;
-        this.chatCachePort = chatCachePort;
         this.userRepository = userRepository;
         this.stickerPackService = stickerPackService;
         this.fileStorage = fileStorage;
@@ -170,7 +167,6 @@ public class MessageService {
         // #48: другим устройствам автора — message.created по chat-events (получатели узнают через уведомления).
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
-        invalidateParticipants(chatId);
         return message;
     }
 
@@ -211,7 +207,6 @@ public class MessageService {
         messageEventPublisher.publishMessageCreated(copy);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, targetChatId, senderId, copy.getId(), copy.getCreatedAt()));
-        invalidateParticipants(targetChatId);
         return copy;
     }
 
@@ -631,12 +626,6 @@ public class MessageService {
             }
         }
         mentionRepository.replaceForMessage(messageId, mentioned, Instant.now());
-    }
-
-    private void invalidateParticipants(UUID chatId) {
-        List<UUID> participantIds = chatRepository.findParticipants(chatId).stream()
-                .map(ChatParticipant::getUserId).toList();
-        chatCachePort.invalidateChatLists(participantIds);
     }
 
     private CursorPage toPage(List<Message> rows, int limit) {
