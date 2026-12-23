@@ -216,7 +216,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         reply.addView(replyStripe, LinearLayout.LayoutParams(3.dp, MATCH))
         val replyCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(8.dp, 2.dp, 8.dp, 2.dp) }
         replyCol.addView(replyAuthor); replyCol.addView(replyText)
-        reply.addView(replyCol, LinearLayout.LayoutParams(WRAP, WRAP))
+        reply.addView(replyCol, LinearLayout.LayoutParams(0, WRAP, 1f))
         bubble.addView(reply, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 6.dp })
         bubble.addView(sticker, LinearLayout.LayoutParams(170.dp, 170.dp))
         bubble.addView(video, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 4.dp })
@@ -229,6 +229,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
         bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
         bubble.stretch = text
+        bubble.stretchAlso += reply // #402: цитата ответа на всю ширину пузыря
         text.meta = meta
         // Кнопка комментариев поста канала (макет §2.4): граница сверху, значок, «N комментариев», стрелка.
         comments.gravity = Gravity.CENTER_VERTICAL
@@ -394,9 +395,19 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             bareMeta.visibility = View.GONE
             text.visibility = View.VISIBLE
             text.body.visibility = if (bodyText != null) View.VISIBLE else View.GONE
-            meta.text = metaText
             meta.setTextColor(metaColor)
-            setTickIcon(meta, tickIcon, if (own && m.isReadByAll) fg else metaColor)
+            if (channelPost) {
+                // #404: просмотры поста — глаз и число прочитавших подписчиков (readCount с сервера)
+                meta.text = ru.spiritus.android.ui.compactCount(m.readCount) + "  " + metaText
+                val eye = context.getDrawable(R.drawable.ic_eye)!!.mutate().apply { setBounds(0, 0, 14.dp, 14.dp); setTint(metaColor) }
+                meta.setCompoundDrawables(eye, null, null, null)
+                meta.compoundDrawablePadding = 3.dp
+                meta.contentDescription = context.resources.getQuantityString(R.plurals.channel_views, m.readCount.toInt().coerceAtMost(Int.MAX_VALUE), m.readCount) + ", " + metaText
+            } else {
+                meta.text = metaText
+                meta.contentDescription = null
+                setTickIcon(meta, tickIcon, if (own && m.isReadByAll) fg else metaColor)
+            }
         }
 
         // Комментарии поста канала (#83: непрочитанные — акцентом).
@@ -426,7 +437,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             chip.background = roundRect(if (rc.mine) p.soft else withAlpha(p.bubbleIn, 0.9f), 14f.dp, if (rc.mine) p.accent else p.line, 1.dp)
             chip.setTextColor(if (rc.mine) p.link else p.text)
             chip.setOnClickListener { actions.onReact(m, rc.emoji) }
-            chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
+            // #404: в посте канала реакции анонимны — список поставивших только модераторам
+            if (ru.spiritus.android.ui.canSeeReactors(m, chat?.type, chat?.role)) chip.setOnLongClickListener { actions.onReactionUsers(m, rc.emoji); true }
+            else chip.setOnLongClickListener(null)
             reactions.addView(chip)
         }
         contentDescription = (participant?.displayName?.let { "$it: " } ?: "") + (bodyText ?: "") + ", " + metaText
@@ -562,23 +575,26 @@ class TreeLineView(context: Context) : View(context) {
 }
 
 /**
- * Колонка пузыря: ширина — по самому широкому ребёнку, а [stretch] (текст со временем) затем
- * дотягивается до этой ширины, чтобы время и галочки стояли у правого края (#286, без MATCH_PARENT).
+ * Колонка пузыря: ширина — по самому широкому ребёнку, а [stretch] (текст со временем) и [stretchAlso]
+ * (#402: плашка ответа) затем дотягиваются до этой ширины — время и галочки у правого края (#286), цитата
+ * на всю ширину пузыря (без MATCH_PARENT: LinearLayout с шириной по содержимому его не учитывает).
  */
 class BubbleColumn(context: Context) : LinearLayout(context) {
     var stretch: View? = null
+    val stretchAlso = mutableListOf<View>()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        val s = stretch ?: return
-        if (s.visibility == View.GONE) return
         val inner = measuredWidth - paddingLeft - paddingRight
-        val lp = s.layoutParams as LayoutParams
-        if (s.measuredWidth + lp.leftMargin + lp.rightMargin >= inner) return
-        val old = lp.width
-        lp.width = inner - lp.leftMargin - lp.rightMargin
+        val narrow = (listOfNotNull(stretch) + stretchAlso).filter { v ->
+            val lp = v.layoutParams as LayoutParams
+            v.visibility != View.GONE && v.measuredWidth + lp.leftMargin + lp.rightMargin < inner
+        }
+        if (narrow.isEmpty()) return
+        val old = narrow.map { (it.layoutParams as LayoutParams).width }
+        for (v in narrow) (v.layoutParams as LayoutParams).let { it.width = inner - it.leftMargin - it.rightMargin }
         super.onMeasure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), heightMeasureSpec)
-        lp.width = old
+        narrow.forEachIndexed { i, v -> (v.layoutParams as LayoutParams).width = old[i] }
     }
 }
 

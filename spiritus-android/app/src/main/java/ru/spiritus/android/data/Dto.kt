@@ -295,6 +295,9 @@ data class ChatResponse(
     val mentionUnreadCount: Long = 0,
     val role: String? = null,
     val chatFolderId: String? = null,
+    /** #405: фон чата от администратора (JSON фона) и отключил ли я его у себя. */
+    val wallpaper: String? = null,
+    val wallpaperHidden: Boolean = false,
     // ---- #7/#85: мои настройки чата ----
     val mutedUntil: String? = null,
     val pinnedAt: String? = null,
@@ -540,6 +543,10 @@ data class ChatBackgroundResponse(
 
 @Serializable
 data class ChatBackgroundRequest(val spec: String)
+
+/** #405: отключить/вернуть фон чата от администратора у себя. */
+@Serializable
+data class WallpaperHiddenRequest(val hidden: Boolean)
 
 /** #331: фото профиля из истории (url — /api/public/avatars/{userId}/photos/{id}). */
 @Serializable

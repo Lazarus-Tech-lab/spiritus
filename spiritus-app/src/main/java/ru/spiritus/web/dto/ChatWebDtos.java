@@ -77,7 +77,10 @@ public final class ChatWebDtos {
             boolean notifySound,
             boolean notifyVibrate,
             /** #7: закреплённое сообщение в шапке чата (одно на чат). */
-            MessageWebDtos.MessageResponse pinnedMessage) {}
+            MessageWebDtos.MessageResponse pinnedMessage,
+            /** #405: фон чата от администратора (JSON клиента) и отключил ли его я. */
+            String wallpaper,
+            boolean wallpaperHidden) {}
 
     /** #85: null-поля не меняются; muted=false снимает mute, muted=true ставит до mutedUntil (null — навсегда). */
     public record ChatNotificationSettingsRequest(Boolean muted, Instant mutedUntil,

@@ -247,6 +247,89 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** #404: реакции на пост канала анонимны для подписчиков; просмотры — readCount по прочитавшим. */
+    @Test
+    void channelReactionsAnonymousAndViews() throws Exception {
+        Auth owner = register("chrowner");
+        Auth sub = register("chrsub");
+        String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"c\",\"subscriberIds\":[\"" + sub.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String post = sendText(channel, owner.token(), "news");
+        mockMvc.perform(put("/api/chats/{c}/messages/{m}/reaction", channel, post).header("Authorization", bearer(sub.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"🔥\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].count").value(1));
+        // подписчик не видит, кто поставил; владелец видит
+        mockMvc.perform(get("/api/chats/{c}/messages/{m}/reactions", channel, post).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/chats/{c}/messages/{m}/reactions", channel, post).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value(sub.userId()));
+        // просмотр: подписчик прочитал — у поста readCount 1
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(1));
+    }
+
+    /** #405: фон канала от администратора — виден подписчикам (и картинка), подписчик может отключить, менять — только модераторы. */
+    @Test
+    void channelWallpaperFlow() throws Exception {
+        Auth owner = register("wpowner");
+        Auth sub = register("wpsub");
+        Auth stranger = register("wpstranger");
+        String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"c\",\"subscriberIds\":[\"" + sub.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        org.springframework.mock.web.MockMultipartFile img = new org.springframework.mock.web.MockMultipartFile(
+                "file", "bg.png", "image/png", new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        String att = json(mockMvc.perform(multipart("/api/attachments").file(img).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String spec = "{\"type\":\"image\",\"attachmentId\":\"" + att + "\",\"dim\":0.2}";
+
+        // до установки чужая картинка недоступна
+        mockMvc.perform(get("/api/attachments/{id}/content", att).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isForbidden());
+        // подписчик фон канала не меняет
+        mockMvc.perform(put("/api/chats/{c}/wallpaper", channel).header("Authorization", bearer(sub.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(spec)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/chats/{c}/wallpaper", channel).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(spec)))
+                .andExpect(status().isOk());
+        // подписчик видит фон в чате и может скачать картинку, посторонний — нет
+        mockMvc.perform(get("/api/chats/{c}", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wallpaper").value(spec))
+                .andExpect(jsonPath("$.wallpaperHidden").value(false));
+        mockMvc.perform(get("/api/attachments/{id}/content", att).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attachments/{id}/content", att).header("Authorization", bearer(stranger.token())))
+                .andExpect(status().isForbidden());
+        // подписчик отключил фон у себя
+        mockMvc.perform(put("/api/chats/{c}/wallpaper/hidden", channel).header("Authorization", bearer(sub.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"hidden\":true}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/chats", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id=='" + channel + "')].wallpaperHidden").value(true));
+        mockMvc.perform(get("/api/chats/{c}", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(jsonPath("$.wallpaperHidden").value(false));
+        // невалидный фон и личный чат — 400
+        mockMvc.perform(put("/api/chats/{c}/wallpaper", channel).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody("{\"type\":\"video\"}")))
+                .andExpect(status().isBadRequest());
+        // владелец убрал фон
+        mockMvc.perform(delete("/api/chats/{c}/wallpaper", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/chats/{c}", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(jsonPath("$.wallpaper").doesNotExist());
+    }
+
     /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
     private String bgBody(String spec) throws Exception { return objectMapper.writeValueAsString(java.util.Map.of("spec", spec)); }
 

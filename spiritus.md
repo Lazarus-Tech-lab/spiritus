@@ -209,6 +209,9 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | GET | /api/users/me/backgrounds | #318: мои фоны чатов — `[{chatId (null — общий), spec, updatedAt}]`; фоны личные |
 | UserController | PUT | /api/users/me/backgrounds/{default\|chatId} | #318: задать фон `{spec}` — JSON-объект клиента ≤ 2000 символов с `type` color/gradient/image; чат — только участнику (иначе 404); рассылает `user.updated` |
 | UserController | DELETE | /api/users/me/backgrounds/{default\|chatId} | #318: сбросить фон (чат — вернуть общий, default — фон темы) → 204 |
+| ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper | #405: фон чата для всех участников `{spec}` (валидация как у личного фона; картинка — своя загрузка) — только OWNER/ADMIN канала или группы (иначе 403, другой тип чата — 400); рассылает `chat.updated`; в `ChatResponse.wallpaper` |
+| ChatWallpaperController | DELETE | /api/chats/{chatId}/wallpaper | #405: убрать фон чата (OWNER/ADMIN) → 204 |
+| ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper/hidden | #405: `{hidden}` — участник отключает/возвращает фон чата у себя → 204; `ChatResponse.wallpaperHidden`; рассылает `user.updated` своим устройствам. Картинку фона (`GET /api/attachments/{id}/content`) отдаём участникам этого чата |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
@@ -244,7 +247,7 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId} | Мягко удалить своё сообщение (SSE message.deleted) |
 | MessageController | PUT | /api/chats/{chatId}/messages/{messageId}/reaction | Поставить реакцию {emoji} — один эмодзи, заменяет прежнюю реакцию пользователя; любой участник (и подписчик канала); удалённое — 400; ответ — MessageResponse; SSE message.reactions (#9) |
 | MessageController | DELETE | /api/chats/{chatId}/messages/{messageId}/reaction | Снять свою реакцию; SSE message.reactions (#9) |
-| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/reactions | Кто поставил реакцию (#59): [{userId, displayName, username, avatarUrl, emoji, createdAt}], свежие сверху; доступ как у чтения сообщений (участник, в канале — подписчик), чужое сообщение — 404 |
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/reactions | Кто поставил реакцию (#59): [{userId, displayName, username, avatarUrl, emoji, createdAt}], свежие сверху; доступ как у чтения сообщений (участник, в канале — подписчик), чужое сообщение — 404; #404: на пост канала (без parentMessageId) — только OWNER/ADMIN, остальным 403 (реакции анонимны) |
 | MessageController | POST | /api/chats/{chatId}/read | Отметить чат прочитанным до момента (двигает watermark для read-receipts; SSE chat.read) |
 | MessageController | POST | /api/chats/{chatId}/typing | «Печатает…»: ничего не хранит, SSE chat.typing остальным участникам; 204 |
 | AttachmentController | POST | /api/attachments | Загрузить файл (multipart/form-data; kind/durationSec для голосовых и видеосообщений; необязательный waveform для VOICE; размер — до админ-лимита, по умолчанию 4 ГБ (чанками по 512 КБ)) |

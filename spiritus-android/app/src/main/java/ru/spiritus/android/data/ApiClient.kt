@@ -492,6 +492,23 @@ class ApiClient(
         return requestJson(builder(path).put(jsonBody(ChatBackgroundRequest(spec))).build(), path)
     }
 
+    /** #405: фон чата для всех участников (OWNER/ADMIN канала или группы). */
+    suspend fun setChatWallpaper(chatId: String, spec: String) {
+        val path = "/api/chats/$chatId/wallpaper"
+        execute(builder(path).put(jsonBody(ChatBackgroundRequest(spec))).build()).requireSuccess(path).close()
+    }
+
+    suspend fun resetChatWallpaper(chatId: String) {
+        val path = "/api/chats/$chatId/wallpaper"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
+    /** #405: отключить (true) или вернуть фон чата у себя. */
+    suspend fun setChatWallpaperHidden(chatId: String, hidden: Boolean) {
+        val path = "/api/chats/$chatId/wallpaper/hidden"
+        execute(builder(path).put(jsonBody(WallpaperHiddenRequest(hidden))).build()).requireSuccess(path).close()
+    }
+
     suspend fun resetBackground(chatId: String?) {
         val path = "/api/users/me/backgrounds/${chatId ?: "default"}"
         execute(builder(path).delete().build()).requireSuccess(path).close()

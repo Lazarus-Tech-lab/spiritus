@@ -402,7 +402,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionRecents.watch { reactionRecents = it }
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
-        vm.backgrounds.watch { chatBackground.bind(vm.backgroundFor(chatId), scope) }
+        vm.backgrounds.watch { bindBackground() }
         vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
@@ -490,10 +490,22 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun render() {
         setSecureWindow(context as? android.app.Activity, timeline.isSecretChat)
+        bindBackground() // #405: фон чата от администратора приходит со сведениями о чате
         renderHeader()
         renderPinned()
         renderList()
         renderComposer()
+    }
+
+    private var boundBackground: ru.spiritus.android.core.ChatBackgroundSpec? = null
+    private var backgroundBound = false
+
+    /** Фон: свой → от администратора чата (#405) → общий; перепривязка только при смене. */
+    private fun bindBackground() {
+        val spec = vm.backgroundFor(chatId, chat)
+        if (backgroundBound && spec == boundBackground) return
+        backgroundBound = true; boundBackground = spec
+        chatBackground.bind(spec, scope)
     }
 
     private fun renderHeader() {
@@ -942,18 +954,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
      * #366: меню при открытой клавиатуре. Меню само закрывает клавиатуру (#302), лента от этого вырастает и сообщение
      * уезжает, а копия в меню оставалась на старом месте. Теперь сначала клавиатура уезжает и лента перестраивается,
      * потом меню открывается у актуального положения сообщения (вид ищется заново по id).
+     * #403: то же для тапа — и с ожиданием конца анимации ленты (см. [LayoutSettle]).
      */
     private fun openMessageMenu(m: MessageResponse, anchor: View) {
         val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
         fun keyboardShown() = androidx.core.view.ViewCompat.getRootWindowInsets(list)?.isVisible(ime) == true
-        if (!keyboardShown()) { showMessageMenu(m, anchor); return }
-        input.hideKeyboard()
-        var waited = 0
+        // #403: ждём не только флага клавиатуры (он гаснет в начале анимации), но и пока лента перестанет расти
+        if (!LayoutSettle.needed(keyboardShown(), list.height, fullListHeight, 24.dp)) { showMessageMenu(m, anchor); return }
+        if (keyboardShown()) input.hideKeyboard()
+        val settle = LayoutSettle()
         fun attempt() {
-            if (!keyboardShown() || waited >= 600) {
-                // ещё кадр — лента применяет новую высоту
-                list.postDelayed({ showMessageMenu(m, messageBubble(m.id) ?: anchor) }, 32)
-            } else { waited += 40; list.postDelayed({ attempt() }, 40) }
+            if (settle.check(keyboardShown(), list.height, 32)) showMessageMenu(m, messageBubble(m.id) ?: anchor)
+            else list.postDelayed({ attempt() }, 32)
         }
         attempt()
     }
@@ -967,7 +979,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
         val c = chat
         val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
-            pinned = c?.pinnedMessage?.id == m.id, singleAttachment = m.attachments.size == 1)
+            pinned = c?.pinnedMessage?.id == m.id, singleAttachment = m.attachments.size == 1,
+            canSeeReactors = ru.spiritus.android.ui.canSeeReactors(m, c?.type, c?.role))
         val acts = availableMessageActions(m, ctx)
         val items = ArrayList<MenuItem>()
         for (a in acts) items += when (a) {
@@ -1079,6 +1092,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         // #318: свой фон чата.
         items += MenuItem(string(R.string.bg_title_chat), R.drawable.ic_image) { open(Dest.ChatBackground(chatId)) }
+        // #405: фон для всех участников — владелец и администраторы канала или группы
+        if ((c.type == "CHANNEL" || c.type == "GROUP") && (c.role == "OWNER" || c.role == "ADMIN"))
+            items += MenuItem(string(R.string.bg_title_for_all), R.drawable.ic_image) { open(Dest.ChatBackground(chatId, forAll = true)) }
         items += MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell else R.drawable.ic_bell_off) {
             showChatNotifications(context, app.overlays, c) { muted, until, preview, sound, vibrate ->
                 launch {

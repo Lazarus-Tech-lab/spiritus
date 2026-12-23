@@ -71,6 +71,9 @@ class ChatSnapshotTest {
             msg("4", "Бокового меню больше нет, внизу три раздела: чаты, профиль и настройки. А на планшете список и чат рядом", true,
                 reactions = listOf(ReactionCount("👍", 2, true), ReactionCount("🔥", 1, false))),
             msg("5", "**Жирный**, __курсив__, `код` и ссылка https://example.com", false),
+            // #402: цитата короткого сообщения в длинном пузыре — на всю ширину
+            msg("6", "Отлично, тогда завтра утром соберу всё в один документ и пришлю тебе ссылку", false,
+                reply = ReplyPreview("2", "me", "Я", "Да")),
         )
         Snapshots.save("chat_bubbles_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
         Snapshots.save("chat_bubbles_dark", feed(true, null, msgs), 390, background = Theme.palette.chatBg)

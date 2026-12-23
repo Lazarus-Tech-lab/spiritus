@@ -183,13 +183,24 @@ class VideoNoteOverlay(context: Context, private val video: VideoNoteRecorder, p
         }
     }
 
+    /**
+     * #399: повторный вход безопасен. Раньше поле обнулялось ПОСЛЕ removeView: удаление отсоединяет TextureView →
+     * onSurfaceTextureDestroyed → снова stopPreview → снова removeView того же вида → StackOverflowError при закрытии
+     * кружка. Теперь сначала забираем вид и снимаем слушатель, потом удаляем.
+     */
     private fun stopPreview() {
         posJob?.cancel()
-        runCatching { player?.release() }
+        posJob = null
+        val mp = player
         player = null
-        texture?.let { circleBox.removeView(it) }
+        runCatching { mp?.release() }
+        val tv = texture
         texture = null
         previewFor = null
+        if (tv != null) {
+            tv.surfaceTextureListener = null
+            (tv.parent as? ViewGroup)?.removeView(tv)
+        }
     }
 
     override fun onDetachedFromWindow() {

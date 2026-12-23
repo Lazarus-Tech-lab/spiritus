@@ -374,9 +374,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _backgrounds = MutableStateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>>(emptyMap())
     val backgrounds: StateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>> = _backgrounds.asStateFlow()
 
-    /** Фон чата: свой или общий (null — фон темы). */
-    fun backgroundFor(chatId: String?): ru.spiritus.android.core.ChatBackgroundSpec? =
-        _backgrounds.value[chatId] ?: _backgrounds.value[null]
+    /**
+     * Фон чата: свой для чата → (#405) фон чата от администратора, если я его не отключил → свой общий
+     * (null — фон темы).
+     */
+    fun backgroundFor(chatId: String?, chat: ru.spiritus.android.data.ChatResponse? = null): ru.spiritus.android.core.ChatBackgroundSpec? =
+        resolveBackground(_backgrounds.value, chatId, chat)
 
     private fun publishBackgrounds(list: List<ru.spiritus.android.data.ChatBackgroundResponse>) {
         _backgrounds.value = list.mapNotNull { r -> ru.spiritus.android.core.ChatBackgroundSpec.fromJson(r.spec)?.let { r.chatId to it } }.toMap()
@@ -473,4 +476,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+}
+
+/** #405: выбор фона чата — свой для чата → фон от администратора (если не отключён) → свой общий. */
+fun resolveBackground(mine: Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>, chatId: String?, chat: ru.spiritus.android.data.ChatResponse?): ru.spiritus.android.core.ChatBackgroundSpec? {
+    chatId?.let { mine[it] }?.let { return it }
+    if (chat != null && !chat.wallpaperHidden) ru.spiritus.android.core.ChatBackgroundSpec.fromJson(chat.wallpaper)?.let { return it }
+    return mine[null]
 }
