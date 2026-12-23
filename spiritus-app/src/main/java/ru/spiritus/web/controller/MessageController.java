@@ -118,8 +118,8 @@ public class MessageController {
         var receipts = messageService.getReadReceipts(principal.userId(), chatId, messageId);
         return new MessageWebDtos.ReadReceiptsResponse(
                 receipts.messageId(),
-                receipts.readBy().stream().map(mapper::toReaderInfoResponse).toList(),
-                receipts.unreadBy().stream().map(mapper::toReaderInfoResponse).toList());
+                mapper.toReaderInfoResponses(receipts.readBy()),
+                mapper.toReaderInfoResponses(receipts.unreadBy()));
     }
 
     @GetMapping("/{messageId}")
