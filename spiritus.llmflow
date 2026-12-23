@@ -299,7 +299,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Чаты 1-на-1, беседы, каналы и «Избранное» (SELF): создание, список, участники, роли, папки. #12: список чатов собирается батч-маппингом toChatResponses (вложения/комментарии/реакции последних сообщений одним заходом). #82: PATCH /api/chats/{chatId}/profile {description}, POST (multipart file) и DELETE /api/chats/{chatId}/avatar — OWNER/ADMIN группы/канала; GET /api/public/chats/{chatId}/avatar (permitAll, в SecurityConfig.PUBLIC_PATHS) — публичная отдача. ChatResponse несёт description и avatarUrl. #254: PUT /api/chats/{chatId}/pin может вернуть 409 err_pin_limit (не больше 10 закреплённых чатов).",
+          "notes": "Чаты 1-на-1, беседы, каналы и «Избранное» (SELF): создание, список, участники, роли, папки. #12: список чатов собирается батч-маппингом toChatResponses (вложения/комментарии/реакции последних сообщений одним заходом). #82: PATCH /api/chats/{chatId}/profile {description}, POST (multipart file) и DELETE /api/chats/{chatId}/avatar — OWNER/ADMIN группы/канала; GET /api/public/chats/{chatId}/avatar (permitAll, в SecurityConfig.PUBLIC_PATHS) — публичная отдача. ChatResponse несёт description и avatarUrl. #254: PUT /api/chats/{chatId}/pin может вернуть 409 err_pin_limit (не больше 10 закреплённых чатов). #313: одиночный чат (GET /api/chats/{id} и др.) маппится батч-путём toChatResponses (профили участников и presence пачкой); закреплённые сообщения списка — одним toMessageResponses; «Просмотры» — профили читателей одним запросом.",
           "desc": "",
           "group_id": "grp_adapters",
           "db_type": "",
@@ -360,7 +360,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": true,
           "fs_path": "",
@@ -12902,6 +12902,12 @@
       "at": "2026-12-24 03:30:00",
       "kind": "feature",
       "text": "Расшифровка голосовых: кнопка «→A», если на сервере задан адрес сервиса распознавания (TRANSCRIBE_API_URL); запросы — в очереди (#371)."
+    },
+    {
+      "id": "changelog_313_single_chat_batch",
+      "at": "2026-12-24 05:30:00",
+      "kind": "perf",
+      "text": "Открытие чата и «Просмотры» — меньше запросов к базе: профили и закреплённые сообщения загружаются пачкой (#313)."
     }
   ],
   "saved_services": [
