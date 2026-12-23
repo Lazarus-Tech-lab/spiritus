@@ -35,7 +35,7 @@ import ru.spiritus.android.ui.widgets.avatarColor
 /** Подпись цитаты: первая строка текста, а без текста — вид вложения. */
 fun replySnippet(context: Context, reply: ReplyPreview): String {
     if (reply.deleted) return context.getString(R.string.reply_deleted)
-    val text = TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())
+    val text = TextStyles.preview(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty()) // #368: спойлер не выдаём
     if (text.isNotEmpty()) return text
     return context.getString(when (reply.kind) {
         "IMAGE" -> R.string.reply_kind_photo
@@ -380,7 +380,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         if (s.textSelectable) installQuoteMenu(m)
         if (bodyText != null && !m.deleted && !m.isUnsupported) {
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
-            messageText.set(bodyText, mentionParticipants, p, fg)
+            messageText.set(bodyText, mentionParticipants, p, fg, key = m.id)
         } else text.body.text = bodyText
         if (bare) {
             text.visibility = View.GONE
