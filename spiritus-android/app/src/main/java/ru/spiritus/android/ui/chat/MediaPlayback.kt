@@ -79,7 +79,7 @@ object VoicePlayer : Reactive() {
                 applySpeed()
                 p.start()
                 playing = true
-                VoicePlayedStore.mark(context, att.id)
+                VoicePlayedStore.markListened(context, vm, att.id, att.listenedByMe == true) // #351
                 startTicker()
             } catch (e: Exception) {
                 stop()

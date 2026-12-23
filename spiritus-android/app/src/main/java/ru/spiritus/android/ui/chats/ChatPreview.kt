@@ -13,7 +13,7 @@ fun mediaPreview(context: Context, last: MessageResponse): String {
     return when {
         last.attachments.any { it.isSticker } -> context.getString(R.string.chat_preview_sticker)
         att.kind == "VIDEO_MESSAGE" -> context.getString(R.string.chat_preview_video_note)
-        att.kind == "VOICE" || att.isAudio -> context.getString(R.string.chat_preview_voice, formatDuration(att.durationSec))
+        att.kind == "VOICE" || att.isAudio -> (att.durationSec?.let { formatDuration(it) }?.takeIf { it.isNotBlank() }?.let { context.getString(R.string.chat_preview_voice, it) } ?: context.getString(R.string.chat_preview_voice_plain))
         att.isImage -> context.getString(R.string.chat_preview_photo)
         att.isVideo -> context.getString(R.string.chat_preview_video)
         else -> context.getString(R.string.chat_preview_file, att.fileName)

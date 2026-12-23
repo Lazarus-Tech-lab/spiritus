@@ -3144,6 +3144,41 @@
           ]
         }
       }
+    },
+    {
+      "name": "Voice — mark listened (#351)",
+      "request": {
+        "name": "List chat folders",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/attachments/{{attachmentId}}/listened",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "attachments",
+            "{{attachmentId}}",
+            "listened"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ]
 }

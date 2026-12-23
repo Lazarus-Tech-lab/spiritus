@@ -89,12 +89,25 @@ public class ApiMapper {
     }
 
     public AttachmentWebDtos.AttachmentResponse toAttachmentResponse(Attachment attachment) {
+        var listen = listens == null ? null : listens.stateFor(attachment, currentUserId());
         return new AttachmentWebDtos.AttachmentResponse(
                 attachment.getId(), attachment.getMessageId(), attachment.getUploaderId(), attachment.getKind().name(),
                 attachment.getFileName(), attachment.getContentType(), attachment.getSizeBytes(), attachment.getDurationSec(),
                 attachment.getStickerId(), attachment.getStickerPackId(), attachment.getProcessingStatus(),
                 attachment.getProcessedContentType(), attachment.getProcessedSizeBytes(), attachment.getCreatedAt(),
-                attachment.getWaveform());
+                attachment.getWaveform(),
+                listen == null ? null : listen.listenedByMe(), listen == null ? null : listen.listened());
+    }
+
+    private ru.spiritus.application.service.VoiceListenService listens;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setListens(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.VoiceListenService s) { this.listens = s; }
+
+    /** #351: вложения с прослушиваниями — одним запросом на набор. */
+    private List<Attachment> withListens(List<Attachment> list) {
+        if (listens != null) listens.prefetch(list, currentUserId());
+        return list;
     }
 
     public MessageWebDtos.MessageResponse toMessageResponse(Message message) {
@@ -118,7 +131,7 @@ public class ApiMapper {
         List<UUID> ids = messages.stream().map(Message::getId).toList();
         UUID viewer = currentUserId();
 
-        java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> attachmentsByMessage = attachmentService.forMessages(ids).stream()
+        java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> attachmentsByMessage = withListens(attachmentService.forMessages(ids)).stream()
                 .map(this::toAttachmentResponse)
                 .collect(java.util.stream.Collectors.groupingBy(AttachmentWebDtos.AttachmentResponse::messageId));
         java.util.Map<UUID, Long> commentCounts = messageService.countCommentsByPostIds(ids);
@@ -336,7 +349,7 @@ public class ApiMapper {
         List<UUID> lastIds = views.stream().map(ChatService.ChatView::lastMessage)
                 .filter(java.util.Objects::nonNull).map(Message::getId).distinct().toList();
         java.util.Map<UUID, List<AttachmentWebDtos.AttachmentResponse>> atts = lastIds.isEmpty() ? java.util.Map.of()
-                : attachmentService.forMessages(lastIds).stream().map(this::toAttachmentResponse)
+                : withListens(attachmentService.forMessages(lastIds)).stream().map(this::toAttachmentResponse)
                     .collect(java.util.stream.Collectors.groupingBy(AttachmentWebDtos.AttachmentResponse::messageId));
         java.util.Map<UUID, Long> commentCounts = lastIds.isEmpty() ? java.util.Map.of() : messageService.countCommentsByPostIds(lastIds);
         UUID viewer = currentUserId();

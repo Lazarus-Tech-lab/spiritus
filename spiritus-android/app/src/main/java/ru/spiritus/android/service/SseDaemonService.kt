@@ -263,8 +263,9 @@ class SseDaemonService : Service() {
                     att.kind == "VIDEO_MESSAGE" -> getString(R.string.chat_preview_video_note)
                     att.kind == "VOICE" || att.isAudio -> {
                         val dur = att.durationSec?.let { formatDuration(it) }
-                        if (dur != null && dur.length > 0) getString(R.string.chat_preview_voice, dur)
-                        else getString(R.string.chat_preview_voice)
+                        // #351: в уведомлении — 🎙 (как значок микрофона в ленте; векторный значок в текст уведомления не встраивается) и время в скобках.
+                        if (dur != null && dur.length > 0) getString(R.string.notif_voice, dur)
+                        else getString(R.string.notif_voice_plain)
                     }
                     att.isImage -> getString(R.string.chat_preview_photo)
                     att.isVideo -> getString(R.string.chat_preview_video)
