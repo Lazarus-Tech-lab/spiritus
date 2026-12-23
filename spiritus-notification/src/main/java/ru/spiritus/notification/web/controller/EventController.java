@@ -38,7 +38,7 @@ public class EventController {
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "Подписка SSE: message.created / notification.created")
     public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal AuthenticatedUser principal) {
-        SseEmitter emitter = eventStreamService.subscribe(principal.userId());
+        SseEmitter emitter = eventStreamService.subscribe(principal.userId(), principal.sessionId());
         eventStreamService.sendToEmitter(emitter, "connected", Map.of("userId", principal.userId().toString()));
         // Сразу отправить снимок непрочитанных; офлайн-получатели получают их при следующем заходе.
         try {

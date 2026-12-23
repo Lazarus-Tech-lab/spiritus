@@ -77,6 +77,8 @@ import ru.spiritus.android.ui.kit.hbox
 import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.imeHeight
 import ru.spiritus.android.ui.kit.insetsPadding
+import ru.spiritus.android.ui.kit.imeSmoothPadding
+import ru.spiritus.android.ui.kit.reapplyInsets
 import ru.spiritus.android.ui.kit.margins
 import ru.spiritus.android.ui.kit.oval
 import ru.spiritus.android.ui.kit.pad
@@ -149,6 +151,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var textSelectId: String? = null
     private var highlighted: String? = null
     private var panelOpen = false
+    /** Колонка экрана (лента, поле ввода, панель) — её нижний отступ следует за клавиатурой (#257). */
+    private lateinit var column: LinearLayout
     private var textSending = false
     private var sending = false
     private var holdCancelled = false
@@ -156,6 +160,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var lastStartAskedPermission = false
     private var outboxRows: List<OutboxEntry> = emptyList()
     private var outboxProgress: Map<String, Float> = emptyMap()
+    /** #259: строки, ушедшие на сервер, — до появления сообщения в ленте (не дольше [SENT_ROW_HOLD_MS]). */
+    private val sentRows = LinkedHashMap<String, Pair<OutboxEntry, Long>>()
+    /** Отменённые и удалённые вручную — не держим. */
+    private val cancelledRows = HashSet<String>()
     private var lastMessageId: String? = null
     private var positionRestored = false
     private var fullListHeight = 0
@@ -194,13 +202,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             )
         }
         root = FrameLayout(context)
-        val column = context.vbox { themed { p -> setBackgroundColor(p.chatBg) } }
+        column = context.vbox { themed { p -> setBackgroundColor(p.chatBg) } }
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         buildHeader(column)
         buildPinned(column)
         buildList(column)
         buildComposer(column)
-        column.insetsPadding(bottom = true, ime = true)
+        // #257: нижний отступ — плавно вместе с клавиатурой; панель эмодзи считается занятым местом,
+        // поэтому при смене «панель ⇄ клавиатура» поле ввода не прыгает.
+        column.imeSmoothPadding(reserved = { if (panel.visibility == View.VISIBLE) panel.layoutParams.height else 0 }) { ime, animating ->
+            // Панель держит место, пока клавиатура не выедет целиком, — потом убираем её.
+            if (closingPanel && !animating && ime > 0) finishPanelClose()
+        }
         return root
     }
 
@@ -286,6 +299,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     if (state == RecyclerView.SCROLL_STATE_IDLE) saveAnchor()
                 }
             })
+            // #302: тап по ленте сворачивает панель смайлов/стикеров (касание дальше идёт сообщениям как обычно).
+            val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapUp(e: android.view.MotionEvent): Boolean { if (panelOpen) setPanel(false); return false }
+            })
+            addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean { tapDetector.onTouchEvent(e); return false }
+            })
             // #71/#211: открылась клавиатура (лента сжалась ≥120 dp) — к последнему сообщению.
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 val h = bottom - top; val old = oldBottom - oldTop
@@ -329,7 +349,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             }
         }
         input.view.onMedia = { uris -> onMediaReceived(uris) }
-        input.view.setOnFocusChangeListener { _, has -> if (has && panelOpen) setPanel(false) }
+        input.view.setOnFocusChangeListener { _, has -> if (has && panelOpen) closePanelForKeyboard() }
     }
 
     // ---------- Жизненный цикл ----------
@@ -357,7 +377,16 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         watch(input) { onInputChanged() }
         watch(voice) { renderComposer() }
         watch(video) { renderVideo() }
-        vm.repo.outboxVersion.watch { outboxRows = vm.repo.outboxForChat(chatId); renderList() }
+        vm.repo.outboxVersion.watch {
+            val fresh = vm.repo.outboxForChat(chatId)
+            // #259: ушедшая на сервер строка держит место, пока в ленте не появится само сообщение
+            // (источники обновляются независимо — иначе на кадр пропадали оба и лента «подпрыгивала»).
+            val now = System.currentTimeMillis()
+            for (old in outboxRows) if (fresh.none { it.id == old.id } && old.status != OutboxEntry.STATUS_ERROR && old.id !in cancelledRows) sentRows[old.id] = old to now
+            outboxRows = fresh
+            renderList()
+            launch { kotlinx.coroutines.delay(SENT_ROW_HOLD_MS + 50); renderList() }
+        }
         vm.repo.uploadProgress.watch { outboxProgress = it; renderList() }
         vm.recordMode.watch { recordMode = it; renderComposer() }
         vm.settings.reactionRecents.watch { reactionRecents = it }
@@ -511,6 +540,19 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             items += ChatItem.Msg(m, highlighted == m.id, m.id in selectedIds)
         }
         for (row in outboxRows) items += ChatItem.Outbox(row, outboxBody(row), outboxProgress[row.id])
+        // Отправленные строки, чьих сообщений ещё нет в ленте (#259).
+        val now = System.currentTimeMillis()
+        val iter = sentRows.entries.iterator()
+        while (iter.hasNext()) {
+            val (row, at) = iter.next().value
+            val body = outboxBody(row)?.trim()
+            val arrived = msgs.any { m ->
+                m.senderId == selfId && (ru.spiritus.android.ui.parseInstant(m.createdAt)?.toEpochMilli() ?: 0) >= row.createdAt - 60_000 &&
+                    (body.isNullOrEmpty() || m.body?.trim() == body)
+            }
+            if (arrived || now - at > SENT_ROW_HOLD_MS) iter.remove()
+            else items += ChatItem.Outbox(row, outboxBody(row), null)
+        }
         val wasAtBottom = !list.canScrollVertically(1)
         adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
         placeholder.removeAllViews()
@@ -1011,7 +1053,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private val outboxActions = object : OutboxActions {
         override fun retry(id: String) { launch { applyOutcome(vm.repo.retryEntry(id)) } }
-        override fun delete(id: String) { launch { vm.repo.deleteEntry(id) } }
+        override fun delete(id: String) { cancelledRows += id; launch { vm.repo.deleteEntry(id) } }
+        override fun askCancel(id: String) {
+            app.overlays.confirm(context, string(R.string.chat_cancel_sending), null, string(R.string.common_cancel_sending_yes), danger = true) {
+                cancelledRows += id
+                launch { vm.repo.deleteEntry(id) }
+            }
+        }
     }
 
     private fun playNextVoice(finished: String) {
@@ -1091,7 +1139,34 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     // ---------- Панель эмодзи/стикеров ----------
 
+    // ---------- Панель эмодзи ⇄ клавиатура (#257) ----------
+
+    /** Панель уже «закрыта», но держит место, пока выезжает клавиатура. */
+    private var closingPanel = false
+    private var closeFallback: kotlinx.coroutines.Job? = null
+
+    /** Панель → клавиатура без рывка: клавиатура выезжает поверх места панели, затем панель убирается. */
+    private fun closePanelForKeyboard() {
+        if (!panelOpen) return
+        panelOpen = false
+        closingPanel = true
+        composer.setPanelOpen(false)
+        renderMentions()
+        closeFallback?.cancel()
+        // Клавиатура так и не появилась (внешняя, отказ IME) — убираем панель сами.
+        closeFallback = launch { kotlinx.coroutines.delay(700); if (closingPanel) finishPanelClose() }
+    }
+
+    private fun finishPanelClose() {
+        closingPanel = false
+        closeFallback?.cancel()
+        panel.visible = false
+        column.reapplyInsets()
+    }
+
     private fun setPanel(open: Boolean) {
+        closingPanel = false
+        closeFallback?.cancel()
         panelOpen = open
         composer.setPanelOpen(open)
         if (open && panel.childCount == 0) {
@@ -1106,6 +1181,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val kb = root.imeHeight()
         if (open) (panel.layoutParams as LinearLayout.LayoutParams).height = maxOf(kb - (root.rootWindowInsets?.stableInsetBottom ?: 0), 280.dp)
         panel.visible = open
+        // Клавиатура → панель: панель встаёт сразу высотой клавиатуры, а та уезжает под неё.
+        column.reapplyInsets()
         renderMentions()
     }
 
@@ -1113,7 +1190,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private val composerActions = object : ComposerActions {
         override fun onTogglePanel() {
-            if (panelOpen) { setPanel(false); input.focusAndShowKeyboard() }
+            if (panelOpen) { closePanelForKeyboard(); input.focusAndShowKeyboard() }
             else { input.hideKeyboard(); setPanel(true) }
         }
         override fun onAttach() = openAttach()
@@ -1193,3 +1270,6 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
 }
+
+/** #259: сколько держим ушедшую на сервер строку очереди, ожидая сообщение в ленте. */
+private const val SENT_ROW_HOLD_MS = 2000L

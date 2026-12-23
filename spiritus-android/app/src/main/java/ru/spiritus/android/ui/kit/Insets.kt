@@ -3,6 +3,7 @@ package ru.spiritus.android.ui.kit
 import android.view.View
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
 /*
@@ -57,3 +58,41 @@ fun View.requestApplyInsetsWhenAttached() {
 
 /** Высота клавиатуры сейчас (0 — скрыта). */
 fun View.imeHeight(): Int = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+
+/**
+ * Отступы под системные панели и клавиатуру, но нижний — **плавно, вместе с анимацией клавиатуры**
+ * (#257: окно edge-to-edge получает промежуточные отступы IME только через анимационный колбэк, без
+ * него отступ прыгал сразу в конечное значение). [reserved] — сколько места снизу уже занято своей
+ * панелью (эмодзи): нижний отступ = max(навигация, клавиатура − reserved), и при смене «панель ⇄
+ * клавиатура» поле ввода стоит на месте. [onIme] — высота клавиатуры и идёт ли анимация.
+ */
+fun View.imeSmoothPadding(reserved: () -> Int = { 0 }, onIme: ((ime: Int, animating: Boolean) -> Unit)? = null) {
+    val base = basePadding()
+    var animating = false
+    val imeType = WindowInsetsCompat.Type.ime()
+    fun apply(insets: WindowInsetsCompat) {
+        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val ime = insets.getInsets(imeType).bottom
+        setPadding(base.l + bars.left, base.t, base.r + bars.right, base.b + maxOf(bars.bottom, ime - reserved()))
+        onIme?.invoke(ime, animating)
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> if (!animating) apply(insets); insets }
+    ViewCompat.setWindowInsetsAnimationCallback(this, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+            if (animation.typeMask and imeType != 0) animating = true
+        }
+        override fun onProgress(insets: WindowInsetsCompat, running: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+            if (running.any { it.typeMask and imeType != 0 }) apply(insets)
+            return insets
+        }
+        override fun onEnd(animation: WindowInsetsAnimationCompat) {
+            if (animation.typeMask and imeType == 0) return
+            animating = false
+            ViewCompat.getRootWindowInsets(this@imeSmoothPadding)?.let { apply(it) }
+        }
+    })
+    requestApplyInsetsWhenAttached()
+}
+
+/** Пересчитать отступы [imeSmoothPadding] (поменялось занятое место снизу). */
+fun View.reapplyInsets() { ViewCompat.getRootWindowInsets(this)?.let { ViewCompat.dispatchApplyWindowInsets(this, it) } }

@@ -76,6 +76,18 @@ class ChatSnapshotTest {
         Snapshots.save("chat_bubbles_dark", feed(true, null, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** Группа: входящие с именем отправителя — ширина пузыря по тексту (регрессия после #286). */
+    @Test fun group() {
+        val chat = ChatResponse(id = "g", type = "GROUP", title = "Команда",
+            participants = listOf(ru.spiritus.android.data.ParticipantResponse(userId = "anna", username = "anna", displayName = "Анна Котова")))
+        val msgs = listOf(
+            msg("1", "Привет! Посмотришь новые макеты сегодня вечером, когда будет время?", false),
+            msg("2", "Ок", false),
+            msg("3", "Да, открываю", true),
+        )
+        Snapshots.save("chat_group_light", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     @Test fun channel() {
         val chat = ChatResponse(id = "news", type = "CHANNEL", title = "Новости проекта")
         val msgs = listOf(

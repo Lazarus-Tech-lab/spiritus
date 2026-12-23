@@ -48,6 +48,8 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
 
     fun push(screen: Screen, animate: Boolean = true) {
         finishAnimation()
+        // #302: переход на другой экран — клавиатура предыдущего не остаётся висеть.
+        if (top != null) hideKeyboard(this)
         screen.attach(host, this)
         val prev = top
         stack += screen

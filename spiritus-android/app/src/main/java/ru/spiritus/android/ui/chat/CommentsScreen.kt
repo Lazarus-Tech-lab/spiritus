@@ -68,6 +68,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
         adapter = ChatAdapter(env, actions, object : OutboxActions {
             override fun retry(id: String) {}
             override fun delete(id: String) {}
+            override fun askCancel(id: String) {}
         }) { _, item ->
             // Комментарии показываем как в группе: с именами авторов.
             MessageBindState(chat?.copy(type = "GROUP"), vm.selfUser.value?.id, item.highlighted, false, false, false,

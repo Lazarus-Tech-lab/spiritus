@@ -31,6 +31,22 @@ public class EventStreamService {
         this.lastSeenWriter = lastSeenWriter;
     }
 
+    /** #252: проверка сессии потока; без неё (тесты) потоки не закрываются по отзыву. */
+    private java.util.function.Predicate<UUID> sessionActive = sid -> true;
+    /** Сессия каждого потока — чтобы закрыть потоки отозванной сессии. */
+    private final Map<SseEmitter, UUID> sessionByEmitter = new ConcurrentHashMap<>();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSessionStatus(ru.spiritus.notification.security.SessionStatusCache cache) {
+        this.sessionActive = cache::isActive;
+    }
+
+    public SseEmitter subscribe(UUID userId, UUID sessionId) {
+        SseEmitter emitter = subscribe(userId);
+        if (sessionId != null) sessionByEmitter.put(emitter, sessionId);
+        return emitter;
+    }
+
     public SseEmitter subscribe(UUID userId) {
         SseEmitter emitter = new SseEmitter(Duration.ofMinutes(30).toMillis());
         Set<SseEmitter> set = emittersByUser.computeIfAbsent(userId,
@@ -69,6 +85,14 @@ public class EventStreamService {
         emittersByUser.forEach((userId, set) -> {
             if (set.isEmpty()) return;
             for (SseEmitter emitter : Set.copyOf(set)) {
+                // #252: сессию завершили на другом устройстве — поток закрываем.
+                UUID sid = sessionByEmitter.get(emitter);
+                if (sid != null && !sessionActive.test(sid)) {
+                    sessionByEmitter.remove(emitter);
+                    onDisconnect(userId, emitter);
+                    try { emitter.complete(); } catch (RuntimeException ignored) { }
+                    continue;
+                }
                 try {
                     emitter.send(SseEmitter.event().comment("heartbeat"));
                 } catch (IOException | IllegalStateException e) {
@@ -89,6 +113,7 @@ public class EventStreamService {
 
     /** Disconnect-подписки: для последней — записать lastSeenAt (presence снимает клиент, #93). */
     void onDisconnect(UUID userId, SseEmitter emitter) {
+        sessionByEmitter.remove(emitter);
         Set<SseEmitter> set = emittersByUser.get(userId);
         boolean removed = set != null && set.remove(emitter);
         if (!removed) {

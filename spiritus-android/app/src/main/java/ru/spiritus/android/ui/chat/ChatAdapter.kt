@@ -43,6 +43,8 @@ sealed class ChatItem(val key: String) {
 interface OutboxActions {
     fun retry(id: String)
     fun delete(id: String)
+    /** #259: удержание отправляемого — «Отменить отправку?» (кнопки под пузырём больше нет). */
+    fun askCancel(id: String)
 }
 
 /**
@@ -116,12 +118,17 @@ class ChatAdapter(
 class OutboxView(context: Context, private val env: BubbleEnv, private val actions: OutboxActions) : LinearLayout(context) {
     private val bubble = LinearLayout(context).apply { orientation = VERTICAL }
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val text: TextView = context.textView(null, Type.Bubble)
+    // #259: текст и время — та же раскладка, что у обычного пузыря (BubbleTextLayout), вместо галочки — часики:
+    // при замене на отправленное сообщение высота не меняется и лента не «подпрыгивает».
+    private val textLayout = BubbleTextLayout(context)
+    private val text: TextView get() = textLayout.body
+    private val meta: TextView = context.textView(null, Type.Time)
     private val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
     private val status: TextView = context.textView(null, Type.Caption)
     private val action1: TextView = context.textView(null, Type.CaptionBold)
     private val action2: TextView = context.textView(null, Type.CaptionBold)
     private var boundUri: String? = null
+    private lateinit var statusRow: LinearLayout
 
     init {
         orientation = VERTICAL
@@ -130,9 +137,11 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
         addView(bubble, LayoutParams(WRAP, WRAP))
         bubble.setPadding(12.dp, 8.dp, 12.dp, 8.dp)
         bubble.addView(image, LayoutParams(200.dp, 150.dp).apply { bottomMargin = 6.dp })
-        bubble.addView(text)
+        textLayout.meta = meta
+        bubble.addView(textLayout, LayoutParams(MATCH, WRAP))
         bubble.addView(bar, LayoutParams(MATCH, 4.dp).apply { topMargin = 6.dp })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        statusRow = row
         row.addView(status)
         row.addView(action1, LayoutParams(WRAP, WRAP).apply { marginStart = 4.dp })
         row.addView(action2, LayoutParams(WRAP, WRAP))
@@ -147,7 +156,7 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
         val first = atts.firstOrNull()
         val sending = e.status != OutboxEntry.STATUS_ERROR
         bubble.background = roundRect(p.bubbleOut, floatArrayOf(18f.dp, 18f.dp, 18f.dp, 18f.dp, 4f.dp, 4f.dp, 18f.dp, 18f.dp))
-        bubble.alpha = if (sending) 0.85f else 1f
+        bubble.alpha = 1f
         text.setTextColor(p.onBubbleOut)
         val raw = first?.let { it.previewUri ?: it.uri.takeIf { _ -> !it.encrypted } }
         val isImage = first?.contentType?.startsWith("image/") == true && raw != null
@@ -169,6 +178,19 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
         }
         text.visibility = if (label != null) View.VISIBLE else View.GONE
         text.text = label
+        textLayout.maxWidthPx = ((resources.displayMetrics.widthPixels - 24.dp) * 0.78f).toInt() - 24.dp
+        // Время отправки и часики (ошибка — без часиков, статус ниже).
+        meta.text = ru.spiritus.android.ui.formatTimeOfDay(java.time.Instant.ofEpochMilli(e.createdAt).toString(), ru.spiritus.android.ui.localeOf(context))
+        val metaColor = withAlpha(p.onBubbleOut, 0.7f)
+        meta.setTextColor(metaColor)
+        if (sending) {
+            val d = context.getDrawable(R.drawable.ic_clock)!!.mutate().apply { setBounds(0, 0, 14.dp, 14.dp); setTint(metaColor) }
+            meta.setCompoundDrawables(null, null, d, null); meta.compoundDrawablePadding = 3.dp
+        } else meta.setCompoundDrawables(null, null, null, null)
+        textLayout.visibility = if (label != null) View.VISIBLE else View.GONE
+        // Строка статуса — только у неотправленного; у отправляемого отмена — по удержанию.
+        statusRow.visibility = if (sending) View.GONE else View.VISIBLE
+        bubble.setOnLongClickListener { if (sending) actions.askCancel(e.id); sending }
         val progress = item.progress
         bar.visibility = if (sending && progress != null) View.VISIBLE else View.GONE
         if (progress != null) bar.progress = (progress * 1000).toInt()
@@ -188,6 +210,6 @@ class OutboxView(context: Context, private val env: BubbleEnv, private val actio
             action2.setOnClickListener { actions.delete(e.id) }
         }
         bubble.setBackgroundColor(0)
-        bubble.background = roundRect(withAlpha(p.bubbleOut, if (sending) 0.85f else 1f), floatArrayOf(18f.dp, 18f.dp, 18f.dp, 18f.dp, 4f.dp, 4f.dp, 18f.dp, 18f.dp))
+        bubble.background = roundRect(p.bubbleOut, floatArrayOf(18f.dp, 18f.dp, 18f.dp, 18f.dp, 4f.dp, 4f.dp, 18f.dp, 18f.dp))
     }
 }
