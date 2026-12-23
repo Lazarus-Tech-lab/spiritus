@@ -942,3 +942,16 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 (`OWNER`/`ADMIN`) группы или канала, в том числе комментарии к постам. В личных чатах и обычным участникам — 403.
 Править можно только свои сообщения.
 
+### Опросы и списки задач (#327)
+
+| Контроллер | Метод | Путь | Описание |
+|---|---|---|---|
+| PollController | POST | /api/chats/{chatId}/polls | `{kind: POLL\|CHECKLIST, question ≤300, options[] (POLL 2..12, CHECKLIST 1..12, ≤100), multiple, anonymous, clientNonce}` → 201 MessageResponse; текст сообщения = вопрос; в SECRET — 400 |
+| PollController | PUT | /api/chats/{chatId}/messages/{messageId}/poll/votes | `{optionIds}` — заменить мои голоса (пусто — отозвать); один ответ — ≤1; закрытый — 409 |
+| PollController | POST | /api/chats/{chatId}/messages/{messageId}/poll/options/{optionId}/toggle | отметить/снять пункт списка (в канале — авторы постов) |
+| PollController | POST | /api/chats/{chatId}/messages/{messageId}/poll/close | завершить — только автор |
+| PollController | GET | /api/chats/{chatId}/messages/{messageId}/poll/voters | кто как голосовал — только открытые опросы (иначе 403) |
+
+`MessageResponse.poll` — `{id, kind, question, multiple, anonymous, closed, voters, options: [{id, text, votes, chosen, doneBy, doneAt}]}`;
+сводка грузится батчем на страницу ленты. Голос и отметка рассылают `message.updated`.
+

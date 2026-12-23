@@ -46,7 +46,8 @@ class MainNavTest {
             Dest.ChannelComments("c1"),
             Dest.ChatBackground(null),
             Dest.ChatBackground("c1"),
-            Dest.AvatarPrivacy
+            Dest.AvatarPrivacy,
+            Dest.CreatePoll("c1")
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))

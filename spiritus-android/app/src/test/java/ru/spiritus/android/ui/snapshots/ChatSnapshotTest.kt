@@ -88,6 +88,23 @@ class ChatSnapshotTest {
         Snapshots.save("chat_group_light", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #327: опрос до голоса, результаты с процентами и список задач. */
+    @Test fun polls() {
+        val o = { id: String, t: String, v: Long, chosen: Boolean, done: Boolean -> ru.spiritus.android.data.PollOptionResponse(id, t, v, chosen, if (done) "anna" else null) }
+        val open = ru.spiritus.android.data.PollResponse("p1", "POLL", "Куда идём в субботу?", anonymous = true,
+            options = listOf(o("a", "Кино", 0, false, false), o("b", "Парк", 0, false, false), o("c", "Кафе", 0, false, false)))
+        val voted = ru.spiritus.android.data.PollResponse("p2", "POLL", "Во сколько встречаемся?", voters = 7,
+            options = listOf(o("a", "В 12:00", 4, true, false), o("b", "В 15:00", 2, false, false), o("c", "В 18:00", 1, false, false)))
+        val list = ru.spiritus.android.data.PollResponse("p3", "CHECKLIST", "Покупки",
+            options = listOf(o("a", "Хлеб", 0, false, true), o("b", "Молоко", 0, false, false), o("c", "Сыр", 0, false, true)))
+        val msgs = listOf(
+            msg("1", open.question, false).copy(poll = open),
+            msg("2", voted.question, true).copy(poll = voted),
+            msg("3", list.question, false).copy(poll = list),
+        )
+        Snapshots.save("chat_polls_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     @Test fun channel() {
         val chat = ChatResponse(id = "news", type = "CHANNEL", title = "Новости проекта")
         val msgs = listOf(

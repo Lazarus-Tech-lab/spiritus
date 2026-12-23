@@ -43,6 +43,8 @@ interface AttachActions {
     fun files()
     fun confirm(uris: List<Uri>)
     fun requestMedia(onDone: () -> Unit)
+    /** #327: создать опрос или список (null — в этом чате нельзя, кнопки нет). */
+    val poll: (() -> Unit)? get() = null
 }
 
 /**
@@ -118,6 +120,11 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
                 .also { it.layoutParams = LinearLayout.LayoutParams(0, 48.dp, 1f).apply { marginEnd = 8.dp } }
             bottom.button(context.getString(R.string.attach_file), filled = false) { dismiss(); actions.files() }
                 .also { it.layoutParams = LinearLayout.LayoutParams(0, 48.dp, 1f) }
+            actions.poll?.let { openPoll ->
+                (bottom.getChildAt(bottom.childCount - 1).layoutParams as LinearLayout.LayoutParams).marginEnd = 8.dp
+                bottom.button(context.getString(R.string.poll_attach), filled = false) { dismiss(); openPoll() }
+                    .also { it.layoutParams = LinearLayout.LayoutParams(0, 48.dp, 1f) }
+            }
         }
         Theme.apply(bottom)
     }

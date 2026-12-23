@@ -667,3 +667,16 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .attachment-chip.compact { padding: 0; border-radius: 0; background: none !important; }
 .attachment-chip.compact .attachment-meta { display: none; }
 .attachment-chip.compact .attachment-thumb { width: 100%; height: 140px; object-fit: cover; border-radius: 0; }
+
+/* #327: опросы и списки задач */
+.poll { min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.poll-kind { font-size: 12px; opacity: 0.7; }
+.poll-question { font-weight: 600; margin-bottom: 4px; }
+.poll-row { display: block; position: relative; padding: 4px 0; text-align: left; }
+.poll-option { background: none; border: 1px solid currentColor; border-radius: 8px; padding: 6px 10px; color: inherit; cursor: pointer; }
+.poll-result { padding-bottom: 8px; }
+.poll-pct { display: inline-block; min-width: 40px; font-weight: 600; }
+.poll-bar { position: absolute; left: 40px; bottom: 2px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.6; max-width: calc(100% - 40px); }
+.poll-done { text-decoration: line-through; opacity: 0.6; }
+.poll-footer { display: flex; gap: 8px; align-items: center; font-size: 12px; opacity: 0.85; margin-top: 4px; }
+

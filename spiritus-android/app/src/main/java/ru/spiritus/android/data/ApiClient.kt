@@ -442,6 +442,28 @@ class ApiClient(
             "/api/users/me/chat-folders/$id"
         )
 
+    // ---------------- #327: опросы и списки ----------------
+
+    suspend fun createPoll(chatId: String, r: CreatePollRequest): MessageResponse {
+        val path = "/api/chats/$chatId/polls"
+        return requestJson(builder(path).post(jsonBody(r)).build(), path)
+    }
+
+    suspend fun votePoll(chatId: String, messageId: String, optionIds: List<String>): MessageResponse {
+        val path = "/api/chats/$chatId/messages/$messageId/poll/votes"
+        return requestJson(builder(path).put(jsonBody(PollVoteRequest(optionIds))).build(), path)
+    }
+
+    suspend fun togglePollItem(chatId: String, messageId: String, optionId: String): MessageResponse {
+        val path = "/api/chats/$chatId/messages/$messageId/poll/options/$optionId/toggle"
+        return requestJson(builder(path).post(ByteArray(0).toRequestBody(null)).build(), path)
+    }
+
+    suspend fun closePoll(chatId: String, messageId: String): MessageResponse {
+        val path = "/api/chats/$chatId/messages/$messageId/poll/close"
+        return requestJson(builder(path).post(ByteArray(0).toRequestBody(null)).build(), path)
+    }
+
     // ---------------- #318: фоны чатов ----------------
 
     suspend fun backgrounds(): List<ChatBackgroundResponse> {

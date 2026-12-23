@@ -857,6 +857,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             if (q.isNotEmpty()) input.appendMarkdown(q)
             renderComposer(); input.focusAndShowKeyboard()
         }
+        // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
+        override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
+            launch { runCatching { vm.api.votePoll(chatId, m.id, optionIds) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+        }
+        override fun onPollToggle(m: MessageResponse, optionId: String) {
+            launch { runCatching { vm.api.togglePollItem(chatId, m.id, optionId) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+        }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
@@ -935,6 +942,15 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         if (c?.type != "SECRET" && !m.deleted && m.nonce == null) items.add((items.indexOfFirst { it.icon == R.drawable.ic_pin || it.icon == R.drawable.ic_unpin } + 1).coerceIn(0, items.size),
             MenuItem(string(R.string.chat_forward), R.drawable.ic_forward) { open(Dest.ForwardPicker(chatId, listOf(m.id))) })
         items += MenuItem(string(R.string.redesign_select), R.drawable.ic_check) { setSelection(setOf(m.id)) }
+        // #327: отозвать голос; завершить опрос — автор.
+        m.poll?.let { poll ->
+            if (poll.kind == "POLL" && !poll.closed && poll.options.any { it.chosen }) items += MenuItem(string(R.string.poll_retract), R.drawable.ic_close) {
+                launch { runCatching { vm.api.votePoll(chatId, m.id, emptyList()) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+            }
+            if (!poll.closed && m.senderId == selfId) items += MenuItem(string(if (poll.kind == "CHECKLIST") R.string.poll_close_list else R.string.poll_close), R.drawable.ic_check) {
+                launch { runCatching { vm.api.closePoll(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
+            }
+        }
         if (canDelete(m)) items += MenuItem(string(R.string.common_delete), R.drawable.ic_trash, danger = true) {
             app.overlays.confirm(context, string(R.string.common_delete), string(R.string.chat_delete_confirm), string(R.string.common_delete), danger = true) {
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
@@ -1130,6 +1146,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             override fun confirm(uris: List<Uri>) = openPreview(uris, previewCaptionFromInput(input.markdown()))
             override fun requestMedia(onDone: () -> Unit) =
                 app.requestPermissions(AppPermissions.media(), R.string.perm_media_denied, { AppPermissions.hasAnyMedia(context) }) { onDone() }
+            // #327: опросы — не в секретных чатах (текст шифруется).
+            override val poll: (() -> Unit)? get() = if (timeline.isSecretChat) null else ({ open(Dest.CreatePoll(chatId)) })
         }))
     }
 

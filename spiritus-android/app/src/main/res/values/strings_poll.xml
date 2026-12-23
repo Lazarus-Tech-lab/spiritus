@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #327: опросы и списки задач -->
+    <string name="poll_attach">Poll</string>
+    <string name="poll_new">New poll</string>
+    <string name="poll_question">Question</string>
+    <string name="poll_question_hint">Ask something…</string>
+    <string name="poll_options">Options</string>
+    <string name="poll_option_hint">Option %1$d</string>
+    <string name="poll_checklist_mode">Checklist</string>
+    <string name="poll_checklist_hint">Chat members tick items off instead of voting</string>
+    <string name="poll_anonymous_switch">Anonymous voting</string>
+    <string name="poll_multiple_switch">Multiple answers</string>
+    <string name="poll_create">Create</string>
+    <string name="poll_limits">Up to 12 options, 100 characters each.</string>
+    <string name="poll_need_question">Enter a question</string>
+    <string name="poll_need_options">Add at least two options</string>
+    <string name="poll_need_item">Add at least one item</string>
+    <string name="poll_anonymous">Anonymous poll</string>
+    <string name="poll_public">Public poll</string>
+    <string name="poll_closed">Final results</string>
+    <string name="poll_checklist">Checklist</string>
+    <string name="poll_vote">Vote</string>
+    <string name="poll_done_of">%1$d of %2$d done</string>
+    <string name="poll_retract">Retract vote</string>
+    <string name="poll_close">Stop poll</string>
+    <string name="poll_close_list">Close checklist</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="other">%d votes</item>
+    </plurals>
+</resources>
