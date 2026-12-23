@@ -386,6 +386,23 @@ class ApiClient(
         return requestJson<UserResponse>(builder(path).put(ByteArray(0).toRequestBody(null)).build(), path).also { storeProfile(it) }
     }
 
+    // ---------------- #332: приватность фото профиля ----------------
+
+    suspend fun avatarPrivacy(): AvatarPrivacyResponse =
+        requestJson(builder("/api/users/me/privacy/avatar").get().build(), "/api/users/me/privacy/avatar")
+
+    suspend fun setAvatarPrivacy(r: AvatarPrivacyRequest): AvatarPrivacyResponse =
+        requestJson(builder("/api/users/me/privacy/avatar").put(jsonBody(r)).build(), "/api/users/me/privacy/avatar")
+
+    suspend fun uploadPublicPhoto(bytes: ByteArray): AvatarPrivacyResponse {
+        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "public.jpg", bytes.toRequestBody("image/jpeg".toMediaType())).build()
+        return requestJson(builder("/api/users/me/public-photo").post(multipart).build(), "/api/users/me/public-photo")
+    }
+
+    suspend fun deletePublicPhoto(): AvatarPrivacyResponse =
+        requestJson(builder("/api/users/me/public-photo").delete().build(), "/api/users/me/public-photo")
+
     // ---------------- chat folders ----------------
 
     suspend fun chatFolders(): List<ChatFolderResponse> {

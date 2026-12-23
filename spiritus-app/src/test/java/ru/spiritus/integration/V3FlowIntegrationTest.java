@@ -69,6 +69,73 @@ class V3FlowIntegrationTest {
         throw new AssertionError("SELF chat not found");
     }
 
+    private String uploadPng(String path, String token, String data) throws Exception {
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "a.png", "image/png", data.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return mockMvc.perform(multipart(path).file(file).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private String avatarSeenBy(String userId, String token) throws Exception {
+        JsonNode n = json(mockMvc.perform(get("/api/users/{id}", userId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andReturn()).get("avatarUrl");
+        return n == null || n.isNull() ? null : n.asText();
+    }
+
+    /** #332: кто видит фото профиля — режим, исключения, публичное фото; история скрыта от тех, кому не видно. */
+    @Test
+    void avatarPrivacyFlow() throws Exception {
+        Auth alice = register("pvalice");
+        Auth bob = register("pvbob");
+        Auth carol = register("pvcarol");
+        String main = objectMapper.readTree(uploadPng("/api/users/me/avatar", alice.token(), "MAIN")).get("avatarUrl").asText();
+        String pub = objectMapper.readTree(uploadPng("/api/users/me/public-photo", alice.token(), "PUB")).get("publicPhotoUrl").asText();
+        assertNotEquals(main, pub);
+        // по умолчанию — все видят основное
+        assertEquals(main, avatarSeenBy(alice.userId(), bob.token()));
+
+        // «все, кроме Боба»
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"EVERYBODY\",\"denyUserIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.denyUserIds[0]").value(bob.userId()));
+        assertEquals(pub, avatarSeenBy(alice.userId(), bob.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), carol.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), alice.token()));
+        // история: Бобу — только публичное
+        mockMvc.perform(get("/api/users/{id}/photos", alice.userId()).header("Authorization", bearer(bob.token())))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].url").value(pub));
+        // старая ссылка без зрителя — публичное (основное открыто не всем)
+        mockMvc.perform(get("/api/public/avatars/{id}", alice.userId())).andExpect(content().string("PUB"));
+
+        // «никто, кроме Кэрол»
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowUserIds\":[\"" + carol.userId() + "\"],\"denyUserIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visibility").value("NOBODY"))
+                .andExpect(jsonPath("$.denyUserIds.length()").value(0));
+        assertEquals(pub, avatarSeenBy(alice.userId(), bob.token()));
+        assertEquals(main, avatarSeenBy(alice.userId(), carol.token()));
+
+        // без публичного фото — скрытым никакого
+        mockMvc.perform(delete("/api/users/me/public-photo").header("Authorization", bearer(alice.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publicPhotoUrl").doesNotExist());
+        assertNull(avatarSeenBy(alice.userId(), bob.token()));
+        mockMvc.perform(get("/api/public/avatars/{id}", alice.userId())).andExpect(status().isNotFound());
+
+        // исключение по чату: «никто, кроме участников чата», чужой чат — 404
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowChatIds\":[\"" + selfChatId(alice.token()) + "\"]}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"SOMETIMES\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
     /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
     private String bgBody(String spec) throws Exception { return objectMapper.writeValueAsString(java.util.Map.of("spec", spec)); }
 

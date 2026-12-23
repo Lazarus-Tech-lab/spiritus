@@ -16,6 +16,10 @@ public class User {
     private Instant lastSeenAt;
     private Instant createdAt;
     private Instant updatedAt;
+    /** #332: кто видит фото: null/EVERYBODY — все, NOBODY — никто; есть ли исключения; публичное фото. */
+    private String avatarPrivacy;
+    private Boolean avatarPrivacyExceptions;
+    private String publicAvatarStorageKey;
 
     public User(UUID id, String username, String displayName, String passwordHash, SystemRole role,
                 String avatarStorageKey, String statusText, Instant lastSeenAt,
@@ -88,6 +92,29 @@ public class User {
     public void setRole(SystemRole role) { this.role = Objects.requireNonNull(role, "role"); }
     public boolean isAdmin() { return role == SystemRole.ADMIN; }
     public String getAvatarStorageKey() { return avatarStorageKey; }
+    public String getAvatarPrivacy() { return avatarPrivacy; }
+    public Boolean getAvatarPrivacyExceptions() { return avatarPrivacyExceptions; }
+    public String getPublicAvatarStorageKey() { return publicAvatarStorageKey; }
+
+    /** #332: загрузка из хранилища (не меняет updatedAt). */
+    public User withPrivacy(String avatarPrivacy, Boolean exceptions, String publicAvatarStorageKey) {
+        this.avatarPrivacy = avatarPrivacy;
+        this.avatarPrivacyExceptions = exceptions;
+        this.publicAvatarStorageKey = publicAvatarStorageKey;
+        return this;
+    }
+
+    /** #332: сменить режим видимости фото (updatedAt — чтобы клиенты перечитали аватарку). */
+    public void setAvatarPrivacy(String avatarPrivacy, boolean hasExceptions) {
+        this.avatarPrivacy = avatarPrivacy;
+        this.avatarPrivacyExceptions = hasExceptions ? Boolean.TRUE : null;
+        this.updatedAt = Instant.now();
+    }
+
+    public void setPublicAvatarStorageKey(String key) {
+        this.publicAvatarStorageKey = key;
+        this.updatedAt = Instant.now();
+    }
     public String getStatusText() { return statusText; }
     public Instant getLastSeenAt() { return lastSeenAt; }
     public Instant getCreatedAt() { return createdAt; }

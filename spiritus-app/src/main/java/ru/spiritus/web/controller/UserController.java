@@ -40,6 +40,8 @@ public class UserController {
     private final PushService pushService;
     private final ApiMapper mapper;
     private final ru.spiritus.application.service.ChatBackgroundService chatBackgroundService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
 
     public UserController(UserService userService, PushService pushService, ApiMapper mapper,
                           ru.spiritus.application.service.ChatBackgroundService chatBackgroundService) {
@@ -126,9 +128,57 @@ public class UserController {
     @GetMapping("/{userId}/photos")
     @Operation(summary = "История фото профиля, новые первыми (первое — текущее)")
     public java.util.List<UserWebDtos.UserPhotoResponse> photos(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
+        // #332: кому основное фото не видно — только публичное (история скрыта).
+        User owner = userService.getProfile(userId);
+        if (!avatarPrivacy.canSeeMain(principal.userId(), owner)) {
+            String url = ru.spiritus.application.service.AvatarPrivacyService.publicUrl(owner);
+            UUID id = ru.spiritus.domain.UserPhoto.idFromKey(owner.getPublicAvatarStorageKey());
+            return url == null ? java.util.List.of() : java.util.List.of(new UserWebDtos.UserPhotoResponse(id, url, owner.getUpdatedAt()));
+        }
         return userService.photos(userId, ru.spiritus.domain.UserPhoto.MAIN).stream()
                 .map(p -> new UserWebDtos.UserPhotoResponse(p.getId(), ApiMapper.photoUrl(userId, p.getId()), p.getCreatedAt()))
                 .toList();
+    }
+
+    // ---------- #332: приватность фото профиля ----------
+
+    @GetMapping("/me/privacy/avatar")
+    @Operation(summary = "Кто видит фото профиля: режим, исключения, публичное фото")
+    public UserWebDtos.AvatarPrivacyResponse avatarPrivacy(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return toPrivacyResponse(principal.userId(), avatarPrivacy.settings(principal.userId()));
+    }
+
+    @PutMapping("/me/privacy/avatar")
+    @Operation(summary = "Задать, кто видит фото профиля (EVERYBODY + deny* | NOBODY + allow*)")
+    public UserWebDtos.AvatarPrivacyResponse setAvatarPrivacy(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                              @Valid @RequestBody UserWebDtos.AvatarPrivacyRequest r) {
+        var s = avatarPrivacy.update(principal.userId(), r.visibility(), r.allowUserIds(), r.denyUserIds(), r.allowChatIds(), r.denyChatIds());
+        return toPrivacyResponse(principal.userId(), s);
+    }
+
+    private UserWebDtos.AvatarPrivacyResponse toPrivacyResponse(UUID userId, ru.spiritus.application.service.AvatarPrivacyService.Settings s) {
+        UUID pid = ru.spiritus.domain.UserPhoto.idFromKey(s.publicPhotoKey());
+        return new UserWebDtos.AvatarPrivacyResponse(s.visibility(), s.allowUsers(), s.denyUsers(), s.allowChats(), s.denyChats(),
+                pid == null ? null : ApiMapper.photoUrl(userId, pid));
+    }
+
+    @PostMapping(value = "/me/public-photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Публичное фото: его видят те, кому основное не видно (JPEG/PNG/GIF/WebP)")
+    public UserWebDtos.AvatarPrivacyResponse setPublicPhoto(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                            @RequestParam("file") MultipartFile file) {
+        try {
+            avatarPrivacy.setPublicPhoto(principal.userId(), file.getContentType(), file.getSize(), file.getInputStream());
+        } catch (IOException e) {
+            throw ApiException.validation("failed to read uploaded file");
+        }
+        return avatarPrivacy(principal);
+    }
+
+    @DeleteMapping("/me/public-photo")
+    @Operation(summary = "Удалить публичное фото")
+    public UserWebDtos.AvatarPrivacyResponse deletePublicPhoto(@AuthenticationPrincipal AuthenticatedUser principal) {
+        avatarPrivacy.deletePublicPhoto(principal.userId());
+        return avatarPrivacy(principal);
     }
 
     @DeleteMapping("/me/photos/{photoId}")

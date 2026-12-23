@@ -193,7 +193,11 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | POST | /api/users/me/chat-folders | Создать папку (title до 64 символов, color, sortOrder) |
 | UserController | PATCH | /api/users/me/chat-folders/{folderId} | Переименовать / перекрасить / пересортировать папку |
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
-| UserController | GET | /api/users/{userId}/photos | #331: история фото профиля `[{id, url, createdAt}]`, новые первыми (первое — текущее) |
+| UserController | GET | /api/users/me/privacy/avatar | #332: кто видит фото профиля — `{visibility: EVERYBODY\|NOBODY, allowUserIds, denyUserIds, allowChatIds, denyChatIds, publicPhotoUrl}` |
+| UserController | PUT | /api/users/me/privacy/avatar | #332: задать: при EVERYBODY действуют deny*, при NOBODY — allow*; чаты — только свои (404), ≤ 500 исключений; рассылает `user.updated` |
+| UserController | POST | /api/users/me/public-photo | #332: публичное фото (multipart `file`) — его видят те, кому основное не видно |
+| UserController | DELETE | /api/users/me/public-photo | #332: удалить публичное фото |
+| UserController | GET | /api/users/{userId}/photos | #331: история фото профиля `[{id, url, createdAt}]`, новые первыми (первое — текущее); #332: кому основное не видно — только публичное фото |
 | UserController | DELETE | /api/users/me/photos/{photoId} | #331: удалить своё фото из истории; текущее — основным становится предыдущее → UserResponse |
 | UserController | PUT | /api/users/me/photos/{photoId}/main | #331: снова сделать фото основным → UserResponse |
 | PublicAvatarController | GET | /api/public/avatars/{userId}/photos/{photoId} | #331: фото по id без токена (id не угадывается; `avatarUrl` указывает сюда) |
@@ -913,3 +917,11 @@ _Проблем не найдено._
 6. **Сомневаешься — спроси.** При любых пробелах задавай уточняющие вопросы вместо того, чтобы принимать решения за пользователя.
 
 _Файл сгенерирован редактором llm-flow 2026-12-14 21:53._
+
+### Приватность фото профиля (#332)
+
+`avatarUrl` во всех ответах считается **для текущего зрителя**: своё фото видно всегда; режим «все» без исключений — основное фото;
+иначе основное видят те, кто подходит под правило (при «все» — не в списке «скрыть», при «никто» — в списке «показать»;
+список — пользователи и участники чатов), остальным — публичное фото или `null`. Ссылки на фото содержат id фото и не угадываются;
+старая ссылка `/api/public/avatars/{userId}` (без зрителя) отдаёт основное фото, только если оно открыто всем без исключений, иначе публичное.
+

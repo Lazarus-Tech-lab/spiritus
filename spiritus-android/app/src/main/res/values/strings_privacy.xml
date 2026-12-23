@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #332: кто видит фото профиля -->
+    <string name="privacy_avatar_title">Profile photo privacy</string>
+    <string name="privacy_avatar_who">Who can see my profile photo</string>
+    <string name="privacy_everybody">Everybody</string>
+    <string name="privacy_nobody">Nobody</string>
+    <string name="privacy_exceptions">Exceptions</string>
+    <string name="privacy_never_share">Never share with</string>
+    <string name="privacy_always_share">Always share with</string>
+    <string name="privacy_add">Add</string>
+    <plurals name="privacy_count">
+        <item quantity="one">%d exception</item>
+        <item quantity="other">%d exceptions</item>
+    </plurals>
+    <string name="privacy_hint_everybody">These people and members of these chats will see your public photo instead.</string>
+    <string name="privacy_hint_nobody">Only these people and members of these chats will see your photo; everyone else sees your public photo.</string>
+    <string name="privacy_members">members</string>
+    <string name="privacy_no_chats">No chats yet</string>
+    <string name="privacy_public_photo">Public photo</string>
+    <string name="privacy_public_hint">Shown to people who can\'t see your main photo.</string>
+    <string name="privacy_public_set">Set public photo</string>
+    <string name="privacy_public_change">Change public photo</string>
+    <string name="privacy_public_delete">Remove public photo</string>
+</resources>

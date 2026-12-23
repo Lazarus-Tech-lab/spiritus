@@ -527,3 +527,23 @@ data class ChatBackgroundRequest(val spec: String)
 /** #331: фото профиля из истории (url — /api/public/avatars/{userId}/photos/{id}). */
 @Serializable
 data class UserPhotoResponse(val id: String, val url: String, val createdAt: String? = null)
+
+/** #332: кто видит фото профиля (EVERYBODY + deny* | NOBODY + allow*) и публичное фото. */
+@Serializable
+data class AvatarPrivacyResponse(
+    val visibility: String = "EVERYBODY",
+    val allowUserIds: List<String> = emptyList(),
+    val denyUserIds: List<String> = emptyList(),
+    val allowChatIds: List<String> = emptyList(),
+    val denyChatIds: List<String> = emptyList(),
+    val publicPhotoUrl: String? = null,
+)
+
+@Serializable
+data class AvatarPrivacyRequest(
+    val visibility: String,
+    val allowUserIds: List<String>,
+    val denyUserIds: List<String>,
+    val allowChatIds: List<String>,
+    val denyChatIds: List<String>,
+)

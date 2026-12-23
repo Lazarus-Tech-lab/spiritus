@@ -36,8 +36,15 @@ public class ApiMapper {
 
     private final ru.spiritus.application.service.ReactionService reactionService;
 
-    /** #331: ссылка на текущее фото — по id фото (не угадывается, новая на каждую смену аватарки). */
-    public String avatarUrl(User user) { return avatarUrlOf(user); }
+    /** #331: ссылка на текущее фото — по id фото. #332: для текущего зрителя — основное, публичное или null. */
+    public String avatarUrl(User user) {
+        return avatarPrivacy == null ? avatarUrlOf(user) : avatarPrivacy.avatarUrlFor(currentUserId(), user);
+    }
+
+    private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAvatarPrivacy(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.AvatarPrivacyService s) { this.avatarPrivacy = s; }
 
     public static String avatarUrlOf(User user) {
         String key = user.getAvatarStorageKey();
