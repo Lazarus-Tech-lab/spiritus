@@ -81,7 +81,26 @@ public final class MessageWebDtos {
             List<AttachmentWebDtos.AttachmentResponse> attachments,
             UUID replyToMessageId,
             ReplyPreview replyTo,
-            List<ReactionResponse> reactions) {}
+            List<ReactionResponse> reactions,
+            /** #327: опрос или список задач (null — обычное сообщение). */
+            PollResponse poll) {}
+
+    /** #327: вариант опроса / пункт списка: голоса, мой ли выбор, кто и когда отметил пункт. */
+    public record PollOptionResponse(UUID id, String text, long votes, boolean chosen, UUID doneBy, Instant doneAt) {}
+
+    /** #327: kind — POLL | CHECKLIST; voters — сколько человек проголосовало. */
+    public record PollResponse(UUID id, String kind, String question, boolean multiple, boolean anonymous, boolean closed,
+                               long voters, List<PollOptionResponse> options) {}
+
+    /** #327: POST /api/chats/{chatId}/polls. */
+    public record CreatePollRequest(String kind, @jakarta.validation.constraints.NotBlank String question, List<String> options,
+                                    boolean multiple, boolean anonymous, String clientNonce) {}
+
+    /** #327: PUT …/poll/votes — мои варианты (пусто — отозвать голос). */
+    public record PollVoteRequest(List<UUID> optionIds) {}
+
+    /** #327: кто голосовал за вариант (только открытые опросы). */
+    public record PollVotersResponse(UUID optionId, List<ReactionUserResponse> users) {}
 
     public record MessagePageResponse(List<MessageResponse> items, String nextCursor) {}
 

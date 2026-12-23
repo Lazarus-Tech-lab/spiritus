@@ -3144,6 +3144,135 @@
           ]
         }
       }
+    },
+    {
+      "name": "Poll — create (#327)",
+      "request": {
+        "name": "List chat folders",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{{chatId}}/polls",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "chats",
+            "{{chatId}}",
+            "polls"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"kind\": \"POLL\",\n  \"question\": \"Куда идём?\",\n  \"options\": [\"Кино\", \"Парк\"],\n  \"multiple\": false,\n  \"anonymous\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Poll — vote (#327)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/poll/votes",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "chats",
+            "{{chatId}}",
+            "messages",
+            "{{messageId}}",
+            "poll",
+            "votes"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"optionIds\": [\"{{optionId}}\"]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Poll — close (#327)",
+      "request": {
+        "name": "List chat folders",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/poll/close",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "chats",
+            "{{chatId}}",
+            "messages",
+            "{{messageId}}",
+            "poll",
+            "close"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ]
 }

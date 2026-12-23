@@ -167,7 +167,9 @@ data class MessageResponse(
     val replyToMessageId: String? = null,
     val replyTo: ReplyPreview? = null,
     /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
-    val reactions: List<ReactionCount> = emptyList()
+    val reactions: List<ReactionCount> = emptyList(),
+    /** #327: опрос или список задач. */
+    val poll: PollResponse? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -555,3 +557,42 @@ data class AvatarPrivacyRequest(
 /** #333: своё имя для пользователя (null/пусто — настоящее). */
 @Serializable
 data class ContactNameRequest(val displayName: String?)
+/** #327: вариант опроса / пункт списка. */
+@Serializable
+data class PollOptionResponse(
+    val id: String,
+    val text: String,
+    val votes: Long = 0,
+    val chosen: Boolean = false,
+    val doneBy: String? = null,
+    val doneAt: String? = null,
+)
+
+/** #327: kind — POLL | CHECKLIST. */
+@Serializable
+data class PollResponse(
+    val id: String,
+    val kind: String = "POLL",
+    val question: String,
+    val multiple: Boolean = false,
+    val anonymous: Boolean = false,
+    val closed: Boolean = false,
+    val voters: Long = 0,
+    val options: List<PollOptionResponse> = emptyList(),
+)
+
+@Serializable
+data class CreatePollRequest(
+    val kind: String,
+    val question: String,
+    val options: List<String>,
+    val multiple: Boolean,
+    val anonymous: Boolean,
+    val clientNonce: String? = null,
+)
+
+@Serializable
+data class PollVoteRequest(val optionIds: List<String>)
+
+@Serializable
+data class PollVotersResponse(val optionId: String, val users: List<ReactionUserResponse> = emptyList())

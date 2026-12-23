@@ -41,6 +41,8 @@ sealed interface Dest {
     data class ChatBackground(val chatId: String?) : Dest
     /** #332: кто видит фото профиля. */
     data object AvatarPrivacy : Dest
+    /** #327: новый опрос или список задач в чате. */
+    data class CreatePoll(val chatId: String) : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
@@ -79,6 +81,7 @@ fun Dest.encode(): String = when (this) {
     Dest.ReactionSettings -> "ReactionSettings"
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}"
     Dest.AvatarPrivacy -> "AvatarPrivacy"
+    is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -120,6 +123,7 @@ fun destFromKey(s: String): Dest? {
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
+        "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
         "ChatBackground" -> if (parts.size == 2) Dest.ChatBackground(parts[1].takeIf { it != "-" }) else null
         else -> null
     }
