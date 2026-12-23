@@ -65,6 +65,14 @@ interface MessageActions {
     fun onOpenUser(userId: String)
     fun onHashtag(tag: String)
     fun onVoicePlay(attId: String)
+    /** #324: повторное удержание выделяет текст (а не меняет выбор) — например, единственное выбранное сообщение. */
+    fun wantsTextSelection(m: MessageResponse): Boolean = false
+    /** #324: выделение текста началось — экран держит текст выделяемым при перепривязке. */
+    fun onTextSelectionStarted(m: MessageResponse) {}
+    /** #324: есть ли в меню выделения «Цитировать». */
+    fun canQuote(m: MessageResponse): Boolean = false
+    /** #324: «Цитировать» выделенный фрагмент — ответ + цитата в поле ввода. */
+    fun onQuoteFragment(m: MessageResponse, fragment: String) {}
 }
 
 /** Что нужно строке из состояния экрана. */
@@ -116,8 +124,66 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private var msg: MessageResponse? = null
 
     /** Удержание сообщения — меню и выделение (#286: и с медиа, цитаты, имени отправителя). */
-    fun longPress() {
-        msg?.let { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); actions.onLongPress(it, bubble) }
+    /** Удержание; [rawX]/[rawY] — точка на экране (NaN — не по тексту: цитата, имя, медиа). */
+    fun longPress(rawX: Float = Float.NaN, rawY: Float = Float.NaN) {
+        val m = msg ?: return
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        // #324: повторное удержание выбранного сообщения — сразу выделение текста под пальцем.
+        if (actions.wantsTextSelection(m) && startTextSelection(m, rawX, rawY)) return
+        actions.onLongPress(m, bubble)
+    }
+
+    /**
+     * #324: включить выделение текста и выделить слово под пальцем (с ручками и меню). Касание, которое
+     * держит палец, принадлежит пузырю, поэтому TextView получает синтетическое «нажатие» в этой точке
+     * и performLongClick — так система сама выделяет слово. Не по тексту — выделяется весь текст.
+     */
+    private fun startTextSelection(m: MessageResponse, rawX: Float, rawY: Float): Boolean {
+        val tv = text.body
+        if (text.visibility != View.VISIBLE || tv.text.isNullOrEmpty() || tv.width == 0) return false
+        tv.setTextIsSelectable(true)
+        installQuoteMenu(m)
+        actions.onTextSelectionStarted(m)
+        val loc = IntArray(2).also { tv.getLocationOnScreen(it) }
+        val x = rawX - loc[0]; val y = rawY - loc[1]
+        val onText = !rawX.isNaN() && x >= 0 && y >= 0 && x <= tv.width && y <= tv.height
+        if (onText) {
+            val t = android.os.SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+            tv.onTouchEvent(down)
+            tv.performLongClick()
+            val up = MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0)
+            tv.onTouchEvent(up)
+            down.recycle(); up.recycle()
+        } else {
+            (tv.text as? android.text.Spannable)?.let { android.text.Selection.setSelection(it, 0, it.length) }
+            tv.performLongClick()
+        }
+        return true
+    }
+
+    /** #324: «Цитировать» в системном меню выделения. */
+    private fun installQuoteMenu(m: MessageResponse) {
+        val tv = text.body
+        if (!actions.canQuote(m)) { tv.customSelectionActionModeCallback = null; return }
+        tv.customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                menu.add(android.view.Menu.NONE, QUOTE_ITEM, 0, R.string.chat_quote)
+                    .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                return true
+            }
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
+                if (item.itemId != QUOTE_ITEM) return false
+                val a = minOf(tv.selectionStart, tv.selectionEnd).coerceAtLeast(0)
+                val b = maxOf(tv.selectionStart, tv.selectionEnd).coerceAtMost(tv.text.length)
+                val fragment = if (b > a) tv.text.substring(a, b) else tv.text.toString()
+                mode.finish()
+                actions.onQuoteFragment(m, fragment.trim())
+                return true
+            }
+            override fun onDestroyActionMode(mode: android.view.ActionMode) {}
+        }
     }
     private var own = false
     private val messageText = MessageText(text.body, { actions.onOpenUser(it) }, { actions.onHashtag(it) })
@@ -168,7 +234,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean { msg?.let { actions.onTap(it, bubble) }; return true }
             override fun onDoubleTap(e: MotionEvent): Boolean { msg?.let { actions.onDoubleTap(it) }; return true }
-            override fun onLongPress(e: MotionEvent) { longPress() }
+            override fun onLongPress(e: MotionEvent) { longPress(e.rawX, e.rawY) }
         })
         val touch = OnTouchListener { _, e -> detector.onTouchEvent(e) }
         setOnTouchListener(touch)
@@ -293,6 +359,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         text.body.setTextColor(fg)
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
         text.body.setTextIsSelectable(s.textSelectable)
+        if (s.textSelectable) installQuoteMenu(m)
         if (bodyText != null && !m.deleted && !m.isUnsupported) {
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
             messageText.set(bodyText, mentionParticipants, p, fg)
@@ -491,3 +558,6 @@ class BubbleColumn(context: Context) : LinearLayout(context) {
         lp.width = old
     }
 }
+
+/** #324: пункт «Цитировать» в меню выделения текста. */
+private const val QUOTE_ITEM = 0x5150
