@@ -348,11 +348,55 @@ class RichInput(context: Context) : Reactive() {
             override fun afterTextChanged(e: Editable) {
                 // Пусто — сбрасываем стили (иначе следующий ввод унаследует «висящие» span'ы).
                 if (e.isEmpty()) e.getSpans(0, 0, RichMark::class.java).forEach { e.removeSpan(it) }
+                fixCustomEmoji(e)
                 text = e.toString()
                 version++
             }
         })
         view.onSelection = { a, b -> selectionStart = a; selectionEnd = b }
+    }
+
+    /**
+     * #319: свои смайлики в поле — токен под картинкой. Стёрли часть токена (Backspace) — убираем его целиком;
+     * новые токены (вставка, черновик, правка) получают картинку.
+     */
+    private var fixingEmoji = false
+    private fun fixCustomEmoji(e: Editable) {
+        if (fixingEmoji) return
+        fixingEmoji = true
+        try {
+            for (span in e.getSpans(0, e.length, ru.spiritus.android.ui.CustomEmojiSpan::class.java)) {
+                val s = e.getSpanStart(span); val end = e.getSpanEnd(span)
+                val ok = s >= 0 && end > s && ru.spiritus.android.ui.CustomEmoji.TOKEN.matches(e.subSequence(s, end))
+                if (!ok) {
+                    e.removeSpan(span)
+                    if (s in 0 until end) e.delete(s, end)
+                }
+            }
+            if (ru.spiritus.android.ui.CustomEmoji.has(e)) ru.spiritus.android.ui.CustomEmoji.apply(view, e, (view.textSize * 1.2f).toInt())
+        } finally {
+            fixingEmoji = false
+        }
+    }
+
+    /** #319: заменить [count] символов перед курсором (эмодзи из подсказки) своим смайликом. */
+    fun replaceBeforeCursorWithCustomEmoji(count: Int, emoji: String, packId: String, stickerId: String) {
+        val e = editable()
+        val end = view.selectionStart.coerceIn(0, e.length)
+        val start = (end - count).coerceAtLeast(0)
+        view.setSelection(start, end)
+        insertCustomEmoji(emoji, packId, stickerId)
+    }
+
+    /** #319: вставить свой смайлик в позицию курсора. */
+    fun insertCustomEmoji(emoji: String, packId: String, stickerId: String) {
+        val e = editable()
+        val token = ru.spiritus.android.ui.CustomEmoji.token(emoji, packId, stickerId)
+        val a = view.selectionStart.coerceIn(0, e.length); val b = view.selectionEnd.coerceIn(a, e.length)
+        e.replace(a, b, token)
+        view.setSelection((a + token.length).coerceAtMost(e.length))
+        fixCustomEmoji(e)
+        sync()
     }
 
     /** Перекрасить поле и span'ы под новую тему. */

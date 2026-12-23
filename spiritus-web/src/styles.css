@@ -680,3 +680,6 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .poll-done { text-decoration: line-through; opacity: 0.6; }
 .poll-footer { display: flex; gap: 8px; align-items: center; font-size: 12px; opacity: 0.85; margin-top: 4px; }
 
+/* #319: свои смайлики в тексте — размером с эмодзи */
+.custom-emoji { width: 1.35em; height: 1.35em; vertical-align: -0.3em; object-fit: contain; }
+

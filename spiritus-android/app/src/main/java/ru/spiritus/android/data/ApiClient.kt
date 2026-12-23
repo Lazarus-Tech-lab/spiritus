@@ -1056,10 +1056,10 @@ class ApiClient(
     suspend fun stickerPackDetail(packId: String): StickerPackDetailResponse =
         requestJson(builder("/api/sticker-packs/$packId").get().build(), "/api/sticker-packs/$packId")
 
-    suspend fun createStickerPack(title: String, description: String?, isPublic: Boolean): StickerPackResponse =
+    suspend fun createStickerPack(title: String, description: String?, isPublic: Boolean, kind: String? = null): StickerPackResponse =
         requestJson(
             builder("/api/sticker-packs")
-                .post(jsonBody(CreateStickerPackRequest(title, description, isPublic))).build(),
+                .post(jsonBody(CreateStickerPackRequest(title, description, isPublic, kind))).build(),
             "/api/sticker-packs"
         )
 

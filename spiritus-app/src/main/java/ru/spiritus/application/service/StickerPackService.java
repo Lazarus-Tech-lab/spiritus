@@ -52,9 +52,18 @@ public class StickerPackService {
 
     @Transactional
     public PackView createPack(UUID ownerId, String title, String description, Boolean isPublic) {
+        return createPack(ownerId, title, description, isPublic, StickerPack.STICKER);
+    }
+
+    /** #319: kind — STICKER (по умолчанию) или EMOJI (свои смайлики). */
+    @Transactional
+    public PackView createPack(UUID ownerId, String title, String description, Boolean isPublic, String kind) {
+        if (kind != null && !StickerPack.STICKER.equals(kind) && !StickerPack.EMOJI.equals(kind)) {
+            throw ApiException.validation("kind must be STICKER or EMOJI");
+        }
         StickerPack pack;
         try {
-            pack = StickerPack.create(ownerId, title, description, isPublic == null || isPublic);
+            pack = StickerPack.create(ownerId, title, description, isPublic == null || isPublic).withKind(kind);
         } catch (IllegalArgumentException e) {
             throw ApiException.validation(e.getMessage());
         }

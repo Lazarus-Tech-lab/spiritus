@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #319: свои смайлики -->
+    <string name="emoji_custom">Мои</string>
+    <string name="emoji_custom_empty">Своих смайликов пока нет — создайте набор эмодзи в «Стикерах»</string>
+    <string name="emoji_pack_switch">Набор эмодзи</string>
+    <string name="emoji_pack_hint">Свои смайлики в тексте размером с эмодзи</string>
+</resources>

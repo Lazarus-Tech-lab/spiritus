@@ -77,11 +77,11 @@ public class StickerPackRepositoryAdapter implements StickerPackRepository {
 
     static StickerPackJpaEntity toPackEntity(StickerPack p) {
         return new StickerPackJpaEntity(p.getId(), p.getOwnerId(), p.getTitle(), p.getDescription(),
-                p.getPreviewStickerId(), p.isPublic(), p.getCreatedAt(), p.getUpdatedAt(), p.getDeletedAt());
+                p.getPreviewStickerId(), p.isPublic(), p.getCreatedAt(), p.getUpdatedAt(), p.getDeletedAt()).withKind(p.getKind());
     }
     static StickerPack toPackDomain(StickerPackJpaEntity e) {
         return new StickerPack(e.getId(), e.getOwnerId(), e.getTitle(), e.getDescription(),
-                e.getPreviewStickerId(), e.isPublic(), e.getCreatedAt(), e.getUpdatedAt(), e.getDeletedAt());
+                e.getPreviewStickerId(), e.isPublic(), e.getCreatedAt(), e.getUpdatedAt(), e.getDeletedAt()).withKind(e.getKind());
     }
     static StickerJpaEntity toStickerEntity(Sticker s) {
         return new StickerJpaEntity(s.getId(), s.getPackId(), s.getStorageKey(), s.getContentType(), s.getSizeBytes(),

@@ -77,8 +77,13 @@ class MessageText(
             parsed.spans.filter { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE || it.kind == StyleKind.LINK }.map { it.start until it.end },
         )
         taps.clear()
+        val emojiSize = (view.textSize * 1.2f).toInt() // #319: свои смайлики — размером с эмодзи
         if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty()) {
-            view.text = parsed.plain
+            if (ru.spiritus.android.ui.CustomEmoji.has(parsed.plain)) {
+                val sb = SpannableStringBuilder(parsed.plain)
+                ru.spiritus.android.ui.CustomEmoji.apply(view, sb, emojiSize)
+                view.text = sb
+            } else view.text = parsed.plain
             return
         }
         val accent = if (onBubble == p.onBubbleOut) onBubble else p.link
@@ -138,6 +143,7 @@ class MessageText(
             expandedQuotes = if (q.key in expandedQuotes) expandedQuotes - q.key else expandedQuotes + q.key
             render()
         }
+        ru.spiritus.android.ui.CustomEmoji.apply(view, sb, emojiSize)
         view.text = sb
     }
 

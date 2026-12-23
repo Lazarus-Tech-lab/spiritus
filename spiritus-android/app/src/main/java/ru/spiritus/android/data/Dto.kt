@@ -471,7 +471,9 @@ data class StickerPackResponse(
     val createdAt: String? = null,
     val updatedAt: String? = null,
     val stickerCount: Long = 0,
-    val installedByMe: Boolean = false
+    val installedByMe: Boolean = false,
+    /** #319: STICKER | EMOJI (свои смайлики). */
+    val kind: String = "STICKER",
 )
 
 @Serializable
@@ -497,7 +499,9 @@ data class StickerPackDetailResponse(
 data class CreateStickerPackRequest(
     val title: String,
     val description: String? = null,
-    val isPublic: Boolean? = null
+    val isPublic: Boolean? = null,
+    /** #319: STICKER | EMOJI. */
+    val kind: String? = null,
 )
 
 @Serializable
