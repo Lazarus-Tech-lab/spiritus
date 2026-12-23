@@ -3273,6 +3273,22 @@
       }
     },
     {
+      "name": "Message — link preview image (#19)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/link-preview/image",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "chats", "{{chatId}}", "messages", "{{messageId}}", "link-preview", "image"]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]
+        }
+      }
+    },
+    {
       "name": "Poll — create (#327)",
       "request": {
         "name": "List chat folders",

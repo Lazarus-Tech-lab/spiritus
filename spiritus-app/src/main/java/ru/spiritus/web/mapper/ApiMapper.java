@@ -138,7 +138,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         long unreadComments = viewer == null ? 0
                 : messageService.unreadCommentsByPostIds(viewer, List.of(message.getId())).getOrDefault(message.getId(), 0L);
-        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null);
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null, null);
     }
 
     /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
@@ -161,6 +161,7 @@ public class ApiMapper {
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(messages);
         // #327: опросы страницы — батчем (кэш запроса, дальше toMessageResponse берёт оттуда).
         if (polls != null) polls.forMessages(ids, viewer);
+        java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previewsByMessage = linkPreviews == null ? java.util.Map.of() : linkPreviews.findAll(ids);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
                     .collect(java.util.stream.Collectors.toMap(id -> id, messageService::getParticipants));
@@ -175,14 +176,15 @@ public class ApiMapper {
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(message, participants, viewer);
-            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies);
+            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies, previewsByMessage);
         }).toList();
     }
 
     private MessageWebDtos.MessageResponse toMessageResponse(Message message, List<AttachmentWebDtos.AttachmentResponse> attachments,
                                                              long commentCount, long unreadCommentCount, MessageService.ReadStats stats,
                                                              List<MessageWebDtos.ReactionResponse> reactions,
-                                                             java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies) {
+                                                             java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies,
+                                                             java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previews) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
         List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
@@ -205,7 +207,23 @@ public class ApiMapper {
                 deleted ? null : (preloadedReplies != null && preloadedReplies.containsKey(message.getId())
                         ? preloadedReplies.get(message.getId()) : toReplyPreview(message)),
                 deleted ? List.of() : reactions,
-                deleted ? null : poll(message));
+                deleted ? null : poll(message),
+                deleted ? null : linkPreview(message, previews));
+    }
+
+    private ru.spiritus.application.service.LinkPreviewService linkPreviews;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLinkPreviews(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.LinkPreviewService s) { this.linkPreviews = s; }
+
+    /** #19: превью ссылки (из батча страницы или одним запросом). */
+    private MessageWebDtos.LinkPreviewResponse linkPreview(Message message, java.util.Map<UUID, ru.spiritus.domain.LinkPreview> batch) {
+        if (linkPreviews == null || message.getNonce() != null) return null;
+        ru.spiritus.domain.LinkPreview p = batch != null ? batch.get(message.getId()) : linkPreviews.find(message.getId()).orElse(null);
+        if (p == null) return null;
+        String image = p.imageStorageKey() == null ? null
+                : "/api/chats/" + message.getChatId() + "/messages/" + message.getId() + "/link-preview/image";
+        return new MessageWebDtos.LinkPreviewResponse(p.url(), p.title(), p.description(), p.siteName(), image);
     }
 
     /** #327: опрос сообщения для зрителя (из кэша страницы или одним заходом). */
@@ -348,7 +366,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null);
+                r.reactions(), null, r.linkPreview());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -444,7 +462,7 @@ public class ApiMapper {
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
             // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
-            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies);
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }

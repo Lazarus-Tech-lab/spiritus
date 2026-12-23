@@ -84,7 +84,12 @@ public final class MessageWebDtos {
             ReplyPreview replyTo,
             List<ReactionResponse> reactions,
             /** #327: опрос или список задач (null — обычное сообщение). */
-            PollResponse poll) {}
+            PollResponse poll,
+            /** #19: превью первой ссылки текста (null — нет/не построено; приходит позже через message.updated). */
+            LinkPreviewResponse linkPreview) {}
+
+    /** #19: OpenGraph-превью; imageUrl — относительный путь (нужен токен), null — без картинки. */
+    public record LinkPreviewResponse(String url, String title, String description, String siteName, String imageUrl) {}
 
     /** #327: вариант опроса / пункт списка: голоса, мой ли выбор, кто и когда отметил пункт. */
     public record PollOptionResponse(UUID id, String text, long votes, boolean chosen, UUID doneBy, Instant doneAt) {}

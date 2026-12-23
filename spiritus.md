@@ -949,6 +949,7 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 | Контроллер | Метод | Путь | Описание |
 |---|---|---|---|
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/link-preview/image | (#19) картинка превью ссылки (png/jpeg/gif/webp, нужен токен участника); 404 — нет. Сама карточка — `MessageResponse.linkPreview {url, title, description, siteName, imageUrl}` (null — нет). Сервер строит превью асинхронно после коммита send/edit (первая http(s)-ссылка, OpenGraph; SSRF-защита: только публичные адреса, ≤3 редиректа, HTML ≤512 КБ, картинка ≤2 МБ, таймауты; SECRET — не строится) и после готовности шлёт `message.updated` — клиент перечитывает сообщение. Таблица `message_link_previews` (V20261224_5). |
 | PollController | POST | /api/chats/{chatId}/polls | `{kind: POLL\|CHECKLIST, question ≤300, options[] (POLL 2..12, CHECKLIST 1..12, ≤100), multiple, anonymous, clientNonce}` → 201 MessageResponse; текст сообщения = вопрос; в SECRET — 400 |
 | PollController | PUT | /api/chats/{chatId}/messages/{messageId}/poll/votes | `{optionIds}` — заменить мои голоса (пусто — отозвать); один ответ — ≤1; закрытый — 409 |
 | PollController | POST | /api/chats/{chatId}/messages/{messageId}/poll/options/{optionId}/toggle | отметить/снять пункт списка (в канале — авторы постов) |
