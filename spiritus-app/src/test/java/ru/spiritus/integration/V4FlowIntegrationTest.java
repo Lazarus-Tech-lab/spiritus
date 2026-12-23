@@ -369,10 +369,26 @@ class V4FlowIntegrationTest {
         String id = json(up).get("id").asText();
 
         // полный ответ сообщает поддержку Range
-        mockMvc.perform(get("/api/attachments/{id}/content", id)
+        MvcResult full = mockMvc.perform(get("/api/attachments/{id}/content", id)
                         .header("Authorization", bearer(a.token())))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Accept-Ranges", "bytes"));
+                .andExpect(header().string("Accept-Ranges", "bytes"))
+                .andReturn();
+        // #313: ETag и кэш клиента; повтор с If-None-Match — 304 без тела, без варианта — с проверкой (no-cache)
+        String etag = full.getResponse().getHeader("ETag");
+        org.junit.jupiter.api.Assertions.assertNotNull(etag);
+        org.junit.jupiter.api.Assertions.assertTrue(full.getResponse().getHeader("Cache-Control").contains("no-cache"));
+        MvcResult notModified = mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("If-None-Match", etag))
+                .andExpect(status().isNotModified())
+                .andReturn();
+        assertEquals(0, notModified.getResponse().getContentAsByteArray().length);
+        // другой ETag — полный ответ
+        mockMvc.perform(get("/api/attachments/{id}/content", id)
+                        .header("Authorization", bearer(a.token()))
+                        .header("If-None-Match", "\"other\""))
+                .andExpect(status().isOk());
 
         // одиночный Range → 206 + Content-Range + ровно срез
         MvcResult part = mockMvc.perform(get("/api/attachments/{id}/content", id)

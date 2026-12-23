@@ -1400,7 +1400,7 @@
           "y": 520.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#12: forMessages(Collection<UUID>) — вложения сразу для нескольких сообщений. getContent(userId, id, variant): thumb → миниатюра, preview (по умолчанию) → processed, original → исходный файл; отсутствие варианта откатывает к следующему (#84). #84: startUpload/appendChunk/completeUpload/cancelUpload/getUpload — чанки копятся во временном файле (spiritus.upload.tmp-dir), при complete файл уходит в FileStorage и создаётся вложение; размер проверяется по админ-лимиту на старте и в complete. upload/startUpload: durationSec ≥ 1 обязателен для VOICE/VIDEO_MESSAGE; ≤180 с проверяется только для VIDEO_MESSAGE (голосовое без потолка). #313: claimForMessage — сообщение и чат (признак SECRET) читаются один раз, а не на каждое вложение.",
+          "notes": "#12: forMessages(Collection<UUID>) — вложения сразу для нескольких сообщений. getContent(userId, id, variant): thumb → миниатюра, preview (по умолчанию) → processed, original → исходный файл; отсутствие варианта откатывает к следующему (#84). #84: startUpload/appendChunk/completeUpload/cancelUpload/getUpload — чанки копятся во временном файле (spiritus.upload.tmp-dir), при complete файл уходит в FileStorage и создаётся вложение; размер проверяется по админ-лимиту на старте и в complete. upload/startUpload: durationSec ≥ 1 обязателен для VOICE/VIDEO_MESSAGE; ≤180 с проверяется только для VIDEO_MESSAGE (голосовое без потолка). #313: claimForMessage — сообщение и чат (признак SECRET) читаются один раз, а не на каждое вложение. #313: GET /api/attachments/{id}/content — ETag (id-вариант-размер), If-None-Match → 304 (без Range); Cache-Control private: явный variant — max-age 30 дней, без variant — no-cache (превью может дозреть).",
           "desc": "Загрузка контента: картинка, аудио, видео, голосовые и видеосообщения (до 3 минут), документы. Размер — по текущему админ-лимиту (по умолчанию 10 МБ); сохранение через порт FileStorage, метаданные с видом и длительностью; после загрузки — постановка в очередь медиа-обработки (skip для секретных шифрованных файлов).",
           "group_id": "grp_application",
           "db_type": "",
@@ -1437,7 +1437,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 8,
+          "template_version": 9,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1534,7 +1534,7 @@
           "y": 760.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача). #313: searchPacks/listMine — счётчики стикеров одним group by (countStickersByPackIds), установленные — одним findUserPacks, паки «моих» — одним findPacksByIds (раньше 2–3 запроса на пак). Пагинация каталога — отдельно (меняет контракт).",
+          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача). #313: searchPacks/listMine — счётчики стикеров одним group by (countStickersByPackIds), установленные — одним findUserPacks, паки «моих» — одним findPacksByIds (раньше 2–3 запроса на пак). Пагинация каталога — отдельно (меняет контракт). #313: GET …/stickers/{id}/content — Cache-Control private, max-age 30 дней (файл по id не меняется).",
           "desc": "Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebP с альфой, каталог, установка пака в профиль и снапшоты отправленных стикеров.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1619,7 +1619,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 8,
+          "template_version": 9,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -12957,6 +12957,12 @@
       "at": "2026-12-24 09:00:00",
       "kind": "fix",
       "text": "Запись голосового: панель записи — на месте поля ввода, а не под ним; свайп вверх для замка срабатывает надёжнее."
+    },
+    {
+      "id": "changelog_313_http_cache",
+      "at": "2026-12-24 09:30:00",
+      "kind": "perf",
+      "text": "Файлы и стикеры кэшируются браузером: повторно не скачиваются (#313)."
     }
   ],
   "saved_services": [

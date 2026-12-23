@@ -35,4 +35,18 @@ class AttachmentControllerRangeTest {
         assertThrows(IllegalArgumentException.class, () -> AttachmentController.parseRange("bytes=-0", 10));
         assertThrows(IllegalArgumentException.class, () -> AttachmentController.parseRange("bytes=0-", 0));
     }
+
+    /** #313: If-None-Match — список, «*», слабые ETag; ETag различает вариант и размер. */
+    @Test
+    void etagMatching() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        String e = AttachmentController.contentEtag(id, null, 10);
+        org.junit.jupiter.api.Assertions.assertNotEquals(e, AttachmentController.contentEtag(id, "thumb", 10));
+        org.junit.jupiter.api.Assertions.assertNotEquals(e, AttachmentController.contentEtag(id, null, 11));
+        org.junit.jupiter.api.Assertions.assertTrue(AttachmentController.etagMatches(e, e));
+        org.junit.jupiter.api.Assertions.assertTrue(AttachmentController.etagMatches("\"x\", W/" + e, e));
+        org.junit.jupiter.api.Assertions.assertTrue(AttachmentController.etagMatches("*", e));
+        org.junit.jupiter.api.Assertions.assertFalse(AttachmentController.etagMatches(null, e));
+        org.junit.jupiter.api.Assertions.assertFalse(AttachmentController.etagMatches("\"x\"", e));
+    }
 }
