@@ -103,6 +103,12 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             if (!initial) owner.launch { vm.settings.setScrollOnKeyboard(v) }
         }
         owner.launch { vm.settings.scrollOnKeyboard.collect { sw.isChecked = it; initial = false } }
+        // #317: подсказки стикеров при вводе эмодзи.
+        var hintsInitial = true
+        val hints = switchRow(ctx.getString(R.string.settings_sticker_hints), checked = true) { v ->
+            if (!hintsInitial) owner.launch { vm.settings.setStickerHints(v) }
+        }
+        owner.launch { vm.settings.stickerHints.collect { hints.isChecked = it; hintsInitial = false } }
     }
 
     private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_data), tablet) {

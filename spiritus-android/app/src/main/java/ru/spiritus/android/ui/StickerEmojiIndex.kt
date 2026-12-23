@@ -18,14 +18,15 @@ object StickerEmojiIndex {
                 for (pack in vm.api.myStickerPacks()) {
                     val detail = runCatching { vm.api.stickerPackDetail(pack.id) }.getOrNull() ?: continue
                     for (s in detail.stickers) {
-                        val e = s.emoji?.let(EmojiMatch::normalize)?.takeIf { it.isNotBlank() } ?: continue
-                        map.getOrPut(e) { mutableListOf() } += s
+                        // #317: у стикера может быть несколько эмодзи; ключ — без тона кожи и вариаций.
+                        for (e in EmojiMatch.split(s.emoji.orEmpty()).map(EmojiMatch::searchKey).distinct())
+                            map.getOrPut(e) { mutableListOf() } += s
                     }
                 }
                 index = map
                 loadedAt = System.currentTimeMillis()
             }
         }
-        return index[EmojiMatch.normalize(emoji)].orEmpty()
+        return index[EmojiMatch.searchKey(emoji)].orEmpty()
     }
 }

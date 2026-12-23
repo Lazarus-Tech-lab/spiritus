@@ -171,6 +171,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var reactionRecents: List<String> = emptyList()
     private var reactionSet: List<String> = emptyList()
     private var scrollOnKeyboard = true
+    /** #317: подсказки стикеров включены в настройках. */
+    private var stickerHintsOn = true
     private var typingStrings: TypingStrings? = null
 
     private val selfId: String? get() = vm.selfUser.value?.id
@@ -392,6 +394,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionRecents.watch { reactionRecents = it }
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
+        vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
         // Своё «печатает…»: не чаще раза в 4 с, пока меняется текст.
@@ -721,7 +724,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
     private fun renderStickerHints() {
-        val emoji = if (timeline.isSecretChat) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
+        val emoji = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
         if (emoji == stickerHintsFor) return
         stickerHintsFor = emoji
         stickerHints.removeAllViews()

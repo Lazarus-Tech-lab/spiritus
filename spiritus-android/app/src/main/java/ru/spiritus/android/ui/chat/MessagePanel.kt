@@ -203,9 +203,18 @@ class MessagePanel(
                 val rec = recents.mapNotNull { pair -> pair.split(":").takeIf { it.size == 2 }?.let { (pid, sid) -> details[pid]?.firstOrNull { it.id == sid }?.let { Cell.Sticker(pid, it) } } }
                 if (rec.isNotEmpty()) { cells += Cell.Header(context.getString(R.string.stickers_recent)); cells += rec }
             }
+            val queryEmojis: List<String> = when {
+                query.isEmpty() -> emptyList()
+                ru.spiritus.android.core.EmojiMatch.hasEmoji(query) -> ru.spiritus.android.core.EmojiMatch.split(query)
+                else -> EmojiKeywords.filterValues { it.contains(query) }.keys.toList()
+            }
             for (p in loaded) {
                 val all = details[p.id].orEmpty()
-                val shown = if (query.isEmpty() || p.title.contains(query, ignoreCase = true)) all else all.filter { (it.emoji ?: "").contains(query) }
+                val shown = when {
+                    query.isEmpty() || p.title.contains(query, ignoreCase = true) -> all
+                    // #317: поиск по смайлику — эмодзи в запросе или слово из ключевых слов эмодзи («сердце» → ❤️).
+                    else -> all.filter { st -> queryEmojis.any { ru.spiritus.android.core.EmojiMatch.stickerMatches(st.emoji, it) } }
+                }
                 if (shown.isEmpty()) continue
                 cells += Cell.Header(p.title)
                 cells += shown.map { Cell.Sticker(p.id, it) }

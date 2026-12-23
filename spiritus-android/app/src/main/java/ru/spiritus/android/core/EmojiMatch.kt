@@ -15,6 +15,56 @@ object EmojiMatch {
 
     fun normalize(emoji: String): String = emoji.replace("️", "")
 
+    /**
+     * #317: ключ поиска — без вариационного селектора и оттенка кожи: 👍🏽 находит стикеры с 👍,
+     * «❤» — с «❤️».
+     */
+    fun searchKey(emoji: String): String = buildString {
+        var i = 0
+        while (i < emoji.length) {
+            val cp = emoji.codePointAt(i)
+            i += Character.charCount(cp)
+            if (cp == 0xFE0F || cp in 0x1F3FB..0x1F3FF) continue
+            appendCodePoint(cp)
+        }
+    }
+
+    /** Эмодзи строки по отдельности (у стикера в поле emoji их бывает несколько): ZWJ-цепочки и флаги — целиком. */
+    fun split(text: String): List<String> {
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        var joinNext = false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            when {
+                cp == 0x200D -> { cur.appendCodePoint(cp); joinNext = true }
+                isJoiner(cp) -> if (cur.isNotEmpty()) cur.appendCodePoint(cp)
+                isEmojiCodePoint(cp) -> {
+                    val regionalPair = cp in 0x1F1E6..0x1F1FF && cur.length == 2 && cur.codePointAt(0) in 0x1F1E6..0x1F1FF
+                    if (!joinNext && !regionalPair && cur.isNotEmpty()) { out += cur.toString(); cur.setLength(0) }
+                    cur.appendCodePoint(cp)
+                    joinNext = false
+                }
+                else -> { if (cur.isNotEmpty()) { out += cur.toString(); cur.setLength(0) }; joinNext = false }
+            }
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out
+    }
+
+    /** Есть ли среди эмодзи стикера [stickerEmoji] эмодзи [query] (с точностью до тона и вариаций). */
+    fun stickerMatches(stickerEmoji: String?, query: String): Boolean {
+        if (stickerEmoji.isNullOrBlank()) return false
+        val keys = split(query).map(::searchKey).toSet()
+        if (keys.isEmpty()) return false
+        return split(stickerEmoji).any { searchKey(it) in keys }
+    }
+
+    /** В строке есть хотя бы один эмодзи. */
+    fun hasEmoji(text: String): Boolean = split(text).isNotEmpty()
+
     /** Один эмодзи → нормализованная строка; текст, ещё что-то содержащий, → null. */
     fun singleEmoji(text: String): String? {
         val t = text.trim()

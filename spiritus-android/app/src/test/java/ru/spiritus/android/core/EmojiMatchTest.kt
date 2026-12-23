@@ -30,4 +30,19 @@ class EmojiMatchTest {
         assertNull(EmojiMatch.singleEmoji("привет"))
         assertNull(EmojiMatch.singleEmoji(""))
     }
+
+    // #317: поиск стикера по смайлику.
+    @Test fun splitKeepsZwjAndFlags() {
+        assertEquals(listOf("😀", "❤️", "👨‍👩‍👧", "🇷🇺"), EmojiMatch.split("😀❤️👨‍👩‍👧🇷🇺"))
+        assertEquals(listOf("👍🏽"), EmojiMatch.split("👍🏽"))
+        assertEquals(listOf("🔥"), EmojiMatch.split("огонь 🔥"))
+    }
+
+    @Test fun matchIgnoresSkinToneAndVariation() {
+        org.junit.Assert.assertTrue(EmojiMatch.stickerMatches("👍", "👍🏽"))
+        org.junit.Assert.assertTrue(EmojiMatch.stickerMatches("❤️", "❤"))
+        org.junit.Assert.assertTrue(EmojiMatch.stickerMatches("😀🔥", "🔥"))
+        org.junit.Assert.assertFalse(EmojiMatch.stickerMatches("😀", "🔥"))
+        org.junit.Assert.assertFalse(EmojiMatch.stickerMatches(null, "🔥"))
+    }
 }
