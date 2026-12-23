@@ -178,7 +178,8 @@ class VideoNoteOverlay(context: Context, private val video: VideoNoteRecorder, p
                 }
             }
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stopPreview(); return true }
+            // #418: изнутри колбэка вид НЕ удаляем — система сама в середине releaseSurfaceTexture
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stopPreview(removeView = false); return true }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
     }
@@ -187,8 +188,10 @@ class VideoNoteOverlay(context: Context, private val video: VideoNoteRecorder, p
      * #399: повторный вход безопасен. Раньше поле обнулялось ПОСЛЕ removeView: удаление отсоединяет TextureView →
      * onSurfaceTextureDestroyed → снова stopPreview → снова removeView того же вида → StackOverflowError при закрытии
      * кружка. Теперь сначала забираем вид и снимаем слушатель, потом удаляем.
+     * #418: из onSurfaceTextureDestroyed ([removeView] = false) вид не удаляем вовсе: удаление внутри колбэка — вложенный
+     * releaseSurfaceTexture, он освобождает и обнуляет поверхность, и внешний вызов падал с NPE на SurfaceTexture.release().
      */
-    private fun stopPreview() {
+    private fun stopPreview(removeView: Boolean = true) {
         posJob?.cancel()
         posJob = null
         val mp = player
@@ -197,7 +200,7 @@ class VideoNoteOverlay(context: Context, private val video: VideoNoteRecorder, p
         val tv = texture
         texture = null
         previewFor = null
-        if (tv != null) {
+        if (tv != null && removeView) {
             tv.surfaceTextureListener = null
             (tv.parent as? ViewGroup)?.removeView(tv)
         }
