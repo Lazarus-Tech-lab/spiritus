@@ -58,6 +58,7 @@ import ru.spiritus.android.ui.filterMentionCandidates
 import ru.spiritus.android.ui.findActiveMention
 import ru.spiritus.android.ui.formatChatListTime
 import ru.spiritus.android.ui.formatDateOnly
+import ru.spiritus.android.ui.kit.choose
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.MenuItem
 import ru.spiritus.android.ui.kit.Sheet
@@ -173,6 +174,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var scrollOnKeyboard = true
     /** #317: подсказки стикеров включены в настройках. */
     private var stickerHintsOn = true
+    private lateinit var chatBackground: ru.spiritus.android.ui.widgets.BackgroundView
     private var typingStrings: TypingStrings? = null
 
     private val selfId: String? get() = vm.selfUser.value?.id
@@ -285,6 +287,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun buildList(column: LinearLayout) {
         val box = FrameLayout(context)
         column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        // #318: фон чата (свой или общий) под лентой; без фона — цвет темы.
+        chatBackground = ru.spiritus.android.ui.widgets.BackgroundView(context).apply { themed { p -> fallbackColor = p.chatBg } }
+        box.addView(chatBackground, FrameLayout.LayoutParams(MATCH, MATCH))
         lm = LinearLayoutManager(context).apply { stackFromEnd = true }
         list = RecyclerView(context).apply {
             layoutManager = lm
@@ -394,6 +399,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionRecents.watch { reactionRecents = it }
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
+        vm.backgrounds.watch { chatBackground.bind(vm.backgroundFor(chatId), scope) }
         vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
@@ -823,6 +829,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         override fun onTap(m: MessageResponse, anchor: View) {
             if (selectedIds.isNotEmpty()) { setSelection(selectedIds.toggle(m.id)); return }
             if (m.deleted) return
+            // #318: присланный фон — предложить применить.
+            ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body)?.let { spec -> askApplyBackground(spec); return }
             showMessageMenu(m, anchor)
         }
         override fun onLongPress(m: MessageResponse, anchor: View) {
@@ -850,6 +858,17 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         replyTo = m
         renderComposer()
         if (m != null) input.focusAndShowKeyboard()
+    }
+
+    /** #318: применить присланный фон — для этого чата или для всех. */
+    private fun askApplyBackground(spec: ru.spiritus.android.core.ChatBackgroundSpec) {
+        app.overlays.choose(context, string(R.string.bg_apply_title), listOf(string(R.string.bg_apply_here), string(R.string.bg_apply_all)), -1) { i ->
+            launch {
+                vm.setBackground(if (i == 0) chatId else null, spec)
+                    .onSuccess { app.toast(string(R.string.bg_applied)) }
+                    .onFailure { app.toast(apiErrorText(context, it)) }
+            }
+        }
     }
 
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
@@ -956,6 +975,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     .onSuccess { timeline.chat = it }.onFailure { app.toast(apiErrorText(context, it)) }
             }
         }
+        // #318: свой фон чата.
+        items += MenuItem(string(R.string.bg_title_chat), R.drawable.ic_image) { open(Dest.ChatBackground(chatId)) }
         items += MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell else R.drawable.ic_bell_off) {
             showChatNotifications(context, app.overlays, c) { muted, until, preview, sound, vibrate ->
                 launch {

@@ -251,6 +251,8 @@ class SseDaemonService : Service() {
             chat?.type == "SECRET" -> getString(R.string.secret_placeholder)
             message == null -> getString(R.string.notif_tap_to_open)
             message.deleted -> getString(R.string.chat_deleted_message)
+            // #318: присланный фон — «🎨 Фон чата», а не служебная строка.
+            ru.spiritus.android.core.ChatBackgroundSpec.parseShare(message.body) != null -> getString(R.string.bg_shared_preview)
             !message.body.isNullOrBlank() && showTextPref -> TextStyles.strip(message.body)
             !message.body.isNullOrBlank() -> getString(R.string.notif_new_message)
             message.attachments.isNotEmpty() -> {

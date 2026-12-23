@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #318: фон чата -->
+    <string name="bg_title_all">Chat background</string>
+    <string name="bg_title_chat">Background for this chat</string>
+    <string name="bg_preview_in">Hi! How do you like the new background?</string>
+    <string name="bg_preview_out">Looks great</string>
+    <string name="bg_type_color">Color</string>
+    <string name="bg_type_gradient">Gradient</string>
+    <string name="bg_type_image">Picture</string>
+    <string name="bg_pick_image">Choose a picture</string>
+    <string name="bg_angle">Angle</string>
+    <string name="bg_blur">Blur</string>
+    <string name="bg_dim">Dim</string>
+    <string name="bg_apply">Apply</string>
+    <string name="bg_reset">Reset</string>
+    <string name="bg_share">Share background</string>
+    <string name="bg_applied">Background applied</string>
+    <string name="bg_shared">Background sent</string>
+    <string name="bg_shared_card">🎨 Chat background · tap to apply</string>
+    <string name="bg_shared_preview">🎨 Chat background</string>
+    <string name="bg_apply_title">Apply this background?</string>
+    <string name="bg_apply_here">For this chat</string>
+    <string name="bg_apply_all">For all chats</string>
+</resources>

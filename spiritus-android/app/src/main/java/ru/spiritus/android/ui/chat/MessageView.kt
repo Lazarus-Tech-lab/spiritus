@@ -278,6 +278,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val bodyText: String? = when {
             m.deleted -> context.getString(R.string.chat_deleted_message)
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
+            // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
+            ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
         }
         val metaText = buildString {

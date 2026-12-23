@@ -512,3 +512,14 @@ data class ReadReceiptsResponse(
     val readBy: List<ReaderInfoResponse> = emptyList(),
     val unreadBy: List<ReaderInfoResponse> = emptyList()
 )
+
+/** #318: фон чата пользователя (chatId null — общий); spec — JSON ChatBackgroundSpec. */
+@Serializable
+data class ChatBackgroundResponse(
+    val chatId: String? = null,
+    val spec: String,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class ChatBackgroundRequest(val spec: String)

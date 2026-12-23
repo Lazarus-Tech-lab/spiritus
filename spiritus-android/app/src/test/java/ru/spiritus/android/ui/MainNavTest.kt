@@ -43,7 +43,9 @@ class MainNavTest {
             Dest.StickerEditor("sp1"),
             Dest.AutoDownload,
             Dest.ReactionSettings,
-            Dest.ChannelComments("c1")
+            Dest.ChannelComments("c1"),
+            Dest.ChatBackground(null),
+            Dest.ChatBackground("c1")
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))

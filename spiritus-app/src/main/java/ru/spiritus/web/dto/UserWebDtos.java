@@ -31,6 +31,12 @@ public final class UserWebDtos {
             @Size(max = 16) String color,
             Integer sortOrder) {}
 
+    /** #318: фон чата. chatId null — общий фон; spec — JSON-описание фона клиента. */
+    public record ChatBackgroundResponse(java.util.UUID chatId, String spec, java.time.Instant updatedAt) {}
+
+    /** #318: PUT /api/users/me/backgrounds/{default|chatId}. */
+    public record ChatBackgroundRequest(@NotBlank @Size(max = 2000) String spec) {}
+
     /** POST /api/users/me/push-registrations (#11: UnifiedPush; endpoint — абсолютный http(s)-URL). */
     public record PushRegistrationRequest(
             @NotBlank @Size(max = 500) String endpoint,

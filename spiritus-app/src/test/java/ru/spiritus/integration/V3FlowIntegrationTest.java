@@ -69,6 +69,50 @@ class V3FlowIntegrationTest {
         throw new AssertionError("SELF chat not found");
     }
 
+    /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
+    private String bgBody(String spec) throws Exception { return objectMapper.writeValueAsString(java.util.Map.of("spec", spec)); }
+
+    /** #318: фоны чатов — общий и для чата, только свои чаты, валидация, сброс. */
+    @Test
+    void chatBackgroundsFlow() throws Exception {
+        Auth alice = register("bgalice");
+        Auth bob = register("bgbob");
+        String aliceSelf = selfChatId(alice.token());
+        String gradient = "{\"type\":\"gradient\",\"color\":\"#FF3366FF\",\"color2\":\"#FF7A3DFF\",\"angle\":45,\"dim\":0.2}";
+        String color = "{\"type\":\"color\",\"color\":\"#FF112233\"}";
+        mockMvc.perform(put("/api/users/me/backgrounds/default").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(gradient)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chatId").doesNotExist());
+        mockMvc.perform(put("/api/users/me/backgrounds/{id}", aliceSelf).header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(color)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chatId").value(aliceSelf));
+        // повтор — обновление, не дубль
+        mockMvc.perform(put("/api/users/me/backgrounds/default").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(gradient)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/users/me/backgrounds").header("Authorization", bearer(alice.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        // чужой чат — 404, неизвестный тип — 400
+        mockMvc.perform(put("/api/users/me/backgrounds/{id}", aliceSelf).header("Authorization", bearer(bob.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody(gradient)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/users/me/backgrounds/default").header("Authorization", bearer(alice.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(bgBody("{\"type\":\"video\"}")))
+                .andExpect(status().isBadRequest());
+        // фоны личные: у Боба их нет
+        mockMvc.perform(get("/api/users/me/backgrounds").header("Authorization", bearer(bob.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        // сброс фона чата — остаётся общий
+        mockMvc.perform(delete("/api/users/me/backgrounds/{id}", aliceSelf).header("Authorization", bearer(alice.token())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/users/me/backgrounds").header("Authorization", bearer(alice.token())))
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
     @Test
     void sessionsAndSelfFlow() throws Exception {
         Auth alice = register("v3alice");
