@@ -942,18 +942,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
      * #366: меню при открытой клавиатуре. Меню само закрывает клавиатуру (#302), лента от этого вырастает и сообщение
      * уезжает, а копия в меню оставалась на старом месте. Теперь сначала клавиатура уезжает и лента перестраивается,
      * потом меню открывается у актуального положения сообщения (вид ищется заново по id).
+     * #403: то же для тапа — и с ожиданием конца анимации ленты (см. [LayoutSettle]).
      */
     private fun openMessageMenu(m: MessageResponse, anchor: View) {
         val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
         fun keyboardShown() = androidx.core.view.ViewCompat.getRootWindowInsets(list)?.isVisible(ime) == true
-        if (!keyboardShown()) { showMessageMenu(m, anchor); return }
-        input.hideKeyboard()
-        var waited = 0
+        // #403: ждём не только флага клавиатуры (он гаснет в начале анимации), но и пока лента перестанет расти
+        if (!LayoutSettle.needed(keyboardShown(), list.height, fullListHeight, 24.dp)) { showMessageMenu(m, anchor); return }
+        if (keyboardShown()) input.hideKeyboard()
+        val settle = LayoutSettle()
         fun attempt() {
-            if (!keyboardShown() || waited >= 600) {
-                // ещё кадр — лента применяет новую высоту
-                list.postDelayed({ showMessageMenu(m, messageBubble(m.id) ?: anchor) }, 32)
-            } else { waited += 40; list.postDelayed({ attempt() }, 40) }
+            if (settle.check(keyboardShown(), list.height, 32)) showMessageMenu(m, messageBubble(m.id) ?: anchor)
+            else list.postDelayed({ attempt() }, 32)
         }
         attempt()
     }
