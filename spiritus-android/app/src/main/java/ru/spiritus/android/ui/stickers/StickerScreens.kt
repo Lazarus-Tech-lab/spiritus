@@ -139,16 +139,19 @@ class StickersScreen : AppScreen() {
         lateinit var name: EditText
         lateinit var desc: EditText
         var public = false
+        var emoji = false
         app.overlays.show(Dialog(context, string(R.string.stickers_create), body = {
             name = add(textField(context, string(R.string.stickers_pack_name)), MATCH, 48.dp)
             desc = add(textField(context, string(R.string.stickers_pack_desc)), MATCH, 48.dp) { margins(top = 8.dp) }
             switchRow(string(R.string.stickers_public), checked = false) { public = it }
+            // #319: набор своих смайликов — в тексте размером с эмодзи
+            switchRow(string(R.string.emoji_pack_switch), string(R.string.emoji_pack_hint), checked = false) { emoji = it }
         }, buttons = listOf(
             string(R.string.common_cancel) to { true },
             string(R.string.common_save) to {
                 val t = name.text.toString().trim()
                 if (t.isNotEmpty()) launch {
-                    runCatching { vm.api.createStickerPack(t, desc.text.toString().trim().ifBlank { null }, public) }
+                    runCatching { vm.api.createStickerPack(t, desc.text.toString().trim().ifBlank { null }, public, if (emoji) "EMOJI" else null) }
                         .onSuccess { vm.notifyStickerPacksChanged(); open(Dest.StickerPack(it.id)) }
                         .onFailure { app.toast(apiErrorText(context, it)) }
                 }

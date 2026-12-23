@@ -53,7 +53,7 @@ public class StickerPackController {
     @Operation(summary = "Создать стикерпак (сразу установлен себе)")
     public ResponseEntity<StickerWebDtos.StickerPackResponse> create(@AuthenticationPrincipal AuthenticatedUser principal,
                                                                       @Valid @RequestBody StickerWebDtos.CreateStickerPackRequest request) {
-        var view = stickerPackService.createPack(principal.userId(), request.title(), request.description(), request.isPublic());
+        var view = stickerPackService.createPack(principal.userId(), request.title(), request.description(), request.isPublic(), request.kind());
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toStickerPackResponse(view));
     }
 

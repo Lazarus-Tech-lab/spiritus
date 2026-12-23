@@ -30,6 +30,13 @@ public class StickerPackJpaEntity {
     @Column(name = "is_public", nullable = false)
     private boolean isPublic;
 
+    /** #319: STICKER | EMOJI. */
+    @Column(name = "kind", nullable = false, length = 16)
+    private String kind = "STICKER";
+
+    public String getKind() { return kind; }
+    public StickerPackJpaEntity withKind(String kind) { this.kind = kind == null ? "STICKER" : kind; return this; }
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

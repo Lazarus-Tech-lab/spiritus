@@ -35,7 +35,7 @@ import ru.spiritus.android.ui.widgets.avatarColor
 /** Подпись цитаты: первая строка текста, а без текста — вид вложения. */
 fun replySnippet(context: Context, reply: ReplyPreview): String {
     if (reply.deleted) return context.getString(R.string.reply_deleted)
-    val text = TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())
+    val text = ru.spiritus.android.ui.CustomEmoji.fallback(TextStyles.strip(reply.body?.lineSequence()?.firstOrNull()?.trim().orEmpty())) // #319
     if (text.isNotEmpty()) return text
     return context.getString(when (reply.kind) {
         "IMAGE" -> R.string.reply_kind_photo

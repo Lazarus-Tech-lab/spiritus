@@ -13,7 +13,9 @@ public final class StickerWebDtos {
     public record CreateStickerPackRequest(
             @jakarta.validation.constraints.NotBlank @Size(max = 64) String title,
             @Size(max = 512) String description,
-            Boolean isPublic) {}
+            Boolean isPublic,
+            /** #319: STICKER (по умолчанию) | EMOJI — свои смайлики. */
+            String kind) {}
 
     public record UpdateStickerPackRequest(
             @Size(max = 64) String title,
@@ -31,7 +33,9 @@ public final class StickerWebDtos {
             Instant createdAt,
             Instant updatedAt,
             long stickerCount,
-            boolean installedByMe) {}
+            boolean installedByMe,
+            /** #319: STICKER | EMOJI. */
+            String kind) {}
 
     public record StickerResponse(
             UUID id,

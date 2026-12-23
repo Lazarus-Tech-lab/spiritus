@@ -755,12 +755,33 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
     private fun renderStickerHints() {
-        val emoji = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
-        if (emoji == stickerHintsFor) return
-        stickerHintsFor = emoji
+        val single = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
+        // #319: эмодзи вместе с другим текстом — подсказки своих смайликов (замена эмодзи перед курсором).
+        val inline = if (single != null || timeline.isSecretChat || !stickerHintsOn) null
+            else ru.spiritus.android.ui.emojiBeforeCursor(input.text.toString(), input.selectionStart)
+        val key = single ?: inline?.let { "c:$it" }
+        if (key == stickerHintsFor) return
+        stickerHintsFor = key
         stickerHints.removeAllViews()
         stickerHints.visible = false
-        if (emoji == null) return
+        if (inline != null) {
+            launch {
+                val items = ru.spiritus.android.ui.StickerEmojiIndex.customFor(vm, inline)
+                if (stickerHintsFor != key || items.isEmpty()) return@launch
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 4.dp, 12.dp, 4.dp) }
+                for ((packId, st) in items) row.addView(android.widget.ImageView(context).apply {
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    contentDescription = st.emoji
+                    setOnClickListener { input.replaceBeforeCursorWithCustomEmoji(inline.length, inline, packId, st.id) }
+                    bindSticker(scope, vm, packId, st.id)
+                }, LinearLayout.LayoutParams(40.dp, 40.dp).apply { marginEnd = 8.dp })
+                stickerHints.addView(row)
+                stickerHints.themed { p -> setBackgroundColor(p.surf) }
+                stickerHints.visible = true
+            }
+            return
+        }
+        val emoji = single ?: return
         launch {
             val items = ru.spiritus.android.ui.StickerEmojiIndex.forEmoji(vm, emoji)
             if (stickerHintsFor != emoji || items.isEmpty()) return@launch
@@ -1254,6 +1275,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             panel.addView(MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
                 override fun emoji(e: String) = input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) }
                 override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
+            override fun customEmoji(packId: String, stickerId: String, emoji: String) = input.insertCustomEmoji(emoji, packId, stickerId) // #319
                 override fun openPack(packId: String) = open(Dest.StickerPack(packId))
                 override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
                 override fun toast(text: CharSequence) = app.toast(text)

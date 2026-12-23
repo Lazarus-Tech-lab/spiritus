@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { parseTextStyles, segmentText, safeUrl } from './lib/textStyles.js';
+import { withCustomEmoji } from './CustomEmoji.jsx';
 
 // Тело сообщения со стилями (#148/#159, паритет с Android MessageBodyText): жирный, курсив,
 // подчёркнутый, зачёркнутый, моно, блок кода, спойлер (скрыт до клика), цитаты, ссылки, хэштеги.
@@ -8,7 +9,8 @@ export default function MessageBody({ body, raw = false, onHashtag }) {
   const parsed = useMemo(() => (raw ? null : parseTextStyles(body)), [body, raw]);
   // #318: присланный с Android фон чата — в вебе только подпись (применять фон веб не умеет).
   if (body && body.startsWith('spiritus-bg:v1:')) return <span className="message-body">🎨 Фон чата</span>;
-  if (raw || !parsed) return <span className="message-body">{body}</span>;
+  if (raw) return <span className="message-body">{body}</span>;
+  if (!parsed) return <span className="message-body">{withCustomEmoji(body)}</span>;
 
   const quoteCuts = parsed.quotes.flatMap((q) => [q.start, q.end]);
   const segs = segmentText(parsed, quoteCuts);
@@ -19,6 +21,7 @@ export default function MessageBody({ body, raw = false, onHashtag }) {
     let node = seg.text;
     if (k.has('PRE')) return <pre key={key} className="md-pre"><code>{node}</code></pre>;
     if (k.has('CODE')) node = <code className="md-code">{node}</code>;
+    else node = withCustomEmoji(node, key); // #319: свои смайлики (в коде — как есть)
     if (k.has('BOLD')) node = <strong>{node}</strong>;
     if (k.has('ITALIC')) node = <em>{node}</em>;
     if (k.has('UNDERLINE')) node = <u>{node}</u>;
