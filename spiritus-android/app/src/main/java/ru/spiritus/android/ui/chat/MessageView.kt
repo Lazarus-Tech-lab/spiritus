@@ -443,7 +443,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
 
     private fun addAttachment(att: AttachmentResponse, width: Int) {
         attachments.visibility = View.VISIBLE
-        val v: View = if (att.isAudio) VoiceView(context, env).apply {
+        // #329: музыка (не голосовое) — карточка трека.
+        val v: View = if (att.kind == "AUDIO") MusicView(context, env).apply {
+            bind(att, own)
+            meta = { VoicePlayer.Meta(msg?.chatId, trackTitle(att.fileName).let { (a, t) -> if (a != null) "$a — $t" else t }) }
+        } else if (att.isAudio) VoiceView(context, env).apply {
             bind(att, own)
             onUserPlay = { actions.onVoicePlay(it) }
             meta = { VoicePlayer.Meta(msg?.chatId, voiceTitle) }

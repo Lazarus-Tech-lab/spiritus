@@ -1166,6 +1166,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
                 }
             }
+            // #329: музыка — аудиофайлы, сервер помечает их AUDIO (карточка трека в ленте)
+            override fun music() {
+                app.launch(ActivityResultContracts.OpenMultipleDocuments(), arrayOf("audio/*")) { uris ->
+                    if (uris.isNotEmpty()) openPreview(uris, previewCaptionFromInput(input.markdown()))
+                }
+            }
             override fun confirm(uris: List<Uri>) = openPreview(uris, previewCaptionFromInput(input.markdown()))
             override fun requestMedia(onDone: () -> Unit) =
                 app.requestPermissions(AppPermissions.media(), R.string.perm_media_denied, { AppPermissions.hasAnyMedia(context) }) { onDone() }
