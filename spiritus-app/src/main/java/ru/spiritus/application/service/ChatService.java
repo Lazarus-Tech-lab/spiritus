@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.spiritus.application.exception.ApiException;
-import ru.spiritus.application.port.out.ChatCachePort;
 import ru.spiritus.application.port.out.ChatEvent;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.MessageEventPublisher;
@@ -44,21 +43,19 @@ public class ChatService {
     private final ChatRepository chatRepository;
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
-    private final ChatCachePort chatCachePort;
     private final MessageEventPublisher eventPublisher;
     private final MessageMentionRepository mentionRepository;
     private final ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
     private final ru.spiritus.application.port.out.FileStorage fileStorage;
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
-                       MessageRepository messageRepository, ChatCachePort chatCachePort,
+                       MessageRepository messageRepository,
                        MessageEventPublisher eventPublisher, MessageMentionRepository mentionRepository,
                        ru.spiritus.application.port.out.AttachmentRepository attachmentRepository,
                        ru.spiritus.application.port.out.FileStorage fileStorage) {
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
-        this.chatCachePort = chatCachePort;
         this.eventPublisher = eventPublisher;
         this.mentionRepository = mentionRepository;
         this.attachmentRepository = attachmentRepository;
@@ -97,7 +94,6 @@ public class ChatService {
         Chat chat = chatRepository.saveChat(Chat.createDirect(creatorId));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), otherUserId, ParticipantRole.MEMBER));
-        chatCachePort.invalidateChatLists(List.of(creatorId, otherUserId));
         publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
@@ -117,7 +113,6 @@ public class ChatService {
         Chat chat = chatRepository.saveChat(Chat.createSecret(creatorId));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), otherUserId, ParticipantRole.MEMBER));
-        chatCachePort.invalidateChatLists(List.of(creatorId, otherUserId));
         publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
@@ -146,7 +141,6 @@ public class ChatService {
         }
         List<UUID> all = new ArrayList<>(others);
         all.add(creatorId);
-        chatCachePort.invalidateChatLists(all);
         publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
@@ -173,7 +167,6 @@ public class ChatService {
         }
         List<UUID> all = new ArrayList<>(others.keySet());
         all.add(creatorId);
-        chatCachePort.invalidateChatLists(all);
         publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
     }
@@ -231,7 +224,6 @@ public class ChatService {
         chatRepository.saveParticipant(ChatParticipant.create(chatId, userId, role));
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        chatCachePort.invalidateChatList(userId);
         publishChatUpdated(chatId, currentUserId);
         return getChatView(currentUserId, chatId);
     }
@@ -252,7 +244,6 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, userId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        chatCachePort.invalidateChatList(userId);
         // #48: событие получат оставшиеся участники и автор; удалённого уведомляем только через перечитку на переднем плане.
         publishChatUpdated(chatId, currentUserId);
     }
@@ -564,7 +555,6 @@ public class ChatService {
         messageRepository.unpinMessage(chatId);
         chat.touch(now);
         chatRepository.saveChat(chat);
-        chatCachePort.invalidateChatLists(chatRepository.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList());
         publishChatUpdated(chatId, currentUserId);
     }
 
@@ -582,7 +572,6 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, currentUserId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        chatCachePort.invalidateChatList(currentUserId);
         publishChatUpdated(chatId, currentUserId);
     }
 
@@ -617,7 +606,6 @@ public class ChatService {
             chatRepository.deleteParticipant(chatId, memberId);
         }
         chatRepository.deleteChat(chatId);
-        chatCachePort.invalidateChatLists(memberIds);
         // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
         publishChatUpdated(chatId, currentUserId);
     }
