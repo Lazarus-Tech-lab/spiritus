@@ -8,6 +8,8 @@
     <!-- Runtime-разрешения запрашиваются в момент использования (ROADMAP 3.1), уведомления — после входа -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- #350: канал Bluetooth-гарнитуры для записи голосовых (обычное разрешение, выдаётся при установке) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
