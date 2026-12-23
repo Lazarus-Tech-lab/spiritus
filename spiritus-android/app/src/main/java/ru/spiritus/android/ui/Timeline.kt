@@ -24,3 +24,16 @@ fun setSecureWindow(activity: Activity?, secure: Boolean) {
     val w = activity?.window ?: return
     if (secure) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
 }
+
+/**
+ * #349: первое непрочитанное — чужое сообщение позже моей отметки прочтения [readAt] (ISO-8601).
+ * Сравнение — как моменты времени: у строк сервера разное число знаков дробной части. null — непрочитанных нет
+ * (или отметки нет — чат ещё не открывался, тогда открываем как обычно).
+ */
+fun firstUnreadId(messages: List<ru.spiritus.android.data.MessageResponse>, selfId: String?, readAt: String?): String? {
+    val mark = readAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return null
+    return messages.firstOrNull { m ->
+        !m.deleted && m.senderId != selfId && (runCatching { java.time.Instant.parse(m.createdAt) }.getOrNull()?.isAfter(mark) == true)
+    }?.id
+}
+

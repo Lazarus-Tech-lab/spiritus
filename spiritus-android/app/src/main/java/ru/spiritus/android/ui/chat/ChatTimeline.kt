@@ -153,6 +153,10 @@ class ChatTimeline(
      * Отметить прочитанным до [lastIso] — только если пользователь реально видит чат (#326: раньше сообщения
      * читались при заблокированном телефоне, если был открыт диалог). Иначе отметка откладывается до возврата.
      */
+    /** #349: сведения о чате получены из сети (своя отметка прочтения — свежая, до отметки этим открытием). */
+    var chatFresh = false
+        private set
+
     fun markReadUpTo(lastIso: String?) {
         if (lastIso == null) return
         if (!ReadGate.canRead(context, visible)) {
@@ -185,7 +189,7 @@ class ChatTimeline(
             if (cached.isNotEmpty()) { messages = cached; loading = false }
         }
         try {
-            runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it }
+            runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it; chatFresh = true }
             val page = vm.repo.refreshHistory(chatId, messages)
             messages = page.messages
             if (page.fetched < PAGE) reachedStart = true

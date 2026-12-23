@@ -108,6 +108,8 @@ data class ParticipantResponse(
     val updatedAt: String? = null,
     /** #333: настоящее имя, если я переименовал этого пользователя. */
     val realDisplayName: String? = null,
+    /** #349: до какого момента участник прочитал чат (для меня — с чего открывать чат). */
+    val lastReadAt: String? = null,
 )
 
 @Serializable
