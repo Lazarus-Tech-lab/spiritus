@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #332: кто видит фото профиля -->
+    <string name="privacy_avatar_title">Кто видит фото профиля</string>
+    <string name="privacy_avatar_who">Кто видит моё фото</string>
+    <string name="privacy_everybody">Все</string>
+    <string name="privacy_nobody">Никто</string>
+    <string name="privacy_exceptions">Исключения</string>
+    <string name="privacy_never_share">Никогда не показывать</string>
+    <string name="privacy_always_share">Всегда показывать</string>
+    <string name="privacy_add">Добавить</string>
+    <plurals name="privacy_count">
+        <item quantity="one">%d исключение</item>
+        <item quantity="few">%d исключения</item>
+        <item quantity="many">%d исключений</item>
+        <item quantity="other">%d исключения</item>
+    </plurals>
+    <string name="privacy_hint_everybody">Эти люди и участники этих чатов увидят вместо фото публичное фото.</string>
+    <string name="privacy_hint_nobody">Фото увидят только эти люди и участники этих чатов, остальные — публичное фото.</string>
+    <string name="privacy_members">участники</string>
+    <string name="privacy_no_chats">Чатов пока нет</string>
+    <string name="privacy_public_photo">Публичное фото</string>
+    <string name="privacy_public_hint">Его видят те, кому не видно основное фото.</string>
+    <string name="privacy_public_set">Задать публичное фото</string>
+    <string name="privacy_public_change">Сменить публичное фото</string>
+    <string name="privacy_public_delete">Удалить публичное фото</string>
+</resources>

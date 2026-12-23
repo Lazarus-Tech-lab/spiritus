@@ -31,6 +31,16 @@ public final class UserWebDtos {
             @Size(max = 16) String color,
             Integer sortOrder) {}
 
+    /**
+     * #332: кто видит фото профиля. visibility — EVERYBODY | NOBODY; при EVERYBODY действуют deny*, при NOBODY — allow*
+     * (пользователи и участники чатов). publicPhotoUrl — публичное фото (видят те, кому основное не видно).
+     */
+    public record AvatarPrivacyResponse(String visibility, java.util.List<java.util.UUID> allowUserIds, java.util.List<java.util.UUID> denyUserIds,
+                                        java.util.List<java.util.UUID> allowChatIds, java.util.List<java.util.UUID> denyChatIds, String publicPhotoUrl) {}
+
+    public record AvatarPrivacyRequest(@NotBlank String visibility, java.util.List<java.util.UUID> allowUserIds, java.util.List<java.util.UUID> denyUserIds,
+                                       java.util.List<java.util.UUID> allowChatIds, java.util.List<java.util.UUID> denyChatIds) {}
+
     /** #331: фото профиля из истории; url — /api/public/avatars/{userId}/photos/{id}. */
     public record UserPhotoResponse(java.util.UUID id, String url, java.time.Instant createdAt) {}
 

@@ -2912,6 +2912,122 @@
           ]
         }
       }
+    },
+    {
+      "name": "Avatar privacy — get (#332)",
+      "request": {
+        "name": "List chat folders",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/privacy/avatar",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "privacy",
+            "avatar"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Avatar privacy — set (#332)",
+      "request": {
+        "name": "List chat folders",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/privacy/avatar",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "privacy",
+            "avatar"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"visibility\": \"EVERYBODY\",\n  \"denyUserIds\": [\"{{otherUserId}}\"],\n  \"denyChatIds\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Public photo — delete (#332)",
+      "request": {
+        "name": "List chat folders",
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/public-photo",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "public-photo"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ]
 }
