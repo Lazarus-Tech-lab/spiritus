@@ -252,12 +252,6 @@ class V3FlowIntegrationTest {
     void channelReactionsAnonymousAndViews() throws Exception {
         Auth owner = register("chrowner");
         Auth sub = register("chrsub");
-    /** #405: фон канала от администратора — виден подписчикам (и картинка), подписчик может отключить, менять — только модераторы. */
-    @Test
-    void channelWallpaperFlow() throws Exception {
-        Auth owner = register("wpowner");
-        Auth sub = register("wpsub");
-        Auth stranger = register("wpstranger");
         String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"CHANNEL\",\"title\":\"c\",\"subscriberIds\":[\"" + sub.userId() + "\"]}"))
@@ -279,6 +273,18 @@ class V3FlowIntegrationTest {
         mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].readCount").value(1));
+    }
+
+    /** #405: фон канала от администратора — виден подписчикам (и картинка), подписчик может отключить, менять — только модераторы. */
+    @Test
+    void channelWallpaperFlow() throws Exception {
+        Auth owner = register("wpowner");
+        Auth sub = register("wpsub");
+        Auth stranger = register("wpstranger");
+        String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"c\",\"subscriberIds\":[\"" + sub.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
         org.springframework.mock.web.MockMultipartFile img = new org.springframework.mock.web.MockMultipartFile(
                 "file", "bg.png", "image/png", new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
         String att = json(mockMvc.perform(multipart("/api/attachments").file(img).header("Authorization", bearer(owner.token())))
