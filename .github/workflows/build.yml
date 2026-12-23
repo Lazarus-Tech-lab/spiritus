@@ -54,12 +54,6 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
       # Robolectric скачивает android-all при первом тесте; сбой скачивания ронял все Robolectric-тесты (#313) — кэшируем.
-      - name: Кэш Robolectric
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ hashFiles('spiritus-android/gradle/libs.versions.toml', 'spiritus-android/app/build.gradle.kts') }}
-          restore-keys: robolectric-
       - name: Юнит-тесты и debug-APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: APK

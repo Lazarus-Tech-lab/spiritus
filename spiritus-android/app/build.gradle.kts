@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// SDK 34 (@Config(sdk = [34])) и 35 (тесты без @Config берут compileSdk); суффикс i7 — под robolectric 4.14.
+// Меняя robolectric или SDK — обновить версии ниже (имена — в MavenArtifactFetcher/SdkCollection robolectric).
+// По конфигурации на SDK: в одной Gradle оставил бы только старшую версию того же артефакта.
+val robolectricSdk34: Configuration by configurations.creating { isTransitive = false }
+val robolectricSdk35: Configuration by configurations.creating { isTransitive = false }
+val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
+val syncRobolectricJars = tasks.register<Sync>("syncRobolectricJars") {
+    from(robolectricSdk34, robolectricSdk35)
+    into(robolectricJarsDir)
+}
+
 android {
     namespace = "ru.spiritus.android"
     compileSdk = 35
@@ -74,6 +85,11 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Jar Android для Robolectric качает Gradle (ретраи, свой кэш), сам Robolectric — offline:
+                // его загрузчик в CI регулярно падал с IOException на Maven Central.
+                it.dependsOn(syncRobolectricJars)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
                 it.systemProperty("snapshots", (project.findProperty("snapshots") ?: "").toString())
                 it.systemProperty("snapshotsDir", layout.buildDirectory.dir("snapshots").get().asFile.absolutePath)
             }
@@ -113,6 +129,8 @@ dependencies {
     testImplementation(libs.junit)
     // #253: снимки экранов UI на View в JVM (запуск: ./gradlew testDebugUnitTest -Psnapshots=1).
     testImplementation(libs.robolectric)
+    robolectricSdk34("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
