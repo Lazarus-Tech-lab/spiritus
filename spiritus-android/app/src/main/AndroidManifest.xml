@@ -54,10 +54,7 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- #395: точка входа в лаунчере — алиасы ниже (выбор иконки в «Оформлении», core/AppIcon). -->
             <!-- «Поделиться» из других приложений → выбор чата (ROADMAP 2.3) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -76,6 +73,31 @@
                 <data android:mimeType="application/*" />
             </intent-filter>
         </activity>
+        <!-- #395: два варианта иконки; включён ровно один (по умолчанию — стандартный). -->
+        <activity-alias
+            android:name=".LauncherStandard"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherMinimal"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_minimal"
+            android:roundIcon="@mipmap/ic_launcher_minimal_round">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Persistent SSE connection: keeps presence online and delivers message notifications -->
         <service

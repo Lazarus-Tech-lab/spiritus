@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #395: выбор иконки приложения -->
+    <string name="app_icon_title">Иконка приложения</string>
+    <string name="app_icon_standard">Стандартная</string>
+    <string name="app_icon_minimal">Минималистичная</string>
+    <string name="app_icon_hint">Лаунчер может обновить иконку через несколько секунд. Тематическая иконка повторяет выбранный вариант.</string>
+</resources>
