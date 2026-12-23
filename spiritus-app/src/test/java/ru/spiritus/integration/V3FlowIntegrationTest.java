@@ -206,6 +206,43 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isOk()).andReturn());
         for (JsonNode p : chat.get("participants")) if (userId.equals(p.get("userId").asText())) return p;
         throw new AssertionError("participant not found");
+    private String sendText(String chatId, String token, String body) throws Exception {
+        return json(mockMvc.perform(post("/api/chats/{chatId}/messages", chatId).header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"" + body + "\"}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+    }
+
+    /** #274: чужие сообщения удаляют только владелец и администраторы группы/канала; в личных — только свои. */
+    @Test
+    void moderatorsDeleteOthersMessages() throws Exception {
+        Auth owner = register("delowner");
+        Auth member = register("delmember");
+        String group = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"GROUP\",\"title\":\"g\",\"participantIds\":[\"" + member.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String byMember = sendText(group, member.token(), "spam");
+        String byOwner = sendText(group, owner.token(), "rules");
+        // участник не удаляет чужое
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", group, byOwner).header("Authorization", bearer(member.token())))
+                .andExpect(status().isForbidden());
+        // владелец удаляет чужое
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", group, byMember).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true));
+        // править чужое нельзя даже владельцу
+        mockMvc.perform(patch("/api/chats/{c}/messages/{m}", group, byOwner).header("Authorization", bearer(member.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"x\"}"))
+                .andExpect(status().isForbidden());
+
+        // в личном чате чужое не удалить
+        String direct = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + member.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String dm = sendText(direct, member.token(), "hi");
+        mockMvc.perform(delete("/api/chats/{c}/messages/{m}", direct, dm).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isForbidden());
     }
 
     /** #318: тело PUT /backgrounds — {"spec": "<json фона>"}. */
