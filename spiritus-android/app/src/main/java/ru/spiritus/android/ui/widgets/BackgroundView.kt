@@ -37,6 +37,9 @@ class BackgroundView(context: Context) : FrameLayout(context) {
     private var job: Job? = null
     var fallbackColor: Int = 0xFFDDE3EC.toInt()
         set(v) { field = v; invalidate() }
+    /** #401: наибольшая высота при текущей ширине — «полный» размер без клавиатуры (для режима fixed). */
+    private var fullHeight = 0
+    private val fixed get() = spec?.fixed == true
 
     init {
         setWillNotDraw(false)
@@ -65,6 +68,7 @@ class BackgroundView(context: Context) : FrameLayout(context) {
             loadedFor = null; source = null
         }
         paint.shader = null
+        requestLayout()
         invalidate()
     }
 
@@ -102,8 +106,10 @@ class BackgroundView(context: Context) : FrameLayout(context) {
             ChatBackgroundSpec.TYPE_GRADIENT -> {
                 if (paint.shader == null && width > 0) {
                     val a = Math.toRadians(s.angle.toDouble())
-                    val cx = width / 2f; val cy = height / 2f
-                    val r = max(width, height) / 2f
+                    // #401: в режиме fixed градиент считается по полной высоте и не «сжимается» с клавиатурой
+                    val gh = if (s.fixed && fullHeight > 0) fullHeight else height
+                    val cx = width / 2f; val cy = gh / 2f
+                    val r = max(width, gh) / 2f
                     val dx = (cos(a) * r).toFloat(); val dy = (sin(a) * r).toFloat()
                     paint.shader = LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy, s.colorInt(), s.color2Int(), Shader.TileMode.CLAMP)
                 }
@@ -115,5 +121,26 @@ class BackgroundView(context: Context) : FrameLayout(context) {
         }
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); paint.shader = null }
+    private var fullWidth = -1
+
+    /**
+     * #401: «полная» высота — наибольшая при текущей ширине (смена ширины — поворот, планшет — начинает заново).
+     * В режиме fixed картинка меряется на неё: FrameLayout кладёт её от верхнего края, а низ обрезается границами
+     * View — при открытой клавиатуре фон не сжимается.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        fullHeight = if (w != fullWidth) h else max(fullHeight, h)
+        fullWidth = w
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (fixed && fullHeight > measuredHeight) {
+            image.measure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(fullHeight, MeasureSpec.EXACTLY))
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        paint.shader = null
+    }
 }
