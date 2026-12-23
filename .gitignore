@@ -36,3 +36,8 @@ nginx/certs/*.pem
 
 # Дублирующий архив: в репозиторий идёт распакованная папка anime_iconsss_by_fStikBot_png/
 anime_iconsss_by_fStikBot_png.zip
+
+# Харнесс агентов: локальные логи/планы и личные настройки
+.harness/
+.claude/settings.local.json
+.claude/worktrees/

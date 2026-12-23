@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Пакетный запуск задач: на каждый issue — свой worktree и своя НОВАЯ сессия `claude -p` (чистый контекст).
+# Сессия стартует внутри worktree, поэтому rules/hooks/CLAUDE.md берутся оттуда (харнесс должен быть в master).
+#
+#   run-issues.sh [опции] <issue> [<issue>…]
+#     --parallel N     сколько задач одновременно (по умолчанию 1; параллелить только задачи в разных слоях/файлах)
+#     --budget USD     потолок расходов на задачу (по умолчанию 8)
+#     --turns N        потолок ходов на задачу (по умолчанию 80)
+#     --model M        модель лидера: sonnet|opus|haiku|fable (по умолчанию sonnet); субагенты — по своим frontmatter
+#     --dry-run        показать команды, ничего не запускать
+# Результат: .harness/logs/run-<issue>.json (итог сессии), PR создаёт сама сессия. Мёрж — только владелец.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
+PAR=1; BUDGET=8; TURNS=80; MODEL=sonnet; DRY=0; ISSUES=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --parallel) PAR="$2"; shift 2 ;;
+    --budget) BUDGET="$2"; shift 2 ;;
+    --turns) TURNS="$2"; shift 2 ;;
+    --model) MODEL="$2"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    [0-9]*) ISSUES+=("$1"); shift ;;
+    *) echo "неизвестный аргумент: $1"; exit 1 ;;
+  esac
+done
+[ ${#ISSUES[@]} -gt 0 ] || { sed -n '2,13p' "$0"; exit 1; }
+mkdir -p .harness/logs
+
+ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *)'
+
+run_one() {
+  local n="$1" kind="feature" wt
+  gh issue view "$n" --json labels --jq '.labels[].name' 2>/dev/null | grep -qix 'bug' && kind="fix"
+  wt=".claude/worktrees/$n-task"
+  if [ $DRY -eq 1 ]; then
+    echo "[$n] worktree: bash scripts/harness/worktree.sh new $n task $kind"
+    echo "[$n] запуск: (cd $wt && claude -p '<prompt feature #$n>' --model $MODEL --permission-mode acceptEdits --max-turns $TURNS --max-budget-usd $BUDGET --output-format json --allowedTools …)"
+    return 0
+  fi
+  [ -d "$wt" ] || bash scripts/harness/worktree.sh new "$n" task "$kind" >/dev/null
+  local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …»."
+  ( cd "$wt" && claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
+      --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format json \
+      --allowedTools $ALLOWED ) > ".harness/logs/run-$n.json" 2> ".harness/logs/run-$n.err" \
+    && echo "✔ #$n — итог: .harness/logs/run-$n.json" || echo "✘ #$n — см. .harness/logs/run-$n.err"
+}
+
+running=0
+for n in "${ISSUES[@]}"; do
+  run_one "$n" &
+  running=$((running+1))
+  if [ $running -ge $PAR ]; then wait -n || true; running=$((running-1)); fi
+done
+wait
