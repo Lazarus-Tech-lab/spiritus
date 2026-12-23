@@ -22,4 +22,9 @@
     <string name="bg_apply_title">Применить этот фон?</string>
     <string name="bg_apply_here">Для этого чата</string>
     <string name="bg_apply_all">Для всех чатов</string>
+    <!-- #405 -->
+    <string name="bg_title_for_all">Фон для всех</string>
+    <string name="bg_for_all_hint">Этот фон увидят все участники. Каждый может отключить его у себя в настройках чата.</string>
+    <string name="bg_show_chat_wallpaper">Показывать фон чата</string>
+    <string name="bg_show_chat_wallpaper_desc">Фон, который выбрали администраторы</string>
 </resources>

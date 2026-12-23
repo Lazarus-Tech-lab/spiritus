@@ -47,8 +47,8 @@ import java.io.ByteArrayOutputStream
  * «Применить» — на сервер (синхронизация на все устройства), «Сбросить» — свой → общий, общий → тема.
  * «Поделиться» (для чата) — отправить фон собеседнику сообщением-карточкой.
  */
-class ChatBackgroundScreen(private val chatId: String?) : AppScreen() {
-    override val dest: Dest get() = Dest.ChatBackground(chatId)
+class ChatBackgroundScreen(private val chatId: String?, private val forAll: Boolean = false) : AppScreen() {
+    override val dest: Dest get() = Dest.ChatBackground(chatId, forAll)
 
     private var spec = ChatBackgroundSpec()
     /** Своя картинка, выбранная в этой сессии экрана (до загрузки на сервер). */
@@ -62,7 +62,7 @@ class ChatBackgroundScreen(private val chatId: String?) : AppScreen() {
 
     override fun build(): View = context.vbox {
         bg { it.surf }
-        topBar(string(if (chatId == null) R.string.bg_title_all else R.string.bg_title_chat), onBack = { close() })
+        topBar(string(when { forAll -> R.string.bg_title_for_all; chatId == null -> R.string.bg_title_all; else -> R.string.bg_title_chat }), onBack = { close() })
         val scroll = ScrollView(context)
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         val col = context.vbox { pad(16.dp, 8.dp, 16.dp, 24.dp); insetsPadding(bottom = true) }
@@ -87,10 +87,14 @@ class ChatBackgroundScreen(private val chatId: String?) : AppScreen() {
         col.addView(actions)
         actions.button(string(R.string.bg_apply)) { apply() }
         actions.button(string(R.string.bg_reset), filled = false) { reset() }.also { it.margins(top = 8.dp) }
-        if (chatId != null) actions.button(string(R.string.bg_share), filled = false) { share() }.also { it.margins(top = 8.dp) }
+        if (chatId != null && !forAll) actions.button(string(R.string.bg_share), filled = false) { share() }.also { it.margins(top = 8.dp) }
+        // #405: подсказка — фон увидят все участники, каждый может отключить у себя
+        if (forAll) actions.text(string(R.string.bg_for_all_hint), Type.Caption, MATCH) { margins(top = 12.dp); color { it.muted } }
 
-        // Текущий фон этого места (свой или общий) — стартовое значение.
-        (if (chatId != null) vm.backgrounds.value[chatId] ?: vm.backgrounds.value[null] else vm.backgrounds.value[null])?.let { spec = it }
+        // Текущий фон этого места (свой или общий; #405 — фон чата для всех) — стартовое значение.
+        if (forAll && chatId != null) launch {
+            runCatching { vm.api.chat(chatId) }.getOrNull()?.wallpaper?.let { ChatBackgroundSpec.fromJson(it) }?.let { spec = it; render() }
+        } else (if (chatId != null) vm.backgrounds.value[chatId] ?: vm.backgrounds.value[null] else vm.backgrounds.value[null])?.let { spec = it }
         render()
     }
 
@@ -210,14 +214,18 @@ class ChatBackgroundScreen(private val chatId: String?) : AppScreen() {
         launch {
             val s = uploadIfNeeded()
             if (s != null) {
-                vm.setBackground(chatId, s).onSuccess { app.toast(string(R.string.bg_applied)); close() }.onFailure { app.toast(apiErrorText(context, it)) }
+                val r = if (forAll && chatId != null) runCatching { vm.api.setChatWallpaper(chatId, s.toJson()) } else vm.setBackground(chatId, s)
+                r.onSuccess { app.toast(string(R.string.bg_applied)); close() }.onFailure { app.toast(apiErrorText(context, it)) }
             }
             busy = false
         }
     }
 
     private fun reset() {
-        launch { vm.resetBackground(chatId).onFailure { app.toast(apiErrorText(context, it)) }; close() }
+        launch {
+            val r = if (forAll && chatId != null) runCatching { vm.api.resetChatWallpaper(chatId) } else vm.resetBackground(chatId)
+            r.onFailure { app.toast(apiErrorText(context, it)) }; close()
+        }
     }
 
     /** Отправить фон в этот чат: карточка с «Применить»; картинка — копией, вложением сообщения. */

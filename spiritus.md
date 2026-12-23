@@ -209,6 +209,9 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | GET | /api/users/me/backgrounds | #318: мои фоны чатов — `[{chatId (null — общий), spec, updatedAt}]`; фоны личные |
 | UserController | PUT | /api/users/me/backgrounds/{default\|chatId} | #318: задать фон `{spec}` — JSON-объект клиента ≤ 2000 символов с `type` color/gradient/image; чат — только участнику (иначе 404); рассылает `user.updated` |
 | UserController | DELETE | /api/users/me/backgrounds/{default\|chatId} | #318: сбросить фон (чат — вернуть общий, default — фон темы) → 204 |
+| ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper | #405: фон чата для всех участников `{spec}` (валидация как у личного фона; картинка — своя загрузка) — только OWNER/ADMIN канала или группы (иначе 403, другой тип чата — 400); рассылает `chat.updated`; в `ChatResponse.wallpaper` |
+| ChatWallpaperController | DELETE | /api/chats/{chatId}/wallpaper | #405: убрать фон чата (OWNER/ADMIN) → 204 |
+| ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper/hidden | #405: `{hidden}` — участник отключает/возвращает фон чата у себя → 204; `ChatResponse.wallpaperHidden`; рассылает `user.updated` своим устройствам. Картинку фона (`GET /api/attachments/{id}/content`) отдаём участникам этого чата |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |

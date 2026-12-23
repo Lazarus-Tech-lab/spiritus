@@ -144,6 +144,16 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                 launch { runCatching { vm.api.updateChannelSettings(chatId, v) }.onSuccess { chat = it }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
+        // #405: фон чата от администратора — можно отключить у себя
+        if (c.wallpaper != null) content.settingsGroup(null) {
+            switchRow(string(R.string.bg_show_chat_wallpaper), string(R.string.bg_show_chat_wallpaper_desc), !c.wallpaperHidden) { v ->
+                launch {
+                    runCatching { vm.api.setChatWallpaperHidden(chatId, !v) }
+                        .onSuccess { chat = c.copy(wallpaperHidden = !v) }
+                        .onFailure { app.toast(apiErrorText(context, it)) }
+                }
+            }
+        }
         // Участники.
         content.settingsGroup(string(R.string.chat_participants)) {
             if (canManage) hbox {

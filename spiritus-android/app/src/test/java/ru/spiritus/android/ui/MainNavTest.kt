@@ -46,6 +46,7 @@ class MainNavTest {
             Dest.ChannelComments("c1"),
             Dest.ChatBackground(null),
             Dest.ChatBackground("c1"),
+            Dest.ChatBackground("c1", forAll = true),
             Dest.AvatarPrivacy,
             Dest.CreatePoll("c1")
         )

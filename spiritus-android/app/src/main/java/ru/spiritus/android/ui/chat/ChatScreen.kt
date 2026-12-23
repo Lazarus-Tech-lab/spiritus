@@ -402,7 +402,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionRecents.watch { reactionRecents = it }
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
-        vm.backgrounds.watch { chatBackground.bind(vm.backgroundFor(chatId), scope) }
+        vm.backgrounds.watch { bindBackground() }
         vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
@@ -490,10 +490,22 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun render() {
         setSecureWindow(context as? android.app.Activity, timeline.isSecretChat)
+        bindBackground() // #405: фон чата от администратора приходит со сведениями о чате
         renderHeader()
         renderPinned()
         renderList()
         renderComposer()
+    }
+
+    private var boundBackground: ru.spiritus.android.core.ChatBackgroundSpec? = null
+    private var backgroundBound = false
+
+    /** Фон: свой → от администратора чата (#405) → общий; перепривязка только при смене. */
+    private fun bindBackground() {
+        val spec = vm.backgroundFor(chatId, chat)
+        if (backgroundBound && spec == boundBackground) return
+        backgroundBound = true; boundBackground = spec
+        chatBackground.bind(spec, scope)
     }
 
     private fun renderHeader() {
@@ -1079,6 +1091,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         // #318: свой фон чата.
         items += MenuItem(string(R.string.bg_title_chat), R.drawable.ic_image) { open(Dest.ChatBackground(chatId)) }
+        // #405: фон для всех участников — владелец и администраторы канала или группы
+        if ((c.type == "CHANNEL" || c.type == "GROUP") && (c.role == "OWNER" || c.role == "ADMIN"))
+            items += MenuItem(string(R.string.bg_title_for_all), R.drawable.ic_image) { open(Dest.ChatBackground(chatId, forAll = true)) }
         items += MenuItem(string(R.string.chat_notifications), if (c.isMuted()) R.drawable.ic_bell else R.drawable.ic_bell_off) {
             showChatNotifications(context, app.overlays, c) { muted, until, preview, sound, vibrate ->
                 launch {

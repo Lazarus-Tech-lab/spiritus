@@ -22,6 +22,10 @@ import java.util.UUID;
 /** Маппинг домен -> web DTO строго по полям схемы. Профили обогащаются аватаркой/статусом/онлайном при чтении. */
 @Component
 public class ApiMapper {
+    /** #405: фоны чатов от администраторов. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ru.spiritus.application.port.out.ChatWallpaperRepository wallpaperRepository;
+
     private final AttachmentService attachmentService;
     private final UserService userService;
     private final MessageService messageService;
@@ -407,7 +411,12 @@ public class ApiMapper {
         List<Message> pins = views.stream().map(ChatService.ChatView::pinnedMessage).filter(java.util.Objects::nonNull).toList();
         java.util.Map<UUID, MessageWebDtos.MessageResponse> pinned = pins.isEmpty() ? java.util.Map.of()
                 : toMessageResponses(pins).stream().collect(java.util.stream.Collectors.toMap(MessageWebDtos.MessageResponse::id, m -> m, (a, b) -> a));
-        return views.stream().map(v -> toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles, pinned)).toList();
+        // #405: фоны чатов от администраторов и мои отказы — пачкой
+        List<UUID> chatIds = views.stream().map(v -> v.chat().getId()).toList();
+        java.util.Map<UUID, ru.spiritus.domain.ChatWallpaper> walls = wallpaperRepository == null ? java.util.Map.of() : wallpaperRepository.findByChatIds(chatIds);
+        java.util.Set<UUID> hidden = wallpaperRepository == null || walls.isEmpty() ? java.util.Set.of() : wallpaperRepository.hiddenFor(viewer, walls.keySet());
+        return views.stream().map(v -> withWallpaper(toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles, pinned),
+                walls.get(v.chat().getId()), hidden.contains(v.chat().getId()))).toList();
     }
 
     private ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view,
@@ -466,6 +475,15 @@ public class ApiMapper {
                 mine == null || mine.isNotifyPreview(),
                 mine == null || mine.isNotifySound(),
                 mine == null || mine.isNotifyVibrate(),
-                pinned);
+                pinned, null, false);
+    }
+
+    /** #405: фон чата от администратора в ответе. */
+    private static ChatWebDtos.ChatResponse withWallpaper(ChatWebDtos.ChatResponse r, ru.spiritus.domain.ChatWallpaper w, boolean hidden) {
+        if (w == null) return r;
+        return new ChatWebDtos.ChatResponse(r.id(), r.type(), r.title(), r.description(), r.avatarUrl(), r.allowComments(),
+                r.createdAt(), r.updatedAt(), r.participants(), r.lastMessage(), r.unreadCount(), r.mentionUnreadCount(),
+                r.role(), r.chatFolderId(), r.mutedUntil(), r.pinnedAt(), r.notifyPreview(), r.notifySound(), r.notifyVibrate(),
+                r.pinnedMessage(), w.spec(), hidden);
     }
 }
