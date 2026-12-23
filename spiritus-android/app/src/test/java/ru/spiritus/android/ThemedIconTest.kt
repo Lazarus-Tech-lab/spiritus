@@ -18,11 +18,17 @@ class ThemedIconTest {
         }
     }
 
+    /** Силуэт — вектор или (#338) PNG на каждую плотность: прозрачные глаза и рот на одноцветном теле. */
     @Test
-    fun monochromeVectorExists() {
-        val f = File("src/main/res/drawable/ic_launcher_monochrome.xml")
-        assertTrue("ic_launcher_monochrome.xml отсутствует", f.isFile)
-        val xml = f.readText()
-        assertTrue("нет pathData силуэта", xml.contains("android:pathData"))
+    fun monochromeLayerExists() {
+        val vector = File("src/main/res/drawable/ic_launcher_monochrome.xml")
+        if (vector.isFile) {
+            assertTrue("нет pathData силуэта", vector.readText().contains("android:pathData"))
+            return
+        }
+        for (d in listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")) {
+            assertTrue("нет ic_launcher_monochrome.png для $d", File("src/main/res/drawable-$d/ic_launcher_monochrome.png").isFile)
+            assertTrue("нет ic_stat_note.png для $d", File("src/main/res/drawable-$d/ic_stat_note.png").isFile)
+        }
     }
 }
