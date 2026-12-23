@@ -22,4 +22,7 @@
     <string name="bg_apply_title">Apply this background?</string>
     <string name="bg_apply_here">For this chat</string>
     <string name="bg_apply_all">For all chats</string>
+    <!-- #401 -->
+    <string name="bg_fixed">Fit to screen</string>
+    <string name="bg_fixed_hint">The background keeps the screen size and is cropped at the bottom when the keyboard is open, instead of shrinking</string>
 </resources>

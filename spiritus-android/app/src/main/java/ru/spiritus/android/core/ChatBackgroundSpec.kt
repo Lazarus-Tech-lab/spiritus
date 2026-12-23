@@ -17,6 +17,8 @@ data class ChatBackgroundSpec(
     val attachmentId: String? = null,
     val blur: Float = 0f,
     val dim: Float = 0f,
+    /** #401: фон по размеру экрана — при открытой клавиатуре не сжимается, а обрезается снизу. */
+    val fixed: Boolean = false,
 ) {
     fun colorInt(): Int = parseColor(color)
     fun color2Int(): Int = parseColor(color2 ?: color)

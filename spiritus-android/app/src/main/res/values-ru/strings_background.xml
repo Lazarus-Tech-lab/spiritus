@@ -22,4 +22,7 @@
     <string name="bg_apply_title">Применить этот фон?</string>
     <string name="bg_apply_here">Для этого чата</string>
     <string name="bg_apply_all">Для всех чатов</string>
+    <!-- #401 -->
+    <string name="bg_fixed">По размеру экрана</string>
+    <string name="bg_fixed_hint">Фон не сжимается при открытой клавиатуре — просто обрезается снизу</string>
 </resources>

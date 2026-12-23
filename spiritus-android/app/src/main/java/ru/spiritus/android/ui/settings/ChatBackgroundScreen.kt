@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
+import ru.spiritus.android.ui.widgets.switchRow
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -148,6 +149,9 @@ class ChatBackgroundScreen(private val chatId: String?) : AppScreen() {
         if (spec.type == ChatBackgroundSpec.TYPE_IMAGE)
             slider(string(R.string.bg_blur), spec.blur) { spec = spec.copy(blur = it); refreshPreview() }
         slider(string(R.string.bg_dim), spec.dim) { spec = spec.copy(dim = it); refreshPreview() }
+        // #401: не сжимать фон при открытой клавиатуре
+        options.addView(View(context), LinearLayout.LayoutParams(MATCH, 8.dp))
+        options.switchRow(string(R.string.bg_fixed), string(R.string.bg_fixed_hint), spec.fixed) { spec = spec.copy(fixed = it); refreshPreview() }
         Theme.apply(options)
     }
 
