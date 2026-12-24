@@ -30,6 +30,8 @@ object SseHub {
         data class Notification(val payload: NotificationPayload) : SseEvent
         /** Правка, удаление, прочтение, «печатает…» (#4). */
         data class Chat(val payload: ChatEventPayload) : SseEvent
+        /** #467: сигналинг звонка; в [SseHub.events] не попадает — демон отдаёт его в CallManager напрямую. */
+        data class Call(val payload: CallEvent) : SseEvent
         data object Connected : SseEvent
     }
 
@@ -127,6 +129,8 @@ class SseClient(
                                     runCatching {
                                         json.decodeFromString<NotificationPayload>(payloadText)
                                     }.onSuccess { emit(SseHub.SseEvent.Notification(it)) }
+                                } else if (name in CallSse.NAMES) {
+                                    CallSse.parse(name, payloadText)?.let { emit(it) }
                                 } else if (name in ChatEventPayload.ALL && payloadText.isNotBlank()) {
                                     runCatching {
                                         json.decodeFromString<ChatEventPayload>(payloadText)
