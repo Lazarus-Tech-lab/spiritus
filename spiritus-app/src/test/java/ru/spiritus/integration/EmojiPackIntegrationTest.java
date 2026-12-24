@@ -129,10 +129,10 @@ class EmojiPackIntegrationTest {
         upload(b, pack(b, "STICKER")).andExpect(status().isCreated());
         // без name для EMOJI-пака — 400 (автогенерации нет)
         upload(b, p, "emojis", "😀", "emojis", "😁").andExpect(status().isBadRequest());
-        // полный набор — 201, размер смайлика 100x100
+        // полный набор — 201, размер смайлика 160x160
         upload(b, p, "name", "full", "emojis", "😀", "emojis", "😁").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.width").value(100))
-                .andExpect(jsonPath("$.height").value(100))
+                .andExpect(jsonPath("$.width").value(160))
+                .andExpect(jsonPath("$.height").value(160))
                 .andExpect(jsonPath("$.emoji").value("😀"))
                 .andExpect(jsonPath("$.emojis[1]").value("😁"));
     }

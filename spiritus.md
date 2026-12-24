@@ -269,7 +269,7 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
 | StickerPackController | PATCH | /api/sticker-packs/{packId} | Изменить свой пак (title/description/previewStickerId/isPublic) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId} | Soft-delete своего пака (отправленные стикеры остаются) |
-| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP/GIF -> WebP с альфой синхронно (GIF -> анимированный WebP); стикер-пак 512x512, пак EMOJI — 100x100; до 120 стикеров в паке; для смайлика (пак EMOJI): name (обязателен, 2–32, латиница/кириллица/цифры/_, уникально в паке без учёта регистра), emojis[] (обязателен, ≥1, первый основной), keywords[] (до 20); без name или emojis — 400 |
+| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP/GIF -> WebP с альфой синхронно (GIF -> анимированный WebP); стикер-пак 512x512, пак EMOJI — 160x160; до 120 стикеров в паке; для смайлика (пак EMOJI): name (обязателен, 2–32, латиница/кириллица/цифры/_, уникально в паке без учёта регистра), emojis[] (обязателен, ≥1, первый основной), keywords[] (до 20); без name или emojis — 400 |
 | StickerPackController | PATCH | /api/sticker-packs/{packId}/stickers/{stickerId} | Изменить name/emojis/keywords стикера (JSON, null = не менять; только владелец) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |

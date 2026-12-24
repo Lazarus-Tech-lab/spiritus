@@ -214,7 +214,7 @@ val STICKER_TEXT_COLORS = listOf(
 // ---------------- Метаданные смайлика (#481) ----------------
 
 /** Сторона смайлика (EMOJI-пак) на сервере и в экспорте редактора. */
-const val EMOJI_EXPORT_SIZE = 100
+const val EMOJI_EXPORT_SIZE = 160
 const val STICKER_EXPORT_SIZE = 512
 
 private val STICKER_NAME_REGEX = Regex("^[A-Za-zА-Яа-яЁё0-9_]{2,32}$")

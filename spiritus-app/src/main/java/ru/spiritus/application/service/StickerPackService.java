@@ -106,7 +106,7 @@ public class StickerPackService {
         return addSticker(currentUserId, packId, imageData, declaredContentType, emoji, sortOrder, null, null, null);
     }
 
-    /** #457: name/emojis/keywords. Без emojis старый emoji становится emojis=[emoji]; для EMOJI-пака name и emojis обязательны (400), размер 100x100 (#481). */
+    /** #457: name/emojis/keywords. Без emojis старый emoji становится emojis=[emoji]; для EMOJI-пака name и emojis обязательны (400), размер 160x160 (#481). */
     @Transactional
     public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder, String name, List<String> emojis, List<String> keywords) {
@@ -188,7 +188,7 @@ public class StickerPackService {
     }
 
     static final int STICKER_SIZE = 512;
-    static final int EMOJI_SIZE = 100;
+    static final int EMOJI_SIZE = 160;
 
     static final java.util.regex.Pattern NAME_PATTERN =
             java.util.regex.Pattern.compile("^[A-Za-zА-Яа-яЁё0-9_]{2,32}$");

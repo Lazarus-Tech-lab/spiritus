@@ -2495,7 +2495,7 @@
       "name": "Add sticker PNG/WebP (converted to WebP with alpha)",
       "request": {
         "name": "Add sticker PNG/WebP (converted to WebP with alpha)",
-        "description": "В паке kind=EMOJI поля name и emojis обязательны (иначе 400), изображение приводится к 100x100; в STICKER-паке — 512x512.",
+        "description": "В паке kind=EMOJI поля name и emojis обязательны (иначе 400), изображение приводится к 160x160; в STICKER-паке — 512x512.",
         "method": "POST",
         "header": [
           {

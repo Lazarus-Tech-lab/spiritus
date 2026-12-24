@@ -96,7 +96,7 @@ class StickerPackServiceTest {
     }
 
     @Test
-    void emojiPackConvertsTo100AndRequiresNameAndEmojis() {
+    void emojiPackConvertsTo160AndRequiresNameAndEmojis() {
         StickerPack ep = new StickerPack(UUID.randomUUID(), owner, "E", null, null, true, Instant.now(), Instant.now(), null)
                 .withKind(StickerPack.EMOJI);
         lenient().when(repository.findPackById(ep.getId())).thenReturn(Optional.of(ep));
@@ -109,14 +109,14 @@ class StickerPackServiceTest {
                 null, null, "smile", null, null));
         verify(ffmpeg, never()).imageToWebp(any(), anyInt());
 
-        when(ffmpeg.imageToWebp(gif, 100)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(ffmpeg.imageToWebp(gif, 160)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
         when(repository.countStickersByPackId(ep.getId())).thenReturn(0L);
         when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
         Sticker s = service.addSticker(owner, ep.getId(), gif, "image/gif", null, null,
                 "smile", java.util.List.of("😀"), null);
-        assertEquals(100, s.getWidth());
-        assertEquals(100, s.getHeight());
-        verify(ffmpeg).imageToWebp(gif, 100);
+        assertEquals(160, s.getWidth());
+        assertEquals(160, s.getHeight());
+        verify(ffmpeg).imageToWebp(gif, 160);
     }
 
     @Test
