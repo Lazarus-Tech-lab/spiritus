@@ -1228,9 +1228,10 @@ class ApiClient(
             .requireSuccess("/api/users/me/sticker-packs/$packId").close()
     }
 
-    suspend fun downloadStickerTo(packId: String, stickerId: String, dest: File) {
+    suspend fun downloadStickerTo(packId: String, stickerId: String, dest: File, rev: Int = 0) {
+        val q = if (rev > 0) "?v=$rev" else ""
         val response = execute(
-            builder("/api/sticker-packs/$packId/stickers/$stickerId/content").get().build()
+            builder("/api/sticker-packs/$packId/stickers/$stickerId/content$q").get().build()
         ).requireSuccess("/api/sticker-packs/$packId/stickers/$stickerId/content")
         withContext(Dispatchers.IO) {
             dest.parentFile?.mkdirs()

@@ -556,7 +556,9 @@ data class StickerResponse(
     val emojis: List<String> = emptyList(),
     val keywords: List<String> = emptyList(),
     val sortOrder: Int? = null,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    /** #511: ревизия контента; входит в ключ кэша (id+rev) и в `?v=` URL. */
+    val rev: Int = 0
 )
 
 @Serializable

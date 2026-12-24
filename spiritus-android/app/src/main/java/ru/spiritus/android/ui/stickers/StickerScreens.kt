@@ -64,7 +64,7 @@ internal fun stickerGrid(context: Context, scope: CoroutineScope, vm: MainViewMo
         setPadding(4.dp, 4.dp, 4.dp, 4.dp)
         background = rippleBg(roundRect(Theme.palette.surf, 14f.dp), 14f.dp)
         contentDescription = s.emoji ?: context.getString(R.string.chat_preview_sticker)
-        bindSticker(scope, vm, packId, s.id)
+        bindSticker(scope, vm, packId, s.id, s.rev)
         if (onTap != null) setOnClickListener { onTap(s) }
         if (onLong != null) setOnLongClickListener { onLong(s); true }
     }, LinearLayout.LayoutParams(cell, cell))

@@ -54,7 +54,9 @@ public final class StickerWebDtos {
             String name,
             /** #457: все эмодзи, первый основной; emoji = emojis[0]. */
             List<String> emojis,
-            List<String> keywords) {}
+            List<String> keywords,
+            /** #511: ревизия файла (0 по умолчанию, починка анимации ставит 1) — в ключ кэша / ?v=rev. */
+            int rev) {}
 
     /** #457: null = не менять. */
     public record UpdateStickerRequest(String name, List<String> emojis, List<String> keywords) {}

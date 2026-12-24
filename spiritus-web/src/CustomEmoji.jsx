@@ -7,22 +7,23 @@ export const EMOJI_TOKEN = new RegExp(`<:([^:<>\\s]{1,16}):(${UUID}):(${UUID})>`
 
 const cache = new Map(); // stickerId -> Promise<objectURL|null>
 
-function load(packId, stickerId) {
-  if (!cache.has(stickerId)) {
-    cache.set(stickerId, api.downloadStickerBlob(packId, stickerId)
+function load(packId, stickerId, rev) {
+  const key = `${stickerId}:${rev || 0}`;
+  if (!cache.has(key)) {
+    cache.set(key, api.downloadStickerBlob(packId, stickerId, rev)
       .then((blob) => URL.createObjectURL(blob))
       .catch(() => null));
   }
-  return cache.get(stickerId);
+  return cache.get(key);
 }
 
-function CustomEmoji({ emoji, packId, stickerId }) {
+function CustomEmoji({ emoji, packId, stickerId, rev }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let alive = true;
-    load(packId, stickerId).then((url) => { if (alive) setSrc(url); });
+    load(packId, stickerId, rev).then((url) => { if (alive) setSrc(url); });
     return () => { alive = false; };
-  }, [packId, stickerId]);
+  }, [packId, stickerId, rev]);
   return src ? <img className="custom-emoji" src={src} alt={emoji} title={emoji} /> : <span>{emoji}</span>;
 }
 

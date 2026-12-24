@@ -303,8 +303,9 @@ class ApiClient {
    * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
    */
   // #319: картинка своего смайлика / стикера — с токеном, как вложения.
-  async downloadStickerBlob(packId, stickerId) {
-    const path = `/api/sticker-packs/${packId}/stickers/${stickerId}/content`;
+  // #511: rev (из StickerResponse) в ?v= — кэш-бастинг при замене картинки.
+  async downloadStickerBlob(packId, stickerId, rev) {
+    const path = `/api/sticker-packs/${packId}/stickers/${stickerId}/content?v=${rev || 0}`;
     const res = await this._fetch(path, () => ({
       method: 'GET',
       headers: this._headers(false),

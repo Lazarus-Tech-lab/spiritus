@@ -19,6 +19,11 @@ public class Sticker {
     private java.util.List<String> keywords;
     private Instant createdAt;
     private Instant deletedAt;
+    /** #511: ревизия файла; клиенты включают в ключ кэша. */
+    private int rev;
+
+    public Sticker withRev(int rev) { this.rev = rev; return this; }
+    public int getRev() { return rev; }
 
     public Sticker(UUID id, UUID packId, String storageKey, String contentType, long sizeBytes,
                    Integer width, Integer height, String emoji, Integer sortOrder, Instant createdAt, Instant deletedAt) {

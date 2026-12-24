@@ -1534,7 +1534,7 @@
           "y": 760.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача). #313: searchPacks/listMine — счётчики стикеров одним group by (countStickersByPackIds), установленные — одним findUserPacks, паки «моих» — одним findPacksByIds (раньше 2–3 запроса на пак). Пагинация каталога — отдельно (меняет контракт). #313: GET …/stickers/{id}/content — Cache-Control private, max-age 30 дней (файл по id не меняется). StickerPackService: addSticker(…, name, emojis, keywords) — без emojis старый emoji становится emojis=[emoji], для EMOJI-пака без name генерируется emoji_<n>; новый updateSticker(owner, pack, sticker, name, emojis, keywords) (null = не менять); validateName/validateEmojis/validateKeywords (2–32 символа, до 20 эмодзи и ключевых слов, дубли имён запрещены без учёта регистра); searchPacks/listMine получили перегрузки с kind (checkKind, kindMatches). Sticker domain: name, emojis, keywords, updateMeta(); emoji = emojis[0]. StickerPackService.addSticker: для EMOJI-пака без name или emojis — ApiException.validation (400), генерация emoji_<n> (generateName) и запасной эмодзи 🙂 удалены; размер задаётся константами STICKER_SIZE=512 и EMOJI_SIZE=100, в ffmpeg.imageToWebp(imageData, size) передаётся size; Sticker.create получает size x size. Размер смайлика (kind=EMOJI) исправлен на 160x160 по решению владельца (было ошибочно 100): EMOJI_SIZE=160 на сервере, EMOJI_EXPORT_SIZE=160 в редакторе Android; стикеры 512x512. StickerPackService: nextInstallSortOrder = min(sort_order)-1 (0 при пустом наборе, вместо countUserPacks); новый метод reorderPacks(userId, kind, packIds): проверка kind и packIds (не null, без дублей), все id должны быть установленными паками того же kind, затем sort_order = 0..n-1 (не вошедшие в список — в конце в прежнем порядке) через UserStickerPack.setSortOrder и repository.saveUserPack. Новый DTO-запрос ReorderPacksRequest в StickerWebDtos (не пуст, packIds не null).",
+          "notes": "#13: isSupportedImage принимает PNG и WebP (сигнатура PNG / RIFF....WEBP или declaredContentType image/png|image/webp); ошибка «sticker must be a PNG or WebP image». Экспорт из редактора на Android — WebP с альфой, поэтому контракт расширен. Стикер: лимит = MIN(лимит платформы, 10 МБ) (MAX_STICKER_BYTES) — не растёт вместе с лимитом файлов.\nФикс прозрачности (#13): стикер хранится как WebP-картинка — storageKey stickers/{uuid}.webp, contentType image/webp; снапшот отправленного стикера получает имя sticker-<id>.webp. Старые стикеры (video/webm) отдаются без изменений. isSupportedImage принимает PNG/WebP/GIF — по сигнатуре файла либо declaredContentType; тексты ошибок называют «PNG, WebP or GIF». #240: isSupportedImage принимает WebM (EBML 1A45DFA3 или video/webm). #319: вид пака kind — STICKER (по умолчанию) | EMOJI (свои смайлики); createPack(..., kind), неизвестный — 400; StickerPackResponse.kind. Смайлики — обычные стикеры пака EMOJI (та же загрузка/отдача). #313: searchPacks/listMine — счётчики стикеров одним group by (countStickersByPackIds), установленные — одним findUserPacks, паки «моих» — одним findPacksByIds (раньше 2–3 запроса на пак). Пагинация каталога — отдельно (меняет контракт). #313: GET …/stickers/{id}/content — Cache-Control private, max-age 30 дней (файл по id не меняется). StickerPackService: addSticker(…, name, emojis, keywords) — без emojis старый emoji становится emojis=[emoji], для EMOJI-пака без name генерируется emoji_<n>; новый updateSticker(owner, pack, sticker, name, emojis, keywords) (null = не менять); validateName/validateEmojis/validateKeywords (2–32 символа, до 20 эмодзи и ключевых слов, дубли имён запрещены без учёта регистра); searchPacks/listMine получили перегрузки с kind (checkKind, kindMatches). Sticker domain: name, emojis, keywords, updateMeta(); emoji = emojis[0]. StickerPackService.addSticker: для EMOJI-пака без name или emojis — ApiException.validation (400), генерация emoji_<n> (generateName) и запасной эмодзи 🙂 удалены; размер задаётся константами STICKER_SIZE=512 и EMOJI_SIZE=100, в ffmpeg.imageToWebp(imageData, size) передаётся size; Sticker.create получает size x size. Размер смайлика (kind=EMOJI) исправлен на 160x160 по решению владельца (было ошибочно 100): EMOJI_SIZE=160 на сервере, EMOJI_EXPORT_SIZE=160 в редакторе Android; стикеры 512x512. StickerPackService: nextInstallSortOrder = min(sort_order)-1 (0 при пустом наборе, вместо countUserPacks); новый метод reorderPacks(userId, kind, packIds): проверка kind и packIds (не null, без дублей), все id должны быть установленными паками того же kind, затем sort_order = 0..n-1 (не вошедшие в список — в конце в прежнем порядке) через UserStickerPack.setSortOrder и repository.saveUserPack. Новый DTO-запрос ReorderPacksRequest в StickerWebDtos (не пуст, packIds не null). Стикеры: поле rev (stickers.rev, StickerResponse.rev) в ключ кэша клиентов и ?v=rev; WebpAnimRepair чинит анимированные WebP со шлейфом (blend), фоновый раннер при старте, маркер в maintenance_markers",
           "desc": "Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebP с альфой, каталог, установка пака в профиль и снапшоты отправленных стикеров.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1619,7 +1619,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 13,
+          "template_version": 14,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2161,7 +2161,7 @@
           "y": 880.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: паки (каталог, soft-delete), стикеры пака, установленные паки (UserStickerPack, лимит 120 стикеров в паке проверяет сервис). StickerJpaEntity: поля name VARCHAR(32), emojis и keywords (List<String>, конвертер StringListJsonConverter — JSON-массив в VARCHAR(1024)); withMeta(); StickerPackRepositoryAdapter маппит name/emojis/keywords в домен Sticker и обратно (toStickerEntity/toStickerDomain). Новый класс StringListJsonConverter. Sticker (domain) и ApiMapper.toStickerResponse отдают name, emojis, keywords.",
+          "notes": "Порт + JPA: паки (каталог, soft-delete), стикеры пака, установленные паки (UserStickerPack, лимит 120 стикеров в паке проверяет сервис). StickerJpaEntity: поля name VARCHAR(32), emojis и keywords (List<String>, конвертер StringListJsonConverter — JSON-массив в VARCHAR(1024)); withMeta(); StickerPackRepositoryAdapter маппит name/emojis/keywords в домен Sticker и обратно (toStickerEntity/toStickerDomain). Новый класс StringListJsonConverter. Sticker (domain) и ApiMapper.toStickerResponse отдают name, emojis, keywords. StickerJpaEntity/Sticker: колонка rev (миграция V20261224_10), таблица maintenance_markers",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2173,7 +2173,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -13644,6 +13644,18 @@
       "at": "2026-12-24 17:43:03",
       "kind": "feat",
       "text": "Android: в меню DIRECT-чата пункт «Добавить в контакты» / «Удалить из контактов» (с предложением имени «для себя»), новый экран списка контактов и строка «Контакты» в профиле. Нужно, чтобы управлять контактами прямо из клиента, а не только через API."
+    },
+    {
+      "id": "changelog_511_fix",
+      "at": "2026-12-24 19:36:07",
+      "kind": "fix",
+      "text": "Стикеры: поле rev (stickers.rev, StickerResponse.rev) в ключ кэша клиентов и ?v=rev; WebpAnimRepair чинит анимированные WebP со шлейфом (blend), фоновый раннер при старте, маркер в maintenance_markers"
+    },
+    {
+      "id": "changelog_511_fix_2",
+      "at": "2026-12-24 19:36:07",
+      "kind": "fix",
+      "text": "StickerJpaEntity/Sticker: колонка rev (миграция V20261224_10), таблица maintenance_markers"
     }
   ],
   "saved_services": [

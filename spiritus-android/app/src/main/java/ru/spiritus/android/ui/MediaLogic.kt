@@ -119,4 +119,4 @@ fun applyVideoTransform(view: android.view.TextureView, videoW: Int, videoH: Int
  * а формат определяется по сигнатуре — см. [stickerFileIsImage].
  */
 fun stickerCacheKey(att: AttachmentResponse): String =
-    "sticker_${att.stickerId ?: att.id}"
+    "sticker2_${att.stickerId ?: att.id}" // #511: sticker2_ — старый кэш (со шлейфом) отбрасывается

@@ -66,7 +66,7 @@ object CustomEmoji {
         val api = (context.applicationContext as? ru.spiritus.android.SpiritusApp)?.container?.api
         scope.launch {
             val file = runCatching {
-                withContext(Dispatchers.IO) { AttachmentCache.obtain(context, "sticker_$stickerId") { dest -> api?.downloadStickerTo(packId, stickerId, dest) } }
+                withContext(Dispatchers.IO) { AttachmentCache.obtain(context, "sticker2_$stickerId") { dest -> api?.downloadStickerTo(packId, stickerId, dest) } }
             }.getOrNull()
             if (file != null && withContext(Dispatchers.IO) { stickerFileIsAnimated(file) }) animated[stickerId] = file
             else cache[stickerId] = file?.let { f -> withContext(Dispatchers.IO) { decodeStickerBitmap(f) } }?.let { BitmapDrawable(context.resources, it).constantState }
