@@ -20,6 +20,8 @@ public interface UserRepository {
         return usernames.stream().map(this::findByUsernameIgnoreCase).flatMap(Optional::stream).toList();
     }
     boolean existsByUsername(String username);
+    /** #465: блокировка строк пользователей до конца транзакции (порядок — по возрастанию id). */
+    default void lockForUpdate(Collection<UUID> userIds) {}
     /** Пачкой по идентификаторам (#59: список поставивших реакцию — без N+1). */
     List<User> findAllById(Collection<UUID> ids);
     /** normalizedLowerPrefix уже приведён сервисом к нижнему регистру и очищен от '@'. */

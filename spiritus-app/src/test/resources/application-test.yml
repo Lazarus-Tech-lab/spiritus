@@ -21,6 +21,8 @@ spring:
 spiritus:
   admin:
     usernames: testadmin
+  calls:
+    timeout-check-ms: 3600000
   scheduled:
     check-ms: 3600000
     initial-delay-ms: 3600000

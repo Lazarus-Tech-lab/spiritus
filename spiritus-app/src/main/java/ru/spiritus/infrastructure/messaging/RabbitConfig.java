@@ -61,6 +61,21 @@ public class RabbitConfig {
         return BindingBuilder.bind(chatEventsQueue()).to(spiritusEventsExchange()).with(USER_ROUTING_PREFIX + "#");
     }
 
+    /** Звонки (#465): ключ call.<type>, очередь без DLQ, TTL 30 с; та же декларация в spiritus-notification. */
+    public static final String CALL_ROUTING_PREFIX = "call.";
+    public static final String CALL_EVENTS_QUEUE = "spiritus.call-events";
+    public static final int CALL_EVENTS_TTL_MS = 30_000;
+
+    @Bean
+    public Queue callEventsQueue() {
+        return QueueBuilder.durable(CALL_EVENTS_QUEUE).withArgument("x-message-ttl", CALL_EVENTS_TTL_MS).build();
+    }
+
+    @Bean
+    public Binding callEventsBinding() {
+        return BindingBuilder.bind(callEventsQueue()).to(spiritusEventsExchange()).with(CALL_ROUTING_PREFIX + "#");
+    }
+
     @Bean
     public Queue notificationsDlq() {
         return QueueBuilder.durable(DLQ).build();

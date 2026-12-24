@@ -227,6 +227,24 @@ public class UserController {
         return toPrivacyResponse(principal.userId(), s);
     }
 
+    // ---------- #465: кто может мне звонить ----------
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.CallService callService;
+
+    @GetMapping("/me/privacy/calls")
+    @Operation(summary = "Кто может мне звонить: EVERYONE | CONTACTS (по умолчанию) | NOBODY")
+    public ru.spiritus.web.dto.CallWebDtos.CallsPrivacy callsPrivacy(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return new ru.spiritus.web.dto.CallWebDtos.CallsPrivacy(callService.privacyMode(principal.userId()));
+    }
+
+    @PutMapping("/me/privacy/calls")
+    @Operation(summary = "Задать, кто может мне звонить (EVERYONE | CONTACTS | NOBODY)")
+    public ru.spiritus.web.dto.CallWebDtos.CallsPrivacy setCallsPrivacy(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                         @Valid @RequestBody ru.spiritus.web.dto.CallWebDtos.CallsPrivacy r) {
+        return new ru.spiritus.web.dto.CallWebDtos.CallsPrivacy(callService.setPrivacyMode(principal.userId(), r.mode()));
+    }
+
     private UserWebDtos.AvatarPrivacyResponse toPrivacyResponse(UUID userId, ru.spiritus.application.service.AvatarPrivacyService.Settings s) {
         UUID pid = ru.spiritus.domain.UserPhoto.idFromKey(s.publicPhotoKey());
         return new UserWebDtos.AvatarPrivacyResponse(s.visibility(), s.allowUsers(), s.denyUsers(), s.allowChats(), s.denyChats(),

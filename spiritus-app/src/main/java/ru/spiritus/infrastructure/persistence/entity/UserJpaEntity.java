@@ -80,6 +80,13 @@ public class UserJpaEntity {
     public Boolean getAvatarPrivacyExceptions() { return avatarPrivacyExceptions; }
     public String getPublicAvatarStorageKey() { return publicAvatarStorageKey; }
 
+    /** #465: кто может звонить (null = CONTACTS). */
+    @Column(name = "calls_privacy", length = 16)
+    private String callsPrivacy;
+
+    public String getCallsPrivacy() { return callsPrivacy; }
+    public UserJpaEntity withCallsPrivacy(String callsPrivacy) { this.callsPrivacy = callsPrivacy; return this; }
+
     public UserJpaEntity withPrivacy(String avatarPrivacy, Boolean exceptions, String publicAvatarStorageKey) {
         this.avatarPrivacy = avatarPrivacy;
         this.avatarPrivacyExceptions = exceptions;
