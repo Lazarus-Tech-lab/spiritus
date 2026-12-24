@@ -17,6 +17,7 @@
 # вручную: git merge origin/master, правка, гейты, коммит — и запустить снова); 4 — CI красный;
 # 5 — PR закрыт без мёржа; 6 — не дождались (таймаут), auto-merge остаётся включённым.
 set -uo pipefail
+bash "$(git rev-parse --show-toplevel)/scripts/harness/setup-merge-drivers.sh" >/dev/null 2>&1 || true   # #479: семантическое слияние llmflow
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
 PR="${1:-}"; DRY=0; [ "${2:-}" = "--dry-run" ] && DRY=1
 [[ "$PR" =~ ^[0-9]+$ ]] || { sed -n '2,19p' "$0"; exit 2; }

@@ -53,7 +53,7 @@ fix/57-gallery-empty-android11
 | `res/values*/strings.xml` | Строки новой фичи — в отдельный файл ресурсов: `values/strings_stickers.xml` + `values-ru/strings_stickers.xml`. Android склеивает их сам. |
 | Миграции Flyway `V7__…` | Два человека одновременно возьмут `V7` → падение. Нумерация по дате: `V20261216_1__stickers_animated.sql` (Flyway сортирует числа, старые V1–V6 остаются первыми). Плюс `spring.flyway.out-of-order: true`, иначе миграция, смёрженная позже соседней с более поздней датой, не применится. |
 | Версии в `pom.xml` / `versionCode` | Не поднимать в фича-ветках. Поднимает тот, кто мёржит в `master`, отдельным коммитом «release: …» (или GitHub Action по метке). |
-| `spiritus.llmflow` / `sync.manifest.json` | JSON в одну строку на поле — конфликтует часто. Правка только скриптом; при конфликте — взять версию `master` и перезапустить свой скрипт (скрипты лежат в `scripts/llmflow/` — по одному на изменение, запуск: `python scripts/llmflow/<файл>.py .`). |
+| `spiritus.llmflow` / `sync.manifest.json` | JSON в одну строку на поле — конфликтует часто. С #479 конфликты сливает merge-драйвер `scripts/harness/llmflow_merge.py` (версии = база + оба приращения). Если не смог — взять версию `master` и перезапустить свой скрипт (скрипты лежат в `scripts/llmflow/` — по одному на изменение, запуск: `python scripts/llmflow/<файл>.py .`). |
 | `data/Dto.kt`, `data/ApiClient.kt`, `AppRoot` (`Dest`) | Добавлять в конец/отдельными блоками; новые API — в отдельный `data/StickersApi.kt` и т. п. |
 
 ## 4. Раскладка на двоих
