@@ -352,6 +352,59 @@ class ApiClient {
     return this.put(`/api/sticker-packs/order?kind=${encodeURIComponent(kind)}`, { packIds });
   }
 
+  /** #527: POST /api/sticker-packs { title, description?, isPublic, kind? } -> StickerPackResponse (сразу установлен себе). */
+  createStickerPack({ title, description, isPublic = false, kind } = {}) {
+    const body = { title, isPublic };
+    if (description) body.description = description;
+    if (kind) body.kind = kind;
+    return this.post('/api/sticker-packs', body);
+  }
+
+  /** #527: PATCH /api/sticker-packs/{packId} { title?, description?, previewStickerId?, isPublic? }. */
+  updateStickerPack(packId, fields = {}) {
+    return this.patch(`/api/sticker-packs/${packId}`, fields);
+  }
+
+  /** #527: DELETE /api/sticker-packs/{packId} — soft-delete своего пака. */
+  deleteStickerPack(packId) {
+    return this.del(`/api/sticker-packs/${packId}`);
+  }
+
+  /** #527: POST /api/sticker-packs/{packId}/install — добавить себе. */
+  installStickerPack(packId) {
+    return this.post(`/api/sticker-packs/${packId}/install`, {});
+  }
+
+  /** #527: DELETE /api/users/me/sticker-packs/{packId} — убрать из профиля (пак остаётся). */
+  uninstallStickerPack(packId) {
+    return this.del(`/api/users/me/sticker-packs/${packId}`);
+  }
+
+  /** #527: DELETE /api/sticker-packs/{packId}/stickers/{stickerId}. */
+  deleteSticker(packId, stickerId) {
+    return this.del(`/api/sticker-packs/${packId}/stickers/${stickerId}`);
+  }
+
+  /**
+   * #527: POST /api/sticker-packs/{packId}/stickers multipart: file (PNG/WebP/GIF) + для смайлика
+   * name, emojis[] (повторяющееся поле), keywords[]. -> StickerResponse.
+   */
+  async addSticker(packId, file, { name, emojis, keywords } = {}) {
+    const path = `/api/sticker-packs/${packId}/stickers`;
+    const res = await this._fetch(path, () => {
+      const form = new FormData();
+      form.append('file', file);
+      if (name) form.append('name', name.trim());
+      (emojis || []).forEach((e) => form.append('emojis', e));
+      (keywords || []).forEach((k) => form.append('keywords', k));
+      const headers = {};
+      if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+      return { method: 'POST', headers, credentials: 'include', body: form };
+    });
+    if (!res.ok) throw await parseError(res, path);
+    return res.json();
+  }
+
   /** #464: GET /api/calls/ice-servers -> { iceServers: [{ urls[], username?, credential? }], ttlSeconds }. Пустой iceServers — TURN не настроен. */
   getIceServers() {
     return this.get('/api/calls/ice-servers');
