@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.media.domain.AttachmentKind;
 import ru.spiritus.media.domain.ChatType;
 import ru.spiritus.media.messaging.MediaTaskEvent;
@@ -23,10 +22,11 @@ import ru.spiritus.media.persistence.entity.AttachmentJpaEntity;
 import ru.spiritus.media.port.out.FfmpegMediaPort;
 import ru.spiritus.media.port.out.FileStoragePort;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
-import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 
 /**
@@ -78,17 +78,19 @@ public class MediaProcessingWorker {
         }
     }
 
-    // Внутренняя работа вынесена в @Transactional-метод-обёртку ниже через self-call невозможна;
-    // поэтому транзакционность обеспечивает вызываемый processInTransaction.
     private AttachmentsWork process(MediaTaskEvent event) {
         if (event == null || event.attachmentId() == null) {
             return null;
         }
-        return processInTransaction(event);
+        return processAttachment(event);
     }
 
-    @Transactional
-    public AttachmentsWork processInTransaction(MediaTaskEvent event) {
+    /**
+     * #313: намеренно БЕЗ общей транзакции — соединение пула БД не держится на время ожидания нагрузки и ffmpeg.
+     * БД трогаем короткими вызовами репозитория: чтение метаданных, отметка PROCESSING, финальный save.
+     * Оригинал ffmpeg читает прямо из хранилища (по пути), результат — файл на диске, в хранилище уходит потоком.
+     */
+    public AttachmentsWork processAttachment(MediaTaskEvent event) {
         AttachmentJpaEntity attachment = attachments.findById(event.attachmentId()).orElse(null);
         if (attachment == null) {
             log.warn("media task for missing attachment {}", event.attachmentId());
@@ -110,32 +112,30 @@ public class MediaProcessingWorker {
             waitForLowLoad(kind);
         }
         mark(attachment, STATUS_PROCESSING);
-        byte[] original;
-        try (var input = fileStorage.get(attachment.getStorageKey())) {
-            original = input.readAllBytes();
-        } catch (IOException e) {
-            throw new IllegalStateException("failed to read original file", e);
-        }
-        FfmpegMediaPort.Processed processed = switch (kind) {
+        Path original = fileStorage.path(attachment.getStorageKey());
+        String processedKey;
+        long processedSize;
+        try (FfmpegMediaPort.Processed processed = switch (kind) {
             case IMAGE -> ffmpeg.processImage(original);
             case AUDIO -> ffmpeg.processAudio(original);
             case VIDEO -> ffmpeg.processVideo(original);
             default -> throw new IllegalStateException("unsupported kind " + kind);
-        };
-        String processedKey = "attachments/" + UUID.randomUUID() + "-processed." + processed.extension();
-        fileStorage.put(processedKey, new ByteArrayInputStream(processed.data()), processed.data().length);
-        attachment.setProcessedStorageKey(processedKey);
-        attachment.setProcessedContentType(processed.contentType());
-        attachment.setProcessedSizeBytes((long) processed.data().length);
+        }) {
+            processedKey = "attachments/" + UUID.randomUUID() + "-processed." + processed.extension();
+            store(processedKey, processed);
+            processedSize = processed.sizeBytes();
+            attachment.setProcessedStorageKey(processedKey);
+            attachment.setProcessedContentType(processed.contentType());
+            attachment.setProcessedSizeBytes(processedSize);
+        }
         if (kind == AttachmentKind.IMAGE) {
             // #84: отдельная миниатюра для превью в ленте; сбой миниатюры не валит весь медиа-таск.
-            try {
-                FfmpegMediaPort.Processed thumb = ffmpeg.processImageThumb(original);
+            try (FfmpegMediaPort.Processed thumb = ffmpeg.processImageThumb(original)) {
                 String thumbKey = "attachments/" + UUID.randomUUID() + "-thumb." + thumb.extension();
-                fileStorage.put(thumbKey, new ByteArrayInputStream(thumb.data()), thumb.data().length);
+                store(thumbKey, thumb);
                 attachment.setThumbStorageKey(thumbKey);
                 attachment.setThumbContentType(thumb.contentType());
-                attachment.setThumbSizeBytes((long) thumb.data().length);
+                attachment.setThumbSizeBytes(thumb.sizeBytes());
             } catch (RuntimeException e) {
                 log.warn("thumb generation failed for attachment {}: {}", attachment.getId(), e.getMessage());
             }
@@ -143,8 +143,17 @@ public class MediaProcessingWorker {
         attachment.setProcessingStatus(STATUS_DONE);
         attachments.save(attachment);
         log.info("media processed attachment {} kind={} {} -> {} ({} bytes)",
-                attachment.getId(), kind, attachment.getStorageKey(), processedKey, processed.data().length);
+                attachment.getId(), kind, attachment.getStorageKey(), processedKey, processedSize);
         return new AttachmentsWork();
+    }
+
+    /** Потоковая выгрузка результата ffmpeg в хранилище (без чтения файла в память). */
+    private void store(String key, FfmpegMediaPort.Processed processed) {
+        try (var in = Files.newInputStream(processed.file())) {
+            fileStorage.put(key, in, processed.sizeBytes());
+        } catch (IOException e) {
+            throw new UncheckedIOException("failed to upload processed file", e);
+        }
     }
 
     private record AttachmentsWork() {}

@@ -93,6 +93,19 @@ public final class MessageWebDtos {
     public record PollResponse(UUID id, String kind, String question, boolean multiple, boolean anonymous, boolean closed,
                                long voters, List<PollOptionResponse> options) {}
 
+    /** #26: POST /api/chats/{chatId}/scheduled-messages. */
+    public record ScheduledMessageRequest(@jakarta.validation.constraints.NotBlank String body,
+                                          @jakarta.validation.constraints.NotNull java.time.Instant sendAt,
+                                          UUID replyToMessageId) {}
+
+    /** #26: PATCH …/scheduled-messages/{id} — любое из полей. */
+    public record ScheduledMessageUpdateRequest(String body, java.time.Instant sendAt) {}
+
+    /** #26: отложенное сообщение. status: PENDING/SENDING/SENT/CANCELLED/FAILED. */
+    public record ScheduledMessageResponse(UUID id, UUID chatId, String body, UUID replyToMessageId,
+                                           java.time.Instant sendAt, String status, UUID messageId,
+                                           java.time.Instant createdAt) {}
+
     /** #327: POST /api/chats/{chatId}/polls. */
     public record CreatePollRequest(String kind, @jakarta.validation.constraints.NotBlank String question, List<String> options,
                                     boolean multiple, boolean anonymous, String clientNonce) {}

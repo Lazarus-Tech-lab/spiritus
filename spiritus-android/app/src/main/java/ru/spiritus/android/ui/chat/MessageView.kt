@@ -308,12 +308,21 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         forwarded.visibility = if (!m.forwardedFromNickname.isNullOrBlank()) View.VISIBLE else View.GONE
         forwarded.text = context.getString(R.string.chat_forwarded_from, m.forwardedFromNickname ?: "")
         forwarded.setTextColor(if (own && !channelPost) fg else p.link)
-        val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted && !bare
+        val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted
         val participant = chat?.participants?.firstOrNull { it.userId == m.senderId }
         voiceTitle = if (own) context.getString(R.string.voice_bar_you) else participant?.displayName ?: chat?.title
         sender.visibility = if (showName && participant != null) View.VISIBLE else View.GONE
         sender.text = participant?.displayName
-        sender.setTextColor(avatarColor(m.senderId))
+        // #433: у стикера/кружка нет пузыря — имя автора в группе показываем плашкой над ним.
+        if (bare) {
+            sender.setTextColor(p.onChip)
+            sender.background = roundRect(withAlpha(p.chip, 0.9f), 8f.dp)
+            sender.setPadding(6.dp, 1.dp, 6.dp, 1.dp)
+        } else {
+            sender.setTextColor(avatarColor(m.senderId))
+            sender.background = null
+            sender.setPadding(0, 0, 0, 0)
+        }
         sender.setOnClickListener { actions.onOpenUser(m.senderId) }
 
         // Цитата ответа (#8).

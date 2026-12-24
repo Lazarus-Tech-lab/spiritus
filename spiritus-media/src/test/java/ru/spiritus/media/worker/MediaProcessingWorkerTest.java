@@ -19,8 +19,8 @@ import ru.spiritus.media.port.out.FfmpegMediaPort;
 import ru.spiritus.media.port.out.FileStoragePort;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -69,21 +69,34 @@ class MediaProcessingWorkerTest {
         when(messages.findById(messageId)).thenReturn(Optional.of(msg));
         when(chats.findById(chatId)).thenReturn(Optional.of(chat));
 
-        worker.processInTransaction(new MediaTaskEvent(att.getId(), "IMAGE", 0));
+        worker.processAttachment(new MediaTaskEvent(att.getId(), "IMAGE", 0));
         assertEquals("SKIPPED", att.getProcessingStatus());
         verify(ffmpeg, never()).processImage(any());
     }
 
-    @Test
-    void imageIsProcessedToDone() {
-        var att = attachment(AttachmentKind.IMAGE, null);
-        when(attachments.findById(att.getId())).thenReturn(Optional.of(att));
-        when(fileStorage.get("attachments/x.bin"))
-                .thenReturn(new ByteArrayInputStream("pngbytes".getBytes(StandardCharsets.UTF_8)));
-        when(ffmpeg.processImage(any())).thenReturn(new FfmpegMediaPort.Processed(new byte[]{1, 2, 3}, "image/jpeg", "jpg"));
-        when(ffmpeg.processImageThumb(any())).thenReturn(new FfmpegMediaPort.Processed(new byte[]{4, 5}, "image/jpeg", "jpg"));
+    private FfmpegMediaPort.Processed tempResult(byte[] data) throws Exception {
+        Path dir = Files.createTempDirectory("media-test-");
+        Path file = dir.resolve("out.jpg");
+        Files.write(file, data);
+        return new FfmpegMediaPort.Processed(file, data.length, "image/jpeg", "jpg");
+    }
 
-        worker.processInTransaction(new MediaTaskEvent(att.getId(), "IMAGE", 0));
+    @Test
+    void imageIsProcessedToDone() throws Exception {
+        var att = attachment(AttachmentKind.IMAGE, null);
+        Path original = Path.of("/tmp/original.bin");
+        var processed = tempResult(new byte[]{1, 2, 3});
+        var thumb = tempResult(new byte[]{4, 5});
+        when(attachments.findById(att.getId())).thenReturn(Optional.of(att));
+        when(fileStorage.path("attachments/x.bin")).thenReturn(original);
+        when(ffmpeg.processImage(original)).thenReturn(processed);
+        when(ffmpeg.processImageThumb(original)).thenReturn(thumb);
+
+        worker.processAttachment(new MediaTaskEvent(att.getId(), "IMAGE", 0));
+        // временные файлы ffmpeg удалены, оригинал в память не читался
+        assertFalse(Files.exists(processed.file()));
+        assertFalse(Files.exists(thumb.file()));
+        verify(fileStorage, never()).get(any());
         assertEquals("DONE", att.getProcessingStatus());
         assertEquals("image/jpeg", att.getProcessedContentType());
         assertEquals(3L, att.getProcessedSizeBytes());
@@ -94,10 +107,25 @@ class MediaProcessingWorkerTest {
     }
 
     @Test
+    void uploadFailureStillDeletesTempFile() throws Exception {
+        var att = attachment(AttachmentKind.IMAGE, null);
+        Path original = Path.of("/tmp/original.bin");
+        var processed = tempResult(new byte[]{1, 2, 3});
+        when(attachments.findById(att.getId())).thenReturn(Optional.of(att));
+        when(fileStorage.path("attachments/x.bin")).thenReturn(original);
+        when(ffmpeg.processImage(original)).thenReturn(processed);
+        doThrow(new IllegalStateException("disk full")).when(fileStorage).put(any(), any(), anyLong());
+
+        assertThrows(IllegalStateException.class,
+                () -> worker.processAttachment(new MediaTaskEvent(att.getId(), "IMAGE", 0)));
+        assertFalse(Files.exists(processed.file()));
+    }
+
+    @Test
     void documentIsSkipped() {
         var att = attachment(AttachmentKind.DOCUMENT, null);
         when(attachments.findById(att.getId())).thenReturn(Optional.of(att));
-        worker.processInTransaction(new MediaTaskEvent(att.getId(), "DOCUMENT", 0));
+        worker.processAttachment(new MediaTaskEvent(att.getId(), "DOCUMENT", 0));
         assertEquals("SKIPPED", att.getProcessingStatus());
         verify(ffmpeg, never()).processImage(any());
     }
