@@ -10,6 +10,7 @@
   note  --node ID --issue N --kind K --text "…" [--notes "…"] [--slug S] [--dry-run]
                                             — правка узла: заметки, template_version+1,
                                               changelog, expected_version, spec_version+1
+  dedupe-changelog [--dry-run]              — повторные id changelog → <id>_2, <id>_3 (записи и версии не меняются)
   check                                     — парсинг файлов, уникальность changelog,
                                               расхождения версий (предупреждения)
 
@@ -117,6 +118,39 @@ def cmd_note(args):
     save(MF_PATH, manifest, crlf_mf)
 
 
+def cmd_dedupe_changelog(args):
+    """Переименовывает повторные id в changelog (<id>_2, <id>_3…), записи не удаляет.
+
+    Версии (template_version/spec_version) не трогает: это починка метаданных.
+    """
+    llmflow, crlf = load(LF_PATH)
+    changelog = llmflow.get("changelog", [])
+    used = {c.get("id") for c in changelog}
+    seen = set()
+    renamed = []
+    for c in changelog:
+        cid = c.get("id")
+        if cid not in seen:
+            seen.add(cid)
+            continue
+        k = 2
+        while f"{cid}_{k}" in used:
+            k += 1
+        new_id = f"{cid}_{k}"
+        c["id"] = new_id
+        used.add(new_id)
+        seen.add(new_id)
+        renamed.append((cid, new_id))
+    for old, new in renamed:
+        print(f"{old} → {new}")
+    print(f"переименовано: {len(renamed)}")
+    if args.dry_run or not renamed:
+        if args.dry_run:
+            print("dry-run: файл не записан")
+        return
+    save(LF_PATH, llmflow, crlf)
+
+
 def cmd_check(_args):
     errors = []
     try:
@@ -164,6 +198,10 @@ def main():
     s.add_argument("--slug", help="суффикс id changelog (по умолчанию — kind)")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_note)
+
+    s = sub.add_parser("dedupe-changelog")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_dedupe_changelog)
 
     s = sub.add_parser("check")
     s.set_defaults(fn=cmd_check)
