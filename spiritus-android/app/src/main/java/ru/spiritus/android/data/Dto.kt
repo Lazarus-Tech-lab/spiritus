@@ -560,6 +560,9 @@ data class StickerPackDetailResponse(
 )
 
 @Serializable
+data class ReorderPacksRequest(val packIds: List<String>)
+
+@Serializable
 data class CreateStickerPackRequest(
     val title: String,
     val description: String? = null,

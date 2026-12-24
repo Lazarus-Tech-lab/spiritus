@@ -2648,6 +2648,45 @@
       }
     },
     {
+      "name": "Reorder sticker packs",
+      "request": {
+        "name": "Reorder sticker packs",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/sticker-packs/order?kind=STICKER"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"packIds\":[\"{{packId}}\"]}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "Delete sticker pack (soft)",
       "request": {
         "name": "Delete sticker pack (soft)",
