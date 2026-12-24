@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import ru.spiritus.android.R
+import ru.spiritus.android.core.encodeQr
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
@@ -179,10 +180,4 @@ suspend fun findSavedChatId(vm: ru.spiritus.android.ui.MainViewModel): String? =
     null
 }.getOrNull()
 
-fun encodeQr(text: String, size: Int): Bitmap {
-    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size)
-    val pixels = IntArray(size * size)
-    for (y in 0 until size) for (x in 0 until size) pixels[y * size + x] = if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
-}
 

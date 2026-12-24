@@ -38,6 +38,10 @@ public class ApiException extends RuntimeException {
     public static ApiException conflict(String message) {
         return new ApiException(409, "err_conflict", message, List.of());
     }
+    /** #30: ссылка-приглашение истекла, отозвана или исчерпана. */
+    public static ApiException gone(String message) {
+        return new ApiException(410, "err_gone", message, List.of());
+    }
     public static ApiException payloadTooLarge(String message) {
         return new ApiException(413, "err_payload_too_large", message, List.of());
     }

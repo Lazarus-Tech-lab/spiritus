@@ -193,6 +193,14 @@ interface SecretKeyStore {
     fun saveSecretPeerPub(serverId: String, chatId: String, b64: String)
     fun secretHelloSent(serverId: String, chatId: String): Boolean
     fun markSecretHelloSent(serverId: String, chatId: String)
+
+    /** #29: hex-отпечаток, который пользователь подтвердил («Ключ проверен»). */
+    fun secretKeyVerified(serverId: String, chatId: String): String?
+    fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?)
+
+    /** #29: ключ собеседника сменился после того, как он уже был известен. */
+    fun secretKeyChanged(serverId: String, chatId: String): Boolean
+    fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean)
 }
 
 /**
@@ -241,12 +249,44 @@ class SecretSession(
         if (pub.contentEquals(identityPublic())) return false
         val existing = peerPublic(chatId)
         if (existing != null && existing.contentEquals(pub)) return false
+        if (existing != null) sessions.saveSecretKeyChanged(serverId, chatId, true)
         sessions.saveSecretPeerPub(serverId, chatId, pubB64)
         return true
     }
 
+    /** #29: отпечаток общего ключа чата; null, пока собеседник не прислал hello. */
+    fun fingerprint(chatId: String): KeyFingerprint.Result? {
+        val peer = peerPublic(chatId) ?: return null
+        return KeyFingerprint.compute(identityPublic(), peer)
+    }
+
+    /** Ключ проверен, если подтверждённый отпечаток совпадает с текущим. */
+    fun isVerified(chatId: String): Boolean {
+        val fp = fingerprint(chatId) ?: return false
+        return sessions.secretKeyVerified(serverId, chatId) == fp.hex
+    }
+
+    fun setVerified(chatId: String, verified: Boolean) {
+        if (verified) {
+            val fp = fingerprint(chatId) ?: return
+            sessions.saveSecretKeyVerified(serverId, chatId, fp.hex)
+            sessions.saveSecretKeyChanged(serverId, chatId, false)
+        } else {
+            sessions.saveSecretKeyVerified(serverId, chatId, null)
+        }
+    }
+
+    /** Ключ собеседника менялся и новый ещё не подтверждён. */
+    fun keyChanged(chatId: String): Boolean = sessions.secretKeyChanged(serverId, chatId)
     fun learnFromMessages(chatId: String, messages: List<MessageResponse>) {
-        for (m in messages) learnFromMessage(chatId, m)
+        // #29: история хронологична; берём только последний hello собеседника, иначе при двух
+        // его hello (переустановка) ключ «переключался» бы на каждом проходе и плашка возвращалась.
+        val own = SecretCrypto.b64(identityPublic())
+        val last = messages.lastOrNull {
+            val n = it.nonce
+            n != null && n.startsWith("v1.hello.") && n.removePrefix("v1.hello.") != own
+        } ?: return
+        learnFromMessage(chatId, last)
     }
 
     fun sessionKey(chatId: String): ByteArray? {

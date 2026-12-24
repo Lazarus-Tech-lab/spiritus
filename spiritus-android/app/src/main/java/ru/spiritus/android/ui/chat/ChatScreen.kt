@@ -134,6 +134,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var subtitle: TextView
     private lateinit var loadingBar: ProgressBar
     private lateinit var pinnedBar: LinearLayout
+    private lateinit var keyWarningBar: LinearLayout
     private lateinit var pinnedText: TextView
     private lateinit var placeholder: FrameLayout
     private lateinit var scrollDown: ImageView
@@ -210,6 +211,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         buildHeader(column)
         buildPinned(column)
+        buildKeyWarning(column)
         buildList(column)
         buildComposer(column)
         // #257: нижний отступ — плавно вместе с клавиатурой; панель эмодзи считается занятым местом,
@@ -282,11 +284,29 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         column.add(View(context), MATCH, 1) { bg { it.line } }
     }
 
+    /** #29: плашка «ключ собеседника изменился» в секретном чате — ведёт на экран проверки. */
+    private fun buildKeyWarning(column: LinearLayout) {
+        keyWarningBar = column.hbox {
+            minimumHeight = 48.dp
+            pad(16.dp, 8.dp, 16.dp, 8.dp)
+            themed { p -> setBackgroundColor(p.bg) }
+            visibility = View.GONE
+            text(context.getString(R.string.secret_key_changed_warning), Type.Preview) {
+                weight = 1f
+                themed { p -> setTextColor(p.danger) }
+            }
+            clickable { open(Dest.SecretKeyVerify(chatId)) }
+        }
+    }
+
+    private fun renderKeyWarning() {
+        val session = timeline.secretSession
+        keyWarningBar.visible = timeline.isSecretChat && timeline.secretKey != null && session?.keyChanged(chatId) == true
+    }
+
     // ---------- Лента ----------
 
     private fun buildList(column: LinearLayout) {
-        // #330: мини-плеер голосового — под шапкой (голосовое из другого чата открывает тот чат).
-        column.addView(VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }, LinearLayout.LayoutParams(MATCH, WRAP))
         val box = FrameLayout(context)
         column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // #318: фон чата (свой или общий) под лентой; без фона — цвет темы.
@@ -339,6 +359,14 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             visibility = View.GONE
         }
         box.addView(scrollDown, FrameLayout.LayoutParams(44.dp, 44.dp, Gravity.BOTTOM or Gravity.END).apply { setMargins(16.dp, 16.dp, 16.dp, 16.dp) })
+        // #330/#431: мини-плеер голосового поверх ленты (голосовое из другого чата открывает тот чат). Не в колонке:
+        // иначе при появлении плеер сжимает ленту и фон «прыгает»; ленте добавляется верхний отступ на высоту плеера.
+        val voiceBar = VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }
+        voiceBar.elevation = 2f.dp
+        box.addView(voiceBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        fun applyTop(h: Int) { val pad = 8.dp + h; if (list.paddingTop != pad) list.setPadding(0, pad, 0, 8.dp) }
+        voiceBar.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ -> applyTop(if (v.visibility == View.VISIBLE) bottom - top else 0) }
+        voiceBar.onHidden = { applyTop(0) }
     }
 
     private fun buildComposer(column: LinearLayout) {
@@ -368,6 +396,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     override fun onShown() {
         if (!started) start()
         vm.setOpenChat(chatId)
+        renderKeyWarning() // #29: вернулись с экрана проверки ключа
         timeline.visible = true // #326: дослать отметку прочтения, отложенную, пока чат был скрыт
     }
 
@@ -493,6 +522,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         bindBackground() // #405: фон чата от администратора приходит со сведениями о чате
         renderHeader()
         renderPinned()
+        renderKeyWarning()
         renderList()
         renderComposer()
     }
@@ -1084,6 +1114,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val c = chat ?: return
         val items = ArrayList<MenuItem>()
         if (c.type != "SELF") items += MenuItem(string(if (c.type == "DIRECT" || c.type == "SECRET") R.string.redesign_profile else R.string.chat_info), R.drawable.ic_person) { openHeader() }
+        if (c.type == "SECRET") items += MenuItem(string(R.string.secret_verify_title), R.drawable.ic_lock) { open(Dest.SecretKeyVerify(chatId)) }
         items += MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
             launch {
                 runCatching { if (c.isPinned) vm.api.unpinChat(chatId) else vm.api.pinChat(chatId) }
@@ -1370,16 +1401,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 VoicePlayer.stop()
                 return voice.start()
             }
-            if (!video.cameraGranted) {
+            // Кружок со звуком: нужны и камера, и микрофон (иначе запись молча получается без звука).
+            val videoGranted = { AppPermissions.has(context, Manifest.permission.CAMERA) && AppPermissions.has(context, Manifest.permission.RECORD_AUDIO) }
+            if (!videoGranted()) {
                 lastStartAskedPermission = true
-                app.requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), R.string.perm_camera_denied,
-                    { AppPermissions.has(context, Manifest.permission.CAMERA) }) { ok ->
-                    video.cameraGranted = ok
+                app.requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), R.string.perm_video_denied, videoGranted) { ok ->
+                    video.cameraGranted = AppPermissions.has(context, Manifest.permission.CAMERA)
                     if (ok) app.toast(string(R.string.record_hold_video_hint))
                 }
                 return false
             }
             lastStartAskedPermission = false
+            video.cameraGranted = true // выдано могли вне этого запроса (настройки, фото, профиль)
             setPanel(false)
             input.hideKeyboard()
             VoicePlayer.stop()

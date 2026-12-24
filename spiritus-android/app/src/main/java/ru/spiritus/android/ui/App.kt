@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
 import ru.spiritus.android.ui.kit.MATCH
+import ru.spiritus.android.ui.profile.showInviteJoin
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Palettes
 import ru.spiritus.android.ui.kit.Screen
@@ -243,6 +244,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         s.setActive(activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         consumePendingChat()
         consumePendingShare()
+        consumePendingJoin()
         maybeAskNotifications(this)
     }
 
@@ -251,6 +253,15 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     private fun observeIntents() {
         activity.lifecycleScope.launch { activity.pendingChatId.collect { consumePendingChat() } }
         activity.lifecycleScope.launch { activity.pendingShare.collect { consumePendingShare() } }
+        activity.lifecycleScope.launch { activity.pendingJoinToken.collect { consumePendingJoin() } }
+    }
+
+    /** #30: ссылка-приглашение → диалог превью (только в главной фазе, после входа). */
+    private fun consumePendingJoin() {
+        val token = activity.pendingJoinToken.value
+        if (token.isNullOrBlank() || phase != Phase.MAIN) return
+        activity.pendingJoinToken.value = null
+        showInviteJoin(token, scope)
     }
 
     private fun consumePendingChat() {

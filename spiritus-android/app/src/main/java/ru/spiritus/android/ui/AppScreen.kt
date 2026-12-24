@@ -53,6 +53,8 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.ChatBackground -> ru.spiritus.android.ui.settings.ChatBackgroundScreen(dest.chatId, dest.forAll)
     Dest.AvatarPrivacy -> ru.spiritus.android.ui.settings.AvatarPrivacyScreen()
     is Dest.CreatePoll -> ru.spiritus.android.ui.chat.CreatePollScreen(dest.chatId)
+    is Dest.SecretKeyVerify -> ru.spiritus.android.ui.chat.SecretKeyVerifyScreen(dest.chatId)
+    is Dest.InviteLinks -> ru.spiritus.android.ui.profile.InviteLinksScreen(dest.chatId)
     Dest.ThemePicker -> ru.spiritus.android.ui.settings.ThemePickerScreen()
     Dest.Notifications -> ru.spiritus.android.ui.settings.NotificationSettingsScreen()
     Dest.Folders -> ru.spiritus.android.ui.settings.FoldersScreen()

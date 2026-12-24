@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_video_denied">Доступ к камере или микрофону выключен. Разрешите оба в настройках приложения, чтобы записывать кружки со звуком.</string>
+</resources>
