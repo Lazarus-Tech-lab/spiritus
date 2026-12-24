@@ -18,6 +18,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.ui.chats.ChatListMode
 import ru.spiritus.android.ui.chats.ChatListPane
 import ru.spiritus.android.ui.chats.ChatListState
+import ru.spiritus.android.ui.home.CallsPane
 import ru.spiritus.android.ui.home.ProfilePane
 import ru.spiritus.android.ui.home.SettingsPane
 import ru.spiritus.android.ui.kit.MATCH
@@ -59,9 +60,10 @@ class TabletShell(private val app: App) : Shell {
     override val view: View get() = root
 
     private val chatsNav = navigator()
+    private val callsNav = navigator()
     private val profileNav = navigator()
     private val settingsNav = navigator()
-    private val navs get() = listOf(chatsNav, profileNav, settingsNav)
+    private val navs get() = listOf(chatsNav, callsNav, profileNav, settingsNav)
 
     private val listState = ChatListState(app.vm, ctx, scope)
     private lateinit var chatList: ChatListPane
@@ -77,7 +79,7 @@ class TabletShell(private val app: App) : Shell {
     private var foldersMode = "side"
     private var modal: ModalNav? = null
 
-    /** Раздел: 0 — чаты, 1 — профиль, 2 — настройки. */
+    /** Раздел: 0 — чаты, 1 — звонки, 2 — профиль, 3 — настройки. */
     private var section = 0
         set(value) { field = value; renderSection() }
 
@@ -95,6 +97,7 @@ class TabletShell(private val app: App) : Shell {
         root.addView(sidePanel, LinearLayout.LayoutParams(320.dp, MATCH))
         for (n in navs) mainPane.addView(n, FrameLayout.LayoutParams(MATCH, MATCH))
         chatsNav.push(EmptyChatScreen(), animate = false)
+        callsNav.push(PaneScreen { CallsPane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         profileNav.push(PaneScreen { ProfilePane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         settingsNav.push(PaneScreen { SettingsPane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         listState.start()
@@ -132,8 +135,9 @@ class TabletShell(private val app: App) : Shell {
             pad(0, 4.dp, 0, 8.dp)
             margins(top = 4.dp)
         }
-        railItems += RailItem(rail, ctx.getString(R.string.nav_profile), R.drawable.ic_person) { section = 1 }
-        railItems += RailItem(rail, ctx.getString(R.string.nav_settings), R.drawable.ic_sliders) { section = 2 }
+        railItems += RailItem(rail, ctx.getString(R.string.nav_calls), R.drawable.ic_call) { section = 1 }
+        railItems += RailItem(rail, ctx.getString(R.string.nav_profile), R.drawable.ic_person) { section = 2 }
+        railItems += RailItem(rail, ctx.getString(R.string.nav_settings), R.drawable.ic_sliders) { section = 3 }
         for (i in railItems.indices) (railItems[i].view.layoutParams as LinearLayout.LayoutParams).topMargin = 8.dp
     }
 

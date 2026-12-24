@@ -101,7 +101,7 @@ class StartupTest {
         Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")),
         Dest.Stickers, Dest.Emojis, Dest.EmojiCatalog, Dest.GlobalSearch, Dest.Notifications, Dest.DataStorage, Dest.AutoDownload, Dest.EditProfile,
         Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.ReactionSettings,
-        Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"),
+        Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CallsPrivacy, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"),
         Dest.InviteLinks("c1"), Dest.Call,
     )
 
