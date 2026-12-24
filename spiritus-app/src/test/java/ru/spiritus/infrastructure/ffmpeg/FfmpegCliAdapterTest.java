@@ -35,6 +35,68 @@ class FfmpegCliAdapterTest {
     }
 
     @Test
+    void parsesWebpmuxInfo() {
+        String out = """
+                Canvas size: 64 x 48
+                Features present: animation transparency
+                Background color : 0xFFFFFFFF  Loop Count : 0
+                Number of frames: 2
+                No.: width height alpha x_offset y_offset duration   dispose blend image_size  compression
+                  1:    64    48    yes        0        0      100       none   yes        420    lossless
+                  2:     8     8    yes       40       20       50 background    no         60       lossy
+                """;
+        FfmpegCliAdapter.WebpAnim anim = FfmpegCliAdapter.parseWebpmuxInfo(out);
+        assertEquals(64, anim.canvasWidth());
+        assertEquals(48, anim.canvasHeight());
+        assertEquals(2, anim.frames().size());
+        assertEquals(new FfmpegCliAdapter.WebpFrame(64, 48, 0, 0, 100, false, true), anim.frames().get(0));
+        assertEquals(new FfmpegCliAdapter.WebpFrame(8, 8, 40, 20, 50, true, false), anim.frames().get(1));
+        assertEquals(null, FfmpegCliAdapter.parseWebpmuxInfo("Failed to create mux object"));
+    }
+
+    /** Путь через webpmux+dwebp проверяется явно — даже там, где ffmpeg сам читает анимированный WebP. */
+    @Test
+    void webpToolsPathProducesAnimationWithoutTrail() throws Exception {
+        assumeTrue(run(List.of("ffmpeg", "-hide_banner", "-h", "encoder=libwebp_anim"), null).length > 100);
+        assumeTrue(run(List.of("webpmux", "-version"), null).length > 0
+                && run(List.of("dwebp", "-version"), null).length > 0, "нет пакета webp");
+        Path dir = Files.createTempDirectory("spiritus-webptools-test-");
+        try {
+            Path src = dir.resolve("src.webp");
+            run(List.of("ffmpeg", "-y", "-f", "lavfi", "-i",
+                    "color=c=black@0.0:s=64x64:r=10:d=1,format=rgba[bg];color=c=red:s=8x8:r=10:d=1[fg];"
+                            + "[bg][fg]overlay=x=t*40:y=20:format=auto", "-c:v", "libwebp_anim", "-loop", "0",
+                    src.toString()), null);
+            assumeTrue(Files.exists(src));
+            Path work = Files.createDirectory(dir.resolve("work"));
+            Path out = work.resolve("out.webp");
+            assertTrue(new FfmpegCliAdapter(30).convertAnimWebpViaWebpTools(work, src, out,
+                    "scale=64:64:force_original_aspect_ratio=decrease,pad=64:64:(ow-iw)/2:(oh-ih)/2:color=0x00000000"),
+                    "путь webpmux+dwebp не сработал");
+            byte[] raw = run(List.of("ffmpeg", "-v", "error", "-i", out.toString(),
+                    "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null);
+            int frameSize = 64 * 64 * 4;
+            int frames = raw.length / frameSize;
+            Path info = work.resolve("res-info.txt");
+            new ProcessBuilder("webpmux", "-info", out.toString()).redirectErrorStream(true)
+                    .redirectOutput(info.toFile()).start().waitFor(60, TimeUnit.SECONDS);
+            FfmpegCliAdapter.WebpAnim res = FfmpegCliAdapter.parseWebpmuxInfo(Files.readString(info));
+            assertTrue(res != null && res.frames().size() > 1, "ожидалась анимация");
+            // ffmpeg < 7 результат-анимацию сам не декодирует — тогда проверка шлейфа пропускается
+            if (frames > 1) {
+                int first = opaque(raw, 0);
+                for (int f = 1; f < frames; f++) {
+                    assertTrue(opaque(raw, f * frameSize) <= first + 8, "кадр " + f + " шлейфит");
+                }
+            }
+        } finally {
+            try (var s = Files.walk(dir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Test
     void movingObjectDoesNotLeaveTrail() throws Exception {
         assumeTrue(run(List.of("ffmpeg", "-hide_banner", "-h", "encoder=libwebp_anim"), null).length > 100);
         Path dir = Files.createTempDirectory("spiritus-anim-test-");
@@ -45,12 +107,11 @@ class FfmpegCliAdapterTest {
                             + "[bg][fg]overlay=x=t*40:y=20:format=auto", "-c:v", "libwebp_anim", "-loop", "0",
                     src.toString()), null);
             assumeTrue(Files.exists(src));
-            // Вход-анимацию должен уметь прочитать anim_dump либо сам ffmpeg (новые версии)
-            boolean animDump = run(List.of("anim_dump", "-version"), null).length > 0
-                    || run(List.of("anim_dump", "-h"), null).length > 0;
+            // Результат проверяется декодированием ffmpeg — нужен ffmpeg, читающий анимированный WebP (7.1+);
+            // путь webpmux+dwebp для старых ffmpeg покрыт webpToolsPathProducesAnimationWithoutTrail
             boolean ffmpegDecodes = run(List.of("ffmpeg", "-v", "error", "-i", src.toString(),
                     "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null).length > 64 * 64 * 4 * 2;
-            assumeTrue(animDump || ffmpegDecodes, "нет декодера анимированного WebP");
+            assumeTrue(ffmpegDecodes, "ffmpeg не декодирует анимированный WebP");
             byte[] out = new FfmpegCliAdapter(30).imageToWebp(Files.readAllBytes(src), 64).data();
             Path res = dir.resolve("res.webp");
             Files.write(res, out);
@@ -87,7 +148,14 @@ class FfmpegCliAdapterTest {
                     "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null);
             int frameSize = 64 * 64 * 4;
             int frames = raw.length / frameSize;
-            assertTrue(frames > 1, "ожидалась анимация");
+            if (frames <= 1) {
+                // ffmpeg < 7 анимированный WebP не декодирует: число кадров — по webpmux, шлейф не проверить
+                byte[] info = run(List.of("webpmux", "-info", res.toString()), null);
+                assumeTrue(info.length > 0, "нечем прочитать анимированный WebP");
+                FfmpegCliAdapter.WebpAnim anim = FfmpegCliAdapter.parseWebpmuxInfo(new String(info));
+                assertTrue(anim != null && anim.frames().size() > 1, "ожидалась анимация");
+                return;
+            }
             int first = opaque(raw, 0);
             for (int f = 1; f < frames; f++) {
                 assertTrue(opaque(raw, f * frameSize) <= first + 8, "кадр " + f + " шлейфит");
