@@ -30,6 +30,13 @@ fun mergeCallPages(old: List<CallResponse>, next: List<CallResponse>): List<Call
     return old + next.filter { seen.add(it.id) }
 }
 
+/**
+ * #525: нужно ли догрузить следующую страницу — есть курсор, нет загрузки/ошибки и содержимое не заполняет экран
+ * (с запасом [thresholdPx] до низа) либо пользователь у низа.
+ */
+fun shouldLoadMoreCalls(hasCursor: Boolean, loading: Boolean, hasError: Boolean, scrollY: Int, viewH: Int, contentH: Int, thresholdPx: Int): Boolean =
+    hasCursor && !loading && !hasError && viewH > 0 && scrollY + viewH >= contentH - thresholdPx
+
 /** Допустимые значения «Кто может мне звонить»; неизвестное → по умолчанию CONTACTS. */
 val CALLS_PRIVACY_MODES: List<String> = listOf("EVERYONE", "CONTACTS", "NOBODY")
 

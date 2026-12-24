@@ -34,7 +34,8 @@ class CallsPrivacyScreen : SettingsScreenBase() {
             radio(string(R.string.privacy_everybody), m == "EVERYONE") { save("EVERYONE") }
             radio(string(R.string.privacy_calls_contacts), m == "CONTACTS") { save("CONTACTS") }
             radio(string(R.string.privacy_nobody), m == "NOBODY") { save("NOBODY") }
-            text(string(R.string.privacy_calls_hint), Type.Subtitle, MATCH) { color { it.muted }; pad(18.dp, 4.dp, 18.dp, 10.dp) }
+            // #525: подсказка про «остальные не дозвонятся» — только для «Контакты»/«Никто»; при «Все» её нет.
+            if (m != "EVERYONE") text(string(R.string.privacy_calls_hint), Type.Subtitle, MATCH) { color { it.muted }; pad(18.dp, 4.dp, 18.dp, 10.dp) }
         }
     }
 

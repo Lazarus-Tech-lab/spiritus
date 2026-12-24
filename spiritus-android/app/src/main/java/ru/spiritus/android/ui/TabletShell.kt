@@ -97,7 +97,7 @@ class TabletShell(private val app: App) : Shell {
         root.addView(sidePanel, LinearLayout.LayoutParams(320.dp, MATCH))
         for (n in navs) mainPane.addView(n, FrameLayout.LayoutParams(MATCH, MATCH))
         chatsNav.push(EmptyChatScreen(), animate = false)
-        callsNav.push(PaneScreen { CallsPane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
+        callsNav.push(PaneScreen(rebind = true) { CallsPane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         profileNav.push(PaneScreen { ProfilePane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         settingsNav.push(PaneScreen { SettingsPane(it, tablet = true).let { p -> p.view to { p.bind() } } }, animate = false)
         listState.start()
@@ -280,12 +280,12 @@ class TabletShell(private val app: App) : Shell {
 
     override fun saveState(): ArrayList<String> = ArrayList<String>().apply {
         chatsNav.screens.drop(1).mapNotNullTo(this) { (it as? AppScreen)?.dest?.encode() }
-        add("TAB:$section")
+        add(HomeTab.encode(section))
     }
 
     override fun restoreState(keys: List<String>) {
-        val tab = keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0
-        val dests = keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main }
+        val tab = HomeTab.fromKeys(keys).index
+        val dests = keys.filter { !it.startsWith(HomeTab.PREFIX) }.mapNotNull { destFromKey(it) }.filter { it != Dest.Main }
         if (dests.isNotEmpty()) chatsNav.replaceAll(listOf<Screen>(EmptyChatScreen()) + dests.map { screenFor(it) })
         section = tab
     }
@@ -348,13 +348,14 @@ class EmptyChatScreen : AppScreen() {
 }
 
 /** Корневой экран раздела планшета из готовой панели (профиль, настройки). */
-class PaneScreen(private val make: (AppScreen) -> Pair<View, () -> Unit>) : AppScreen() {
+class PaneScreen(private val rebind: Boolean = false, private val make: (AppScreen) -> Pair<View, () -> Unit>) : AppScreen() {
     override val dest: Dest? get() = null
     override val swipeBack: Boolean get() = false
     private var bind: (() -> Unit)? = null
     // #292: на широком экране раздел — колонка по центру (≤ 720 dp) с отступами, а не на всю ширину.
     override fun build(): View = make(this).let { (v, b) -> bind = b; CenteredColumn(context, 720.dp, 24.dp).apply { addView(v) } }
-    override fun onShown() { bind?.invoke(); bind = null }
+    // #525: [rebind] — перечитывать при каждом возврате на раздел («Звонки», как на телефоне); иначе только первый показ.
+    override fun onShown() { bind?.invoke(); if (!rebind) bind = null }
 }
 
 /** Модальное окно планшета со своим стеком (макет §2.14: «Новый чат» 480 dp, радиус 28). */

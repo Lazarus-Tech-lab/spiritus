@@ -10,6 +10,7 @@
     <string name="calls_missed">Пропущенный</string>
     <string name="calls_video">Видео</string>
     <string name="calls_redial">Перезвонить</string>
+    <string name="calls_redial_voice_only">Видеозвонки пока недоступны — звоним голосом</string>
     <string name="privacy_calls_title">Кто может мне звонить</string>
     <string name="privacy_calls_who">Кто может мне звонить</string>
     <string name="privacy_calls_contacts">Мои контакты</string>
