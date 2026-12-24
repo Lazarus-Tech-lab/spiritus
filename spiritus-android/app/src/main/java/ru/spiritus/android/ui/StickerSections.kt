@@ -22,3 +22,9 @@ fun stickerSectionAt(firstVisibleIndex: Int, starts: List<Int>): Int {
     for ((i, s) in starts.withIndex()) if (s <= firstVisibleIndex) current = i else break
     return current
 }
+
+/** #497: индексы заголовков секций в ленте по признаку «ячейка — заголовок». */
+fun headerIndices(isHeader: List<Boolean>): List<Int> = isHeader.indices.filter { isHeader[it] }
+
+/** #497: иконка стандартной категории эмодзи — её первый эмодзи (😀, 👋, ❤️ …). */
+fun categoryIcon(emojis: List<String>): String = emojis.firstOrNull() ?: "🙂"
