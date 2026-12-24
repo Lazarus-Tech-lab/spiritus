@@ -211,4 +211,49 @@ val STICKER_TEXT_COLORS = listOf(
     0xFF8E24AA.toInt(),
 )
 
+// ---------------- Метаданные смайлика (#481) ----------------
+
+/** Сторона смайлика (EMOJI-пак) на сервере и в экспорте редактора. */
+const val EMOJI_EXPORT_SIZE = 160
+const val STICKER_EXPORT_SIZE = 512
+
+private val STICKER_NAME_REGEX = Regex("^[A-Za-zА-Яа-яЁё0-9_]{2,32}$")
+private const val EMOJI_MAX_LEN = 32
+private const val META_MAX_ITEMS = 20
+
+/** Имя смайлика/ключевое слово: 2-32 символа, буквы, цифры, «_» (как NAME_PATTERN на бэке). */
+fun isValidStickerName(name: String): Boolean = STICKER_NAME_REGEX.matches(name.trim())
+
+/** Добавляет эмодзи в конец; пустое, длиннее 32, дубль и 21-е игнорируются. */
+fun addEmojiItem(list: List<String>, raw: String): List<String> {
+    val e = raw.trim()
+    if (e.isEmpty() || e.length > EMOJI_MAX_LEN || e in list || list.size >= META_MAX_ITEMS) return list
+    return list + e
+}
+
+/** Добавляет ключевое слово; невалидное, дубль (без регистра) и 21-е игнорируются. */
+fun addKeywordItem(list: List<String>, raw: String): List<String> {
+    val k = raw.trim()
+    if (!isValidStickerName(k) || list.any { it.equals(k, ignoreCase = true) } || list.size >= META_MAX_ITEMS) return list
+    return list + k
+}
+
+/** Сдвигает элемент на [delta] позиций (порядок эмодзи; первый — основной). */
+fun <T> moveItem(list: List<T>, index: Int, delta: Int): List<T> {
+    val to = index + delta
+    if (index !in list.indices || to !in list.indices) return list
+    val m = list.toMutableList()
+    m.add(to, m.removeAt(index))
+    return m
+}
+
+enum class EmojiMetaError { NAME, EMOJI }
+
+/** Первая ошибка формы смайлика или null: имя обязательно и валидно, эмодзи — минимум одно. */
+fun emojiMetaError(name: String, emojis: List<String>): EmojiMetaError? = when {
+    !isValidStickerName(name) -> EmojiMetaError.NAME
+    emojis.isEmpty() -> EmojiMetaError.EMOJI
+    else -> null
+}
+
 // ---------------- Экран ----------------

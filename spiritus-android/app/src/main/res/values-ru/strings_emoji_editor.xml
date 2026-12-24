@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #481: редактор смайлика — метаданные. -->
+<resources>
+    <string name="emoji_meta_name">Название</string>
+    <string name="emoji_meta_name_err">2-32 символа: буквы, цифры или подчёркивание</string>
+    <string name="emoji_meta_emojis">Эмодзи (первое — основное)</string>
+    <string name="emoji_meta_emoji_hint">Добавьте эмодзи</string>
+    <string name="emoji_meta_emoji_err">Добавьте хотя бы одно эмодзи</string>
+    <string name="emoji_meta_kw">Ключевые слова</string>
+    <string name="emoji_meta_kw_hint">Добавьте слово</string>
+    <string name="emoji_meta_add">Добавить</string>
+    <string name="emoji_meta_first">Сделать основным</string>
+    <string name="emoji_meta_left">Сдвинуть влево</string>
+    <string name="emoji_meta_right">Сдвинуть вправо</string>
+    <string name="emoji_meta_remove">Удалить</string>
+    <string name="emoji_meta_edit">Правка смайлика</string>
+</resources>
