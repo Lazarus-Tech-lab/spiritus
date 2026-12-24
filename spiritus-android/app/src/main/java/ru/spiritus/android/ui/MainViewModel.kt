@@ -236,6 +236,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onAppForeground() {
         appInForeground = true
+        dismissOpenChatNotifications()
         syncPresence()
         syncInAppSse()
     }
@@ -466,14 +467,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOpenChat(chatId: String?) {
         SseHub.openChatId = chatId
-        // Открыли чат — убираем его системные уведомления (tag = chatId, см. SseDaemonService).
-        if (chatId != null) {
-            runCatching {
-                androidx.core.app.NotificationManagerCompat.from(getApplication<Application>())
-                    .cancel(chatId, chatId.hashCode())
-                // #49: если это было последнее уведомление чатов — снять сводное.
-                ru.spiritus.android.service.MessageNotificationGroup.refreshSummary(getApplication())
-            }
+        dismissOpenChatNotifications()
+    }
+
+    /**
+     * Открыли чат (или вернулись в приложение с открытым чатом) — убираем его системные
+     * уведомления (tag = chatId, см. SseDaemonService). #428.
+     */
+    fun dismissOpenChatNotifications() {
+        val chatId = SseHub.openChatId ?: return
+        runCatching {
+            androidx.core.app.NotificationManagerCompat.from(getApplication<Application>())
+                .cancel(chatId, chatId.hashCode())
+            // #49: если это было последнее уведомление чатов — снять сводное.
+            ru.spiritus.android.service.MessageNotificationGroup.refreshSummary(getApplication())
         }
     }
 }
