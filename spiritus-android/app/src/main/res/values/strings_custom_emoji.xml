@@ -2,7 +2,13 @@
 <resources>
     <!-- #319: свои смайлики -->
     <string name="emoji_custom">Mine</string>
-    <string name="emoji_custom_empty">No custom emoji yet — create an emoji pack in Stickers</string>
-    <string name="emoji_pack_switch">Emoji pack</string>
-    <string name="emoji_pack_hint">Custom emoji in text, the size of an emoji</string>
+    <string name="emoji_custom_empty">No custom emoji yet — create an emoji pack in Emoji settings</string>
+    <string name="emoji_title">Emoji</string>
+    <string name="emoji_pack_title">Emoji packs</string>
+    <string name="emoji_create">New emoji pack</string>
+    <string name="emoji_my_empty">No emoji packs yet. Create one or install a public one.</string>
+    <string name="emoji_catalog_open">Public emoji</string>
+    <string name="emoji_configure">Manage</string>
+    <string name="emoji_catalog_empty">No public emoji packs yet</string>
+    <string name="emoji_search_hint">Search emoji packs…</string>
 </resources>

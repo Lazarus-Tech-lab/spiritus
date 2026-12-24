@@ -52,6 +52,8 @@ interface PanelActions {
     /** #319: вставить свой смайлик в текст. */
     fun customEmoji(packId: String, stickerId: String, emoji: String) {}
     fun openPack(packId: String)
+    /** #460: раздел «Смайлики» из секции своих смайликов. */
+    fun openEmojis() {}
     fun pickGif(onPicked: (android.net.Uri) -> Unit)
     fun toast(text: CharSequence)
 }
@@ -181,6 +183,12 @@ class MessagePanel(
     private var packs: List<StickerPackResponse>? = null
     private var details: Map<String, List<StickerResponse>> = emptyMap()
 
+    /** #460: «Настроить» — вход в раздел «Смайлики» из секции своих смайликов. */
+    private fun emojiConfigureLink(): View = context.textView(context.getString(R.string.emoji_configure), Type.Section).apply {
+        setTextColor(Theme.palette.link); setPadding(12.dp, 8.dp, 12.dp, 8.dp)
+        setOnClickListener { actions.openEmojis() }
+    }
+
     private sealed class Cell { class Header(val title: String) : Cell(); class Sticker(val packId: String, val s: StickerResponse) : Cell() }
 
     /** Стикеры или (#319) свои смайлики — паки нужного вида, у смайликов сетка мельче и тап вставляет в текст. */
@@ -225,16 +233,21 @@ class MessagePanel(
                 cells += shown.map { Cell.Sticker(p.id, it) }
             }
             box.removeAllViews()
-            if (cells.isEmpty()) { box.addView(context.emptyState(context.getString(if (emojiMode) R.string.emoji_custom_empty else R.string.stickers_empty_mine))); Theme.apply(box); return@launch }
+            if (cells.isEmpty()) {
+                box.addView(context.emptyState(context.getString(if (emojiMode) R.string.emoji_custom_empty else R.string.stickers_empty_mine)))
+                if (emojiMode) box.addView(emojiConfigureLink(), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END))
+                Theme.apply(box); return@launch
+            }
             val span = if (emojiMode) 7 else 4
             val glm = GridLayoutManager(context, span)
             glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (cells[position] is Cell.Header) span else 1 }
             box.addView(RecyclerView(context).apply {
                 layoutManager = glm
-                setPadding(8.dp, 0, 8.dp, 8.dp)
+                setPadding(8.dp, if (emojiMode) 36.dp else 0, 8.dp, 8.dp)
                 clipToPadding = false
                 adapter = StickerAdapter(cells, emojiMode)
             }, FrameLayout.LayoutParams(MATCH, MATCH))
+            if (emojiMode) box.addView(emojiConfigureLink(), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END))
             Theme.apply(box)
         }
         return box

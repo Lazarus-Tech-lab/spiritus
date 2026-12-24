@@ -53,7 +53,7 @@ import ru.spiritus.android.ui.widgets.switchRow
 import ru.spiritus.android.ui.widgets.topBar
 
 /** Сетка стикеров пака: 4 в ряд, тап/долгое нажатие — колбэки. */
-private fun stickerGrid(context: Context, scope: CoroutineScope, vm: MainViewModel, packId: String, stickers: List<StickerResponse>, onTap: ((StickerResponse) -> Unit)?, onLong: ((StickerResponse) -> Unit)?): View {
+internal fun stickerGrid(context: Context, scope: CoroutineScope, vm: MainViewModel, packId: String, stickers: List<StickerResponse>, onTap: ((StickerResponse) -> Unit)?, onLong: ((StickerResponse) -> Unit)?): View {
     val grid = FlowLayout(context, 6.dp)
     val cell = ((context.resources.displayMetrics.widthPixels.coerceAtMost(560.dp)) - 48.dp - 18.dp) / 4
     for (s in stickers) grid.addView(ImageView(context).apply {
@@ -69,7 +69,7 @@ private fun stickerGrid(context: Context, scope: CoroutineScope, vm: MainViewMod
 }
 
 /** Пак строкой: обложка, название, число стикеров, «установлен» / «ваш пак». */
-private fun LinearLayout.packRow(scope: CoroutineScope, vm: MainViewModel, p: StickerPackResponse, self: String?, onClick: () -> Unit) = hbox {
+internal fun LinearLayout.packRow(scope: CoroutineScope, vm: MainViewModel, p: StickerPackResponse, self: String?, onClick: () -> Unit) = hbox {
     minimumHeight = 64.dp
     pad(16.dp, 6.dp, 16.dp, 6.dp)
     add(ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER; p.previewStickerId?.let { bindSticker(scope, vm, p.id, it) } }, 48.dp, 48.dp)
@@ -115,8 +115,8 @@ class StickersScreen : AppScreen() {
 
     private suspend fun load() {
         val q = search.text.toString().trim()
-        runCatching { mine = vm.api.myStickerPacks() }
-        runCatching { catalog = vm.api.stickerPacksCatalog(q.ifBlank { null }) }.onFailure { app.toast(apiErrorText(context, it)) }
+        runCatching { mine = vm.api.myStickerPacks("STICKER") }
+        runCatching { catalog = vm.api.stickerPacksCatalog(q.ifBlank { null }, "STICKER") }.onFailure { app.toast(apiErrorText(context, it)) }
         render(q)
     }
 
@@ -139,19 +139,16 @@ class StickersScreen : AppScreen() {
         lateinit var name: EditText
         lateinit var desc: EditText
         var public = false
-        var emoji = false
         app.overlays.show(Dialog(context, string(R.string.stickers_create), body = {
             name = add(textField(context, string(R.string.stickers_pack_name)), MATCH, 48.dp)
             desc = add(textField(context, string(R.string.stickers_pack_desc)), MATCH, 48.dp) { margins(top = 8.dp) }
             switchRow(string(R.string.stickers_public), checked = false) { public = it }
-            // #319: набор своих смайликов — в тексте размером с эмодзи
-            switchRow(string(R.string.emoji_pack_switch), string(R.string.emoji_pack_hint), checked = false) { emoji = it }
         }, buttons = listOf(
             string(R.string.common_cancel) to { true },
             string(R.string.common_save) to {
                 val t = name.text.toString().trim()
                 if (t.isNotEmpty()) launch {
-                    runCatching { vm.api.createStickerPack(t, desc.text.toString().trim().ifBlank { null }, public, if (emoji) "EMOJI" else null) }
+                    runCatching { vm.api.createStickerPack(t, desc.text.toString().trim().ifBlank { null }, public) }
                         .onSuccess { vm.notifyStickerPacksChanged(); open(Dest.StickerPack(it.id)) }
                         .onFailure { app.toast(apiErrorText(context, it)) }
                 }

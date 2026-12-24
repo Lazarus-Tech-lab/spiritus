@@ -76,12 +76,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * #13: стикерпаки/стикеры изменились (редактор, удаление) — экраны списка и пака
      * перезапрашивают данные, а не ждут возврата по ключу из LaunchedEffect.
      */
-    private val _stickerPacksChanged = MutableStateFlow<Unit>(Unit)
-    val stickerPacksChanged: StateFlow<Unit> = _stickerPacksChanged.asStateFlow()
+    private val _stickerPacksChanged = MutableStateFlow(0)
+    val stickerPacksChanged: StateFlow<Int> = _stickerPacksChanged.asStateFlow()
 
     fun notifyStickerPacksChanged() {
         StickerEmojiIndex.invalidate()
-        _stickerPacksChanged.value = Unit
+        _stickerPacksChanged.value += 1
     }
 
     init {
