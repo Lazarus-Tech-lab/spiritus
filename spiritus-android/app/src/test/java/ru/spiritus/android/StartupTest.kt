@@ -96,7 +96,7 @@ class StartupTest {
     /** Все экраны поверх главного: ни один не должен падать при создании (сеть недоступна). */
     private val allDests = listOf(
         Dest.Chat("c1"), Dest.Chat("c1", "m1"), Dest.SharePicker, Dest.ChatInfo("c1"), Dest.Comments("c1", "p1", "пост"),
-        Dest.ChannelComments("c1"), Dest.UserProfile("u1"), Dest.NewChat, Dest.CreateGroup, Dest.CreateChannel,
+        Dest.ChannelComments("c1"), Dest.UserProfile("u1"), Dest.NewChat, Dest.Contacts, Dest.CreateGroup, Dest.CreateChannel,
         Dest.Folders, Dest.Sessions, Dest.Admin, Dest.ThemePicker, Dest.LanguagePicker, Dest.Permissions,
         Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")),
         Dest.Stickers, Dest.Emojis, Dest.EmojiCatalog, Dest.GlobalSearch, Dest.Notifications, Dest.DataStorage, Dest.AutoDownload, Dest.EditProfile,

@@ -1264,8 +1264,44 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     /** Нижний лист «⋮» (макет §2.2 B): профиль, закрепить, уведомления, очистить, удалить/покинуть. */
     private fun showChatMenu() {
         val c = chat ?: return
+        val peer = if (c.type == "DIRECT") c.otherParticipant(selfId)?.userId else null
+        if (peer == null) { buildChatMenu(c, null, false); return }
+        launch {
+            // Кэш — сразу (меню не ждёт сеть); свежие данные подтягиваем в фоне для следующего открытия.
+            val cached = vm.repo.cachedUser(peer)
+            if (cached != null) {
+                buildChatMenu(c, peer, cached.inContacts)
+                runCatching { vm.repo.refreshUser(peer) }
+            } else {
+                val u = runCatching { vm.repo.refreshUser(peer) }.getOrNull()
+                buildChatMenu(c, peer, u?.inContacts == true)
+            }
+        }
+    }
+
+    /** #466: добавить собеседника в контакты и сразу предложить имя «для себя»; или удалить из контактов. */
+    private fun toggleContact(peer: String, inContacts: Boolean) {
+        launch {
+            if (inContacts) {
+                runCatching { vm.api.removeContact(peer) }.onFailure { app.toast(apiErrorText(context, it)) }
+            } else {
+                val ok = runCatching { vm.api.addContact(peer) }.onFailure { app.toast(apiErrorText(context, it)) }.isSuccess
+                if (ok) {
+                    val cur = runCatching { vm.repo.refreshUser(peer) }.getOrNull() ?: vm.repo.cachedUser(peer)
+                    app.overlays.prompt(context, string(R.string.contact_rename), cur?.displayName.orEmpty(), confirm = string(R.string.common_save)) { name ->
+                        launch { runCatching { vm.api.setContactName(peer, name) }.onFailure { app.toast(apiErrorText(context, it)) }; runCatching { vm.repo.refreshUser(peer) } }
+                        true
+                    }
+                }
+            }
+            runCatching { vm.repo.refreshUser(peer) }
+        }
+    }
+
+    private fun buildChatMenu(c: ru.spiritus.android.data.ChatResponse, peer: String?, inContacts: Boolean) {
         val items = ArrayList<MenuItem>()
         if (c.type != "SELF") items += MenuItem(string(if (c.type == "DIRECT" || c.type == "SECRET") R.string.redesign_profile else R.string.chat_info), R.drawable.ic_person) { openHeader() }
+        if (peer != null) items += MenuItem(string(if (inContacts) R.string.contacts_remove else R.string.contacts_add), R.drawable.ic_person) { toggleContact(peer, inContacts) }
         if (c.type == "SECRET") items += MenuItem(string(R.string.secret_verify_title), R.drawable.ic_lock) { open(Dest.SecretKeyVerify(chatId)) }
         items += MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
             launch {

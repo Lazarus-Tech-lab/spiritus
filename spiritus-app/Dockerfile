@@ -8,7 +8,7 @@ COPY spiritus-app/src spiritus-app/src
 RUN mvn -q -pl spiritus-app -am package -DskipTests
 
 FROM eclipse-temurin:21-jre
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg webp && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/spiritus-app/target/spiritus-app-*.jar app.jar
 EXPOSE 8080

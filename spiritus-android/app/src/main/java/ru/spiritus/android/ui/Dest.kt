@@ -14,6 +14,8 @@ sealed interface Dest {
     data class ChannelComments(val chatId: String) : Dest
     data class UserProfile(val userId: String) : Dest
     data object NewChat : Dest
+    /** #466: список контактов. */
+    data object Contacts : Dest
     data object CreateGroup : Dest
     data object CreateChannel : Dest
     data object Folders : Dest
@@ -66,6 +68,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
     is Dest.UserProfile -> "UserProfile$FIELD_SEP$userId"
     Dest.NewChat -> "NewChat"
+    Dest.Contacts -> "Contacts"
     Dest.CreateGroup -> "CreateGroup"
     Dest.CreateChannel -> "CreateChannel"
     Dest.Folders -> "Folders"
@@ -108,6 +111,7 @@ fun destFromKey(s: String): Dest? {
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
         "UserProfile" -> if (parts.size == 2) Dest.UserProfile(parts[1]) else null
         "NewChat" -> Dest.NewChat
+        "Contacts" -> Dest.Contacts
         "CreateGroup" -> Dest.CreateGroup
         "CreateChannel" -> Dest.CreateChannel
         "Folders" -> Dest.Folders
