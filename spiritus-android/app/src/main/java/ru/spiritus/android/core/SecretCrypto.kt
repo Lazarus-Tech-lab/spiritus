@@ -185,40 +185,42 @@ object SecretCrypto {
  * Хранилище ключевого материала SECRET-чатов: identity-ключ устройства,
  * публичные ключи собеседников и отметки «hello отправлен».
  * На Android реализация — [SessionStore] (SharedPreferences + Keystore).
+ * #492: ключи — по паре (serverId, accountId); accountId null — старый формат (миграция).
  */
 interface SecretKeyStore {
-    fun secretIdentityPriv(serverId: String): String?
-    fun saveSecretIdentityPriv(serverId: String, b64: String?)
-    fun secretPeerPub(serverId: String, chatId: String): String?
-    fun saveSecretPeerPub(serverId: String, chatId: String, b64: String)
-    fun secretHelloSent(serverId: String, chatId: String): Boolean
-    fun markSecretHelloSent(serverId: String, chatId: String)
+    fun secretIdentityPriv(serverId: String, accountId: String? = null): String?
+    fun saveSecretIdentityPriv(serverId: String, accountId: String?, b64: String?)
+    fun secretPeerPub(serverId: String, accountId: String?, chatId: String): String?
+    fun saveSecretPeerPub(serverId: String, accountId: String?, chatId: String, b64: String)
+    fun secretHelloSent(serverId: String, accountId: String?, chatId: String): Boolean
+    fun markSecretHelloSent(serverId: String, accountId: String?, chatId: String)
 
     /** #29: hex-отпечаток, который пользователь подтвердил («Ключ проверен»). */
-    fun secretKeyVerified(serverId: String, chatId: String): String?
-    fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?)
+    fun secretKeyVerified(serverId: String, accountId: String?, chatId: String): String?
+    fun saveSecretKeyVerified(serverId: String, accountId: String?, chatId: String, hex: String?)
 
     /** #29: ключ собеседника сменился после того, как он уже был известен. */
-    fun secretKeyChanged(serverId: String, chatId: String): Boolean
-    fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean)
+    fun secretKeyChanged(serverId: String, accountId: String?, chatId: String): Boolean
+    fun saveSecretKeyChanged(serverId: String, accountId: String?, chatId: String, changed: Boolean)
 }
 
 /**
  * Per-account secret-chat state: identity keypair + peer public keys,
- * persisted (encrypted) in [SecretKeyStore] keyed by server.
+ * persisted (encrypted) in [SecretKeyStore] keyed by server and account (#492).
  */
 class SecretSession(
     private val sessions: SecretKeyStore,
-    private val serverId: String
+    private val serverId: String,
+    private val accountId: String? = null
 ) {
     private var cachedPriv: ByteArray? = null
 
     fun identityPrivate(): ByteArray {
         cachedPriv?.let { return it }
-        val stored = sessions.secretIdentityPriv(serverId)
+        val stored = sessions.secretIdentityPriv(serverId, accountId)
         val priv = stored?.let { SecretCrypto.unb64(it) } ?: X25519.generatePrivate()
         if (stored == null) {
-            sessions.saveSecretIdentityPriv(serverId, SecretCrypto.b64(priv))
+            sessions.saveSecretIdentityPriv(serverId, accountId, SecretCrypto.b64(priv))
         }
         cachedPriv = priv
         return priv
@@ -227,7 +229,7 @@ class SecretSession(
     fun identityPublic(): ByteArray = X25519.publicKey(identityPrivate())
 
     fun peerPublic(chatId: String): ByteArray? {
-        val stored = sessions.secretPeerPub(serverId, chatId)?.let { SecretCrypto.unb64(it) }
+        val stored = sessions.secretPeerPub(serverId, accountId, chatId)?.let { SecretCrypto.unb64(it) }
             ?: return null
         // #58: из-за старого бага (свой hello заучивался как hello собеседника)
         // в хранилище мог лежать наш собственный публичный ключ. Он не может
@@ -249,8 +251,8 @@ class SecretSession(
         if (pub.contentEquals(identityPublic())) return false
         val existing = peerPublic(chatId)
         if (existing != null && existing.contentEquals(pub)) return false
-        if (existing != null) sessions.saveSecretKeyChanged(serverId, chatId, true)
-        sessions.saveSecretPeerPub(serverId, chatId, pubB64)
+        if (existing != null) sessions.saveSecretKeyChanged(serverId, accountId, chatId, true)
+        sessions.saveSecretPeerPub(serverId, accountId, chatId, pubB64)
         return true
     }
 
@@ -263,21 +265,21 @@ class SecretSession(
     /** Ключ проверен, если подтверждённый отпечаток совпадает с текущим. */
     fun isVerified(chatId: String): Boolean {
         val fp = fingerprint(chatId) ?: return false
-        return sessions.secretKeyVerified(serverId, chatId) == fp.hex
+        return sessions.secretKeyVerified(serverId, accountId, chatId) == fp.hex
     }
 
     fun setVerified(chatId: String, verified: Boolean) {
         if (verified) {
             val fp = fingerprint(chatId) ?: return
-            sessions.saveSecretKeyVerified(serverId, chatId, fp.hex)
-            sessions.saveSecretKeyChanged(serverId, chatId, false)
+            sessions.saveSecretKeyVerified(serverId, accountId, chatId, fp.hex)
+            sessions.saveSecretKeyChanged(serverId, accountId, chatId, false)
         } else {
-            sessions.saveSecretKeyVerified(serverId, chatId, null)
+            sessions.saveSecretKeyVerified(serverId, accountId, chatId, null)
         }
     }
 
     /** Ключ собеседника менялся и новый ещё не подтверждён. */
-    fun keyChanged(chatId: String): Boolean = sessions.secretKeyChanged(serverId, chatId)
+    fun keyChanged(chatId: String): Boolean = sessions.secretKeyChanged(serverId, accountId, chatId)
     fun learnFromMessages(chatId: String, messages: List<MessageResponse>) {
         // #29: история хронологична; берём только последний hello собеседника, иначе при двух
         // его hello (переустановка) ключ «переключался» бы на каждом проходе и плашка возвращалась.
@@ -303,7 +305,7 @@ class SecretSession(
 
     fun helloNonce(): String = "v1.hello." + SecretCrypto.b64(identityPublic())
 
-    fun isHelloSent(chatId: String): Boolean = sessions.secretHelloSent(serverId, chatId)
+    fun isHelloSent(chatId: String): Boolean = sessions.secretHelloSent(serverId, accountId, chatId)
 
-    fun markHelloSent(chatId: String) = sessions.markSecretHelloSent(serverId, chatId)
+    fun markHelloSent(chatId: String) = sessions.markSecretHelloSent(serverId, accountId, chatId)
 }
