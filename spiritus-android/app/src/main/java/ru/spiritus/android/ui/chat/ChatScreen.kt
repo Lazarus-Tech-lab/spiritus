@@ -145,6 +145,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var root: FrameLayout
     private var videoOverlay: VideoNoteOverlay? = null
 
+    private lateinit var scheduled: ScheduledMessages
     private var replyTo: MessageResponse? = null
     /** #288: своё сообщение, которое правим в поле ввода; текст, набранный до правки, вернём после. */
     private var editing: MessageResponse? = null
@@ -213,6 +214,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         buildPinned(column)
         buildKeyWarning(column)
         buildList(column)
+        scheduled = ScheduledMessages(context, scope, app.overlays, { vm.api }, chatId) { app.toast(it) }
+        scheduled.buildBar(column)
         buildComposer(column)
         // #257: нижний отступ — плавно вместе с клавиатурой; панель эмодзи считается занятым местом,
         // поэтому при смене «панель ⇄ клавиатура» поле ввода не прыгает.
@@ -405,6 +408,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         // #258: черновик этого чата — в поле ввода (если там ничего не набрано).
         if (input.markdown().isBlank()) Drafts.get(context, vm.api.server?.id, chatId)?.let { input.setMarkdown(it) }
         timeline.start()
+        if (chat?.type != "SECRET") scheduled.refresh()
         voice.attachEffects()
         video.attachEffects(context as LifecycleOwner)
         voice.onSend = { f, d, lv -> enqueueMedia(f, "audio/mp4", "VOICE", d.coerceAtLeast(1), WaveformCodec.encode(lv)) }
@@ -1377,6 +1381,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         override fun onAttach() = openAttach()
         override fun onSend() { if (editing != null) saveEditing() else sendText() }
+        override fun onSendLater() {
+            if (editing != null || timeline.isSecretChat || chat?.type == "SECRET" || textSending) return
+            val body = input.markdown().trim()
+            scheduled.scheduleNew(body, replyTo?.id) { input.clear(); replyTo = null; renderComposer() }
+        }
         override fun onCancelReply() { if (editing != null) cancelEditing() else setReply(null) }
         // #288: тап по плашке — к сообщению (правка или ответ), как переход по цитате.
         override fun onReplyClick() { (editing ?: replyTo)?.let { jumpTo(it.id) } }
