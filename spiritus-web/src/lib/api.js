@@ -346,6 +346,11 @@ class ApiClient {
     return this.put(`/api/sticker-packs/order?kind=${encodeURIComponent(kind)}`, { packIds });
   }
 
+  /** #464: GET /api/calls/ice-servers -> { iceServers: [{ urls[], username?, credential? }], ttlSeconds }. Пустой iceServers — TURN не настроен. */
+  getIceServers() {
+    return this.get('/api/calls/ice-servers');
+  }
+
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
     const res = await this._fetch(path, () => ({

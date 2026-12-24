@@ -997,6 +997,14 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 В тексте сообщения смайлик — токен `<:😀:packId:stickerId>`: клиент показывает картинку размером с эмодзи, а не умеющий —
 запасной эмодзи из токена (его же — в превью, уведомлениях и цитатах).
 
+### ICE-серверы для звонков (#464, эпик #425)
+
+`GET /api/calls/ice-servers` (Bearer) → `{iceServers: [{urls[], username?, credential?}], ttlSeconds}`. Первый элемент — STUN
+(`stun:IP:3478`), второй — TURN (`turn:…:3478?transport=udp|tcp`, `turns:…:5349?transport=tcp`) с временной учёткой coturn
+(`use-auth-secret`): `username = "<unix-время-истечения>:<userId>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`,
+срок `TURN_TTL_SECONDS` (3600). Без `TURN_SECRET`/`TURN_EXTERNAL_IP` → пустой `iceServers`. Порты coturn: 3478 UDP+TCP, 5349 TCP,
+relay 49160–49200 UDP; relay в приватные сети и multicast запрещены.
+
 ### Расшифровка голосовых (#371)
 
 Включается переменной `TRANSCRIBE_API_URL` — адрес OpenAI-совместимого сервиса распознавания (Whisper, faster-whisper-server,
