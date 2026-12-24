@@ -204,17 +204,26 @@ class Navigator(context: Context, private val host: ScreenHost) : FrameLayout(co
     private var downY = 0f
     private var dragging = false
     private var velocity: VelocityTracker? = null
+    /** #488: до следующего ACTION_DOWN свайп назад не перехватываем (жест у потомка). */
+    private var childOwnsGesture = false
 
     private fun canSwipe(): Boolean = stack.size > 1 && anim == null && top?.swipeBack == true
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!canSwipe()) return false
+        if (!canSwipe()) {
+            // #488: жест начался, когда свайп был недоступен (анимация), — до конца жеста его не берём
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) childOwnsGesture = true
+            return false
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x; downY = ev.y; dragging = false
+                // #488: жест вправо принадлежит потомку под пальцем — решаем здесь, не по скорости
+                childOwnsGesture = top?.view?.let { viewOwnsSwipeRight(it, ev.x, ev.y) } == true
                 velocity?.recycle(); velocity = VelocityTracker.obtain().also { it.addMovement(ev) }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (childOwnsGesture) return false
                 velocity?.addMovement(ev)
                 val dx = ev.x - downX
                 val dy = ev.y - downY
