@@ -1,0 +1,404 @@
+package ru.spiritus.android.call
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Base64
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import ru.spiritus.android.core.AppLog
+import ru.spiritus.android.core.SessionStore
+import ru.spiritus.android.core.call.AudioRoute
+import ru.spiritus.android.core.call.AudioRouteLogic
+import ru.spiritus.android.core.call.AudioRouteState
+import ru.spiritus.android.core.call.ActiveCallInfo
+import ru.spiritus.android.core.call.CallReconcile
+import ru.spiritus.android.core.call.ReconcileAction
+import ru.spiritus.android.core.call.CallEffect
+import ru.spiritus.android.core.call.CallEndReason
+import ru.spiritus.android.core.call.CallInput
+import ru.spiritus.android.core.call.CallPhase
+import ru.spiritus.android.core.call.CallState
+import ru.spiritus.android.core.call.CallStateMachine
+import ru.spiritus.android.core.call.mapIceServers
+import ru.spiritus.android.data.ApiClient
+import ru.spiritus.android.data.ApiException
+import ru.spiritus.android.data.CallEvent
+import ru.spiritus.android.service.CallForegroundService
+
+/** Что показывает UI звонка (экран, полоска, уведомление). */
+data class CallUiState(
+    val phase: CallPhase = CallPhase.IDLE,
+    val callId: String? = null,
+    val chatId: String? = null,
+    val peerUserId: String? = null,
+    val peerName: String = "",
+    val peerPhoto: String? = null,
+    val isCaller: Boolean = false,
+    val endReason: CallEndReason? = null,
+    /** Код ошибки сервера при старте (`err_call_privacy`…); null — нет. */
+    val errorCode: String? = null,
+    /** [SystemClock.elapsedRealtime] момента, когда пошёл разговор; null — ещё не ACTIVE. */
+    val activeSinceMs: Long? = null,
+    val muted: Boolean = false,
+    val route: AudioRoute = AudioRoute.SPEAKER,
+    val availableRoutes: Set<AudioRoute> = setOf(AudioRoute.SPEAKER),
+) {
+    val isLive: Boolean get() = phase != CallPhase.IDLE && phase != CallPhase.ENDED
+}
+
+/**
+ * #467: звонок 1:1 — единственный на процесс. Склеивает чистую машину [CallStateMachine], REST-сигналинг,
+ * [WebRtcSession], [CallAudio] и foreground-сервис. Всё состояние меняется на главном потоке.
+ * Сигналы SSE приходят сюда напрямую из `SseDaemonService` (общий буфер `SseHub` теряет пачку ICE).
+ */
+class CallManager(context: Context, private val api: ApiClient, private val sessions: SessionStore) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private var machine = CallState()
+    private val _ui = MutableStateFlow(CallUiState())
+    val ui: StateFlow<CallUiState> = _ui.asStateFlow()
+
+    /** Нажатие на уведомление звонка: App откроет экран и сбросит флаг. */
+    val openScreenRequested = MutableStateFlow(false)
+    /** Экран звонка сейчас открыт (App не открывает второй). */
+    val screenOpenFlow = MutableStateFlow(false)
+    var screenOpen: Boolean
+        get() = screenOpenFlow.value
+        set(v) { screenOpenFlow.value = v }
+
+    private var starting = false
+    private var cancelStarting = false
+    private var peerName = ""
+    private var peerPhoto: String? = null
+    private var peerUserId: String? = null
+    private var chatId: String? = null
+    private var errorCode: String? = null
+    private var muted = false
+    private var interrupted = false
+    private var routeState: AudioRouteState = AudioRouteLogic.initial(setOf(AudioRoute.SPEAKER))
+
+    private var session: CompletableDeferred<WebRtcSession?>? = null
+    private var webrtc: WebRtcSession? = null
+    private var audio: CallAudio? = null
+    private var signals: Channel<CallEvent>? = null
+    private var ticker: Job? = null
+    private var resetJob: Job? = null
+
+    fun isBusy(): Boolean = starting || machine.isLive
+
+    // ---------- команды UI ----------
+
+    fun startOutgoing(chatId: String, peerUserId: String, name: String, photo: String?) {
+        if (isBusy()) return
+        resetJob?.cancel()
+        machine = CallState()
+        this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
+        errorCode = null; muted = false; interrupted = false
+        starting = true; cancelStarting = false
+        publish()
+        scope.launch {
+            val resp = runCatching { api.startCall(chatId, false) }
+            starting = false
+            resp.onFailure {
+                AppLog.i("call", "start: ${it.message}")
+                errorCode = (it as? ApiException)?.code ?: "err_generic"
+                dispatch(CallInput.StartOutgoing("", "ENDED", "FAILED"))
+                scheduleReset(3_000)
+            }.onSuccess { r ->
+                dispatch(CallInput.StartOutgoing(r.id, r.state, r.reason, SystemClock.elapsedRealtime()))
+                if (r.state.equals("ENDED", true)) scheduleReset(3_000)
+                else if (cancelStarting) dispatch(CallInput.LocalHangup)
+                else startService()
+            }
+        }
+    }
+
+    fun accept() {
+        if (machine.phase != CallPhase.INCOMING) return
+        startService()
+        dispatch(CallInput.LocalAccept(SystemClock.elapsedRealtime()))
+    }
+
+    /** «Сбросить»: отклонить входящий, отменить исходящий или завершить разговор. */
+    fun hangup() {
+        if (starting) { cancelStarting = true; return }
+        dispatch(CallInput.LocalHangup)
+    }
+
+    fun toggleMute() {
+        muted = !muted
+        applyMute()
+        publish()
+    }
+
+    fun selectRoute(route: AudioRoute) {
+        audio?.select(route)
+    }
+
+    /** Экран закрыт после завершения. */
+    fun dismiss() {
+        resetJob?.cancel()
+        dispatch(CallInput.Reset)
+    }
+
+    // ---------- SSE ----------
+
+    fun onSseCall(ev: CallEvent) {
+        scope.launch { handleSse(ev) }
+    }
+
+    private fun handleSse(ev: CallEvent) {
+        when (ev.type) {
+            "call.incoming" -> {
+                if (isBusy() || machine.phase != CallPhase.IDLE && machine.phase != CallPhase.ENDED) return
+                resetJob?.cancel()
+                machine = CallState()
+                chatId = ev.chatId; peerUserId = ev.fromUserId
+                peerName = ""; peerPhoto = null; errorCode = null; muted = false; interrupted = false
+                dispatch(CallInput.Incoming(ev.callId))
+                loadPeer(ev.callId)
+            }
+            "call.accepted" -> {
+                if (ev.callId != machine.callId) return
+                if (CallReconcile.ignoreAccepted(machine, ev.acceptedSessionId, mySessionId())) return
+                dispatch(CallInput.Accepted(SystemClock.elapsedRealtime()))
+                if (machine.phase == CallPhase.ENDED) scheduleReset(2_500)
+            }
+            "call.ended" -> {
+                if (ev.callId != machine.callId) return
+                dispatch(CallInput.RemoteEnded(ev.reason))
+            }
+            "call.signal" -> {
+                if (ev.callId != machine.callId) return
+                signals?.trySend(ev)
+            }
+        }
+    }
+
+    /** SSE (пере)подключился: события могли потеряться — сверяемся с сервером. */
+    fun onSseConnected() {
+        scope.launch {
+            if (starting) return@launch
+            val act = runCatching { api.activeCall() }.getOrElse { return@launch }
+            if (starting) return@launch
+            // /active отдаёт звонок пользователя (может идти на другом устройстве) — чужие не трогаем.
+            val info = act?.let { ActiveCallInfo(it.id, it.direction, it.state) }
+            when (CallReconcile.decide(machine, info)) {
+                ReconcileAction.IGNORE -> {}
+                ReconcileAction.END_LOCAL -> dispatch(CallInput.Snapshot(false))
+                ReconcileAction.MARK_ACCEPTED -> {
+                    dispatch(CallInput.Accepted(SystemClock.elapsedRealtime()))
+                    if (machine.phase == CallPhase.ENDED) scheduleReset(2_500)
+                }
+                ReconcileAction.SHOW_INCOMING -> if (act != null) {
+                    chatId = act.chatId; peerUserId = act.peerUserId
+                    peerName = act.peer?.displayName ?: ""; peerPhoto = null; errorCode = null
+                    resetJob?.cancel()
+                    machine = CallState()
+                    dispatch(CallInput.Incoming(act.id))
+                    loadPeer(act.id)
+                }
+            }
+        }
+    }
+
+    private fun loadPeer(callId: String) {
+        scope.launch {
+            val c = runCatching { api.getCall(callId) }.getOrNull() ?: return@launch
+            if (machine.callId != callId) return@launch
+            peerName = c.peer?.displayName ?: peerName
+            peerPhoto = c.peer?.avatarUrl?.let { api.absoluteUrl(it) }
+            peerUserId = c.peerUserId
+            chatId = c.chatId
+            publish()
+        }
+    }
+
+    /** `sid` из access JWT — идентификатор моей сессии (для «принято на другом устройстве»). */
+    private fun mySessionId(): String? = runCatching {
+        val token = sessions.accessToken(api.server?.id ?: return null) ?: return null
+        val payload = String(Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+        json.parseToJsonElement(payload).jsonObject["sid"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()
+
+    // ---------- машина состояний ----------
+
+    private fun dispatch(input: CallInput) {
+        val step = CallStateMachine.reduce(machine, input)
+        machine = step.state
+        publish()
+        for (e in step.effects) run(e)
+    }
+
+    private fun run(effect: CallEffect) {
+        val id = machine.callId
+        when (effect) {
+            CallEffect.SendAccept -> {
+                ensureSession()
+                if (id != null) scope.launch {
+                    runCatching { api.acceptCall(id) }.onFailure {
+                        val elsewhere = (it as? ApiException)?.let { e -> e.status == 409 } ?: false
+                        dispatch(CallInput.AcceptFailed(elsewhere))
+                    }
+                }
+            }
+            CallEffect.SendDecline -> if (id != null) scope.launch { runCatching { api.declineCall(id) } }
+            is CallEffect.SendHangup -> if (id != null) scope.launch { runCatching { api.hangupCall(id, effect.failed) } }
+            CallEffect.CreateAndSendOffer -> {
+                val s = ensureSession()
+                if (id != null) scope.launch { sendOffer(id, s, restart = false) }
+            }
+            CallEffect.IceRestart -> {
+                val s = session
+                if (id != null && s != null) scope.launch { sendOffer(id, s, restart = true) }
+            }
+            CallEffect.StartTicker -> {
+                if (ticker?.isActive != true) ticker = scope.launch {
+                    while (true) {
+                        delay(1_000)
+                        dispatch(CallInput.Tick(SystemClock.elapsedRealtime()))
+                    }
+                }
+            }
+            CallEffect.StopTicker -> { ticker?.cancel(); ticker = null }
+            CallEffect.CloseSession -> {
+                closeSession()
+                CallForegroundService.stop(appContext)
+                if (machine.phase == CallPhase.ENDED) scheduleReset(3_000)
+            }
+        }
+    }
+
+    private suspend fun sendOffer(id: String, s: CompletableDeferred<WebRtcSession?>, restart: Boolean) {
+        val w = s.await() ?: return
+        runCatching {
+            val sdp = w.createOffer(restart) ?: return
+            api.sendCallOffer(id, sdp)
+        }.onFailure { AppLog.i("call", "offer: ${it.message}") }
+    }
+
+    /** Создаёт PeerConnection, аудио и очередь входящих сигналов (по порядку). Повторно — возвращает текущую. */
+    private fun ensureSession(): CompletableDeferred<WebRtcSession?> {
+        session?.let { return it }
+        val d = CompletableDeferred<WebRtcSession?>()
+        session = d
+        val id = machine.callId
+        val queue = Channel<CallEvent>(Channel.UNLIMITED)
+        signals = queue
+        val a = CallAudio(appContext, onRoute = { r -> routeState = r; publish() }, onInterrupted = { v -> interrupted = v; applyMute() })
+        audio = a
+        a.start()
+        scope.launch {
+            val w = runCatching {
+                val servers = mapIceServers(runCatching { api.iceServers().iceServers }.getOrDefault(emptyList()))
+                WebRtcSession(appContext, servers, listener)
+            }.onFailure { AppLog.i("call", "session: ${it.message}") }.getOrNull()
+            if (session !== d) {
+                // Звонок закончился, пока грузились ICE-серверы: сессия никому не нужна — закрываем, не присваиваем.
+                w?.close()
+                d.complete(null)
+                return@launch
+            }
+            webrtc = w
+            d.complete(w)
+            if (w == null) { if (machine.isLive) { dispatch(CallInput.LocalHangup) }; return@launch }
+            applyMute()
+            for (ev in queue) {
+                if (id != machine.callId) break
+                runCatching { handleSignal(id, w, ev) }.onFailure { AppLog.i("call", "signal ${ev.kind}: ${it.message}") }
+            }
+        }
+        return d
+    }
+
+    private suspend fun handleSignal(id: String?, w: WebRtcSession, ev: CallEvent) {
+        id ?: return
+        when (ev.kind?.uppercase()) {
+            "OFFER" -> if (!machine.isCaller) {
+                val sdp = ev.sdp ?: return
+                val answer = w.onRemoteOffer(sdp)
+                api.sendCallAnswer(id, answer)
+            }
+            "ANSWER" -> if (machine.isCaller) ev.sdp?.let { w.onRemoteAnswer(it) }
+            "ICE" -> ev.candidate?.let { w.addRemoteIce(it, ev.sdpMid, ev.sdpMLineIndex) }
+        }
+    }
+
+    private val listener = object : WebRtcSession.Listener {
+        override fun onLocalIce(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
+            val id = machine.callId ?: return
+            scope.launch { runCatching { api.sendCallIce(id, candidate, sdpMid, sdpMLineIndex) } }
+        }
+
+        override fun onLinkState(state: IceLinkState) {
+            val now = SystemClock.elapsedRealtime()
+            scope.launch {
+                when (state) {
+                    IceLinkState.CONNECTED -> dispatch(CallInput.IceConnected(now))
+                    IceLinkState.DISCONNECTED -> dispatch(CallInput.IceLost(now, failed = false))
+                    IceLinkState.FAILED -> dispatch(CallInput.IceLost(now, failed = true))
+                }
+            }
+        }
+    }
+
+    private fun closeSession() {
+        signals?.close(); signals = null
+        audio?.stop(); audio = null
+        webrtc?.close(); webrtc = null
+        session?.let { if (!it.isCompleted) it.complete(null) }
+        session = null
+    }
+
+    private fun applyMute() {
+        webrtc?.setMuted(muted || interrupted)
+    }
+
+    private fun scheduleReset(afterMs: Long) {
+        resetJob?.cancel()
+        resetJob = scope.launch {
+            delay(afterMs)
+            // Экран, если открыт, закроется сам по IDLE; без него просто чистим состояние.
+            dispatch(CallInput.Reset)
+        }
+    }
+
+    private fun startService() {
+        CallForegroundService.start(appContext)
+    }
+
+    private fun publish() {
+        val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
+        val idle = phase == CallPhase.IDLE
+        _ui.value = CallUiState(
+            phase = phase,
+            callId = machine.callId,
+            chatId = chatId.takeUnless { idle },
+            peerUserId = peerUserId.takeUnless { idle },
+            peerName = if (idle) "" else peerName,
+            peerPhoto = peerPhoto.takeUnless { idle },
+            isCaller = if (starting) true else machine.isCaller,
+            endReason = machine.endReason,
+            errorCode = errorCode.takeUnless { idle },
+            activeSinceMs = machine.activeSinceMs,
+            muted = muted,
+            route = routeState.selected,
+            availableRoutes = routeState.available,
+        )
+    }
+}

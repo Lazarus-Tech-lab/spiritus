@@ -48,6 +48,8 @@ class WebRtcSession(
     private val pendingIce = ArrayList<IceCandidate>()
     @Volatile private var remoteSet = false
     @Volatile private var closed = false
+    private var awaitingAnswer = false
+    private var offerSentAt = 0L
 
     private val observer = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
@@ -107,8 +109,17 @@ class WebRtcSession(
     }
 
     /** Звонящий: offer (при [iceRestart] — с перезапуском ICE); возвращает SDP для отправки. */
-    suspend fun createOffer(iceRestart: Boolean): String = negotiation.withLock {
-        if (iceRestart) pc.restartIce()
+    suspend fun createOffer(iceRestart: Boolean): String? = negotiation.withLock {
+        // Прошлый offer ещё ждёт answer — повторный не шлём (пока не истёк срок: answer мог потеряться).
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (iceRestart && awaitingAnswer && now - offerSentAt < OFFER_REPEAT_MS) return@withLock null
+        if (iceRestart) {
+            // До нового remote description кандидаты собеседника копим: они относятся к новым ICE-параметрам.
+            synchronized(pendingIce) { remoteSet = false }
+            pc.restartIce()
+        }
+        awaitingAnswer = true
+        offerSentAt = now
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
@@ -120,12 +131,17 @@ class WebRtcSession(
 
     /** Звонящий: ответ получателя. */
     suspend fun onRemoteAnswer(sdp: String) = negotiation.withLock {
+        // Answer не в have-local-offer (дубль или опоздавший) — игнорируем.
+        if (pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return@withLock
         setRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp))
+        awaitingAnswer = false
         drainIce()
     }
 
     /** Получатель: offer (в т.ч. повторный при ICE restart); возвращает SDP ответа. */
     suspend fun onRemoteOffer(sdp: String): String = negotiation.withLock {
+        // Новый offer (в т.ч. ICE restart): кандидаты копим до установки remote description.
+        synchronized(pendingIce) { remoteSet = false }
         setRemote(SessionDescription(SessionDescription.Type.OFFER, sdp))
         drainIce()
         val constraints = MediaConstraints().apply {
@@ -193,6 +209,8 @@ class WebRtcSession(
     }
 
     private companion object {
+        /** Не повторять offer, пока предыдущий ждёт answer меньше этого срока. */
+        private const val OFFER_REPEAT_MS = 5_000L
         private var initialized = false
 
         @Synchronized

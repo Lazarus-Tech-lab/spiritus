@@ -19,3 +19,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# #467: libwebrtc ходит в Java из JNI по именам классов и методов.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

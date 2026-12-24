@@ -152,8 +152,20 @@ class CallStateMachineTest {
         val s = run(activeCaller(), CallInput.Snapshot(exists = false)).first
         assertEquals(CallPhase.ENDED, s.phase)
         assertEquals(activeCaller(), run(activeCaller(), CallInput.Snapshot(exists = true)).first)
-        // Исходящий в RINGING не трогаем: POST мог ещё не отразиться.
-        assertEquals(CallPhase.OUTGOING, run(outgoing(), CallInput.Snapshot(false)).first.phase)
+        // Исходящий и входящий без звонка на сервере завершаются (POST в полёте CallManager отсекает сам).
+        assertEquals(CallPhase.ENDED, run(outgoing(), CallInput.Snapshot(false)).first.phase)
+        assertEquals(CallPhase.ENDED, run(incoming(), CallInput.Snapshot(false)).first.phase)
+    }
+
+    @Test fun outgoingTimesOutWithoutAnswer() {
+        val start = run(CallState(), CallInput.StartOutgoing("c1", "RINGING", null, now = 10_000))
+        assertTrue(CallEffect.StartTicker in start.second)
+        val early = run(start.first, CallInput.Tick(10_000 + CallStateMachine.OUTGOING_TIMEOUT_MS - 1))
+        assertEquals(CallPhase.OUTGOING, early.first.phase)
+        val (s, fx) = run(start.first, CallInput.Tick(10_000 + CallStateMachine.OUTGOING_TIMEOUT_MS))
+        assertEquals(CallPhase.ENDED, s.phase)
+        assertTrue(CallEffect.SendHangup(false) in fx)
+        assertTrue(CallEffect.CloseSession in fx)
     }
 
     @Test fun resetOnlyFromEnded() {

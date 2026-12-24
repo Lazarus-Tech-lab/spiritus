@@ -37,7 +37,7 @@ data class CallState(
 /** События, которые получает машина. */
 sealed interface CallInput {
     /** Ответ сервера на POST /api/calls: [serverState] RINGING|ACTIVE|ENDED, [reason] — у сразу завершённого (BUSY). */
-    data class StartOutgoing(val callId: String, val serverState: String, val reason: String?) : CallInput
+    data class StartOutgoing(val callId: String, val serverState: String, val reason: String?, val now: Long = 0L) : CallInput
     data class Incoming(val callId: String) : CallInput
     /** `call.accepted`: у звонящего — начинаем соединение, у получателя это принятие на другом устройстве. */
     data class Accepted(val now: Long) : CallInput
@@ -76,6 +76,8 @@ object CallStateMachine {
     /** Сколько ждём соединение/переподключение, прежде чем завершить звонок с FAILED. */
     const val RECONNECT_TIMEOUT_MS = 25_000L
     /** Как часто звонящий повторяет offer с iceRestart, пока связи нет. */
+    /** Сколько звонящий ждёт ответа, прежде чем отменить звонок сам (страховка от потерянного call.ended). */
+    const val OUTGOING_TIMEOUT_MS = 60_000L
     const val RESTART_INTERVAL_MS = 8_000L
 
     fun reduce(s: CallState, input: CallInput): CallStep = when (input) {
@@ -83,7 +85,10 @@ object CallStateMachine {
             s.phase != CallPhase.IDLE && s.phase != CallPhase.ENDED -> CallStep(s)
             input.serverState.equals("ENDED", ignoreCase = true) ->
                 CallStep(CallState(CallPhase.ENDED, input.callId, true, endReasonOf(input.reason)))
-            else -> CallStep(CallState(CallPhase.OUTGOING, input.callId, true))
+            else -> CallStep(
+                CallState(CallPhase.OUTGOING, input.callId, true, deadlineMs = input.now + OUTGOING_TIMEOUT_MS),
+                listOf(CallEffect.StartTicker),
+            )
         }
         is CallInput.Incoming ->
             if (s.phase == CallPhase.IDLE || s.phase == CallPhase.ENDED) CallStep(CallState(CallPhase.INCOMING, input.callId, false))
@@ -129,7 +134,7 @@ object CallStateMachine {
             ) else CallStep(s)
         is CallInput.Tick -> tick(s, input.now)
         is CallInput.Snapshot ->
-            if (!input.exists && (s.phase == CallPhase.INCOMING || s.phase == CallPhase.CONNECTING ||
+            if (!input.exists && (s.phase == CallPhase.OUTGOING || s.phase == CallPhase.INCOMING || s.phase == CallPhase.CONNECTING ||
                     s.phase == CallPhase.ACTIVE || s.phase == CallPhase.RECONNECTING)) ended(s, CallEndReason.UNKNOWN, emptyList())
             else CallStep(s)
         CallInput.Reset -> if (s.phase == CallPhase.ENDED) CallStep(CallState()) else CallStep(s)
@@ -137,6 +142,9 @@ object CallStateMachine {
 
     private fun tick(s: CallState, now: Long): CallStep {
         val deadline = s.deadlineMs
+        if (s.phase == CallPhase.OUTGOING && deadline != null && now >= deadline) {
+            return ended(s, CallEndReason.MISSED, listOf(CallEffect.SendHangup(false)))
+        }
         if ((s.phase == CallPhase.CONNECTING || s.phase == CallPhase.RECONNECTING) && deadline != null && now >= deadline) {
             return ended(s, CallEndReason.FAILED, listOf(CallEffect.SendHangup(true)))
         }

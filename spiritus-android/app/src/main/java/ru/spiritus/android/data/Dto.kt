@@ -219,7 +219,7 @@ data class MessageResponse(
      * показать (новый тип от более свежего сервера/клиента) — рисуем заглушку (#153).
      */
     val isUnsupported: Boolean
-        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null
+        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null
 
     /** Моя реакция на сообщение, если есть (у пользователя она одна). */
     val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
