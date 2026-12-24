@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sched_send_later">Send later</string>
+    <string name="sched_pick_future">Pick a time in the future</string>
+    <string name="sched_scheduled_toast">Message scheduled</string>
+    <string name="sched_bar">Scheduled messages: %1$d</string>
+    <string name="sched_title">Scheduled messages</string>
+    <string name="sched_edit_text">Edit text</string>
+    <string name="sched_edit_time">Change time</string>
+    <string name="sched_cancel">Cancel sending</string>
+    <string name="sched_edit_hint">Message text</string>
+</resources>

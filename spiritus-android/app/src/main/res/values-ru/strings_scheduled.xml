@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sched_send_later">Отправить позже</string>
+    <string name="sched_pick_future">Выберите время в будущем</string>
+    <string name="sched_scheduled_toast">Сообщение запланировано</string>
+    <string name="sched_bar">Отложенные сообщения: %1$d</string>
+    <string name="sched_title">Отложенные сообщения</string>
+    <string name="sched_edit_text">Изменить текст</string>
+    <string name="sched_edit_time">Изменить время</string>
+    <string name="sched_cancel">Отменить отправку</string>
+    <string name="sched_edit_hint">Текст сообщения</string>
+</resources>

@@ -7,6 +7,32 @@ import kotlinx.serialization.Serializable
 // Ids and timestamps stay Strings (UUID / ISO-8601 Instant on the server):
 // ISO strings sort lexicographically, which matches chronological order.
 
+/** #28: отложенное сообщение (только текст). */
+@Serializable
+data class ScheduledMessageResponse(
+    val id: String,
+    val chatId: String,
+    val body: String? = null,
+    val replyToMessageId: String? = null,
+    val sendAt: String,
+    val status: String? = null,
+    val messageId: String? = null,
+    val createdAt: String? = null
+)
+
+@Serializable
+data class ScheduledMessageRequest(
+    val body: String,
+    val sendAt: String,
+    val replyToMessageId: String? = null
+)
+
+@Serializable
+data class ScheduledMessagePatch(
+    val body: String? = null,
+    val sendAt: String? = null
+)
+
 @Serializable
 data class ErrorResponse(
     val code: String? = null,
