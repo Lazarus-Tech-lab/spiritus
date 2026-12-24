@@ -44,6 +44,8 @@ public class UserController {
     private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
     @org.springframework.beans.factory.annotation.Autowired
     private ru.spiritus.application.service.ContactOverrideService contactOverrides;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.UserContactService userContacts;
 
     public UserController(UserService userService, PushService pushService, ApiMapper mapper,
                           ru.spiritus.application.service.ChatBackgroundService chatBackgroundService) {
@@ -175,6 +177,33 @@ public class UserController {
     public UserWebDtos.UserResponse resetContactAvatar(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
         contactOverrides.resetAvatar(principal.userId(), userId);
         return mapper.toUserResponse(userService.getProfileView(userId));
+    }
+
+    // ---------- #504: контакты ----------
+
+    @GetMapping("/me/contacts")
+    @Operation(summary = "Мои контакты по отображаемому имени (cursor, limit)")
+    public UserWebDtos.ContactPageResponse contacts(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                    @RequestParam(value = "cursor", required = false) String cursor,
+                                                    @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        var page = userContacts.list(principal.userId(), cursor, limit);
+        return new UserWebDtos.ContactPageResponse(
+                page.items().stream().map(mapper::toUserResponse).toList(), page.nextCursor());
+    }
+
+    @PutMapping("/{userId}/contact")
+    @Operation(summary = "Добавить в контакты (идемпотентно; name необязательно — также своё имя)")
+    public ResponseEntity<Void> addContact(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId,
+                                           @Valid @RequestBody(required = false) UserWebDtos.AddContactRequest r) {
+        userContacts.add(principal.userId(), userId, r == null ? null : r.name());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{userId}/contact")
+    @Operation(summary = "Убрать из контактов (идемпотентно; своё имя не трогает)")
+    public ResponseEntity<Void> removeContact(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
+        userContacts.remove(principal.userId(), userId);
+        return ResponseEntity.noContent().build();
     }
 
     private static UserWebDtos.ContactOverrideResponse toOverride(ru.spiritus.domain.ContactOverride o) {

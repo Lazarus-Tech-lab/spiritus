@@ -405,6 +405,23 @@ class ApiClient(
         return requestJson(builder(path).delete().build(), path)
     }
 
+    // ---------------- #504: контакты ----------------
+
+    suspend fun addContact(userId: String, name: String? = null) {
+        val path = "/api/users/$userId/contact"
+        execute(builder(path).put(jsonBody(AddContactRequest(name))).build()).requireSuccess(path).close()
+    }
+
+    suspend fun removeContact(userId: String) {
+        val path = "/api/users/$userId/contact"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
+    suspend fun contacts(cursor: String? = null, limit: Int = 50): ContactPage {
+        val path = "/api/users/me/contacts?limit=$limit" + (cursor?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+        return requestJson(builder(path).get().build(), path)
+    }
+
     // ---------------- #332: приватность фото профиля ----------------
 
     suspend fun avatarPrivacy(): AvatarPrivacyResponse =

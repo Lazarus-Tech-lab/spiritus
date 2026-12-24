@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.6",
+    "version": "1.36.7",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -3334,6 +3334,50 @@
             }
           ]
         }
+      }
+    },
+    {
+      "name": "Contacts — list (#504)",
+      "request": {
+        "name": "Contacts — list (#504)",
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/contacts?limit=50",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "me", "contacts"],
+          "query": [{ "key": "limit", "value": "50" }, { "key": "cursor", "value": "", "disabled": true }]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
+      }
+    },
+    {
+      "name": "Contacts — add (#504)",
+      "request": {
+        "name": "Contacts — add (#504)",
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"name\": \"Опционально: своё имя\"}", "options": { "raw": { "language": "json" } } },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/{{userId}}/contact",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "{{userId}}", "contact"]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
+      }
+    },
+    {
+      "name": "Contacts — remove (#504)",
+      "request": {
+        "name": "Contacts — remove (#504)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/{{userId}}/contact",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "{{userId}}", "contact"]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
       }
     },
     {

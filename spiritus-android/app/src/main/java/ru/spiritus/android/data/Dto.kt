@@ -92,7 +92,13 @@ data class UserResponse(
     val updatedAt: String? = null,
     /** #333: настоящее имя, если я переименовал этого пользователя. */
     val realDisplayName: String? = null,
+    /** #504: этот пользователь в моих контактах. */
+    val inContacts: Boolean = false,
 )
+
+/** #504: страница списка контактов. */
+@Serializable
+data class ContactPage(val items: List<UserResponse> = emptyList(), val nextCursor: String? = null)
 
 @Serializable
 data class UpdateProfileRequest(
@@ -644,6 +650,10 @@ data class AvatarPrivacyRequest(
 /** #333: своё имя для пользователя (null/пусто — настоящее). */
 @Serializable
 data class ContactNameRequest(val displayName: String?)
+
+/** #504: добавить в контакты (имя необязательно — заодно ставит своё имя). */
+@Serializable
+data class AddContactRequest(val name: String? = null)
 /** #327: вариант опроса / пункт списка. */
 @Serializable
 data class PollOptionResponse(

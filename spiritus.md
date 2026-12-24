@@ -194,6 +194,9 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | PATCH | /api/users/me/chat-folders/{folderId} | Переименовать / перекрасить / пересортировать папку |
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
 | UserController | GET | /api/users/me/contact-overrides | #333: мои имена и фото для контактов `[{userId, displayName, avatarUrl, updatedAt}]` |
+| UserController | GET | /api/users/me/contacts?cursor=&limit= | #504: мои контакты (отдельная сущность `user_contacts`), сортировка по отображаемому имени (с учётом своего имени), limit 1..200 (50) → `{items: UserResponse[], nextCursor}` |
+| UserController | PUT | /api/users/{userId}/contact | #504: добавить в контакты, тело необязательно `{name?}` (также ставит своё имя, как `contact/name`); идемпотентно → 204; себя — 400, нет пользователя — 404 |
+| UserController | DELETE | /api/users/{userId}/contact | #504: убрать из контактов (своё имя/фото не трогает), идемпотентно → 204. `UserResponse.inContacts` — пользователь в моих контактах |
 | UserController | PUT | /api/users/{userId}/contact/name | #333: своё имя для пользователя `{displayName}` (≤128; пусто — настоящее), видно только мне → UserResponse |
 | UserController | POST | /api/users/{userId}/contact/avatar | #333: своё фото для пользователя (multipart `file`) → UserResponse |
 | UserController | DELETE | /api/users/{userId}/contact/avatar | #333: убрать своё фото → UserResponse |
