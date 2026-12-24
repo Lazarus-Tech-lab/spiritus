@@ -21,5 +21,8 @@ spring:
 spiritus:
   admin:
     usernames: testadmin
+  scheduled:
+    check-ms: 3600000
+    initial-delay-ms: 3600000
   storage:
     local-dir: ./target/test-files

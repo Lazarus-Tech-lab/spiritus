@@ -54,6 +54,7 @@ class VideoPlayerOverlay(context: Context, private val scope: CoroutineScope, pr
     private lateinit var time: TextView
     private lateinit var frame: FrameLayout
     private var controlsVisible = true
+    private val systemBars by lazy { ViewerChrome(frame) { emptyList() } } // #430: строка состояния и навигация прячутся вместе с панелями
 
     override fun buildContent(): View {
         frame = SwipeDownFrame(context) { dismiss() }.apply { setBackgroundColor(0xFF000000.toInt()) }
@@ -100,7 +101,7 @@ class VideoPlayerOverlay(context: Context, private val scope: CoroutineScope, pr
         time = context.textView("0:00", Type.Time).apply { setTextColor(0xFFFFFFFF.toInt()) }
         bottom.addView(time, LinearLayout.LayoutParams(WRAP, WRAP))
         frame.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        onDismiss = { release() }
+        onDismiss = { systemBars.restore(); release() }
         return frame
     }
 
@@ -115,6 +116,7 @@ class VideoPlayerOverlay(context: Context, private val scope: CoroutineScope, pr
 
     private fun setControls(visible: Boolean) {
         controlsVisible = visible
+        systemBars.set(!visible)
         top.animate().alpha(if (visible) 1f else 0f).setDuration(150).start()
         bottom.animate().alpha(if (visible) 1f else 0f).setDuration(150).start()
         top.isEnabled = visible
