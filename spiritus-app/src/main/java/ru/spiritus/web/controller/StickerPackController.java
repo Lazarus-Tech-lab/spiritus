@@ -44,8 +44,9 @@ public class StickerPackController {
     @GetMapping("/api/sticker-packs")
     @Operation(summary = "Каталог публичных стикерпаков (?search= по названию)")
     public List<StickerWebDtos.StickerPackResponse> catalog(@AuthenticationPrincipal AuthenticatedUser principal,
-                                                            @RequestParam(required = false) String search) {
-        return stickerPackService.searchPacks(principal.userId(), search).stream()
+                                                            @RequestParam(required = false) String search,
+                                                            @RequestParam(required = false) String kind) {
+        return stickerPackService.searchPacks(principal.userId(), search, kind).stream()
                 .map(mapper::toStickerPackResponse).toList();
     }
 
@@ -91,14 +92,27 @@ public class StickerPackController {
                                                                      @PathVariable UUID packId,
                                                                      @RequestParam("file") MultipartFile file,
                                                                      @RequestParam(required = false) String emoji,
-                                                                     @RequestParam(required = false) Integer sortOrder) {
+                                                                     @RequestParam(required = false) Integer sortOrder,
+                                                                     @RequestParam(required = false) String name,
+                                                                     @RequestParam(required = false) List<String> emojis,
+                                                                     @RequestParam(required = false) List<String> keywords) {
         try {
             var sticker = stickerPackService.addSticker(principal.userId(), packId,
-                    file.getBytes(), file.getContentType(), emoji, sortOrder);
+                    file.getBytes(), file.getContentType(), emoji, sortOrder, name, emojis, keywords);
             return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toStickerResponse(sticker));
         } catch (IOException e) {
             throw ApiException.validation("failed to read uploaded file");
         }
+    }
+
+    @PatchMapping("/api/sticker-packs/{packId}/stickers/{stickerId}")
+    @Operation(summary = "Изменить name/emojis/keywords стикера (null = не менять), только владелец")
+    public StickerWebDtos.StickerResponse updateSticker(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                        @PathVariable UUID packId,
+                                                        @PathVariable UUID stickerId,
+                                                        @RequestBody StickerWebDtos.UpdateStickerRequest request) {
+        return mapper.toStickerResponse(stickerPackService.updateSticker(principal.userId(), packId, stickerId,
+                request.name(), request.emojis(), request.keywords()));
     }
 
     @DeleteMapping("/api/sticker-packs/{packId}/stickers/{stickerId}")
@@ -119,8 +133,9 @@ public class StickerPackController {
 
     @GetMapping("/api/users/me/sticker-packs")
     @Operation(summary = "Сохранённые стикерпаки моего профиля")
-    public List<StickerWebDtos.StickerPackResponse> mine(@AuthenticationPrincipal AuthenticatedUser principal) {
-        return stickerPackService.listMine(principal.userId()).stream()
+    public List<StickerWebDtos.StickerPackResponse> mine(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                          @RequestParam(required = false) String kind) {
+        return stickerPackService.listMine(principal.userId(), kind).stream()
                 .map(mapper::toStickerPackResponse).toList();
     }
 

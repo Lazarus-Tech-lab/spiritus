@@ -95,11 +95,13 @@ public class StickerPackRepositoryAdapter implements StickerPackRepository {
     }
     static StickerJpaEntity toStickerEntity(Sticker s) {
         return new StickerJpaEntity(s.getId(), s.getPackId(), s.getStorageKey(), s.getContentType(), s.getSizeBytes(),
-                s.getWidth(), s.getHeight(), s.getEmoji(), s.getSortOrder(), s.getCreatedAt(), s.getDeletedAt());
+                s.getWidth(), s.getHeight(), s.getEmoji(), s.getSortOrder(), s.getCreatedAt(), s.getDeletedAt())
+                .withMeta(s.getName(), s.getEmojis(), s.getKeywords());
     }
     static Sticker toStickerDomain(StickerJpaEntity e) {
         return new Sticker(e.getId(), e.getPackId(), e.getStorageKey(), e.getContentType(), e.getSizeBytes(),
-                e.getWidth(), e.getHeight(), e.getEmoji(), e.getSortOrder(), e.getCreatedAt(), e.getDeletedAt());
+                e.getWidth(), e.getHeight(), e.getEmoji(), e.getSortOrder(), e.getCreatedAt(), e.getDeletedAt(),
+                e.getName(), e.getEmojis(), e.getKeywords());
     }
     static UserStickerPackJpaEntity toUserPackEntity(UserStickerPack u) {
         return new UserStickerPackJpaEntity(u.getId(), u.getUserId(), u.getPackId(), u.getSortOrder(), u.getAddedAt());

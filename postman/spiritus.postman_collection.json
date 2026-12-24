@@ -2412,7 +2412,7 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrlApp}}/api/sticker-packs?search="
+          "raw": "{{baseUrlApp}}/api/sticker-packs?search=&kind=EMOJI"
         },
         "auth": {
           "type": "bearer",
@@ -2522,8 +2522,62 @@
               "key": "file",
               "type": "file",
               "src": ""
+            },
+            {
+              "key": "name",
+              "type": "text",
+              "value": "my_emoji"
+            },
+            {
+              "key": "emojis",
+              "type": "text",
+              "value": "😀"
+            },
+            {
+              "key": "keywords",
+              "type": "text",
+              "value": "smile"
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "Update sticker (name/emojis/keywords)",
+      "request": {
+        "name": "Update sticker (name/emojis/keywords)",
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/sticker-packs/{packId}/stickers/{stickerId}"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"my_emoji\",\"emojis\":[\"😀\",\"🙂\"],\"keywords\":[\"smile\"]}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         }
       }
     },
@@ -2578,7 +2632,7 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrlApp}}/api/users/me/sticker-packs"
+          "raw": "{{baseUrlApp}}/api/users/me/sticker-packs?kind=EMOJI"
         },
         "auth": {
           "type": "bearer",

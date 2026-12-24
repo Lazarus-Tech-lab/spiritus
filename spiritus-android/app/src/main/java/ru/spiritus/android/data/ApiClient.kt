@@ -1093,16 +1093,20 @@ class ApiClient(
 
     // ---------------- sticker packs ----------------
 
-    suspend fun stickerPacksCatalog(search: String? = null): List<StickerPackResponse> {
-        val path = if (search.isNullOrBlank()) "/api/sticker-packs"
-        else "/api/sticker-packs?search=${java.net.URLEncoder.encode(search, "UTF-8")}"
+    suspend fun stickerPacksCatalog(search: String? = null, kind: String? = null): List<StickerPackResponse> {
+        val q = buildList {
+            if (!search.isNullOrBlank()) add("search=${java.net.URLEncoder.encode(search, "UTF-8")}")
+            if (!kind.isNullOrBlank()) add("kind=${java.net.URLEncoder.encode(kind, "UTF-8")}")
+        }
+        val path = if (q.isEmpty()) "/api/sticker-packs" else "/api/sticker-packs?" + q.joinToString("&")
         val resp = execute(builder(path).get().build()).requireSuccess(path)
         return json.decodeFromString(resp.body?.string() ?: "[]")
     }
 
-    suspend fun myStickerPacks(): List<StickerPackResponse> {
-        val resp = execute(builder("/api/users/me/sticker-packs").get().build())
-            .requireSuccess("/api/users/me/sticker-packs")
+    suspend fun myStickerPacks(kind: String? = null): List<StickerPackResponse> {
+        val path = if (kind.isNullOrBlank()) "/api/users/me/sticker-packs"
+        else "/api/users/me/sticker-packs?kind=${java.net.URLEncoder.encode(kind, "UTF-8")}"
+        val resp = execute(builder(path).get().build()).requireSuccess(path)
         return json.decodeFromString(resp.body?.string() ?: "[]")
     }
 
@@ -1147,6 +1151,15 @@ class ApiClient(
             "/api/sticker-packs/$packId/stickers"
         )
     }
+
+    suspend fun updateSticker(
+        packId: String, stickerId: String, name: String?, emojis: List<String>?, keywords: List<String>?
+    ): StickerResponse =
+        requestJson(
+            builder("/api/sticker-packs/$packId/stickers/$stickerId")
+                .patch(jsonBody(UpdateStickerRequest(name, emojis, keywords))).build(),
+            "/api/sticker-packs/$packId/stickers/$stickerId"
+        )
 
     suspend fun deleteSticker(packId: String, stickerId: String) {
         execute(builder("/api/sticker-packs/$packId/stickers/$stickerId").delete().build())

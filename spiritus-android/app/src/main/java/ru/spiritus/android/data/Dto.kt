@@ -520,6 +520,9 @@ data class StickerResponse(
     val width: Int? = null,
     val height: Int? = null,
     val emoji: String? = null,
+    val name: String? = null,
+    val emojis: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
     val sortOrder: Int? = null,
     val createdAt: String? = null
 )
@@ -537,6 +540,13 @@ data class CreateStickerPackRequest(
     val isPublic: Boolean? = null,
     /** #319: STICKER | EMOJI. */
     val kind: String? = null,
+)
+
+@Serializable
+data class UpdateStickerRequest(
+    val name: String? = null,
+    val emojis: List<String>? = null,
+    val keywords: List<String>? = null
 )
 
 @Serializable
