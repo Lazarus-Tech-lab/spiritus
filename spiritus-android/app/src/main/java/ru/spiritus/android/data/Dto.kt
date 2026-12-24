@@ -210,7 +210,9 @@ data class MessageResponse(
     /** #327: опрос или список задач. */
     val poll: PollResponse? = null,
     /** #19: превью первой ссылки (приходит позже, по message.updated). */
-    val linkPreview: LinkPreviewResponse? = null
+    val linkPreview: LinkPreviewResponse? = null,
+    /** #465: итог звонка 1:1 (служебный бабл); body — запасной текст. */
+    val call: CallInfo? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -715,6 +717,76 @@ data class IceServerDto(val urls: List<String> = emptyList(), val username: Stri
 /** #464: GET /api/calls/ice-servers; пустой список — TURN на сервере не настроен. */
 @Serializable
 data class IceServersResponse(val iceServers: List<IceServerDto> = emptyList(), val ttlSeconds: Long = 0)
+
+/** #465: состояние звонка в бабле чата; state RINGING|ACTIVE|ENDED, reason DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
+@Serializable
+data class CallInfo(
+    val callId: String,
+    val state: String,
+    val reason: String? = null,
+    val video: Boolean = false,
+    val durationSec: Long = 0
+)
+
+/** #465: звонок 1:1. direction IN|OUT; peer — профиль собеседника (в истории и GET, в ответах переходов null). */
+@Serializable
+data class CallResponse(
+    val id: String,
+    val chatId: String,
+    val peerUserId: String,
+    val direction: String,
+    val state: String,
+    val reason: String? = null,
+    val video: Boolean = false,
+    val createdAt: String? = null,
+    val answeredAt: String? = null,
+    val endedAt: String? = null,
+    val durationSec: Long = 0,
+    val peer: UserResponse? = null
+)
+
+@Serializable
+data class CallPage(val items: List<CallResponse> = emptyList(), val nextCursor: String? = null)
+
+@Serializable
+data class StartCallRequest(val chatId: String, val video: Boolean = false)
+
+/** reason = "FAILED" — технический сбой. */
+@Serializable
+data class HangupCallRequest(val reason: String? = null)
+
+@Serializable
+data class CallSdpRequest(val sdp: String)
+
+@Serializable
+data class CallIceRequest(val candidate: String, val sdpMid: String? = null, val sdpMLineIndex: Int? = null)
+
+/** #465: GET/PUT /api/users/me/privacy/calls; mode EVERYONE|CONTACTS|NOBODY. */
+@Serializable
+data class CallsPrivacy(val mode: String)
+
+/**
+ * #465: SSE-события звонков (имя события = type): call.incoming, call.accepted, call.ended, call.signal.
+ * kind (OFFER|ANSWER|ICE) и sdp/candidate/sdpMid/sdpMLineIndex — только у call.signal; acceptedSessionId — у call.accepted.
+ */
+@Serializable
+data class CallEvent(
+    val type: String,
+    val callId: String,
+    val chatId: String? = null,
+    val actorId: String? = null,
+    val fromUserId: String? = null,
+    val state: String? = null,
+    val reason: String? = null,
+    val video: Boolean = false,
+    val acceptedSessionId: String? = null,
+    val kind: String? = null,
+    val sdp: String? = null,
+    val candidate: String? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int? = null,
+    val at: String? = null
+)
 
 /** #371: возможности сервера. */
 @Serializable

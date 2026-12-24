@@ -141,6 +141,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var scrollDown: ImageView
     private lateinit var panel: FrameLayout
     private lateinit var mentions: LinearLayout
+    private lateinit var hintOverlay: LinearLayout // #510
+    private val hintDebounce = ru.spiritus.android.core.HintDebounce()
     private lateinit var stickerHints: android.widget.HorizontalScrollView
     private lateinit var stickerPanel: android.widget.ScrollView // #462
     private var stickerPanelFor: String? = null
@@ -388,9 +390,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         mentions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerPanel = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; visibility = View.GONE }
-        composer.extras.addView(stickerPanel, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
-        composer.extras.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #510: подсказки — оверлей поверх ленты, привязан к верху Composer; высота ленты не меняется,
+        // пустые области не перехватывают касания (контейнер WRAP_CONTENT у нижнего края).
+        hintOverlay = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        hintOverlay.addView(stickerPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        hintOverlay.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(hintOverlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        composer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ ->
+            val lp = hintOverlay.layoutParams as FrameLayout.LayoutParams
+            val m = (root.height - top).coerceAtLeast(0)
+            if (lp.bottomMargin != m) { lp.bottomMargin = m; hintOverlay.layoutParams = lp }
+        }
         column.addView(composer, LinearLayout.LayoutParams(MATCH, WRAP))
         panel = FrameLayout(context).apply { visibility = View.GONE }
         column.addView(panel, LinearLayout.LayoutParams(MATCH, 300.dp))
@@ -823,6 +834,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun onInputChanged() {
+        hintDebounce.onText(input.text.toString(), android.os.SystemClock.uptimeMillis())
         autoReplaceOnSpace()
         scheduleDraftSave()
         renderComposer()
@@ -867,6 +879,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         stickerHints.visible = false
         if (key == suggestDismissed) return true
         launch {
+            awaitHintDelay()
+            if (stickerHintsFor != key) return@launch
             val customs = if (secret) emptyList() else ru.spiritus.android.ui.StickerEmojiIndex.allCustoms(vm)
             val items: List<ru.spiritus.android.core.EmojiSuggestion> = if (trig != null) {
                 val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
@@ -903,12 +917,29 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     }
                 }
             }
+            stickerHints.removeAllViews() // #510: две корутины с одним ключом — HorizontalScrollView держит одного ребёнка
             stickerHints.addView(row)
             stickerHints.themed { p -> setBackgroundColor(p.surf) }
             stickerHints.visible = true
+            fadeIn(stickerHints)
             suggestVisible = true
         }
         return true
+    }
+
+    /** #510: ждём, пока с последнего изменения текста пройдёт [ru.spiritus.android.core.HintDebounce.DELAY_MS]. */
+    private suspend fun awaitHintDelay() {
+        while (true) {
+            val r = hintDebounce.remaining(android.os.SystemClock.uptimeMillis())
+            if (r <= 0) return
+            kotlinx.coroutines.delay(r)
+        }
+    }
+
+    /** #510: короткое появление (fade + сдвиг), раскладку не затрагивает — оверлей. */
+    private fun fadeIn(v: View) {
+        v.alpha = 0f; v.translationY = 8.dp.toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(120).start()
     }
 
     /**
@@ -940,6 +971,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         stickerPanel.visible = false
         if (q == null || key == stickerPanelDismissed) return
         launch {
+            awaitHintDelay()
+            if (stickerPanelFor != key) return@launch
             val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
             val emojis = ru.spiritus.android.core.StickerHints.emojisFor(q, dict)
             if (emojis.isEmpty()) return@launch
@@ -977,6 +1010,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             stickerPanel.themed { p -> setBackgroundColor(p.surf) }
             stickerPanel.scrollTo(0, 0)
             stickerPanel.visible = true
+            fadeIn(stickerPanel)
         }
     }
 

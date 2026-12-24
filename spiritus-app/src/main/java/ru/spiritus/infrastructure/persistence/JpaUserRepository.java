@@ -17,6 +17,11 @@ public interface JpaUserRepository extends JpaRepository<UserJpaEntity, UUID> {
     Optional<UserJpaEntity> findByUsernameIgnoreCase(String username);
     boolean existsByUsername(String username);
 
+    /** #465: блокировка строки пользователя (SELECT … FOR UPDATE) — сериализует создание звонков одного абонента. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u.id from UserJpaEntity u where u.id = :id")
+    List<UUID> lockById(@Param("id") UUID id);
+
     @Query("""
             select u from UserJpaEntity u
             where lower(u.username) like :pattern escape '\\'

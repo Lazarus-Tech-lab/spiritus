@@ -351,6 +351,32 @@ class ApiClient {
     return this.get('/api/calls/ice-servers');
   }
 
+  /**
+   * #465: звонки 1:1. CallResponse: { id, chatId, peerUserId, direction: IN|OUT, state: RINGING|ACTIVE|ENDED,
+   * reason?, video, createdAt, answeredAt, endedAt, durationSec, peer? }. Ошибки: err_call_not_direct (400),
+   * err_call_privacy (403), err_call_state / err_call_answered_elsewhere (409).
+   * SSE-события: call.incoming, call.accepted, call.ended, call.signal (kind OFFER|ANSWER|ICE).
+   */
+  startCall(chatId, video = false) { return this.post('/api/calls', { chatId, video }); }
+  acceptCall(id) { return this.post(`/api/calls/${id}/accept`); }
+  declineCall(id) { return this.post(`/api/calls/${id}/decline`); }
+  hangupCall(id, failed = false) { return this.post(`/api/calls/${id}/hangup`, failed ? { reason: 'FAILED' } : {}); }
+  sendCallOffer(id, sdp) { return this.post(`/api/calls/${id}/offer`, { sdp }); }
+  sendCallAnswer(id, sdp) { return this.post(`/api/calls/${id}/answer`, { sdp }); }
+  sendCallIce(id, { candidate, sdpMid, sdpMLineIndex }) { return this.post(`/api/calls/${id}/ice`, { candidate, sdpMid, sdpMLineIndex }); }
+  markCallVideo(id) { return this.post(`/api/calls/${id}/video`); }
+  /** GET /api/calls?cursor&limit -> { items: CallResponse[] (с peer), nextCursor }. */
+  getCallHistory(cursor, limit = 30) {
+    const q = `limit=${limit}` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    return this.get(`/api/calls?${q}`);
+  }
+  /** GET /api/calls/active -> CallResponse | 204 (пусто). */
+  getActiveCall() { return this.get('/api/calls/active'); }
+  getCall(id) { return this.get(`/api/calls/${id}`); }
+  /** GET/PUT /api/users/me/privacy/calls { mode: EVERYONE|CONTACTS|NOBODY }. */
+  getCallsPrivacy() { return this.get('/api/users/me/privacy/calls'); }
+  setCallsPrivacy(mode) { return this.put('/api/users/me/privacy/calls', { mode }); }
+
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
     const res = await this._fetch(path, () => ({
