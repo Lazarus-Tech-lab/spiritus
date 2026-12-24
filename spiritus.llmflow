@@ -2455,7 +2455,7 @@
           "y": 760.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Внешний ffmpeg: стикеры PNG/WebP -> WebP 512x512 с альфой синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов. Вывод процесса сливается (Redirect.DISCARD): непрочитанный пайп блокировал ffmpeg до таймаута. #13: FfmpegPort.pngToWebm → imageToWebm; имя входного файла in.png/in.webp по сигнатуре (ffmpeg сам определяет demuxer, подсказка расширением убирает неоднозначность).\nФикс прозрачности (#13): PNG/WebP -> WebP 512x512 с альфой (libwebp, -frames:v 1; качество альфы — дефолт libwebp, явный -alpha_q есть не во всех сборках ffmpeg) вместо WebM VP9 — плеер Android не рисовал альфу VP9, прозрачный фон стикера был чёрным. Контент-тип image/webp. GIF: детект сигнатур GIF87a/GIF89a и анимированного WebP (флаг ANIM в байте флагов VP8X), вход с анимацией конвертируется в настоящий анимированный WebP (loop 0, -t 6 -r 15, без -frames:v 1), статика — прежняя команда; имя входного файла подставляется по сигнатуре, ffmpeg сам выбирает demuxer. #240: imageToWebp для WebM — декодер libvpx-vp9 (альфа), при неудаче повтор штатным; результат — анимированный WebP 512 px ≤ 6 с ≤ 15 fps. FfmpegPort.imageToWebp(byte[], int size) и FfmpegCliAdapter: масштаб до size px вместо жёсткого 512 для статики, GIF/анимации и WebM-пути; вызывающий код (StickerPackService) выбирает 512 для стикеров и 100 для смайликов. Размер смайлика (kind=EMOJI) исправлен на 160x160 по решению владельца (было ошибочно 100): EMOJI_SIZE=160 на сервере, EMOJI_EXPORT_SIZE=160 в редакторе Android; стикеры 512x512.",
+          "notes": "Внешний ffmpeg: стикеры PNG/WebP -> WebP 512x512 с альфой синхронно при загрузке; медиа-воркер пережмает картинки/аудио/видео в оптимизированные варианты. Таймауты на каждый вызов. Вывод процесса сливается (Redirect.DISCARD): непрочитанный пайп блокировал ffmpeg до таймаута. #13: FfmpegPort.pngToWebm → imageToWebm; имя входного файла in.png/in.webp по сигнатуре (ffmpeg сам определяет demuxer, подсказка расширением убирает неоднозначность).\nФикс прозрачности (#13): PNG/WebP -> WebP 512x512 с альфой (libwebp, -frames:v 1; качество альфы — дефолт libwebp, явный -alpha_q есть не во всех сборках ffmpeg) вместо WebM VP9 — плеер Android не рисовал альфу VP9, прозрачный фон стикера был чёрным. Контент-тип image/webp. GIF: детект сигнатур GIF87a/GIF89a и анимированного WebP (флаг ANIM в байте флагов VP8X), вход с анимацией конвертируется в настоящий анимированный WebP (loop 0, -t 6 -r 15, без -frames:v 1), статика — прежняя команда; имя входного файла подставляется по сигнатуре, ffmpeg сам выбирает demuxer. #240: imageToWebp для WebM — декодер libvpx-vp9 (альфа), при неудаче повтор штатным; результат — анимированный WebP 512 px ≤ 6 с ≤ 15 fps. FfmpegPort.imageToWebp(byte[], int size) и FfmpegCliAdapter: масштаб до size px вместо жёсткого 512 для статики, GIF/анимации и WebM-пути; вызывающий код (StickerPackService) выбирает 512 для стикеров и 100 для смайликов. Размер смайлика (kind=EMOJI) исправлен на 160x160 по решению владельца (было ошибочно 100): EMOJI_SIZE=160 на сервере, EMOJI_EXPORT_SIZE=160 в редакторе Android; стикеры 512x512. Анимированный стикер (GIF/animated WebP/WebM) кодируется libwebp_anim вместо libwebp (убран шлейф кадров); статика — libwebp; если libwebp_anim недоступен — повтор с libwebp и warn в лог. Анимированный WebP-вход (#499): ffmpeg < 7 его не декодирует, поэтому сначала путь через пакет webp — webpmux -info (холст, смещения, длительности, dispose/blend), webpmux -get frame N + dwebp (кадры), сборка холста на Java (AlphaComposite: blend no → Src, dispose background → очистка прямоугольника), PNG-кадры → ffmpeg concat → libwebp_anim. Потолки: 6 с, 300 кадров, холст ≤ 2048, общий бюджет времени = таймаут; утилит нет/сбой/таймаут → прямой ffmpeg. Пакет webp установлен в spiritus-app/Dockerfile и CI.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2467,7 +2467,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 8,
+          "template_version": 10,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -13626,6 +13626,18 @@
       "at": "2026-12-24 17:18:57",
       "kind": "feat",
       "text": "UserContactService (add/remove/list/isContact для приватности звонков #465), таблица user_contacts (Flyway V20261224_9: PK owner_id+contact_id, каскад), UserContactRepository"
+    },
+    {
+      "id": "changelog_499_fix",
+      "at": "2026-12-24 15:59:13",
+      "kind": "fix",
+      "text": "Анимированный стикер (GIF/animated WebP/WebM) кодируется libwebp_anim вместо libwebp (убран шлейф кадров); статика — libwebp; если libwebp_anim недоступен — повтор с libwebp и warn в лог."
+    },
+    {
+      "id": "changelog_499_webptools",
+      "at": "2026-12-24 17:25:53",
+      "kind": "fix",
+      "text": "Анимированный WebP-вход для ffmpeg < 7: кадры через webpmux -get frame + dwebp, холст по dispose/blend собирается на Java, затем concat → libwebp_anim; пакет webp в образе spiritus-app и CI"
     },
     {
       "id": "changelog_466_feat",

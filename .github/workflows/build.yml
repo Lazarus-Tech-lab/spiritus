@@ -27,7 +27,7 @@ jobs:
           java-version: "21"
           cache: maven
       - name: ffmpeg (интеграционные тесты стикеров вызывают настоящий ffmpeg)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg webp
       - name: Тесты и сборка spiritus-app / notification / media
         run: mvn -B -ntp verify
       - name: Миграции в настоящем PostgreSQL 16 (тесты на H2 их не проверяют, #313)
