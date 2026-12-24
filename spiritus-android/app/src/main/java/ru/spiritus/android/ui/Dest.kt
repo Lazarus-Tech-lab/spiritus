@@ -60,6 +60,8 @@ sealed interface Dest {
     data class InviteLinks(val chatId: String) : Dest
     /** #467: экран текущего голосового звонка (состояние живёт в CallManager, не в Dest). */
     data object Call : Dest
+    /** #528: история звонков — раздел профиля. */
+    data object Calls : Dest
     /** #468: рингтон и вибрация входящего звонка. */
     data object CallSettings : Dest
 }
@@ -109,6 +111,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
     is Dest.InviteLinks -> "InviteLinks$FIELD_SEP$chatId"
     Dest.Call -> "Call"
+    Dest.Calls -> "Calls"
     Dest.CallSettings -> "CallSettings"
 }
 
@@ -157,6 +160,7 @@ fun destFromKey(s: String): Dest? {
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CallsPrivacy" -> Dest.CallsPrivacy
         "Call" -> Dest.Call
+        "Calls" -> Dest.Calls
         "CallSettings" -> Dest.CallSettings
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
         "SecretKeyVerify" -> if (parts.size == 2) Dest.SecretKeyVerify(parts[1]) else null

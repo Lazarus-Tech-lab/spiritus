@@ -10,7 +10,6 @@ import ru.spiritus.android.R
 import ru.spiritus.android.ui.chats.ChatListMode
 import ru.spiritus.android.ui.chats.ChatListPane
 import ru.spiritus.android.ui.chats.ChatListState
-import ru.spiritus.android.ui.home.CallsPane
 import ru.spiritus.android.ui.home.ProfilePane
 import ru.spiritus.android.ui.home.SettingsPane
 import ru.spiritus.android.ui.kit.MATCH
@@ -44,7 +43,6 @@ class HomeScreen : AppScreen(), HomeHost {
 
     private lateinit var listState: ChatListState
     private lateinit var chatList: ChatListPane
-    private var calls: CallsPane? = null
     private var shownSection = -1
     private var profile: ProfilePane? = null
     private var settings: SettingsPane? = null
@@ -53,7 +51,7 @@ class HomeScreen : AppScreen(), HomeHost {
 
     override var section: Int = 0
         set(value) {
-            field = value.coerceIn(0, 3)
+            field = value.coerceIn(0, 2)
             if (isBuilt) showSection()
         }
 
@@ -88,22 +86,16 @@ class HomeScreen : AppScreen(), HomeHost {
     private var started = false
 
     private fun showSection() {
-        if (section == 1) {
-            val fresh = calls == null
-            if (fresh) calls = CallsPane(this, tablet = false).also { sections.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)); Theme.apply(it.view) }
-            if (fresh || shownSection != 1) calls?.bind()
-        }
         shownSection = section
-        if (section == 2 && profile == null) profile = ProfilePane(this, tablet = false).also {
+        if (section == 1 && profile == null) profile = ProfilePane(this, tablet = false).also {
             sections.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)); it.bind(); Theme.apply(it.view)
-        }
-        if (section == 3 && settings == null) settings = SettingsPane(this, tablet = false).also {
+        } else if (section == 1) profile?.refreshMissed()
+        if (section == 2 && settings == null) settings = SettingsPane(this, tablet = false).also {
             sections.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)); it.bind(); Theme.apply(it.view)
         }
         chatList.visible = section == 0
-        calls?.view?.visible = section == 1
-        profile?.view?.visible = section == 2
-        settings?.view?.visible = section == 3
+        profile?.view?.visible = section == 1
+        settings?.view?.visible = section == 2
         navItems.forEachIndexed { i, item -> item.setActive(i == section) }
         moveIndicator(section, animate = indicatorPlaced)
     }
@@ -228,7 +220,6 @@ class HomeScreen : AppScreen(), HomeHost {
         navBox.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (indicatorAnim?.isRunning != true && !navBox.dragging) moveIndicator(section, false) }
         val defs = listOf(
             Triple(R.string.nav_chats, R.drawable.ic_chats, R.drawable.ic_chats_filled),
-            Triple(R.string.nav_calls, R.drawable.ic_call, R.drawable.ic_call),
             Triple(R.string.nav_profile, R.drawable.ic_person, R.drawable.ic_person),
             Triple(R.string.nav_settings, R.drawable.ic_sliders, R.drawable.ic_sliders),
         )

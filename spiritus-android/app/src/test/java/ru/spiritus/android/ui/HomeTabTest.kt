@@ -16,7 +16,14 @@ class HomeTabTest {
 
     @Test fun namesRoundTrip() {
         HomeTab.entries.forEach { t -> assertEquals(t, HomeTab.fromKeys(listOf(HomeTab.encode(t.index)))) }
-        assertEquals("TAB:CALLS", HomeTab.encode(1))
+        assertEquals("TAB:PROFILE", HomeTab.encode(1))
+    }
+
+    /** #528: вкладки «Звонки» больше нет — сохранённая `TAB:CALLS` открывает «Чаты». */
+    @Test fun savedCallsTabMigratesToChats() {
+        assertEquals(HomeTab.CHATS, HomeTab.fromKeys(listOf("TAB:CALLS")))
+        assertEquals(HomeTab.CHATS, HomeTab.decode("CALLS"))
+        assertEquals(3, HomeTab.entries.size)
     }
 
     @Test fun garbageAndMissingFallToChats() {
@@ -27,7 +34,7 @@ class HomeTabTest {
     }
 
     @Test fun lastTabKeyWins() {
-        assertEquals(HomeTab.CALLS, HomeTab.fromKeys(listOf("TAB:1", "chat:x", "TAB:CALLS")))
+        assertEquals(HomeTab.SETTINGS, HomeTab.fromKeys(listOf("TAB:1", "chat:x", "TAB:SETTINGS")))
     }
 
     @Test fun loadMoreWhenScreenNotFilled() {
