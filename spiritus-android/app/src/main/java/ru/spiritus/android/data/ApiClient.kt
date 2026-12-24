@@ -425,6 +425,9 @@ class ApiClient(
     /** #371: возможности сервера (расшифровка голосовых и т.п.). */
     suspend fun features(): FeaturesResponse = requestJson(builder("/api/features").get().build(), "/api/features")
 
+    /** #464: ICE-серверы для звонков (STUN + TURN с временной учёткой). */
+    suspend fun iceServers(): IceServersResponse = requestJson(builder("/api/calls/ice-servers").get().build(), "/api/calls/ice-servers")
+
     /** #371: расшифровать голосовое (очередь на сервере; готовое придёт с message.updated). */
     suspend fun requestTranscription(attachmentId: String): TranscriptionResponse {
         val path = "/api/attachments/$attachmentId/transcription"
