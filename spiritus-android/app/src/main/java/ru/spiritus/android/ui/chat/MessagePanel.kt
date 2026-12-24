@@ -24,7 +24,7 @@ import ru.spiritus.android.R
 import ru.spiritus.android.data.StickerPackResponse
 import ru.spiritus.android.data.StickerResponse
 import ru.spiritus.android.ui.EmojiCategories
-import ru.spiritus.android.ui.EmojiKeywords
+import ru.spiritus.android.ui.EmojiDict
 import ru.spiritus.android.ui.GIF_PACK_TITLE
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.apiErrorText
@@ -147,7 +147,8 @@ class MessagePanel(
             col.addView(chips, LayoutParams(MATCH, WRAP))
         }
         val list = when {
-            query.isNotEmpty() -> EmojiCategories.flatMap { it.second }.filter { e -> e.contains(query) || EmojiKeywords[e]?.contains(query) == true }.distinct()
+            query.isNotEmpty() -> ((if (ru.spiritus.android.core.EmojiMatch.hasEmoji(query)) EmojiCategories.flatMap { it.second }.filter { it.contains(query) } else emptyList()) +
+                EmojiDict.search(context, query, 200).map { it.emoji }).distinct()
             emojiCategory < 0 -> recentsEmoji
             else -> EmojiCategories.getOrNull(emojiCategory)?.second.orEmpty()
         }
@@ -210,7 +211,7 @@ class MessagePanel(
             val queryEmojis: List<String> = when {
                 query.isEmpty() -> emptyList()
                 ru.spiritus.android.core.EmojiMatch.hasEmoji(query) -> ru.spiritus.android.core.EmojiMatch.split(query)
-                else -> EmojiKeywords.filterValues { it.contains(query) }.keys.toList()
+                else -> EmojiDict.search(context, query, 200).map { it.emoji }
             }
             for (p in loaded) {
                 val all = details[p.id].orEmpty()

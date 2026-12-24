@@ -1,6 +1,9 @@
 package ru.spiritus.android.ui
 
+import android.content.Context
 import ru.spiritus.android.R
+import ru.spiritus.android.core.EmojiEntry
+import ru.spiritus.android.core.EmojiSearch
 
 /* Данные панели эмодзи и GIF (#253 — из legacy/components/EmojiPicker и MessagePanel). */
 
@@ -51,54 +54,21 @@ val EmojiCategories: List<Pair<Int, List<String>>> = listOf(
     )
 )
 
-/** Ключевые слова для поиска эмодзи. */
-val EmojiKeywords: Map<String, String> = mapOf(
-    "😀" to "smile happy grin лицо улыбка",
-    "😂" to "joy laugh tears смех слезы",
-    "🤣" to "rofl laugh смех",
-    "😍" to "love heart eyes любовь",
-    "😘" to "kiss love поцелуй любовь",
-    "🥰" to "love hearts любовь сердечки",
-    "😎" to "cool sunglasses очки круто",
-    "🤔" to "think thinking думает",
-    "😢" to "cry sad слезы грустно",
-    "😭" to "cry loud sobbing плач",
-    "😡" to "angry mad злость",
-    "👍" to "thumb up like лайк хорошо",
-    "👎" to "thumb down dislike",
-    "👏" to "clap applause аплодисменты",
-    "🙏" to "pray thanks please спасибо пожалуйста",
-    "🔥" to "fire hot огонь",
-    "❤️" to "heart love сердце любовь",
-    "💔" to "broken heart сердце разбито",
-    "🎉" to "party celebration праздник",
-    "🎂" to "birthday cake торт день рождения",
-    "⚽" to "football soccer футбол",
-    "🐶" to "dog собака щенок",
-    "🐱" to "cat кот кошка",
-    "🍕" to "pizza пицца",
-    "🍔" to "burger бургер",
-    "☕" to "coffee tea кофе чай",
-    "🍺" to "beer пиво",
-    "🌹" to "rose flower роза цветок",
-    "☀️" to "sunny sun солнце",
-    "🌙" to "moon night луна ночь",
-    "⭐" to "star звезда",
-    "💯" to "hundred 100 сто",
-    "✅" to "check ok галочка ок",
-    "❌" to "cross no крест нет",
-    "❓" to "question знак вопрос",
-    "❗" to "exclamation восклицание",
-    "💡" to "idea bulb идея лампочка",
-    "🎁" to "gift present подарок",
-    "🚀" to "rocket space ракета",
-    "😴" to "sleep tired сон спать",
-    "🤢" to "sick nausea тошнит",
-    "🥳" to "party birthday праздник",
-    "🤝" to "handshake deal рукопожатие",
-    "👀" to "eyes look взгляд глаза",
-    "👋" to "wave hello привет пока"
-)
+/**
+ * #458: полный словарь эмодзи (CLDR ru+en, asset `emoji_dict.tsv`, генератор `scripts/gen_emoji_dict.py`).
+ * Читается один раз лениво; поиск — чистая функция `core/EmojiSearch`.
+ */
+object EmojiDict {
+    @Volatile private var cache: List<EmojiEntry>? = null
+
+    fun get(context: Context): List<EmojiEntry> = cache ?: synchronized(this) {
+        cache ?: context.applicationContext.assets.open("emoji_dict.tsv").bufferedReader(Charsets.UTF_8)
+            .use { EmojiSearch.parse(it.lineSequence()) }.also { cache = it }
+    }
+
+    fun search(context: Context, query: String, limit: Int = Int.MAX_VALUE): List<EmojiEntry> =
+        EmojiSearch.search(get(context), query, limit)
+}
 
 /** #174: личный пак «GIF» — раздел GIF в панели. */
 const val GIF_PACK_TITLE = "GIF"
