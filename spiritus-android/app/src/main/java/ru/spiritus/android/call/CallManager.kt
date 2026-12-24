@@ -29,6 +29,7 @@ import ru.spiritus.android.core.call.ReconcileAction
 import ru.spiritus.android.core.call.CallEffect
 import ru.spiritus.android.core.call.CallEndReason
 import ru.spiritus.android.core.call.CallInput
+import ru.spiritus.android.core.call.CallNotifyLogic
 import ru.spiritus.android.core.call.CallPhase
 import ru.spiritus.android.core.call.CallState
 import ru.spiritus.android.core.call.CallStateMachine
@@ -109,6 +110,17 @@ class CallManager(
     private var signals: Channel<CallEvent>? = null
     private var ticker: Job? = null
     private var resetJob: Job? = null
+
+    /** #522: когда машина получила текущий звонок (для отсечения устаревших ответов `/active`). */
+    private var callCreatedMs: Long? = null
+    /** #522: «Ответить» из уведомления до получения звонка — применить, пока не истекло. */
+    private var pendingAnswerUntilMs = 0L
+
+    /** «Ответить» из уведомления: сразу, если звонок уже входящий, иначе запомнить на [PENDING_ANSWER_MS]. */
+    fun requestAnswer() {
+        if (machine.phase == CallPhase.INCOMING) { openScreenRequested.value = true; answerRequested.value = true }
+        else pendingAnswerUntilMs = SystemClock.elapsedRealtime() + PENDING_ANSWER_MS
+    }
 
     fun isBusy(): Boolean = starting || machine.isLive
 
@@ -211,8 +223,11 @@ class CallManager(
     fun onSseConnected() {
         scope.launch {
             if (starting) return@launch
+            val requestedAt = SystemClock.elapsedRealtime()
             val act = runCatching { api.activeCall() }.getOrElse { return@launch }
             if (starting) return@launch
+            // #522: звонок начался после запроса — ответ устарел, локальный звонок не закрываем.
+            if (CallReconcile.isStale(requestedAt, callCreatedMs)) return@launch
             // /active отдаёт звонок пользователя (может идти на другом устройстве) — чужие не трогаем.
             val info = act?.let { ActiveCallInfo(it.id, it.direction, it.state) }
             when (CallReconcile.decide(machine, info)) {
@@ -258,6 +273,7 @@ class CallManager(
 
     private fun dispatch(input: CallInput) {
         val step = CallStateMachine.reduce(machine, input)
+        if (step.state.callId != machine.callId && step.state.callId != null) callCreatedMs = SystemClock.elapsedRealtime()
         machine = step.state
         publish()
         for (e in step.effects) run(e)
@@ -408,6 +424,11 @@ class CallManager(
         val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
         val idle = phase == CallPhase.IDLE
         if (phase == CallPhase.ENDED || phase == CallPhase.IDLE) answerRequested.value = false
+        if (phase == CallPhase.ENDED) pendingAnswerUntilMs = 0L // #522: намерение не переносим на следующий звонок
+        if (CallNotifyLogic.shouldApplyPendingAnswer(phase, pendingAnswerUntilMs, SystemClock.elapsedRealtime())) {
+            pendingAnswerUntilMs = 0L
+            openScreenRequested.value = true; answerRequested.value = true
+        }
         if (phase == CallPhase.INCOMING) machine.callId?.let { if (seenIncoming.add(it) && seenIncoming.size > 30) seenIncoming.remove(seenIncoming.first()) }
         _ui.value = CallUiState(
             phase = phase,
@@ -426,3 +447,5 @@ class CallManager(
         )
     }
 }
+
+private const val PENDING_ANSWER_MS = 15_000L

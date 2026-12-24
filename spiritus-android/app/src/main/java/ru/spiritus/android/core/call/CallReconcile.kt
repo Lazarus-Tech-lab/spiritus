@@ -35,4 +35,11 @@ object CallReconcile {
     /** `call.accepted` с sid этого устройства у получателя — наше же принятие, закрывать звонок нельзя. */
     fun ignoreAccepted(local: CallState, acceptedSessionId: String?, mySessionId: String?): Boolean =
         !local.isCaller && acceptedSessionId != null && acceptedSessionId == mySessionId
+
+    /**
+     * #522: ответ `/active` запрошен до того, как появился текущий звонок — он устарел и не может его закрывать
+     * (иначе запоздавший «звонков нет» сбросит только что начатый звонок).
+     */
+    fun isStale(requestedAtMs: Long, callCreatedAtMs: Long?): Boolean =
+        callCreatedAtMs != null && callCreatedAtMs > requestedAtMs
 }

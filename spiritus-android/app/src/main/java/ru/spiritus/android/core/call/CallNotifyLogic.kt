@@ -3,11 +3,12 @@ package ru.spiritus.android.core.call
 /** #468: решения об уведомлениях звонка (чистая логика). */
 object CallNotifyLogic {
     /**
-     * «Пропущенный звонок» — только когда входящий (мы получатель) закончился по MISSED.
-     * ANSWERED_ELSEWHERE, DECLINED, CANCELLED (сбросил звонящий), FAILED пропущенными не считаем.
+     * «Пропущенный звонок» — когда входящий (мы получатель) закончился по MISSED или CANCELLED
+     * (звонящий сбросил до ответа, #522 — как в Telegram). Наш собственный сброс даёт DECLINED, не CANCELLED.
+     * ANSWERED_ELSEWHERE, DECLINED, FAILED пропущенными не считаем.
      */
     fun shouldNotifyMissed(prev: CallPhase, now: CallPhase, isCaller: Boolean, reason: CallEndReason?): Boolean =
-        prev == CallPhase.INCOMING && now == CallPhase.ENDED && !isCaller && reason == CallEndReason.MISSED
+        prev == CallPhase.INCOMING && now == CallPhase.ENDED && !isCaller && (reason == CallEndReason.MISSED || reason == CallEndReason.CANCELLED)
 
     /** Входящее уведомление нужно, пока звонок в фазе INCOMING. */
     fun showIncoming(phase: CallPhase): Boolean = phase == CallPhase.INCOMING
@@ -28,4 +29,11 @@ object CallNotifyLogic {
 
     /** Бабл звонка в чате приходит как сообщение — обычное уведомление о сообщении не показываем. */
     fun skipMessageNotification(isCallBubble: Boolean): Boolean = isCallBubble
+
+    /** #522: «Ответить» из уведомления пришло раньше звонка — применить, если звонок появился до истечения [pendingUntilMs]. */
+    fun shouldApplyPendingAnswer(phase: CallPhase, pendingUntilMs: Long, nowMs: Long): Boolean =
+        phase == CallPhase.INCOMING && pendingUntilMs > nowMs
+
+    /** #522: держать SSE без демона, пока звонок жив (иначе сигналинг оборвётся через 30 с в фоне). */
+    fun holdSseForCall(phase: CallPhase): Boolean = phase != CallPhase.IDLE && phase != CallPhase.ENDED
 }

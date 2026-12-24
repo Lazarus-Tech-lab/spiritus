@@ -10,8 +10,25 @@ class CallNotifyLogicTest {
 
     @Test fun incomingMissedNotifies() = assertTrue(missed(CallPhase.INCOMING, CallPhase.ENDED, false, CallEndReason.MISSED))
 
+    @Test fun callerCancelBeforeAnswerIsMissed() = assertTrue(missed(CallPhase.INCOMING, CallPhase.ENDED, false, CallEndReason.CANCELLED))
+
+    @Test fun ownCancelOfOutgoingIsNotMissed() = assertFalse(missed(CallPhase.OUTGOING, CallPhase.ENDED, true, CallEndReason.CANCELLED))
+
+    @Test fun pendingAnswerAppliesOnlyForIncomingBeforeDeadline() {
+        assertTrue(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 1000, 500))
+        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 1000, 1000))
+        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.IDLE, 1000, 500))
+        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 0, 500))
+    }
+
+    @Test fun sseHeldWhileCallLive() {
+        for (p in listOf(CallPhase.OUTGOING, CallPhase.INCOMING, CallPhase.CONNECTING, CallPhase.ACTIVE, CallPhase.RECONNECTING)) assertTrue("$p", CallNotifyLogic.holdSseForCall(p))
+        assertFalse(CallNotifyLogic.holdSseForCall(CallPhase.IDLE))
+        assertFalse(CallNotifyLogic.holdSseForCall(CallPhase.ENDED))
+    }
+
     @Test fun otherReasonsDoNot() {
-        for (r in listOf(CallEndReason.ANSWERED_ELSEWHERE, CallEndReason.DECLINED, CallEndReason.CANCELLED, CallEndReason.FAILED, CallEndReason.UNKNOWN, null)) {
+        for (r in listOf(CallEndReason.ANSWERED_ELSEWHERE, CallEndReason.DECLINED, CallEndReason.FAILED, CallEndReason.UNKNOWN, null)) {
             assertFalse("$r", missed(CallPhase.INCOMING, CallPhase.ENDED, false, r))
         }
     }

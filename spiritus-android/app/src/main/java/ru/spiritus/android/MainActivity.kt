@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_CALL)
             // #468: «Ответить» из уведомления — экран звонка примет вызов (запросив микрофон).
             if (intent.getBooleanExtra(EXTRA_CALL_ANSWER, false)) {
-                (application as SpiritusApp).container.calls.answerRequested.value = true
+                (application as SpiritusApp).container.calls.requestAnswer()
                 intent.removeExtra(EXTRA_CALL_ANSWER)
             }
         }
