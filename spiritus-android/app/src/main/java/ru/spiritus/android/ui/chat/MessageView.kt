@@ -230,7 +230,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
         bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
-        bubble.addView(reactionsIn, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 7.dp })
+        // #427: капсулы реакций живут внутри текстового макета — время и галочки уходят под них с анимацией.
+        text.reactions = reactionsIn
         bubble.stretch = text
         bubble.stretchAlso += reply // #402: цитата ответа на всю ширину пузыря
         text.meta = meta
@@ -266,6 +267,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     }
 
     fun bind(m: MessageResponse, s: MessageBindState) {
+        text.resetMetaAnim(msg?.id == m.id)
         msg = m
         val p = Theme.palette
         own = m.senderId == s.selfId
@@ -500,29 +502,57 @@ class BubbleTextLayout(context: Context) : ViewGroup(context) {
     var meta: TextView? = null
         set(v) { field?.let { removeView(it) }; field = v; v?.let { addView(it) } }
     var maxWidthPx = Int.MAX_VALUE
+    /** Капсулы реакций: идут под текстом, а время/галочки — под ними (#427). */
+    var reactions: View? = null
+        set(v) { field?.let { removeView(it) }; field = v; v?.let { addView(it, 1) } }
 
     init { addView(body) }
+
+    private val vGap = 3.dp          // отступ времени от текста
+    private val reactionsGap = 7.dp  // отступ капсул от текста
+    private var rTop = 0
+    private var metaTop = 0
+    private var lastMetaTop = -1
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val exact = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY
         val limit = minOf(MeasureSpec.getSize(widthMeasureSpec).let { if (it == 0) Int.MAX_VALUE else it }, maxWidthPx)
         val m = meta
-        m?.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val unspec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        m?.measure(unspec, unspec)
         val mw = (m?.measuredWidth ?: 0) + 6.dp
         val mh = m?.measuredHeight ?: 0
-        if (body.visibility == View.GONE) { setMeasuredDimension(if (exact) MeasureSpec.getSize(widthMeasureSpec) else mw, mh); return }
-        body.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        val layout = body.layout
-        val lastLineW = if (layout != null && layout.lineCount > 0) layout.getLineWidth(layout.lineCount - 1).toInt() else body.measuredWidth
-        val rtl = layout != null && layout.lineCount > 0 && layout.getParagraphDirection(layout.lineCount - 1) == android.text.Layout.DIR_RIGHT_TO_LEFT
-        inline = !rtl && lastLineW + mw <= limit
-        val w: Int; val h: Int
-        if (inline) {
-            w = maxOf(body.measuredWidth, lastLineW + mw)
-            h = body.measuredHeight
+        val rv = reactions?.takeIf { it.visibility != View.GONE }
+        val bodyShown = body.visibility != View.GONE
+        var w = mw
+        var y = 0
+        var inlineMeta = false
+        if (bodyShown) {
+            body.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), unspec)
+            val layout = body.layout
+            val lastLineW = if (layout != null && layout.lineCount > 0) layout.getLineWidth(layout.lineCount - 1).toInt() else body.measuredWidth
+            val rtl = layout != null && layout.lineCount > 0 && layout.getParagraphDirection(layout.lineCount - 1) == android.text.Layout.DIR_RIGHT_TO_LEFT
+            inlineMeta = rv == null && !rtl && lastLineW + mw <= limit
+            w = maxOf(body.measuredWidth, if (inlineMeta) lastLineW + mw else mw)
+            y = body.measuredHeight
+        }
+        if (rv != null) {
+            rv.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), unspec)
+            y += reactionsGap // и без текста: сверху всегда другой блок (опрос, вложение)
+            rTop = y
+            y += rv.measuredHeight
+            w = maxOf(w, rv.measuredWidth)
+        }
+        inline = inlineMeta
+        val h: Int
+        if (!bodyShown && rv == null) {
+            metaTop = 0; h = mh
+        } else if (inlineMeta) {
+            h = y + vGap - 1.dp   // время в строке с текстом, но чуть ниже
+            metaTop = h - mh
         } else {
-            w = maxOf(body.measuredWidth, mw)
-            h = body.measuredHeight + mh
+            metaTop = y + vGap
+            h = metaTop + mh
         }
         // Пузырь шире текста — занимаем его ширину (время и галочки уходят к правому краю).
         setMeasuredDimension(if (exact) MeasureSpec.getSize(widthMeasureSpec) else w, h)
@@ -530,13 +560,28 @@ class BubbleTextLayout(context: Context) : ViewGroup(context) {
 
     private var inline = true
 
+    /** Новая привязка (переиспользование строки): без анимации от положения прошлого сообщения. */
+    fun resetMetaAnim(sameMessage: Boolean) {
+        if (sameMessage) return
+        meta?.animate()?.cancel(); meta?.translationY = 0f; lastMetaTop = -1
+    }
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val m = meta
         val w = r - l
         if (body.visibility != View.GONE) body.layout(0, 0, body.measuredWidth, body.measuredHeight)
+        reactions?.takeIf { it.visibility != View.GONE }?.let { it.layout(0, rTop, it.measuredWidth, rTop + it.measuredHeight) }
         if (m != null) {
-            val top = if (body.visibility == View.GONE) 0 else if (inline) body.measuredHeight - m.measuredHeight else body.measuredHeight
-            m.layout(w - m.measuredWidth, top, w, top + m.measuredHeight)
+            m.layout(w - m.measuredWidth, metaTop, w, metaTop + m.measuredHeight)
+            // #427: время плавно (но быстро) переезжает под капсулу реакций и обратно.
+            val prev = lastMetaTop
+            if (prev >= 0 && prev != metaTop && isLaidOut) {
+                m.animate().cancel()
+                m.translationY = (prev + m.translationY - metaTop)
+                m.animate().translationY(0f).setDuration(180)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+            lastMetaTop = metaTop
         }
     }
 }
