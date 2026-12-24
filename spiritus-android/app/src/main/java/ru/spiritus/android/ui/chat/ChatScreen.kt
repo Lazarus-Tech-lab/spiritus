@@ -1376,16 +1376,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 VoicePlayer.stop()
                 return voice.start()
             }
-            if (!video.cameraGranted) {
+            // Кружок со звуком: нужны и камера, и микрофон (иначе запись молча получается без звука).
+            val videoGranted = { AppPermissions.has(context, Manifest.permission.CAMERA) && AppPermissions.has(context, Manifest.permission.RECORD_AUDIO) }
+            if (!videoGranted()) {
                 lastStartAskedPermission = true
-                app.requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), R.string.perm_camera_denied,
-                    { AppPermissions.has(context, Manifest.permission.CAMERA) }) { ok ->
-                    video.cameraGranted = ok
+                app.requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), R.string.perm_video_denied, videoGranted) { ok ->
+                    video.cameraGranted = AppPermissions.has(context, Manifest.permission.CAMERA)
                     if (ok) app.toast(string(R.string.record_hold_video_hint))
                 }
                 return false
             }
             lastStartAskedPermission = false
+            video.cameraGranted = true // выдано могли вне этого запроса (настройки, фото, профиль)
             setPanel(false)
             input.hideKeyboard()
             VoicePlayer.stop()
