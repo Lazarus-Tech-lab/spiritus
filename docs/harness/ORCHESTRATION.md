@@ -77,7 +77,7 @@ issue ─► PLAN.md (цель, приёмка, слои, контракт, ри
 | Хук | Что делает |
 |---|---|
 | SessionStart | статус: ветка, отставание от origin/master, версия Android на master |
-| PreToolUse Bash | блок: commit/merge на master, push в master, force-push, `--no-verify`, `gh pr merge` |
+| PreToolUse Bash | блок: commit/merge на master, push в master, force-push, `--no-verify`; прямой `gh pr merge` — диалог подтверждения владельца (`ask`), в дочерних сессиях `run-issues.sh` (`SPIRITUS_HARNESS_CHILD=1`) — блок; мёрж задач — `scripts/harness/automerge.sh` (#475) |
 | PreToolUse Edit/Write | блок: прямая правка llmflow/manifest, правка существующих миграций, `androidx.compose` в Android-коде |
 | PreToolUse Read | блок: полное чтение больших файлов, `node_modules`/`target`/`build`/логи |
 | Stop | один раз возвращает агента, если код менялся, а llmflow нет |
