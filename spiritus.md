@@ -264,15 +264,16 @@ _Группы, помеченные как микросервисы, реали�
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат); `?variant=thumb\|preview\|original` для изображений (#84): thumb — миниатюра ~320 px, preview (по умолчанию) — оптимизированный вариант, original — исходный файл; отсутствующий вариант откатывается к следующему. Заголовок `Range: bytes=…` (одиночный: `start-end`, `start-`, `-suffix`) → **206** + `Content-Range` и `Accept-Ranges: bytes` — пауза/дозагрузка на клиенте; Range вне файла → **416** + `Content-Range: bytes */total`; невалидный/мульти-Range игнорируется (200 с `Accept-Ranges`) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
 | EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
-| StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию) |
+| StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию, ?kind=STICKER\|EMOJI) |
 | StickerPackController | POST | /api/sticker-packs | Создать стикерпак (title до 64, description до 512; сразу установлен себе) |
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
 | StickerPackController | PATCH | /api/sticker-packs/{packId} | Изменить свой пак (title/description/previewStickerId/isPublic) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId} | Soft-delete своего пака (отправленные стикеры остаются) |
-| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP/GIF -> WebP 512x512 с альфой синхронно (GIF -> анимированный WebP); до 120 стикеров в паке |
+| StickerPackController | POST | /api/sticker-packs/{packId}/stickers | Добавить стикер: PNG/WebP/GIF -> WebP 512x512 с альфой синхронно (GIF -> анимированный WebP); до 120 стикеров в паке; для смайлика (пак EMOJI): name (2–32, латиница/кириллица/цифры/_, уникально в паке без учёта регистра; не передан — emoji_<n>), emojis[] (≥1, первый основной; не переданы ни emojis, ни emoji — запасной эмодзи 🙂; PATCH строгий, ≥1), keywords[] (до 20) |
+| StickerPackController | PATCH | /api/sticker-packs/{packId}/stickers/{stickerId} | Изменить name/emojis/keywords стикера (JSON, null = не менять; только владелец) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |
-| StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля |
+| StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля (?kind=STICKER\|EMOJI) |
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
@@ -590,6 +591,9 @@ _Сценариев нет._
 | width | integer | NOT NULL |  |
 | height | integer | NOT NULL |  |
 | emoji | varchar(32) |  |  |
+| name | varchar(32) |  |  |
+| emojis | varchar(1024) |  |  |
+| keywords | varchar(1024) |  |  |
 | sort_order | integer | NOT NULL |  |
 | created_at | timestamptz | NOT NULL |  |
 | deleted_at | timestamptz |  |  |
