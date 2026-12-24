@@ -176,7 +176,9 @@ data class MessageResponse(
     /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
     val reactions: List<ReactionCount> = emptyList(),
     /** #327: опрос или список задач. */
-    val poll: PollResponse? = null
+    val poll: PollResponse? = null,
+    /** #19: превью первой ссылки (приходит позже, по message.updated). */
+    val linkPreview: LinkPreviewResponse? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -586,6 +588,16 @@ data class PollOptionResponse(
     val chosen: Boolean = false,
     val doneBy: String? = null,
     val doneAt: String? = null,
+)
+
+/** #19: OpenGraph-превью ссылки; imageUrl — путь на сервере (нужен токен), null — без картинки. */
+@Serializable
+data class LinkPreviewResponse(
+    val url: String,
+    val title: String? = null,
+    val description: String? = null,
+    val siteName: String? = null,
+    val imageUrl: String? = null
 )
 
 /** #327: kind — POLL | CHECKLIST. */

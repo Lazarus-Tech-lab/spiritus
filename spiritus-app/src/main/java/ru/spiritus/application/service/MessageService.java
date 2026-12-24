@@ -163,6 +163,9 @@ public class MessageService {
         }
         chat.touch(message.getCreatedAt());
         chatRepository.saveChat(chat);
+        if (!secret) {
+            scheduleLinkPreview(chatId, message.getId(), senderId, message.getBody());
+        }
         messageEventPublisher.publishMessageCreated(message);
         // #48: другим устройствам автора — message.created по chat-events (получатели узнают через уведомления).
         messageEventPublisher.publishChatEvent(new ChatEvent(
@@ -467,9 +470,45 @@ public class MessageService {
         Message saved = messageRepository.save(message);
         // #25: набор упоминаний следует за новым текстом (правки SECRET запрещены выше).
         syncMentions(messageId, chat, currentUserId, saved.getBody());
+        scheduleLinkPreview(chatId, messageId, currentUserId, saved.getBody());
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
         return saved;
+    }
+
+    private LinkPreviewService linkPreviews;
+
+    /** #19: сервис превью необязателен (юнит-тесты без него); строится в фоне после коммита, отправку не задерживает. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLinkPreviews(LinkPreviewService s) { this.linkPreviews = s; }
+
+    private void scheduleLinkPreview(UUID chatId, UUID messageId, UUID actorId, String body) {
+        LinkPreviewService svc = linkPreviews;
+        if (svc == null) return;
+        Runnable task = () -> svc.submit(chatId, messageId, actorId, body);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { task.run(); }
+                    });
+        } else {
+            task.run();
+        }
+    }
+
+    /** #19: удалённому сообщению превью и файл картинки не нужны (после коммита). */
+    private void removeLinkPreviewAfterCommit(UUID messageId) {
+        LinkPreviewService svc = linkPreviews;
+        if (svc == null) return;
+        Runnable task = () -> svc.remove(messageId);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { task.run(); }
+                    });
+        } else {
+            task.run();
+        }
     }
 
     /** Удалить сообщение: своё — всегда; #274: чужое — владелец или администратор группы/канала. */
@@ -479,6 +518,7 @@ public class MessageService {
         requireCanDelete(message, currentUserId);
         message.softDelete(Instant.now());
         Message saved = messageRepository.save(message);
+        removeLinkPreviewAfterCommit(messageId);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_DELETED, chatId, currentUserId, messageId, Instant.now()));
         return saved;
