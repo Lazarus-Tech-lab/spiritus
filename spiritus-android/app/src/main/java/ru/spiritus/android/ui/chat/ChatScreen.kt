@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
@@ -176,6 +177,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var scrollOnKeyboard = true
     /** #317: подсказки стикеров включены в настройках. */
     private var stickerHintsOn = true
+    // #461: строка подсказок эмодзи (слово/текстовка/:name:), автозамена, скрытие по Back.
+    private var emojiSuggestOn = true
+    private var emojiAutoOn = false
+    private var suggestDismissed: String? = null
+    private var suggestVisible = false
+    private var autoReplacing = false
     private lateinit var chatBackground: ru.spiritus.android.ui.widgets.BackgroundView
     private var typingStrings: TypingStrings? = null
 
@@ -436,6 +443,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
         vm.backgrounds.watch { bindBackground() }
+        vm.settings.emojiSuggest.watch { emojiSuggestOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
+        vm.settings.emojiAutoReplace.watch { emojiAutoOn = it }
         vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
@@ -486,6 +495,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
         selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
         panelOpen -> { setPanel(false); true }
+        suggestVisible -> { // #461: Back скрывает строку подсказок эмодзи
+            suggestDismissed = stickerHintsFor; suggestVisible = false
+            stickerHints.visible = false; true
+        }
         editing != null -> { cancelEditing(); true }
         else -> false
     }
@@ -793,40 +806,104 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun onInputChanged() {
+        autoReplaceOnSpace()
         scheduleDraftSave()
         renderComposer()
         renderMentions()
         renderStickerHints()
     }
 
+    /** #461: автозамена точной текстовки / `:name:` на эмодзи — после пробела (токен перед ним) и при отправке. */
+    private fun autoReplaceOnSpace() {
+        if (!emojiAutoOn || autoReplacing) return
+        val t = input.text.toString()
+        val c = input.selectionStart
+        if (c < 1 || c > t.length || t[c - 1] != ' ') return
+        val ranges = ru.spiritus.android.core.EmojiSuggest.autoReplaceRanges(t, ru.spiritus.android.ui.EmojiDict.get(context), c - 1)
+        if (ranges.isEmpty()) return
+        autoReplacing = true
+        try { input.replaceRanges(ranges) } finally { autoReplacing = false }
+    }
+
+    private fun autoReplaceOnSend() {
+        if (!emojiAutoOn) return
+        val ranges = ru.spiritus.android.core.EmojiSuggest.autoReplaceRanges(input.text.toString(), ru.spiritus.android.ui.EmojiDict.get(context))
+        input.replaceRanges(ranges)
+    }
+
+    /** #461: подсказки эмодзи по слову перед курсором (+ свои смайлики по эмодзи перед курсором, #319). */
+    private fun renderEmojiSuggest(text: String, cursor: Int): Boolean {
+        val trig = if (emojiSuggestOn) ru.spiritus.android.core.EmojiSuggest.triggerBeforeCursor(text, cursor) else null
+        val inline = if (trig == null && stickerHintsOn) ru.spiritus.android.ui.emojiBeforeCursor(text, cursor) else null
+        if (trig == null && inline == null) return false
+        val secret = timeline.isSecretChat
+        if (secret && trig == null) return false
+        val key = if (trig != null) "t:${trig.start}:${trig.word}" else "c:$inline"
+        if (key == stickerHintsFor) return true
+        stickerHintsFor = key
+        suggestVisible = false
+        stickerHints.removeAllViews()
+        stickerHints.visible = false
+        if (key == suggestDismissed) return true
+        launch {
+            val customs = if (secret) emptyList() else ru.spiritus.android.ui.StickerEmojiIndex.allCustoms(vm)
+            val items: List<ru.spiritus.android.core.EmojiSuggestion> = if (trig != null) {
+                val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
+                val recents = runCatching { vm.settings.emojiRecents.first() }.getOrDefault(emptyList())
+                ru.spiritus.android.core.EmojiSuggest.rank(dict, trig, recents, customs)
+            } else {
+                ru.spiritus.android.ui.StickerEmojiIndex.customFor(vm, inline!!).map { (packId, st) ->
+                    ru.spiritus.android.core.EmojiSuggestion.Custom(ru.spiritus.android.core.CustomCandidate(packId, st.id, st.name.orEmpty(), listOf(inline), st.keywords))
+                }
+            }
+            if (stickerHintsFor != key || items.isEmpty()) return@launch
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 4.dp, 12.dp, 4.dp) }
+            for (sg in items) {
+                when (sg) {
+                    is ru.spiritus.android.core.EmojiSuggestion.Standard -> row.addView(android.widget.TextView(context).apply {
+                        this.text = sg.emoji; textSize = 26f; gravity = android.view.Gravity.CENTER
+                        setOnClickListener {
+                            val e = sg.emoji
+                            if (trig != null) input.replaceRangeWithText(trig.start, trig.end, e)
+                            launch { runCatching { vm.settings.pushEmojiRecent(e) } }
+                        }
+                    }, LinearLayout.LayoutParams(40.dp, 40.dp).apply { marginEnd = 8.dp })
+                    is ru.spiritus.android.core.EmojiSuggestion.Custom -> {
+                        val c = sg.item
+                        row.addView(android.widget.ImageView(context).apply {
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                            contentDescription = c.name
+                            setOnClickListener {
+                                if (trig != null) input.replaceRangeWithCustomEmoji(trig.start, trig.end, c.primary, c.packId, c.stickerId)
+                                else input.replaceBeforeCursorWithCustomEmoji(inline!!.length, inline, c.packId, c.stickerId)
+                            }
+                            bindSticker(scope, vm, c.packId, c.stickerId)
+                        }, LinearLayout.LayoutParams(40.dp, 40.dp).apply { marginEnd = 8.dp })
+                    }
+                }
+            }
+            stickerHints.addView(row)
+            stickerHints.themed { p -> setBackgroundColor(p.surf) }
+            stickerHints.visible = true
+            suggestVisible = true
+        }
+        return true
+    }
+
     /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
     private fun renderStickerHints() {
         val single = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
-        // #319: эмодзи вместе с другим текстом — подсказки своих смайликов (замена эмодзи перед курсором).
-        val inline = if (single != null || timeline.isSecretChat || !stickerHintsOn) null
-            else ru.spiritus.android.ui.emojiBeforeCursor(input.text.toString(), input.selectionStart)
-        val key = single ?: inline?.let { "c:$it" }
+        // #461 (+#319): слово/текстовка/:name: перед курсором и свои смайлики по эмодзи — одна строка.
+        // Упоминания «@» (#25) разбираются отдельно: для них триггер эмодзи null.
+        if (single == null) {
+            if (renderEmojiSuggest(input.text.toString(), input.selectionStart)) return
+            suggestVisible = false
+        }
+        val key = single
         if (key == stickerHintsFor) return
         stickerHintsFor = key
         stickerHints.removeAllViews()
         stickerHints.visible = false
-        if (inline != null) {
-            launch {
-                val items = ru.spiritus.android.ui.StickerEmojiIndex.customFor(vm, inline)
-                if (stickerHintsFor != key || items.isEmpty()) return@launch
-                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 4.dp, 12.dp, 4.dp) }
-                for ((packId, st) in items) row.addView(android.widget.ImageView(context).apply {
-                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                    contentDescription = st.emoji
-                    setOnClickListener { input.replaceBeforeCursorWithCustomEmoji(inline.length, inline, packId, st.id) }
-                    bindSticker(scope, vm, packId, st.id)
-                }, LinearLayout.LayoutParams(40.dp, 40.dp).apply { marginEnd = 8.dp })
-                stickerHints.addView(row)
-                stickerHints.themed { p -> setBackgroundColor(p.surf) }
-                stickerHints.visible = true
-            }
-            return
-        }
         val emoji = single ?: return
         launch {
             val items = ru.spiritus.android.ui.StickerEmojiIndex.forEmoji(vm, emoji)
@@ -1189,6 +1266,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun sendText() {
+        if (!textSending) autoReplaceOnSend() // #461
         val body = input.markdown().trim()
         if (body.isEmpty() || textSending) return
         // #261: поле очищаем сразу — строка уже в очереди (её видно в ленте со статусом).
