@@ -253,7 +253,7 @@
       "arch_worker_media": {
         "element_id": "arch_worker_media",
         "kind": "worker",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "dto_register_request": {

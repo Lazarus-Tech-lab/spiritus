@@ -2687,7 +2687,7 @@
           "y": 1260.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "ОПЦИОНАЛЬНЫЙ отдельный процесс (MEDIA_WORKER_ENABLED=false — воркер не работает, всё остаётся в оригиналах): забирает media-processing; IMAGE сразу (high), AUDIO при CPU-нагрузке ниже ~70%, VIDEO отложенно (low, min задержка ~30 мин, только на низкой нагрузке). Перед задачей проверяет загрузку CPU, при высокой — сон/перенос; конкурентность 1; ретраи x3 -> DLQ. Через ffmpeg пишет оптимизированный вариант (processed* у Attachment), оригинал остаётся fallback'ом; секретные шифрованные файлы пропускает (SKIPPED). Стикеры не обрабатывает — их конвертация синхронная при загрузке. #84: для IMAGE генерирует preview (≤1280 px) и отдельную миниатюру (≤320 px) с записью thumb_* в attachments; сбой миниатюры не валит таск.",
+          "notes": "ОПЦИОНАЛЬНЫЙ отдельный процесс (MEDIA_WORKER_ENABLED=false — воркер не работает, всё остаётся в оригиналах): забирает media-processing; IMAGE сразу (high), AUDIO при CPU-нагрузке ниже ~70%, VIDEO отложенно (low, min задержка ~30 мин, только на низкой нагрузке). Перед задачей проверяет загрузку CPU, при высокой — сон/перенос; конкурентность 1; ретраи x3 -> DLQ. Через ffmpeg пишет оптимизированный вариант (processed* у Attachment), оригинал остаётся fallback'ом; секретные шифрованные файлы пропускает (SKIPPED). Стикеры не обрабатывает — их конвертация синхронная при загрузке. #84: для IMAGE генерирует preview (≤1280 px) и отдельную миниатюру (≤320 px) с записью thumb_* в attachments; сбой миниатюры не валит таск. MediaProcessingWorker без общей транзакции: ffmpeg по пути файла (FileStoragePort.path), результат — временный файл (Processed AutoCloseable) и потоковая выгрузка, без byte[]; ожидание нагрузки вне TX",
           "desc": "",
           "group_id": "grp_media_worker",
           "db_type": "",
@@ -2699,7 +2699,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -13392,6 +13392,12 @@
       "at": "2026-12-24 01:24:49",
       "kind": "feat",
       "text": "#26 (B13): отложенные сообщения. Новые ScheduledMessageService (@Scheduled раз в 30 с, spiritus.scheduled.check-ms; claim PENDING→SENDING условным UPDATE, у каждой записи своя транзакция, FAILED с error) + ScheduledMessageController (POST/GET/PATCH/DELETE /api/chats/{chatId}/scheduled-messages) + таблица scheduled_messages (V20261224_5). Отправка — MessageService.sendMessage от имени автора с clientNonce=sched:<id> (идемпотентно), публикуются обычные message.created и ChatEvent. Только текст и ответ, SECRET запрещён, срок ≤ 365 дней."
+    },
+    {
+      "id": "changelog_313_media-worker-no-tx",
+      "at": "2026-12-24 01:31:01",
+      "kind": "refactor",
+      "text": "MediaProcessingWorker без общей транзакции: ffmpeg по пути файла (FileStoragePort.path), результат — временный файл (Processed AutoCloseable) и потоковая выгрузка, без byte[]; ожидание нагрузки вне TX"
     }
   ],
   "saved_services": [
