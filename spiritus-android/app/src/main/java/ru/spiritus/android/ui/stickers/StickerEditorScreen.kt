@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
+import ru.spiritus.android.ui.EMOJI_EXPORT_SIZE
+import ru.spiritus.android.ui.STICKER_EXPORT_SIZE
 import ru.spiritus.android.ui.STICKER_TEXT_COLORS
 import ru.spiritus.android.ui.StickerContent
 import ru.spiritus.android.ui.StickerEditorTool
@@ -105,6 +107,13 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
     private lateinit var undoBtn: View
     private lateinit var emoji: EditText
     private lateinit var save: TextView
+    private lateinit var metaBox: LinearLayout
+    private lateinit var bottomRow: LinearLayout
+    /** #481: форма имени/эмодзи/слов — только для EMOJI-пака (kind приходит с сервера). */
+    private var meta: EmojiMetaForm? = null
+    private var kindLoaded = false
+    private val emojiMode get() = meta != null
+    private val outSize get() = if (emojiMode) EMOJI_EXPORT_SIZE else STICKER_EXPORT_SIZE
 
     override fun build(): View = context.vbox {
         bg { it.bg }
@@ -135,9 +144,12 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
         options = context.vbox { }
         col.addView(options, LinearLayout.LayoutParams(MATCH, WRAP))
         hint = col.text(null, Type.Caption, MATCH) { color { it.muted }; margins(top = 8.dp) }
+        metaBox = context.vbox { }
+        col.addView(metaBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val bottom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         col.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 16.dp })
+        bottomRow = bottom
         undoBtn = bottom.iconButton(R.drawable.ic_undo, string(R.string.sticker_editor_undo), { it.text }) { undo() }
         // #169: эмодзи стикера — по нему в чате появляются подсказки стикеров.
         emoji = textField(context, "😀").apply { filters = arrayOf(android.text.InputFilter.LengthFilter(8)); gravity = Gravity.CENTER }
@@ -145,6 +157,20 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
         save = bottom.button(string(R.string.sticker_editor_save)) { save() }
         save.layoutParams = LinearLayout.LayoutParams(0, 48.dp, 1f)
         render()
+    }
+
+    override fun onShown() {
+        if (kindLoaded) return
+        launch {
+            val kind = runCatching { vm.api.stickerPackDetail(packId).pack.kind }.getOrNull() ?: return@launch
+            kindLoaded = true
+            if (kind == "EMOJI" && meta == null) {
+                meta = EmojiMetaForm(context, app.overlays).also { metaBox.addView(it.view) }
+                emoji.visibility = View.GONE
+                Theme.apply(metaBox)
+                render()
+            }
+        }
     }
 
     private fun render() {
@@ -212,7 +238,7 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
         })
         undoBtn.isEnabled = history.isNotEmpty() && !busy
         undoBtn.alpha = if (undoBtn.isEnabled) 1f else 0.4f
-        save.isEnabled = src != null && !busy && !decoding
+        save.isEnabled = src != null && !busy && !decoding && kindLoaded
         save.alpha = if (save.isEnabled) 1f else 0.5f
         save.text = string(if (busy) R.string.sticker_editor_saving else R.string.sticker_editor_save)
         Theme.apply(options); Theme.apply(tools)
@@ -323,31 +349,39 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
     private fun save() {
         val bitmap = source ?: return
         if (busy) return
+        val form = meta
+        if (form != null && !form.validate()) return
         busy = true; showError(null); render()
-        val emo = emoji.text.toString().trim()
+        val emo = if (form != null) form.emojis.firstOrNull().orEmpty() else emoji.text.toString().trim()
+        val nm = form?.name
+        val emojis = form?.emojis
+        val kws = form?.keywords
+        val size = outSize
         launch {
             try {
                 val gif = gifBytes
                 val webm = webmBytes
                 when {
-                    webm != null -> vm.api.addStickerBytes(packId, webm, "sticker.webm", "video/webm", emo)
+                    webm != null -> vm.api.addStickerBytes(packId, webm, "sticker.webm", "video/webm", emo, nm, emojis, kws)
                     gif != null -> {
-                        val bytes = withContext(Dispatchers.Default) { exportStickerGif(gif, gifTimes, zoom, panX, panY) }
+                        val bytes = withContext(Dispatchers.Default) { exportStickerGif(gif, gifTimes, zoom, panX, panY, size) }
                         if (bytes == null) { showError(string(R.string.sticker_editor_pick_error)); return@launch }
-                        vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif", emo)
+                        vm.api.addStickerBytes(packId, bytes, "sticker.gif", "image/gif", emo, nm, emojis, kws)
                     }
                     else -> {
                         val bytes = withContext(Dispatchers.Default) {
-                            val exported = exportSticker(bitmap, zoom, panX, panY, content)
+                            val exported = exportSticker(bitmap, zoom, panX, panY, content, size)
                             encodeStickerWebp(exported).also { exported.recycle() }
                         }
-                        vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp", emo)
+                        vm.api.addStickerBytes(packId, bytes, "sticker.webp", "image/webp", emo, nm, emojis, kws)
                     }
                 }
                 vm.notifyStickerPacksChanged()
                 close()
             } catch (e: Exception) {
-                showError(apiErrorText(context, e))
+                val msg = apiErrorText(context, e)
+                // «name already used» — у поля имени, остальное — общей строкой
+                if (form != null && msg.contains("name", ignoreCase = true)) form.setNameError(msg) else showError(msg)
             } finally {
                 busy = false
                 if (!isDestroyed) render()

@@ -26,8 +26,10 @@ public class FfmpegCliAdapter implements FfmpegPort {
     private static final byte[] GIF87 = {'G', 'I', 'F', '8', '7', 'a'};
     private static final byte[] GIF89 = {'G', 'I', 'F', '8', '9', 'a'};
     private static final byte[] VP8X = {'V', 'P', '8', 'X'};
-    private static final String SCALE_PAD =
-            "scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000";
+    private static String scalePad(int size) {
+        return "scale=" + size + ":" + size + ":force_original_aspect_ratio=decrease,pad=" + size + ":" + size
+                + ":(ow-iw)/2:(oh-ih)/2:color=0x00000000";
+    }
     /** Потолки анимации: 6 с и 15 fps — при таймауте 30 с запас по времени конвертации есть. */
     private static final int MAX_ANIM_SECONDS = 6;
     private static final int MAX_ANIM_FPS = 15;
@@ -39,7 +41,8 @@ public class FfmpegCliAdapter implements FfmpegPort {
     }
 
     @Override
-    public Converted imageToWebp(byte[] imageData) {
+    public Converted imageToWebp(byte[] imageData, int size) {
+        final String scalePad = scalePad(size);
         Path dir = null;
         try {
             dir = Files.createTempDirectory("spiritus-sticker-");
@@ -55,10 +58,10 @@ public class FfmpegCliAdapter implements FfmpegPort {
             if (webm) {
                 // Видеостикеры (Telegram и др.) — VP9 с альфой: штатный декодер ffmpeg альфу теряет,
                 // нужен libvpx-vp9. VP8 этим декодером не читается — повтор со штатным.
-                int exit = runSticker(buildStickerCommand(input, output, true, "libvpx-vp9"));
+                int exit = runSticker(buildStickerCommand(input, output, scalePad, true, "libvpx-vp9"));
                 if (exit != 0 || !Files.exists(output)) {
                     Files.deleteIfExists(output);
-                    exit = runSticker(buildStickerCommand(input, output, true, null));
+                    exit = runSticker(buildStickerCommand(input, output, scalePad, true, null));
                 }
                 if (exit != 0 || !Files.exists(output)) {
                     throw new IllegalStateException("ffmpeg webm sticker conversion failed with exit code " + exit);
@@ -71,7 +74,7 @@ public class FfmpegCliAdapter implements FfmpegPort {
             cmd.add("-i");
             cmd.add(input.toString());
             cmd.add("-vf");
-            cmd.add(SCALE_PAD);
+            cmd.add(scalePad);
             // WebP с альфой вместо WebM VP9: плеер Android не рисует альфу VP9,
             // прозрачный фон стикера отображался чёрным. Качество альфы — дефолт
             // libwebp (100): явный -alpha_q есть не во всех сборках ffmpeg.
@@ -119,13 +122,13 @@ public class FfmpegCliAdapter implements FfmpegPort {
     }
 
     /** Команда конвертации анимированного стикера в WebP; [decoder] — явный декодер входа или null. */
-    private List<String> buildStickerCommand(Path input, Path output, boolean animated, String decoder) {
+    private List<String> buildStickerCommand(Path input, Path output, String scalePad, boolean animated, String decoder) {
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-y"));
         if (decoder != null) {
             cmd.add("-c:v");
             cmd.add(decoder);
         }
-        cmd.addAll(List.of("-i", input.toString(), "-vf", SCALE_PAD,
+        cmd.addAll(List.of("-i", input.toString(), "-vf", scalePad,
                 "-c:v", "libwebp", "-lossless", "0", "-q:v", "90"));
         if (animated) {
             cmd.addAll(List.of("-loop", "0", "-t", String.valueOf(MAX_ANIM_SECONDS), "-r", String.valueOf(MAX_ANIM_FPS)));

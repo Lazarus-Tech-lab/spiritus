@@ -121,17 +121,18 @@ class EmojiPackIntegrationTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(ffmpegAvailable());
         String b = register();
         String p = pack(b, "EMOJI");
-        // без emojis/emoji при создании — запасной эмодзи 🙂 (совместимость со старым редактором)
-        upload(b, p, "name", "smile").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.emoji").value("🙂"))
-                .andExpect(jsonPath("$.emojis[0]").value("🙂"));
+        // без emojis/emoji в EMOJI-паке — 400 (запасного эмодзи нет, #481)
+        upload(b, p, "name", "smile").andExpect(status().isBadRequest());
         // явно переданный невалидный (слишком длинный) эмодзи — по-прежнему 400
         upload(b, p, "name", "long", "emojis", "x".repeat(33)).andExpect(status().isBadRequest());
         // обычный стикер без emojis и без name — как раньше
         upload(b, pack(b, "STICKER")).andExpect(status().isCreated());
-        // без name для EMOJI-пака — автогенерация emoji_<n>
-        upload(b, p, "emojis", "😀", "emojis", "😁").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value(org.hamcrest.Matchers.startsWith("emoji_")))
+        // без name для EMOJI-пака — 400 (автогенерации нет)
+        upload(b, p, "emojis", "😀", "emojis", "😁").andExpect(status().isBadRequest());
+        // полный набор — 201, размер смайлика 100x100
+        upload(b, p, "name", "full", "emojis", "😀", "emojis", "😁").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.width").value(100))
+                .andExpect(jsonPath("$.height").value(100))
                 .andExpect(jsonPath("$.emoji").value("😀"))
                 .andExpect(jsonPath("$.emojis[1]").value("😁"));
     }

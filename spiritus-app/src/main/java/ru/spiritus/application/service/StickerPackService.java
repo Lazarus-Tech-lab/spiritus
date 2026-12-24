@@ -106,7 +106,7 @@ public class StickerPackService {
         return addSticker(currentUserId, packId, imageData, declaredContentType, emoji, sortOrder, null, null, null);
     }
 
-    /** #457: name/emojis/keywords. Без emojis старый emoji становится emojis=[emoji]; для EMOJI-пака без name — emoji_<n>. */
+    /** #457: name/emojis/keywords. Без emojis старый emoji становится emojis=[emoji]; для EMOJI-пака name и emojis обязательны (400), размер 100x100 (#481). */
     @Transactional
     public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder, String name, List<String> emojis, List<String> keywords) {
@@ -114,8 +114,6 @@ public class StickerPackService {
         boolean emojiPack = StickerPack.EMOJI.equals(pack.getKind());
         List<String> emojiList = emojis != null && !emojis.isEmpty() ? emojis
                 : (emoji != null && !emoji.isBlank() ? List.of(emoji) : List.of());
-        // запасной эмодзи при создании: старый Android-редактор эмодзи не передаёт (PATCH остаётся строгим)
-        if (emojiPack && emojiList.isEmpty()) emojiList = List.of("🙂");
         emojiList = validateEmojis(emojiList, emojiPack);
         List<String> kw = validateKeywords(keywords);
         List<Sticker> existing = repository.findStickersByPackId(packId);
@@ -124,7 +122,7 @@ public class StickerPackService {
             validateName(finalName);
             ensureNameUnique(existing, finalName, null);
         } else if (emojiPack) {
-            finalName = generateName(existing);
+            throw ApiException.validation("name is required for emoji");
         }
         if (!emojiList.isEmpty()) emoji = emojiList.get(0);
         if (!isSupportedImage(imageData, declaredContentType)) {
@@ -144,9 +142,10 @@ public class StickerPackService {
         if (count >= MAX_STICKERS_PER_PACK) {
             throw ApiException.validation("sticker pack is limited to 120 stickers");
         }
+        int size = emojiPack ? EMOJI_SIZE : STICKER_SIZE;
         FfmpegPort.Converted converted;
         try {
-            converted = ffmpeg.imageToWebp(imageData);
+            converted = ffmpeg.imageToWebp(imageData, size);
         } catch (RuntimeException e) {
             throw ApiException.validation("invalid PNG, WebP or GIF image");
         }
@@ -156,7 +155,7 @@ public class StickerPackService {
         fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
         Sticker sticker = repository.saveSticker(Sticker.create(
                 packId, storageKey, converted.contentType(), converted.data().length,
-                512, 512, emoji, sortOrder == null ? (int) count : sortOrder));
+                size, size, emoji, sortOrder == null ? (int) count : sortOrder));
         sticker.updateMeta(finalName, emojiList, kw);
         sticker = repository.saveSticker(sticker);
         if (pack.getPreviewStickerId() == null) {
@@ -188,6 +187,9 @@ public class StickerPackService {
         return repository.saveSticker(sticker);
     }
 
+    static final int STICKER_SIZE = 512;
+    static final int EMOJI_SIZE = 100;
+
     static final java.util.regex.Pattern NAME_PATTERN =
             java.util.regex.Pattern.compile("^[A-Za-zА-Яа-яЁё0-9_]{2,32}$");
 
@@ -203,16 +205,6 @@ public class StickerPackService {
             if (s.getName().equalsIgnoreCase(name)) {
                 throw ApiException.validation("sticker name already used in this pack");
             }
-        }
-    }
-
-    private static String generateName(List<Sticker> existing) {
-        int n = existing.size() + 1;
-        while (true) {
-            String candidate = "emoji_" + n;
-            boolean taken = existing.stream().anyMatch(s -> candidate.equalsIgnoreCase(s.getName()));
-            if (!taken) return candidate;
-            n++;
         }
     }
 

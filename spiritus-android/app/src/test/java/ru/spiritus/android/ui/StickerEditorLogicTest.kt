@@ -21,6 +21,45 @@ class StickerEditorLogicTest {
     }
 
     @Test
+    fun stickerNameValidation() {
+        assertTrue(isValidStickerName("smile_1"))
+        assertTrue(isValidStickerName("привет"))
+        assertTrue(!isValidStickerName("a"))
+        assertTrue(!isValidStickerName("bad name"))
+        assertTrue(!isValidStickerName("a".repeat(33)))
+    }
+
+    @Test
+    fun addEmojiIgnoresBlankDuplicateAndOverflow() {
+        assertEquals(listOf("😀"), addEmojiItem(emptyList(), " 😀 "))
+        assertEquals(listOf("😀"), addEmojiItem(listOf("😀"), "😀"))
+        assertEquals(emptyList<String>(), addEmojiItem(emptyList(), "  "))
+        val full = (1..20).map { "e$it" }
+        assertEquals(full, addEmojiItem(full, "x"))
+    }
+
+    @Test
+    fun addKeywordValidatesAndDedupes() {
+        assertEquals(listOf("cat"), addKeywordItem(emptyList(), "cat"))
+        assertEquals(listOf("cat"), addKeywordItem(listOf("cat"), "CAT"))
+        assertEquals(emptyList<String>(), addKeywordItem(emptyList(), "a b"))
+    }
+
+    @Test
+    fun moveItemReordersWithinBounds() {
+        assertEquals(listOf("b", "a", "c"), moveItem(listOf("a", "b", "c"), 1, -1))
+        assertEquals(listOf("a", "b", "c"), moveItem(listOf("a", "b", "c"), 0, -1))
+        assertEquals(listOf("a", "c", "b"), moveItem(listOf("a", "b", "c"), 1, 1))
+    }
+
+    @Test
+    fun emojiMetaErrorOrder() {
+        assertEquals(EmojiMetaError.NAME, emojiMetaError("", emptyList()))
+        assertEquals(EmojiMetaError.EMOJI, emojiMetaError("ok_name", emptyList()))
+        assertNull(emojiMetaError("ok_name", listOf("😀")))
+    }
+
+    @Test
     fun coverSizePortraitKeepsWidthOne() {
         val (w, h) = stickerCoverSize(50f, 100f, 1f)
         assertClose(1f, w)

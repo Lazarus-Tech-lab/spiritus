@@ -47,7 +47,7 @@ class StickerPackServiceTest {
         ApiException ex = assertThrows(ApiException.class,
                 () -> service.addSticker(owner, pack.getId(), png, "image/png", null, null));
         assertEquals("err_validation", ex.getCode());
-        verify(ffmpeg, never()).imageToWebp(any());
+        verify(ffmpeg, never()).imageToWebp(any(), anyInt());
     }
 
     @Test
@@ -82,7 +82,7 @@ class StickerPackServiceTest {
     void gifUploadIsConvertedToWebp() {
         byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
         byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
-        when(ffmpeg.imageToWebp(gif)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(ffmpeg.imageToWebp(gif, 512)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
         when(repository.countStickersByPackId(pack.getId())).thenReturn(0L);
         when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -91,7 +91,32 @@ class StickerPackServiceTest {
         // на выходе всегда картинка WebP (в т.ч. у GIF входа — анимированный WebP)
         assertEquals("image/webp", sticker.getContentType());
         assertTrue(sticker.getStorageKey().endsWith(".webp"));
+        assertEquals(512, sticker.getWidth());
         verify(fileStorage).put(eq(sticker.getStorageKey()), any(), anyLong());
+    }
+
+    @Test
+    void emojiPackConvertsTo100AndRequiresNameAndEmojis() {
+        StickerPack ep = new StickerPack(UUID.randomUUID(), owner, "E", null, null, true, Instant.now(), Instant.now(), null)
+                .withKind(StickerPack.EMOJI);
+        lenient().when(repository.findPackById(ep.getId())).thenReturn(Optional.of(ep));
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        // без name / без emojis — 400, ffmpeg не вызывается
+        assertThrows(ApiException.class, () -> service.addSticker(owner, ep.getId(), gif, "image/gif",
+                null, null, null, java.util.List.of("😀"), null));
+        assertThrows(ApiException.class, () -> service.addSticker(owner, ep.getId(), gif, "image/gif",
+                null, null, "smile", null, null));
+        verify(ffmpeg, never()).imageToWebp(any(), anyInt());
+
+        when(ffmpeg.imageToWebp(gif, 100)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(repository.countStickersByPackId(ep.getId())).thenReturn(0L);
+        when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
+        Sticker s = service.addSticker(owner, ep.getId(), gif, "image/gif", null, null,
+                "smile", java.util.List.of("😀"), null);
+        assertEquals(100, s.getWidth());
+        assertEquals(100, s.getHeight());
+        verify(ffmpeg).imageToWebp(gif, 100);
     }
 
     @Test
