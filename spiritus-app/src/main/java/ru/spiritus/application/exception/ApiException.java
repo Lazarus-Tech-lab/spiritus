@@ -38,6 +38,10 @@ public class ApiException extends RuntimeException {
     public static ApiException conflict(String message) {
         return new ApiException(409, "err_conflict", message, List.of());
     }
+    /** #465: ошибка с прикладным кодом (err_call_*) для клиентов. */
+    public static ApiException coded(int httpStatus, String code, String message) {
+        return new ApiException(httpStatus, code, message, List.of());
+    }
     /** #30: ссылка-приглашение истекла, отозвана или исчерпана. */
     public static ApiException gone(String message) {
         return new ApiException(410, "err_gone", message, List.of());

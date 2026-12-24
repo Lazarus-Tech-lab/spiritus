@@ -173,6 +173,28 @@ public class MessageService {
         return message;
     }
 
+    private ru.spiritus.application.port.out.CallRepository calls;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCalls(@org.springframework.context.annotation.Lazy ru.spiritus.application.port.out.CallRepository calls) { this.calls = calls; }
+
+    /**
+     * #465: служебный бабл итога звонка от инициатора (body — запасной текст для клиентов без поддержки звонков).
+     * Без проверок права писать: звонок уже состоялся/не состоялся, а бабл — его след в чате. Публикуется как обычное
+     * сообщение (notification.created получателю, message.created — другим устройствам автора).
+     */
+    @Transactional
+    public Message createCallMessage(UUID callerId, UUID chatId, String body) {
+        Chat chat = requireChat(chatId);
+        Message message = messageRepository.save(Message.create(chatId, callerId, body));
+        chat.touch(message.getCreatedAt());
+        chatRepository.saveChat(chat);
+        messageEventPublisher.publishMessageCreated(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, chatId, callerId, message.getId(), message.getCreatedAt()));
+        return message;
+    }
+
     /** Отправка стикера отдельным входом (снапшот создаёт StickerPackService.resolveStickerForSending). */
     @Transactional
     public Message sendStickerMessage(UUID senderId, UUID chatId, UUID stickerId) {
@@ -451,6 +473,9 @@ public class MessageService {
     public Message editOwn(UUID currentUserId, UUID chatId, UUID messageId, String newBody) {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
+        if (calls != null && calls.existsByMessageId(messageId)) {
+            throw ApiException.conflict("call messages cannot be edited"); // #465: бабл звонка — служебный
+        }
         Chat chat = requireChat(chatId);
         if (chat.isSecret()) {
             // Правка шифротекста без нового nonce = повтор nonce в AES-GCM; клиенту проще удалить и отправить заново.
