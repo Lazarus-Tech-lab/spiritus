@@ -26,7 +26,7 @@ done
 [ ${#ISSUES[@]} -gt 0 ] || { sed -n '2,13p' "$0"; exit 1; }
 mkdir -p .harness/logs
 
-ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *) Bash(git switch*) Bash(git show*) Bash(git ls-files*) Bash(git merge-base*) Bash(git rev-parse*) Bash(git branch*) Bash(git stash*) Bash(gh pr list*) Bash(gh pr checks*) Bash(jq *) Bash(cat *) Bash(head *) Bash(tail *) Bash(wc *) Bash(find *) Bash(sed -n*) Bash(mkdir -p .harness*) Bash(python3 *)'
+ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(git merge origin/master*) Bash(git merge --abort) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *) Bash(git switch*) Bash(git show*) Bash(git ls-files*) Bash(git merge-base*) Bash(git rev-parse*) Bash(git branch*) Bash(git stash*) Bash(gh pr list*) Bash(gh pr checks*) Bash(jq *) Bash(cat *) Bash(head *) Bash(tail *) Bash(wc *) Bash(find *) Bash(sed -n*) Bash(mkdir -p .harness*) Bash(python3 *)'
 
 run_one() {
   local n="$1" kind="feature" wt
@@ -38,7 +38,7 @@ run_one() {
     return 0
   fi
   [ -d "$wt" ] || bash scripts/harness/worktree.sh new "$n" task "$kind" >/dev/null
-  local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …»."
+  local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …». После PR — автомёрж по шагу 6 скилла feature (bash scripts/harness/automerge.sh <PR>). Про разрешения: ты в корне worktree — не делай cd, не используй абсолютные пути и цепочки через && ; | — запускай «bash scripts/harness/gate.sh», «python3 scripts/harness/llmflow.py …», «git add …», «git commit …», «git push -u origin <ветка>», «gh pr create …», «bash scripts/harness/automerge.sh <PR>» отдельными командами, иначе команда не пройдёт allowlist. Правки файлов — инструментами Edit/Write, а не скриптами в Bash."
   ( cd "$wt" && SPIRITUS_HARNESS_CHILD=1 claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
       --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format json \
       --allowedTools $ALLOWED ) > ".harness/logs/run-$n.json" 2> ".harness/logs/run-$n.err" \

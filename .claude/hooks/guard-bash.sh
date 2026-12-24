@@ -22,10 +22,11 @@ branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)
 echo "$cmd" | grep -Eq -- '--no-verify' && deny "--no-verify запрещён."
 echo "$cmd" | grep -Eq 'git +push[^|;&]*(--force|-f( |$))' && deny "force-push запрещён (разрешает только владелец)."
 echo "$cmd" | grep -Eq 'git +push[^|;&]* (origin +)?(HEAD:)?(refs/heads/)?(master|main)( |$)' && deny "прямой push в master/main. Только через PR (правило 3 в CLAUDE.md)."
-# #475: мёрж PR. Дочерние сессии run-issues.sh (claude -p) — всегда блок. В интерактивной сессии —
-# не блок, а обязательный диалог подтверждения владельца (decision "ask"), даже если команда в allowlist.
+# #475: мёрж PR. Дочерние сессии run-issues.sh (claude -p) — прямой вызов блокируется, мёржат через
+# scripts/harness/automerge.sh (auto-merge GitHub + защита master). В интерактивной сессии — не блок,
+# а обязательный диалог подтверждения владельца (decision "ask"), даже если команда в allowlist.
 if echo "$cmd" | grep -Eq 'gh +pr +merge'; then
-  [ "${SPIRITUS_HARNESS_CHILD:-}" = "1" ] && deny "мёрж PR из дочерней сессии запрещён — мёржит владелец (master автоматически уезжает на сервер и в приложения)."
+  [ "${SPIRITUS_HARNESS_CHILD:-}" = "1" ] && deny "прямой мёрж PR из дочерней сессии запрещён. Мёрж — только через bash scripts/harness/automerge.sh <PR> после зелёных гейтов и ревью OK (скилл feature, шаг 6)."
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Мёрж PR: master автоматически уезжает на сервер и в приложения. Подтвердите вручную."}}'
   exit 0
 fi
