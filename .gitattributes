@@ -3,3 +3,6 @@
 gradlew text eol=lf
 # #474: журнал — все задачи дописывают строку в конец таблицы; union склеивает обе стороны без конфликта
 docs/JOURNAL.md merge=union
+# #479: llmflow/manifest — семантическое слияние (scripts/harness/setup-merge-drivers.sh регистрирует драйвер)
+spiritus.llmflow merge=llmflow
+sync.manifest.json merge=llmflow

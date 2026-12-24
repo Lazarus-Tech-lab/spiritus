@@ -16,6 +16,7 @@ case "$cmd" in
     git fetch -q origin master
     branch="$kind/$issue-$slug"; dir=".claude/worktrees/$issue-$slug"
     git worktree add -b "$branch" "$dir" origin/master >/dev/null
+    bash "$dir/scripts/harness/setup-merge-drivers.sh" >/dev/null 2>&1 || true   # #479
     echo "ветка: $branch"; echo "дерево: $(pwd)/$dir"
     ;;
   list)
