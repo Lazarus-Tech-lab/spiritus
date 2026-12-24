@@ -269,6 +269,23 @@ class ApiClient {
     return this.del('/api/users/me/avatar');
   }
 
+  /** #504: PUT /api/users/{id}/contact — добавить в контакты (name необязателен), 204. */
+  addContact(userId, name) {
+    return this.put(`/api/users/${userId}/contact`, name ? { name } : {});
+  }
+
+  /** #504: DELETE /api/users/{id}/contact — убрать из контактов, 204. */
+  removeContact(userId) {
+    return this.del(`/api/users/${userId}/contact`);
+  }
+
+  /** #504: GET /api/users/me/contacts?cursor=&limit= -> { items: UserResponse[], nextCursor }. */
+  contacts(cursor, limit = 50) {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (cursor) qs.set('cursor', cursor);
+    return this.get(`/api/users/me/contacts?${qs.toString()}`);
+  }
+
   /**
    * GET /api/users/search?q=... — поиск по префиксу username (без учёта регистра,
    * до 20 результатов, без себя). Пустой запрос бэк отклоняет 400 — вызывающий

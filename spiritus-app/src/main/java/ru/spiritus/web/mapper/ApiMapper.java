@@ -85,8 +85,14 @@ public class ApiMapper {
         return new UserWebDtos.UserResponse(
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
-                user.getLastSeenAt(), user.getUpdatedAt(), realName(user));
+                user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
+                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()));
     }
+
+    private ru.spiritus.application.service.UserContactService userContacts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setUserContacts(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.UserContactService s) { this.userContacts = s; }
 
     public UserWebDtos.UserResponse toUserResponse(User user, boolean online) {
         return toUserResponse(new UserService.ProfileView(user, online));
