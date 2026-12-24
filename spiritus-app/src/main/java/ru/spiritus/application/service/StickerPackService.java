@@ -103,7 +103,30 @@ public class StickerPackService {
     @Transactional
     public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
                               String emoji, Integer sortOrder) {
+        return addSticker(currentUserId, packId, imageData, declaredContentType, emoji, sortOrder, null, null, null);
+    }
+
+    /** #457: name/emojis/keywords. Без emojis старый emoji становится emojis=[emoji]; для EMOJI-пака без name — emoji_<n>. */
+    @Transactional
+    public Sticker addSticker(UUID currentUserId, UUID packId, byte[] imageData, String declaredContentType,
+                              String emoji, Integer sortOrder, String name, List<String> emojis, List<String> keywords) {
         StickerPack pack = ownPackOr404(currentUserId, packId);
+        boolean emojiPack = StickerPack.EMOJI.equals(pack.getKind());
+        List<String> emojiList = emojis != null && !emojis.isEmpty() ? emojis
+                : (emoji != null && !emoji.isBlank() ? List.of(emoji) : List.of());
+        // запасной эмодзи при создании: старый Android-редактор эмодзи не передаёт (PATCH остаётся строгим)
+        if (emojiPack && emojiList.isEmpty()) emojiList = List.of("🙂");
+        emojiList = validateEmojis(emojiList, emojiPack);
+        List<String> kw = validateKeywords(keywords);
+        List<Sticker> existing = repository.findStickersByPackId(packId);
+        String finalName = name == null || name.isBlank() ? null : name.trim();
+        if (finalName != null) {
+            validateName(finalName);
+            ensureNameUnique(existing, finalName, null);
+        } else if (emojiPack) {
+            finalName = generateName(existing);
+        }
+        if (!emojiList.isEmpty()) emoji = emojiList.get(0);
         if (!isSupportedImage(imageData, declaredContentType)) {
             throw ApiException.validation("sticker must be a PNG, WebP or GIF image");
         }
@@ -134,11 +157,91 @@ public class StickerPackService {
         Sticker sticker = repository.saveSticker(Sticker.create(
                 packId, storageKey, converted.contentType(), converted.data().length,
                 512, 512, emoji, sortOrder == null ? (int) count : sortOrder));
+        sticker.updateMeta(finalName, emojiList, kw);
+        sticker = repository.saveSticker(sticker);
         if (pack.getPreviewStickerId() == null) {
             pack.setPreviewStickerId(sticker.getId());
             repository.savePack(pack);
         }
         return sticker;
+    }
+
+    /** #457: null = не менять; только владелец. */
+    @Transactional
+    public Sticker updateSticker(UUID currentUserId, UUID packId, UUID stickerId,
+                                 String name, List<String> emojis, List<String> keywords) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (!sticker.getPackId().equals(pack.getId()) || sticker.isDeleted()) {
+            throw ApiException.notFound("sticker");
+        }
+        boolean emojiPack = StickerPack.EMOJI.equals(pack.getKind());
+        String newName = name == null ? null : name.trim();
+        if (newName != null) {
+            validateName(newName);
+            ensureNameUnique(repository.findStickersByPackId(packId), newName, stickerId);
+        }
+        List<String> newEmojis = emojis == null ? null : validateEmojis(emojis, emojiPack);
+        List<String> newKeywords = keywords == null ? null : validateKeywords(keywords);
+        sticker.updateMeta(newName, newEmojis, newKeywords);
+        return repository.saveSticker(sticker);
+    }
+
+    static final java.util.regex.Pattern NAME_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Za-zА-Яа-яЁё0-9_]{2,32}$");
+
+    static void validateName(String name) {
+        if (name == null || !NAME_PATTERN.matcher(name).matches()) {
+            throw ApiException.validation("name must be 2-32 characters: letters, digits or underscore");
+        }
+    }
+
+    private static void ensureNameUnique(List<Sticker> existing, String name, UUID selfId) {
+        for (Sticker s : existing) {
+            if (s.isDeleted() || s.getId().equals(selfId) || s.getName() == null) continue;
+            if (s.getName().equalsIgnoreCase(name)) {
+                throw ApiException.validation("sticker name already used in this pack");
+            }
+        }
+    }
+
+    private static String generateName(List<Sticker> existing) {
+        int n = existing.size() + 1;
+        while (true) {
+            String candidate = "emoji_" + n;
+            boolean taken = existing.stream().anyMatch(s -> candidate.equalsIgnoreCase(s.getName()));
+            if (!taken) return candidate;
+            n++;
+        }
+    }
+
+    static List<String> validateEmojis(List<String> emojis, boolean required) {
+        List<String> out = new ArrayList<>();
+        for (String e : emojis) {
+            if (e == null || e.isBlank()) continue;
+            if (e.length() > 32) throw ApiException.validation("emoji must be at most 32 characters");
+            out.add(e);
+        }
+        if (out.size() > 20) throw ApiException.validation("at most 20 emojis");
+        if (required && out.isEmpty()) throw ApiException.validation("at least one emoji is required");
+        return out;
+    }
+
+    static List<String> validateKeywords(List<String> keywords) {
+        List<String> out = new ArrayList<>();
+        if (keywords == null) return out;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String k : keywords) {
+            if (k == null || k.isBlank()) continue;
+            String t = k.trim();
+            if (!NAME_PATTERN.matcher(t).matches()) {
+                throw ApiException.validation("keyword must be 2-32 characters: letters, digits or underscore");
+            }
+            if (seen.add(t.toLowerCase(java.util.Locale.ROOT))) out.add(t);
+        }
+        if (out.size() > 20) throw ApiException.validation("at most 20 keywords");
+        return out;
     }
 
     @Transactional
@@ -159,6 +262,12 @@ public class StickerPackService {
 
     @Transactional(readOnly = true)
     public List<PackView> searchPacks(UUID currentUserId, String search) {
+        return searchPacks(currentUserId, search, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PackView> searchPacks(UUID currentUserId, String search, String kind) {
+        checkKind(kind);
         String fragment = search == null || search.isBlank() ? null : search.trim();
         Map<UUID, StickerPack> byId = new LinkedHashMap<>();
         for (StickerPack own : repository.findPacksByOwner(currentUserId)) {
@@ -167,7 +276,7 @@ public class StickerPackService {
         for (StickerPack pub : repository.findPublicPacks(fragment)) {
             byId.putIfAbsent(pub.getId(), pub);
         }
-        return toViews(List.copyOf(byId.values()), currentUserId);
+        return toViews(byId.values().stream().filter(p -> kindMatches(p, kind)).toList(), currentUserId);
     }
 
     @Transactional(readOnly = true)
@@ -194,12 +303,18 @@ public class StickerPackService {
 
     @Transactional(readOnly = true)
     public List<PackView> listMine(UUID userId) {
+        return listMine(userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PackView> listMine(UUID userId, String kind) {
+        checkKind(kind);
         // #313: паки и счётчики — пачкой (раньше 3 запроса на каждый установленный пак)
         List<UUID> order = repository.findUserPacks(userId).stream().map(UserStickerPack::getPackId).toList();
         Map<UUID, StickerPack> byId = new java.util.HashMap<>();
         for (StickerPack p : repository.findPacksByIds(order)) byId.put(p.getId(), p);
         List<StickerPack> packs = order.stream().map(byId::get)
-                .filter(java.util.Objects::nonNull).filter(p -> !p.isDeleted()).toList();
+                .filter(java.util.Objects::nonNull).filter(p -> !p.isDeleted()).filter(p -> kindMatches(p, kind)).toList();
         Map<UUID, Long> counts = repository.countStickersByPackIds(packs.stream().map(StickerPack::getId).toList());
         List<PackView> result = new ArrayList<>();
         for (StickerPack pack : packs) result.add(new PackView(pack, counts.getOrDefault(pack.getId(), 0L), true));
@@ -255,6 +370,16 @@ public class StickerPackService {
     private PackView toView(StickerPack pack, UUID currentUserId) {
         return new PackView(pack, repository.countStickersByPackId(pack.getId()),
                 currentUserId != null && repository.findUserPack(currentUserId, pack.getId()).isPresent());
+    }
+
+    private static void checkKind(String kind) {
+        if (kind != null && !kind.isBlank() && !StickerPack.STICKER.equals(kind) && !StickerPack.EMOJI.equals(kind)) {
+            throw ApiException.validation("kind must be STICKER or EMOJI");
+        }
+    }
+
+    private static boolean kindMatches(StickerPack pack, String kind) {
+        return kind == null || kind.isBlank() || kind.equals(pack.getKind());
     }
 
     private int nextInstallSortOrder(UUID userId) {

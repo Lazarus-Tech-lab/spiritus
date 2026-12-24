@@ -380,7 +380,8 @@ public class ApiMapper {
     public StickerWebDtos.StickerResponse toStickerResponse(ru.spiritus.domain.Sticker sticker) {
         return new StickerWebDtos.StickerResponse(
                 sticker.getId(), sticker.getPackId(), sticker.getContentType(), sticker.getSizeBytes(),
-                sticker.getWidth(), sticker.getHeight(), sticker.getEmoji(), sticker.getSortOrder(), sticker.getCreatedAt());
+                sticker.getWidth(), sticker.getHeight(), sticker.getEmoji(), sticker.getSortOrder(), sticker.getCreatedAt(),
+                sticker.getName(), sticker.getEmojis(), sticker.getKeywords());
     }
 
     /** #313: «Просмотры» — профили читателей одним запросом (раньше профиль на каждого). */

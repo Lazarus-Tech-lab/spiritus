@@ -41,3 +41,4 @@ anime_iconsss_by_fStikBot_png.zip
 .harness/
 .claude/settings.local.json
 .claude/worktrees/
+__pycache__/

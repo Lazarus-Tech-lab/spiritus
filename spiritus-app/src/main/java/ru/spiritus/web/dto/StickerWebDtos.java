@@ -46,7 +46,15 @@ public final class StickerWebDtos {
             Integer height,
             String emoji,
             Integer sortOrder,
-            Instant createdAt) {}
+            Instant createdAt,
+            /** #457: имя смайлика (обязательно для EMOJI-пака). */
+            String name,
+            /** #457: все эмодзи, первый основной; emoji = emojis[0]. */
+            List<String> emojis,
+            List<String> keywords) {}
+
+    /** #457: null = не менять. */
+    public record UpdateStickerRequest(String name, List<String> emojis, List<String> keywords) {}
 
     public record StickerPackDetailResponse(
             StickerPackResponse pack,
