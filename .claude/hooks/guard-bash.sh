@@ -9,6 +9,12 @@ cmd=$(echo "$inp" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("
 
 deny() { echo "ЗАБЛОКИРОВАНО хуком guard-bash: $1" >&2; exit 2; }
 
+# #474: Gradle — только через общую очередь (одна сборка на все worktree, иначе не хватает памяти).
+# Ловим только запуск: gradlew/gradle в позиции команды или через sh/bash; текст в -m "…" не трогаем.
+if echo "$cmd" | grep -Eq '(^|[;&|(])[[:space:]]*((sh|bash|exec)[[:space:]]+)?([^[:space:];&|]*/)?gradlew([[:space:]]|$)|(^|[;&|(])[[:space:]]*gradle[[:space:]]'; then
+  deny "Gradle напрямую запрещён: bash scripts/harness/gradle.sh <задачи> (общая очередь сборок, #474)."
+fi
+
 # Только git/gh-команды нас интересуют
 case "$cmd" in *git\ *|*gh\ *) ;; *) exit 0 ;; esac
 
