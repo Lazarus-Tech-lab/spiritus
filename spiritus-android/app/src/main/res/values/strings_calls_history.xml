@@ -10,6 +10,7 @@
     <string name="calls_missed">Missed</string>
     <string name="calls_video">Video</string>
     <string name="calls_redial">Call back</string>
+    <string name="calls_redial_voice_only">Video calls are not available yet — calling by voice</string>
     <string name="privacy_calls_title">Who can call me</string>
     <string name="privacy_calls_who">Who can call me</string>
     <string name="privacy_calls_contacts">My contacts</string>

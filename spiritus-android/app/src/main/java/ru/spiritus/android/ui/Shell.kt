@@ -66,12 +66,12 @@ class PhoneShell(private val app: App) : Shell {
 
     override fun saveState(): ArrayList<String> = ArrayList<String>().apply {
         nav.screens.drop(1).mapNotNullTo(this) { (it as? AppScreen)?.dest?.encode() }
-        add("TAB:${home?.section ?: 0}")
+        add(HomeTab.encode(home?.section ?: 0))
     }
 
     override fun restoreState(keys: List<String>) {
-        val tab = keys.lastOrNull { it.startsWith("TAB:") }?.removePrefix("TAB:")?.toIntOrNull() ?: 0
-        val screens = keys.filter { !it.startsWith("TAB:") }.mapNotNull { destFromKey(it) }
+        val tab = HomeTab.fromKeys(keys).index
+        val screens = keys.filter { !it.startsWith(HomeTab.PREFIX) }.mapNotNull { destFromKey(it) }
             .filter { it != Dest.Main }.map { screenFor(it) }
         val homeScreen = HomeScreen()
         nav.replaceAll(listOf<Screen>(homeScreen) + screens)

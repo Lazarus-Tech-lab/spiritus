@@ -37,6 +37,7 @@ import ru.spiritus.android.ui.kit.vbox
 import ru.spiritus.android.ui.kit.weight
 import ru.spiritus.android.ui.localeOf
 import ru.spiritus.android.ui.mergeCallPages
+import ru.spiritus.android.ui.shouldLoadMoreCalls
 import ru.spiritus.android.ui.widgets.AvatarView
 
 /**
@@ -57,7 +58,15 @@ class CallsPane(private val owner: AppScreen, private val tablet: Boolean) {
         isFillViewport = true
         setOnScrollChangeListener { v, _, y, _, _ ->
             val content = (v as ScrollView).getChildAt(0) ?: return@setOnScrollChangeListener
-            if (cursor != null && !loading && y + v.height >= content.height - 300.dp) load(false)
+            if (shouldLoadMoreCalls(cursor != null, loading, error != null, y, v.height, content.height, 300.dp)) load(false)
+        }
+    }
+
+    /** #525: первая страница короче экрана — скролла нет, поэтому догружаем сами, пока экран не заполнится или страницы не кончатся. */
+    private fun fillScreen() {
+        scroll.post {
+            val content = scroll.getChildAt(0) ?: return@post
+            if (shouldLoadMoreCalls(cursor != null, loading, error != null, scroll.scrollY, scroll.height, content.height, 0)) load(false)
         }
     }
 
@@ -83,12 +92,14 @@ class CallsPane(private val owner: AppScreen, private val tablet: Boolean) {
             runCatching { vm.api.callHistory(if (reset) null else cursor) }
                 .onSuccess { p ->
                     items = if (reset) p.items else mergeCallPages(items, p.items)
-                    cursor = p.nextCursor
+                    // Пустая страница с курсором — защита от бесконечной догрузки.
+                    cursor = if (p.items.isEmpty()) null else p.nextCursor
                 }
                 .onFailure { error = apiErrorText(ctx, it) }
             loading = false
             loadedOnce = true
             render()
+            fillScreen()
         }
     }
 
@@ -162,6 +173,8 @@ class CallsPane(private val owner: AppScreen, private val tablet: Boolean) {
         owner.app.requestPermissions(arrayOf(mic), R.string.perm_mic_denied, { AppPermissions.has(ctx, mic) }) { ok ->
             if (!ok) return@requestPermissions
             val photo = Images.versioned(c.peer?.avatarUrl?.let { vm.api.absoluteUrl(it) }, c.peer?.updatedAt)
+            // TODO(#469): видеозвонок — когда появится видео, перезванивать видео для c.video; пока голосом с пометкой.
+            if (c.video) owner.app.toast(ctx.getString(R.string.calls_redial_voice_only))
             calls.startOutgoing(c.chatId, c.peerUserId, name, photo)
             owner.open(Dest.Call)
         }
