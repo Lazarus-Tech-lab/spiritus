@@ -445,6 +445,58 @@ class ApiClient(
     /** #464: ICE-серверы для звонков (STUN + TURN с временной учёткой). */
     suspend fun iceServers(): IceServersResponse = requestJson(builder("/api/calls/ice-servers").get().build(), "/api/calls/ice-servers")
 
+    // ---------------- #465: звонки 1:1 (только данные, UI — отдельной задачей) ----------------
+
+    suspend fun startCall(chatId: String, video: Boolean): CallResponse =
+        requestJson(builder("/api/calls").post(jsonBody(StartCallRequest(chatId, video))).build(), "/api/calls")
+
+    suspend fun acceptCall(id: String): CallResponse = callAction(id, "accept")
+    suspend fun declineCall(id: String): CallResponse = callAction(id, "decline")
+    suspend fun hangupCall(id: String, failed: Boolean = false): CallResponse {
+        val path = "/api/calls/$id/hangup"
+        return requestJson(builder(path).post(jsonBody(HangupCallRequest(if (failed) "FAILED" else null))).build(), path)
+    }
+
+    private suspend fun callAction(id: String, action: String): CallResponse {
+        val path = "/api/calls/$id/$action"
+        return requestJson(builder(path).post(ByteArray(0).toRequestBody(null)).build(), path)
+    }
+
+    suspend fun sendCallOffer(id: String, sdp: String) = callSignal(id, "offer", jsonBody(CallSdpRequest(sdp)))
+    suspend fun sendCallAnswer(id: String, sdp: String) = callSignal(id, "answer", jsonBody(CallSdpRequest(sdp)))
+    suspend fun sendCallIce(id: String, candidate: String, sdpMid: String?, sdpMLineIndex: Int?) =
+        callSignal(id, "ice", jsonBody(CallIceRequest(candidate, sdpMid, sdpMLineIndex)))
+    /** «Камера включалась» — бабл итога станет видеозвонком. */
+    suspend fun markCallVideo(id: String) = callSignal(id, "video", ByteArray(0).toRequestBody(null))
+
+    private suspend fun callSignal(id: String, action: String, body: okhttp3.RequestBody) {
+        val path = "/api/calls/$id/$action"
+        execute(builder(path).post(body).build()).requireSuccess(path).close()
+    }
+
+    suspend fun callHistory(cursor: String? = null, limit: Int = 30): CallPage {
+        val path = "/api/calls?limit=$limit" + (cursor?.let { "&cursor=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+        return requestJson(builder(path).get().build(), path)
+    }
+
+    /** Мой текущий звонок (RINGING/ACTIVE) — догон после рестарта/потери SSE; null — нет (204). */
+    suspend fun activeCall(): CallResponse? {
+        val path = "/api/calls/active"
+        val response = execute(builder(path).get().build()).requireSuccess(path)
+        if (response.code == 204) { response.close(); return null }
+        val raw = response.body?.string() ?: return null
+        return json.decodeFromString(raw)
+    }
+
+    suspend fun getCall(id: String): CallResponse =
+        requestJson(builder("/api/calls/$id").get().build(), "/api/calls/$id")
+
+    suspend fun callsPrivacy(): CallsPrivacy =
+        requestJson(builder("/api/users/me/privacy/calls").get().build(), "/api/users/me/privacy/calls")
+
+    suspend fun setCallsPrivacy(mode: String): CallsPrivacy =
+        requestJson(builder("/api/users/me/privacy/calls").put(jsonBody(CallsPrivacy(mode))).build(), "/api/users/me/privacy/calls")
+
     /** #371: расшифровать голосовое (очередь на сервере; готовое придёт с message.updated). */
     suspend fun requestTranscription(attachmentId: String): TranscriptionResponse {
         val path = "/api/attachments/$attachmentId/transcription"

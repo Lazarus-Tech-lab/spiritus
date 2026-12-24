@@ -1006,6 +1006,26 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 срок `TURN_TTL_SECONDS` (3600). Без `TURN_SECRET`/`TURN_EXTERNAL_IP` → пустой `iceServers`. Порты coturn: 3478 UDP+TCP, 5349 TCP,
 relay 49160–49200 UDP; relay в приватные сети и multicast запрещены.
 
+### Звонки 1:1 (#465, эпик #425)
+
+Только DIRECT-чат (иначе 400 `err_call_not_direct`; не участник — 404). Сервер хранит состояние (`calls`), ретранслирует SDP/ICE
+(REST → RabbitMQ `spiritus.call-events`, ключ `call.#`, TTL 30 с → SSE) и пишет итог в чат; медиа идёт напрямую по WebRTC (ICE — #464).
+- `POST /api/calls {chatId, video}` → 201 `CallResponse{id, chatId, peerUserId, direction IN|OUT, state RINGING|ACTIVE|ENDED, reason, video,
+  createdAt, answeredAt, endedAt, durationSec, peer?}`. Если любой из двоих уже в RINGING/ACTIVE — сразу `ENDED/BUSY`.
+- `POST /api/calls/{id}/accept` (получатель; второе устройство → 409 `err_call_answered_elsewhere`), `/decline` (получатель),
+  `/hangup {reason?: "FAILED"}` (любой; RINGING → `CANCELLED`/`DECLINED`, ACTIVE → `COMPLETED`; повтор идемпотентен). Состояние закончилось — 409 `err_call_state`.
+- `POST /api/calls/{id}/offer|answer {sdp}` (звонящий|получатель), `/ice {candidate, sdpMid, sdpMLineIndex}`, `/video` — 204; сигналинг только в ACTIVE.
+- `GET /api/calls?cursor&limit` (история, новые сверху, `nextCursor`), `GET /api/calls/active` (200 или 204 — догон после рестарта/потери SSE), `GET /api/calls/{id}`.
+- RINGING старше 45 с → `ENDED/MISSED` (фоновая задача, `spiritus.calls.timeout-check-ms`); ACTIVE старше 4 ч → `FAILED`.
+- Приватность: `GET/PUT /api/users/me/privacy/calls {mode: EVERYONE|CONTACTS|NOBODY}`, `NULL` = CONTACTS (звонящий должен быть в контактах получателя,
+  `user_contacts`); отказ (и блокировка — порт `UserBlockPolicy`, пока заглушка) — 403 `err_call_privacy`, звонок не создаётся. Колонка `users.calls_privacy`.
+- SSE (имя события = `type`; поля `callId, chatId, actorId, fromUserId, state, reason, video, acceptedSessionId, kind, sdp, candidate, sdpMid, sdpMLineIndex, at`):
+  `call.incoming` → получатель, все устройства; `call.accepted` → оба, все устройства (`acceptedSessionId` — остальные устройства получателя гасят звонок);
+  `call.ended` → оба; `call.signal` (`kind` OFFER|ANSWER|ICE) → только сессия собеседника.
+- Бабл итога: сообщение от звонящего, `MessageResponse.call = {callId, state, reason, video, durationSec}`, `body` — запасной текст
+  («📞 Звонок · 12:34», «📹 Видеозвонок · 12:34», «📞 Пропущенный звонок», «📞 Звонок отклонён», «📞 Звонок отменён», «📞 Звонок не удался»); правка — 409.
+- `PUT /api/users/{id}/contact` безопасен при параллельных запросах (оба 204).
+
 ### Расшифровка голосовых (#371)
 
 Включается переменной `TRANSCRIBE_API_URL` — адрес OpenAI-совместимого сервиса распознавания (Whisper, faster-whisper-server,

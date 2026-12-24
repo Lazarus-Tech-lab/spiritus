@@ -111,6 +111,11 @@ public class User {
         this.updatedAt = Instant.now();
     }
 
+    /** #465: кто может мне звонить (EVERYONE | CONTACTS | NOBODY); null = CONTACTS. Загрузка/установка не меняет updatedAt. */
+    private String callsPrivacy;
+    public String getCallsPrivacy() { return callsPrivacy; }
+    public User withCallsPrivacy(String callsPrivacy) { this.callsPrivacy = callsPrivacy; return this; }
+
     public void setPublicAvatarStorageKey(String key) {
         this.publicAvatarStorageKey = key;
         this.updatedAt = Instant.now();
