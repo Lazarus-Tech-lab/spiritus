@@ -69,6 +69,9 @@ public class FfmpegCliAdapter implements FfmpegPort {
                 }
                 return new Converted(Files.readAllBytes(output), "image/webp");
             }
+            if (webp && animated && convertAnimWebpViaAnimDump(dir, input, output, scalePad)) {
+                return new Converted(Files.readAllBytes(output), "image/webp");
+            }
             int exit = runSticker(buildStickerCommand(input, output, scalePad, animated, null, true));
             if (animated && (exit != 0 || !Files.exists(output))) {
                 // Запасной путь: в сборке ffmpeg нет libwebp_anim — libwebp (кадры могут «шлейфить»).
@@ -88,6 +91,82 @@ public class FfmpegCliAdapter implements FfmpegPort {
         } finally {
             deleteQuietly(dir);
         }
+    }
+
+    /**
+     * Анимированный WebP-вход: нативный декодер ffmpeg < 7 анимацию не читает (#499), поэтому кадры
+     * (с учётом dispose/blend) собирает {@code anim_dump} из пакета webp, длительности — {@code webpmux -info};
+     * затем ffmpeg кодирует PNG-последовательность. false — инструмента нет или шаг не удался
+     * (вызывающий пробует ffmpeg напрямую).
+     */
+    private boolean convertAnimWebpViaAnimDump(Path dir, Path input, Path output, String scalePad)
+            throws IOException, InterruptedException {
+        Path frames = dir.resolve("frames");
+        Files.createDirectories(frames);
+        try {
+            if (runSticker(List.of("anim_dump", "-folder", frames.toString(), "-prefix", "f_", "-png",
+                    input.toString())) != 0) {
+                return false;
+            }
+        } catch (IOException e) {
+            return false; // anim_dump не установлен
+        }
+        List<Path> pngs;
+        try (var s = Files.list(frames)) {
+            pngs = s.filter(p -> p.getFileName().toString().endsWith(".png")).sorted().toList();
+        }
+        if (pngs.isEmpty()) return false;
+        List<Integer> durations = frameDurations(input);
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < pngs.size(); i++) {
+            int ms = i < durations.size() ? durations.get(i) : 100;
+            list.append("file '").append(pngs.get(i).toString().replace("'", "'\\''")).append("'\n");
+            list.append("duration ").append(Math.max(ms, 10) / 1000.0).append('\n');
+        }
+        // concat: последний файл повторяется без duration, иначе его длительность теряется
+        list.append("file '").append(pngs.get(pngs.size() - 1).toString().replace("'", "'\\''")).append("'\n");
+        Path listFile = dir.resolve("frames.txt");
+        Files.writeString(listFile, list.toString());
+        List<String> cmd = new ArrayList<>(buildStickerCommand(listFile, output, scalePad, true, null, true));
+        int at = cmd.indexOf("-i");
+        cmd.addAll(at, List.of("-f", "concat", "-safe", "0"));
+        int exit = runSticker(cmd);
+        if (exit != 0 || !Files.exists(output)) {
+            Files.deleteIfExists(output);
+            log.warn("anim_dump: конвертация кадров не удалась (код {})", exit);
+            return false;
+        }
+        return true;
+    }
+
+    /** Длительности кадров (мс) из {@code webpmux -info}; пусто, если утилиты нет. */
+    private List<Integer> frameDurations(Path webp) throws InterruptedException {
+        List<Integer> result = new ArrayList<>();
+        try {
+            Process p = new ProcessBuilder("webpmux", "-info", webp.toString())
+                    .redirectErrorStream(true).start();
+            // Таймаут ставим до чтения вывода: зависший webpmux не должен блокировать поток загрузки.
+            Process watched = p;
+            Thread guard = new Thread(() -> {
+                try {
+                    if (!watched.waitFor(timeoutSeconds, TimeUnit.SECONDS)) watched.destroyForcibly();
+                } catch (InterruptedException ignored) { }
+            });
+            guard.setDaemon(true);
+            guard.start();
+            String out = new String(p.getInputStream().readAllBytes());
+            p.waitFor();
+            for (String line : out.split("\n")) {
+                String[] t = line.trim().split("\\s+");
+                // «  1:   64   64   yes   0   0   100   none   no-blend ...»
+                if (t.length >= 7 && t[0].matches("\\d+:")) {
+                    try { result.add(Integer.parseInt(t[6])); } catch (NumberFormatException ignored) { }
+                }
+            }
+        } catch (IOException e) {
+            // webpmux нет — ровные 100 мс
+        }
+        return result;
     }
 
     /** Команда конвертации анимированного стикера в WebP; [decoder] — явный декодер входа или null. */

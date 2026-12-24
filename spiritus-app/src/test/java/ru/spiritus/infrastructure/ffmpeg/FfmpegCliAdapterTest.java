@@ -45,6 +45,41 @@ class FfmpegCliAdapterTest {
                             + "[bg][fg]overlay=x=t*40:y=20:format=auto", "-c:v", "libwebp_anim", "-loop", "0",
                     src.toString()), null);
             assumeTrue(Files.exists(src));
+            // Вход-анимацию должен уметь прочитать anim_dump либо сам ffmpeg (новые версии)
+            boolean animDump = run(List.of("anim_dump", "-version"), null).length > 0
+                    || run(List.of("anim_dump", "-h"), null).length > 0;
+            boolean ffmpegDecodes = run(List.of("ffmpeg", "-v", "error", "-i", src.toString(),
+                    "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null).length > 64 * 64 * 4 * 2;
+            assumeTrue(animDump || ffmpegDecodes, "нет декодера анимированного WebP");
+            byte[] out = new FfmpegCliAdapter(30).imageToWebp(Files.readAllBytes(src), 64).data();
+            Path res = dir.resolve("res.webp");
+            Files.write(res, out);
+            byte[] raw = run(List.of("ffmpeg", "-v", "error", "-i", res.toString(),
+                    "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null);
+            int frameSize = 64 * 64 * 4;
+            int frames = raw.length / frameSize;
+            assertTrue(frames > 1, "ожидалась анимация");
+            int first = opaque(raw, 0);
+            for (int f = 1; f < frames; f++) {
+                assertTrue(opaque(raw, f * frameSize) <= first + 8, "кадр " + f + " шлейфит");
+            }
+        } finally {
+            try (var s = Files.walk(dir)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Test
+    void transparentGifInputHasNoTrail() throws Exception {
+        assumeTrue(run(List.of("ffmpeg", "-hide_banner", "-h", "encoder=libwebp_anim"), null).length > 100);
+        Path dir = Files.createTempDirectory("spiritus-gif-test-");
+        try {
+            Path src = dir.resolve("src.gif");
+            run(List.of("ffmpeg", "-y", "-f", "lavfi", "-i",
+                    "color=c=black@0.0:s=64x64:r=10:d=1,format=rgba[bg];color=c=red:s=8x8:r=10:d=1[fg];"
+                            + "[bg][fg]overlay=x=t*40:y=20:format=auto", src.toString()), null);
+            assumeTrue(Files.exists(src));
             byte[] out = new FfmpegCliAdapter(30).imageToWebp(Files.readAllBytes(src), 64).data();
             Path res = dir.resolve("res.webp");
             Files.write(res, out);
