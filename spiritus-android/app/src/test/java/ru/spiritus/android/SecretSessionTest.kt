@@ -15,33 +15,41 @@ import ru.spiritus.android.data.MessageResponse
 /** #58: ключ SECRET-сессии не должен портиться собственным hello. */
 class SecretSessionTest {
 
+    /** #492: fake-хранилище с ключами по (serverId, accountId, …);accountId null — старый формат. */
     private class InMemorySecretKeyStore : SecretKeyStore {
-        private val identity = mutableMapOf<String, String>()
-        private val peers = mutableMapOf<Pair<String, String>, String>()
-        private val helloSent = mutableSetOf<Pair<String, String>>()
+        private val identity = mutableMapOf<Triple<String, String?, String>, String>()
+        private val peers = mutableMapOf<Triple<String, String?, String>, String>()
+        private val helloSent = mutableSetOf<Triple<String, String?, String>>()
+        private val verified = mutableMapOf<Triple<String, String?, String>, String>()
+        private val changed = mutableSetOf<Triple<String, String?, String>>()
 
-        override fun secretIdentityPriv(serverId: String): String? = identity[serverId]
-        override fun saveSecretIdentityPriv(serverId: String, b64: String?) {
-            if (b64 == null) identity.remove(serverId) else identity[serverId] = b64
+        override fun secretIdentityPriv(serverId: String, accountId: String?): String? =
+            identity[Triple(serverId, accountId, "id")]
+        override fun saveSecretIdentityPriv(serverId: String, accountId: String?, b64: String?) {
+            val k = Triple(serverId, accountId, "id")
+            if (b64 == null) identity.remove(k) else identity[k] = b64
         }
-        override fun secretPeerPub(serverId: String, chatId: String): String? = peers[serverId to chatId]
-        override fun saveSecretPeerPub(serverId: String, chatId: String, b64: String) {
-            peers[serverId to chatId] = b64
+        override fun secretPeerPub(serverId: String, accountId: String?, chatId: String): String? =
+            peers[Triple(serverId, accountId, chatId)]
+        override fun saveSecretPeerPub(serverId: String, accountId: String?, chatId: String, b64: String) {
+            peers[Triple(serverId, accountId, chatId)] = b64
         }
-        override fun secretHelloSent(serverId: String, chatId: String): Boolean =
-            (serverId to chatId) in helloSent
-        override fun markSecretHelloSent(serverId: String, chatId: String) {
-            helloSent += serverId to chatId
+        override fun secretHelloSent(serverId: String, accountId: String?, chatId: String): Boolean =
+            Triple(serverId, accountId, chatId) in helloSent
+        override fun markSecretHelloSent(serverId: String, accountId: String?, chatId: String) {
+            helloSent += Triple(serverId, accountId, chatId)
         }
-        private val verified = mutableMapOf<Pair<String, String>, String>()
-        private val changed = mutableSetOf<Pair<String, String>>()
-        override fun secretKeyVerified(serverId: String, chatId: String): String? = verified[serverId to chatId]
-        override fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?) {
-            if (hex == null) verified.remove(serverId to chatId) else verified[serverId to chatId] = hex
+        override fun secretKeyVerified(serverId: String, accountId: String?, chatId: String): String? =
+            verified[Triple(serverId, accountId, chatId)]
+        override fun saveSecretKeyVerified(serverId: String, accountId: String?, chatId: String, hex: String?) {
+            val k = Triple(serverId, accountId, chatId)
+            if (hex == null) verified.remove(k) else verified[k] = hex
         }
-        override fun secretKeyChanged(serverId: String, chatId: String): Boolean = (serverId to chatId) in changed
-        override fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean) {
-            if (changed) this.changed += serverId to chatId else this.changed -= serverId to chatId
+        override fun secretKeyChanged(serverId: String, accountId: String?, chatId: String): Boolean =
+            Triple(serverId, accountId, chatId) in changed
+        override fun saveSecretKeyChanged(serverId: String, accountId: String?, chatId: String, changed: Boolean) {
+            val k = Triple(serverId, accountId, chatId)
+            if (changed) this.changed += k else this.changed -= k
         }
     }
 
@@ -90,7 +98,7 @@ class SecretSessionTest {
         val store = InMemorySecretKeyStore()
         val a = SecretSession(store, "srv")
         // Как после старого бага: свой hello сохранён ключом собеседника.
-        store.saveSecretPeerPub("srv", CHAT, SecretCrypto.b64(a.identityPublic()))
+        store.saveSecretPeerPub("srv", null, CHAT, SecretCrypto.b64(a.identityPublic()))
         assertNull(a.peerPublic(CHAT))
         assertNull(a.sessionKey(CHAT))
         val b = SecretSession(InMemorySecretKeyStore(), "srv")

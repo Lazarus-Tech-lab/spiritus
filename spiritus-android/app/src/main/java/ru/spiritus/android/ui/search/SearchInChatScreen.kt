@@ -12,7 +12,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import ru.spiritus.android.R
 import ru.spiritus.android.core.SecretCrypto
-import ru.spiritus.android.core.SecretSession
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.MessageResponse
@@ -98,7 +97,7 @@ class SearchInChatScreen(private val chatId: String, private val initialQuery: S
             chat = runCatching { vm.api.chat(chatId) }.getOrNull()
             if (chat?.type == "SECRET") {
                 setSecureWindow(context as? android.app.Activity, true)
-                key = vm.currentServer.value?.id?.let { SecretSession(vm.sessions, it) }?.sessionKey(chatId)
+                key = vm.secretSession()?.sessionKey(chatId) // #492: ключи активного аккаунта
                 media.secretKey = key
             }
             media.setChat(chatId)

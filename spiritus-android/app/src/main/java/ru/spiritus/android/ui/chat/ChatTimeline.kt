@@ -77,7 +77,8 @@ class ChatTimeline(
 
     /** Запустить загрузку и подписки; живут, пока жив [scope] экрана. */
     fun start() {
-        scope.launch { vm.currentServer.collect { s -> secretSession = s?.id?.let { SecretSession(vm.sessions, it) } } }
+        // #492: E2EE-ключи — по паре (сервер, аккаунт); пересоздаём при смене активного аккаунта.
+        scope.launch { vm.activeAccountId.collect { secretSession = vm.secretSession() } }
         observe { onStateChanged() }
         scope.launch { loadInitial() }
         scope.launch {
