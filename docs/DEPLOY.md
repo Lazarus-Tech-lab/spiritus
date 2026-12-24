@@ -96,6 +96,7 @@ journalctl -u spiritus-update.service -f     # лог обновлений
 ## 4. Приложение
 
 - Проверка: при возврате в приложение, не чаще раза в 6 часов, через GitHub API (`/repos/<repo>/releases`), берётся APK с наибольшим `versionCode` из имени `spiritus-<versionName>-<versionCode>.apk`.
+- Вместе с APK релиз публикует `spiritus-<versionName>-<versionCode>-mapping.txt` (R8 mapping, #536) — для расшифровки трейсов: `retrace mapping.txt trace.txt`.
 - Ручная проверка: в настройках Android пункт «Проверить обновления» запускает проверку сразу, игнорируя «Позже» и интервал (поиск идёт с `respectPostpone = false`).
 - «Позже» — не напоминать об этой версии до выхода следующей.
 - Первое обновление попросит разрешение «Установка неизвестных приложений» для Spiritus — это системное требование Android.

@@ -151,7 +151,12 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           export SPIRITUS_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
           ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.keystore"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$APK_NAME"
+          # #536: mapping R8 — ассетом релиза, чтобы расшифровывать трейсы (retrace).
+          MAPPING_NAME="${APK_NAME%.apk}-mapping.txt"
+          echo "MAPPING_NAME=$MAPPING_NAME" >> "$GITHUB_ENV"
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/$MAPPING_NAME"
           rm -f "$RUNNER_TEMP/release.keystore"
       - name: Создать релиз
         if: steps.gate.outputs.skip == 'false'
@@ -163,7 +168,7 @@ jobs:
             echo "Изменения:"
             if [ -n "$prev" ]; then git log --no-merges --format='- %s' "$prev"..HEAD; else git log --no-merges --format='- %s' -20; fi
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$RUNNER_TEMP/$APK_NAME" \
+          gh release create "$TAG" "$RUNNER_TEMP/$APK_NAME" "$RUNNER_TEMP/$MAPPING_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --target "${{ needs.meta.outputs.sha }}" \
             --title "Spiritus Android ${{ needs.meta.outputs.android_name }}" \
