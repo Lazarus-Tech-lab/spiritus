@@ -7,7 +7,10 @@ import { api, errorText, isUuid } from './lib/api.js';
 import EmojiPanel, { useEmojiData } from './EmojiPanel.jsx';
 import { withTone } from './lib/emojiSearch.js';
 import { autoReplaceRanges, customEmojiToken, isSpaceTyped, rank as rankEmoji, triggerBeforeCursor } from './lib/emojiSuggest.js';
-import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref } from './lib/emojiPrefs.js';
+import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRecents, loadStickerFavorites, pushStickerRecent } from './lib/emojiPrefs.js';
+import StickerSuggest from './StickerSuggest.jsx';
+import EmojiManager from './EmojiManager.jsx';
+import { pairOf } from './lib/stickerLogic.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -723,6 +726,9 @@ export default function App() {
   const caretToRef = useRef(null);
   const [caret, setCaret] = useState(0);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiManagerOpen, setEmojiManagerOpen] = useState(false);
+  const [stickerRecents, setStickerRecents] = useState(loadStickerRecents);
+  const [stickerFavorites] = useState(loadStickerFavorites);
   const [emojiPrefs, setEmojiPrefs] = useState(loadEmojiPrefs);
   const [emojiRecents, setEmojiRecents] = useState(loadRecents);
   const emojiData = useEmojiData(emojiOpen || (!!draft && (emojiPrefs.suggest || emojiPrefs.autoReplace)));
@@ -1315,6 +1321,7 @@ export default function App() {
     setComposerError(null);
     try {
       const message = await api.post(`/api/chats/${chatId}/messages`, { stickerId: sticker.id });
+      setStickerRecents((r) => pushStickerRecent(r, pairOf(packId, sticker.id)));
       setEmojiOpen(false);
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
@@ -1938,7 +1945,19 @@ export default function App() {
                   onPref={setEmojiPref}
                   onInsert={insertAtCursor}
                   onSendSticker={sendSticker}
+                  onClose={() => setEmojiOpen(false)}
+                  selfId={meId}
                   disabled={sending}
+                />
+              )}
+              {!emojiOpen && (
+                <StickerSuggest
+                  draft={draft}
+                  prefs={emojiPrefs}
+                  recents={stickerRecents}
+                  favorites={stickerFavorites}
+                  disabled={sending}
+                  onPick={(packId, sticker) => { setDraft(''); sendSticker(packId, sticker); }}
                 />
               )}
               {!!emojiSuggestions?.items.length && (
@@ -2078,6 +2097,10 @@ export default function App() {
               после закрытия вкладки собеседники видят «был(а)…» из БД.
             </p>
 
+            <button type="button" className="secondary-button" onClick={() => { setProfileOpen(false); setEmojiManagerOpen(true); }}>
+              Смайлики и стикеры
+            </button>
+
             <button type="button" className="danger-button" onClick={logout}>
               Выйти (локально)
             </button>
@@ -2085,6 +2108,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}
 
       {newChatOpen && (
         <NewChatModal

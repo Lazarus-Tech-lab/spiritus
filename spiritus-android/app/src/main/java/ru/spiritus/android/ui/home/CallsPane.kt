@@ -44,7 +44,7 @@ import ru.spiritus.android.ui.widgets.AvatarView
  * #471: вкладка «Звонки» — история (GET /api/calls, курсорная пагинация). Строка: собеседник, направление
  * (пропущенные — красным), голос/видео, время и длительность. Тап — перезвонить, аватар — профиль.
  */
-class CallsPane(private val owner: AppScreen, private val tablet: Boolean) {
+class CallsPane(private val owner: AppScreen, private val tablet: Boolean, private val withTitle: Boolean = true) {
     private val ctx = owner.context
     private val vm = owner.vm
     private var items: List<CallResponse> = emptyList()
@@ -72,8 +72,10 @@ class CallsPane(private val owner: AppScreen, private val tablet: Boolean) {
 
     val view: View = ctx.vbox {
         bg { it.surf }
-        insetsPadding(top = true)
-        text(ctx.getString(R.string.calls_title), Type.Screen) { pad(20.dp, 16.dp, 20.dp, 8.dp) }
+        if (withTitle) {
+            insetsPadding(top = true)
+            text(ctx.getString(R.string.calls_title), Type.Screen) { pad(20.dp, 16.dp, 20.dp, 8.dp) }
+        }
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         list = ctx.vbox { pad(0, 0, 0, 24.dp) }
         scroll.addView(list)
