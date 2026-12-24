@@ -126,6 +126,17 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             if (!autoInitial) owner.launch { vm.settings.setEmojiAutoReplace(v) }
         }
         owner.launch { vm.settings.emojiAutoReplace.collect { auto.isChecked = it; autoInitial = false } }
+        // #462: подсказки стикеров по слову/эмодзи (отдельно от эмодзи).
+        var hintsInitial = true
+        val hints = switchRow(ctx.getString(R.string.settings_sticker_hints), checked = true) { v ->
+            if (!hintsInitial) owner.launch { vm.settings.setStickerHints(v) }
+        }
+        owner.launch { vm.settings.stickerHints.collect { hints.isChecked = it; hintsInitial = false } }
+        var mineInitial = true
+        val mine = switchRow(ctx.getString(R.string.settings_sticker_hints_mine), checked = false) { v ->
+            if (!mineInitial) owner.launch { vm.settings.setStickerHintsMineOnly(v) }
+        }
+        owner.launch { vm.settings.stickerHintsMineOnly.collect { mine.isChecked = it; mineInitial = false } }
     }
 
     private fun groupLook(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_look), tablet) {
@@ -137,12 +148,6 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             if (!initial) owner.launch { vm.settings.setScrollOnKeyboard(v) }
         }
         owner.launch { vm.settings.scrollOnKeyboard.collect { sw.isChecked = it; initial = false } }
-        // #317: подсказки стикеров при вводе эмодзи.
-        var hintsInitial = true
-        val hints = switchRow(ctx.getString(R.string.settings_sticker_hints), checked = true) { v ->
-            if (!hintsInitial) owner.launch { vm.settings.setStickerHints(v) }
-        }
-        owner.launch { vm.settings.stickerHints.collect { hints.isChecked = it; hintsInitial = false } }
     }
 
     private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_data), tablet) {
