@@ -121,6 +121,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         onVote = { m, ids -> actions.onPollVote(m, ids) }
         onToggle = { m, id -> actions.onPollToggle(m, id) }
     }
+    private val linkPreview = LinkPreviewView(context, env)
     private val meta: TextView = context.textView(null, Type.Time)
     private val reactions = FlowLayout(context, 6.dp)
     /** #408: капсулы реакций внутри пузыря, под текстом (снаружи — только у стикеров и кружков). */
@@ -230,6 +231,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
         bubble.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        // #20: карточка превью ссылки под текстом.
+        bubble.addView(linkPreview, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 4.dp })
+        linkPreview.visibility = View.GONE
         // #427: капсулы реакций живут внутри текстового макета — время и галочки уходят под них с анимацией.
         text.reactions = reactionsIn
         bubble.stretch = text
@@ -397,6 +401,13 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
             messageText.set(bodyText, mentionParticipants, p, fg, key = m.id)
         } else text.body.text = bodyText
+        val lp = m.linkPreview.takeIf { !m.deleted && !m.isUnsupported && !bare && ru.spiritus.android.ui.isOpenableWebUrl(it?.url) }
+        linkPreview.visibility = if (lp != null) View.VISIBLE else View.GONE
+        if (lp == null) linkPreview.reset()
+        else {
+            linkPreview.layoutParams = (linkPreview.layoutParams as LinearLayout.LayoutParams).apply { width = minOf(maxW - padH * 2, 300.dp) }
+            linkPreview.bind(m, lp, if (own && !channelPost) fg else p.link, fg)
+        }
         if (bare) {
             text.visibility = View.GONE
             bareMeta.visibility = View.VISIBLE
