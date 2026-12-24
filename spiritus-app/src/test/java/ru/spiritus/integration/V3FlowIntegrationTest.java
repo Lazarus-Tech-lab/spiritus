@@ -288,6 +288,85 @@ class V3FlowIntegrationTest {
                 .andExpect(jsonPath("$.items[0].readCount").value(1));
     }
 
+    /** #30: ссылки-приглашения — создание, превью, вступление, лимит (410), повтор, отзыв, права. */
+    @Test
+    void inviteLinkFlow() throws Exception {
+        Auth owner = register("ilowner");
+        Auth u1 = register("iluser1");
+        Auth u2 = register("iluser2");
+        Auth u3 = register("iluser3");
+        Auth base = register("ilbase");
+        String group = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"GROUP\",\"title\":\"g\",\"participantIds\":[\"" + base.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        String channel = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"CHANNEL\",\"title\":\"c\"}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+
+        // не-владелец — 403, личный чат — 400
+        mockMvc.perform(post("/api/chats/{c}/invite-links", group).header("Authorization", bearer(u1.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        String self = selfChatId(owner.token());
+        mockMvc.perform(post("/api/chats/{c}/invite-links", self).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        JsonNode link = json(mockMvc.perform(post("/api/chats/{c}/invite-links", group).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"usageLimit\":2}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.usageCount").value(0)).andReturn());
+        String token = link.get("token").asText();
+        String linkId = link.get("id").asText();
+        mockMvc.perform(get("/api/chats/{c}/invite-links", group).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/chats/{c}/invite-links", group).header("Authorization", bearer(u1.token())))
+                .andExpect(status().isForbidden());
+
+        // превью
+        mockMvc.perform(get("/api/invite-links/{t}", token).header("Authorization", bearer(u1.token())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("g"))
+                .andExpect(jsonPath("$.type").value("GROUP")).andExpect(jsonPath("$.participantsCount").value(2))
+                .andExpect(jsonPath("$.alreadyMember").value(false));
+        mockMvc.perform(get("/api/invite-links/{t}", "nope").header("Authorization", bearer(u1.token())))
+                .andExpect(status().isNotFound());
+
+        // вступление; повтор — 200 без роста счётчика
+        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(u1.token())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(group));
+        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(u1.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/chats/{c}/invite-links", group).header("Authorization", bearer(owner.token())))
+                .andExpect(jsonPath("$[0].usageCount").value(1));
+        assertEquals("MEMBER", participant(group, owner.token(), u1.userId()).get("role").asText());
+        mockMvc.perform(get("/api/invite-links/{t}", token).header("Authorization", bearer(u1.token())))
+                .andExpect(jsonPath("$.alreadyMember").value(true)).andExpect(jsonPath("$.participantsCount").value(3));
+
+        // второй и лимит
+        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(u2.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(u3.token())))
+                .andExpect(status().isGone());
+        mockMvc.perform(get("/api/invite-links/{t}", token).header("Authorization", bearer(u3.token())))
+                .andExpect(status().isGone());
+
+        // канал: SUBSCRIBER; отзыв -> 410
+        JsonNode chLink = json(mockMvc.perform(post("/api/chats/{c}/invite-links", channel).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isCreated()).andReturn());
+        mockMvc.perform(post("/api/invite-links/{t}/join", chLink.get("token").asText()).header("Authorization", bearer(u1.token())))
+                .andExpect(status().isOk());
+        assertEquals("SUBSCRIBER", participant(channel, owner.token(), u1.userId()).get("role").asText());
+        mockMvc.perform(delete("/api/chats/{c}/invite-links/{id}", channel, chLink.get("id").asText())
+                        .header("Authorization", bearer(u1.token())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/chats/{c}/invite-links/{id}", channel, chLink.get("id").asText())
+                        .header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/invite-links/{t}/join", chLink.get("token").asText()).header("Authorization", bearer(u2.token())))
+                .andExpect(status().isGone());
+        assertNotNull(linkId);
+    }
+
     /** #405: фон канала от администратора — виден подписчикам (и картинка), подписчик может отключить, менять — только модераторы. */
     @Test
     void channelWallpaperFlow() throws Exception {

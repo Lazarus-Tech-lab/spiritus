@@ -42,6 +42,13 @@ public class LocalFileStorage implements FileStoragePort {
     }
 
     @Override
+    public Path path(String storageKey) {
+        Path target = resolveSafe(storageKey);
+        if (!Files.exists(target)) throw new IllegalStateException("stored file is missing");
+        return target;
+    }
+
+    @Override
     public void delete(String storageKey) {
         try {
             Files.deleteIfExists(resolveSafe(storageKey));

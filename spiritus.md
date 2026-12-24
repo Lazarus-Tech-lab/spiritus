@@ -210,6 +210,11 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | PUT | /api/users/me/backgrounds/{default\|chatId} | #318: задать фон `{spec}` — JSON-объект клиента ≤ 2000 символов с `type` color/gradient/image; чат — только участнику (иначе 404); рассылает `user.updated` |
 | UserController | DELETE | /api/users/me/backgrounds/{default\|chatId} | #318: сбросить фон (чат — вернуть общий, default — фон темы) → 204 |
 | ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper | #405: фон чата для всех участников `{spec}` (валидация как у личного фона; картинка — своя загрузка) — только OWNER/ADMIN канала или группы (иначе 403, другой тип чата — 400); рассылает `chat.updated`; в `ChatResponse.wallpaper` |
+| InviteLinkController | POST | /api/chats/{chatId}/invite-links | #30: ссылка-приглашение `{expiresAt?, usageLimit?}` → 201 `InviteLinkResponse{id, token, expiresAt, usageLimit, usageCount, revoked, createdBy, createdAt}`; только OWNER группы/канала (403; DIRECT/SELF/SECRET — 400); токен 16 байт base64url, URL собирает клиент: `https://<сервер>/join/<токен>` |
+| InviteLinkController | GET | /api/chats/{chatId}/invite-links | #30: список ссылок чата (OWNER) |
+| InviteLinkController | DELETE | /api/chats/{chatId}/invite-links/{id} | #30: отозвать ссылку (OWNER) → 204 |
+| InviteLinkController | GET | /api/invite-links/{token} | #30: превью `{chatId, type, title, avatarUrl, participantsCount, alreadyMember}`; 404 — неизвестный токен, 410 — истекла/отозвана/исчерпана; нужна авторизация |
+| InviteLinkController | POST | /api/invite-links/{token}/join | #30: вступить → `ChatResponse` (группа — MEMBER, канал — SUBSCRIBER), рассылает `chat.updated`; уже участник — 200 без роста `usageCount`; 410 как у превью; лимит держит условный UPDATE |
 | ChatWallpaperController | DELETE | /api/chats/{chatId}/wallpaper | #405: убрать фон чата (OWNER/ADMIN) → 204 |
 | ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper/hidden | #405: `{hidden}` — участник отключает/возвращает фон чата у себя → 204; `ChatResponse.wallpaperHidden`; рассылает `user.updated` своим устройствам. Картинку фона (`GET /api/attachments/{id}/content`) отдаём участникам этого чата |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
@@ -949,6 +954,7 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 | Контроллер | Метод | Путь | Описание |
 |---|---|---|---|
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/link-preview/image | (#19) картинка превью ссылки (png/jpeg/gif/webp, нужен токен участника); 404 — нет. Сама карточка — `MessageResponse.linkPreview {url, title, description, siteName, imageUrl}` (null — нет). Сервер строит превью асинхронно после коммита send/edit (первая http(s)-ссылка, OpenGraph; SSRF-защита: только публичные адреса, ≤3 редиректа, HTML ≤512 КБ, картинка ≤2 МБ, таймауты; SECRET — не строится) и после готовности шлёт `message.updated` — клиент перечитывает сообщение. Таблица `message_link_previews` (V20261224_6). |
 | PollController | POST | /api/chats/{chatId}/polls | `{kind: POLL\|CHECKLIST, question ≤300, options[] (POLL 2..12, CHECKLIST 1..12, ≤100), multiple, anonymous, clientNonce}` → 201 MessageResponse; текст сообщения = вопрос; в SECRET — 400 |
 | PollController | PUT | /api/chats/{chatId}/messages/{messageId}/poll/votes | `{optionIds}` — заменить мои голоса (пусто — отозвать); один ответ — ≤1; закрытый — 409 |
 | PollController | POST | /api/chats/{chatId}/messages/{messageId}/poll/options/{optionId}/toggle | отметить/снять пункт списка (в канале — авторы постов) |
@@ -957,6 +963,18 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 `MessageResponse.poll` — `{id, kind, question, multiple, anonymous, closed, voters, options: [{id, text, votes, chosen, doneBy, doneAt}]}`;
 сводка грузится батчем на страницу ленты. Голос и отметка рассылают `message.updated`.
+
+### Отложенные сообщения (#26, B13)
+
+Таблица `scheduled_messages` (id, chat_id, author_id, body, reply_to_message_id, send_at, status PENDING/SENDING/SENT/CANCELLED/FAILED, message_id, error, created_at, updated_at).
+Планировщик раз в 30 с (`spiritus.scheduled.check-ms`) отправляет созданные записи от имени автора через `MessageService.sendMessage` (clientNonce `sched:<id>`), публикуя обычные `message.created` / `chat-events`. Только текст и ответ; SECRET-чаты запрещены; срок — до 365 дней.
+
+| Контроллер | Метод | Путь | Описание |
+|---|---|---|---|
+| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
+| ScheduledMessageController | GET | /api/chats/{chatId}/scheduled-messages | мои PENDING в чате по `sendAt` |
+| ScheduledMessageController | PATCH | /api/chats/{chatId}/scheduled-messages/{id} | `{body?, sendAt?}`; чужое — 404, не PENDING — 409 |
+| ScheduledMessageController | DELETE | /api/chats/{chatId}/scheduled-messages/{id} | отмена → 204; чужое — 404, не PENDING — 409 |
 ### Прослушивание голосовых (#351)
 
 `POST /api/attachments/{attachmentId}/listened` — отметить, что я прослушал голосовое (`VOICE`) или кружок (`VIDEO_MESSAGE`):
