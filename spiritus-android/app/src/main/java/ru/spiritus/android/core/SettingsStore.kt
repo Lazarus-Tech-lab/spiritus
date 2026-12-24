@@ -358,4 +358,23 @@ class SessionStore(context: Context) : SecretKeyStore {
     override fun markSecretHelloSent(serverId: String, chatId: String) {
         prefs.edit().putBoolean(key(serverId, "secret_hello_$chatId"), true).apply()
     }
+
+    @Synchronized
+    override fun secretKeyVerified(serverId: String, chatId: String): String? =
+        prefs.getString(key(serverId, "secret_verified_$chatId"), null)
+
+    @Synchronized
+    override fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?) {
+        val k = key(serverId, "secret_verified_$chatId")
+        if (hex == null) prefs.edit().remove(k).apply() else prefs.edit().putString(k, hex).apply()
+    }
+
+    @Synchronized
+    override fun secretKeyChanged(serverId: String, chatId: String): Boolean =
+        prefs.getBoolean(key(serverId, "secret_changed_$chatId"), false)
+
+    @Synchronized
+    override fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean) {
+        prefs.edit().putBoolean(key(serverId, "secret_changed_$chatId"), changed).apply()
+    }
 }
