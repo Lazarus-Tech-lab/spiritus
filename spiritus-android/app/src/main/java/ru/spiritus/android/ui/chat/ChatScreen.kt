@@ -285,8 +285,6 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     // ---------- Лента ----------
 
     private fun buildList(column: LinearLayout) {
-        // #330: мини-плеер голосового — под шапкой (голосовое из другого чата открывает тот чат).
-        column.addView(VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }, LinearLayout.LayoutParams(MATCH, WRAP))
         val box = FrameLayout(context)
         column.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // #318: фон чата (свой или общий) под лентой; без фона — цвет темы.
@@ -339,6 +337,14 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             visibility = View.GONE
         }
         box.addView(scrollDown, FrameLayout.LayoutParams(44.dp, 44.dp, Gravity.BOTTOM or Gravity.END).apply { setMargins(16.dp, 16.dp, 16.dp, 16.dp) })
+        // #330/#431: мини-плеер голосового поверх ленты (голосовое из другого чата открывает тот чат). Не в колонке:
+        // иначе при появлении плеер сжимает ленту и фон «прыгает»; ленте добавляется верхний отступ на высоту плеера.
+        val voiceBar = VoicePlayerBar(context) { id -> if (id != chatId) open(Dest.Chat(id)) }
+        voiceBar.elevation = 2f.dp
+        box.addView(voiceBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        fun applyTop(h: Int) { val pad = 8.dp + h; if (list.paddingTop != pad) list.setPadding(0, pad, 0, 8.dp) }
+        voiceBar.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ -> applyTop(if (v.visibility == View.VISIBLE) bottom - top else 0) }
+        voiceBar.onHidden = { applyTop(0) }
     }
 
     private fun buildComposer(column: LinearLayout) {
