@@ -84,6 +84,9 @@ run_one() {
       --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format json \
       --allowedTools "${ALLOWED[@]}" ) > ".harness/logs/run-$n.json" 2> ".harness/logs/run-$n.err" \
     && echo "✔ #$n — итог: .harness/logs/run-$n.json" || echo "✘ #$n — см. .harness/logs/run-$n.err"
+  # #513: страховка — если PR влит, а automerge не успел убрать дерево, удаляем его (finish сам проверяет merged/чистоту)
+  local br; br=$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  [ -n "$br" ] && bash scripts/harness/worktree.sh finish "$br" || true
 }
 
 running=0
