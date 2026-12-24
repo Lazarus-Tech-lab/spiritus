@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui
 
+import ru.spiritus.android.core.CustomCandidate
 import ru.spiritus.android.core.EmojiMatch
 import ru.spiritus.android.data.StickerResponse
 
@@ -11,7 +12,15 @@ object StickerEmojiIndex {
     /** #319: свои смайлики (паки EMOJI) — отдельно: подсказки в тексте, а не стикеры. */
     @Volatile private var emojiIndex: Map<String, List<Pair<String, StickerResponse>>> = emptyMap()
 
+    /** #461: все свои смайлики для подсказок по слову/имени. */
+    @Volatile private var customAll: List<CustomCandidate> = emptyList()
+
     fun invalidate() { loadedAt = 0L }
+
+    suspend fun allCustoms(vm: MainViewModel): List<CustomCandidate> {
+        load(vm)
+        return customAll
+    }
 
     suspend fun forEmoji(vm: MainViewModel, emoji: String): List<StickerResponse> {
         load(vm)
@@ -27,11 +36,16 @@ object StickerEmojiIndex {
     private suspend fun load(vm: MainViewModel) {
         if (System.currentTimeMillis() - loadedAt <= TTL_MS) return
         val map = HashMap<String, MutableList<StickerResponse>>()
+        val all = ArrayList<CustomCandidate>()
         val emojiMap = HashMap<String, MutableList<Pair<String, StickerResponse>>>()
         runCatching {
             for (pack in vm.api.myStickerPacks()) {
                 val detail = runCatching { vm.api.stickerPackDetail(pack.id) }.getOrNull() ?: continue
                 for (s in detail.stickers) {
+                    if (pack.kind == "EMOJI") {
+                        val list = s.emojis.ifEmpty { EmojiMatch.split(s.emoji.orEmpty()) }
+                        all += CustomCandidate(pack.id, s.id, s.name.orEmpty(), list, s.keywords)
+                    }
                     // #317: у стикера может быть несколько эмодзи; ключ — без тона кожи и вариаций.
                     for (e in EmojiMatch.split(s.emoji.orEmpty()).map(EmojiMatch::searchKey).distinct()) {
                         if (pack.kind == "EMOJI") emojiMap.getOrPut(e) { mutableListOf() } += pack.id to s
@@ -41,6 +55,7 @@ object StickerEmojiIndex {
             }
             index = map
             emojiIndex = emojiMap
+            customAll = all
             loadedAt = System.currentTimeMillis()
         }
     }
