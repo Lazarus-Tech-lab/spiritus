@@ -100,6 +100,21 @@ public class EventStreamService {
         }
     }
 
+    /** #465: событие только устройству (сессии) пользователя; @return было ли подключение этой сессии. */
+    public boolean publishToSession(UUID userId, UUID sessionId, String eventName, Object data) {
+        Set<SseEmitter> set = emittersByUser.get(userId);
+        if (set == null || set.isEmpty() || sessionId == null) return false;
+        Object payload = serialized(data);
+        boolean any = false;
+        for (SseEmitter emitter : Set.copyOf(set)) {
+            if (!sessionId.equals(sessionByEmitter.get(emitter))) continue;
+            any = true;
+            if (lanes == null) { sendNow(userId, emitter, eventName, payload); continue; }
+            lanes[Math.floorMod(System.identityHashCode(emitter), lanes.length)].execute(() -> sendNow(userId, emitter, eventName, payload));
+        }
+        return any;
+    }
+
     /** JSON-строка один раз на событие (строки — как есть); без ObjectMapper (тесты) — объект как есть. */
     private Object serialized(Object data) {
         if (json == null || data == null || data instanceof String) return data;
