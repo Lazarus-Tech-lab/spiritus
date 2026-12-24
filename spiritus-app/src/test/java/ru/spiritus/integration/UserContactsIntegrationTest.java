@@ -99,4 +99,32 @@ class UserContactsIntegrationTest {
         mockMvc.perform(put("/api/users/{id}/contact", UUID.randomUUID()).header("Authorization", bearer(alice)))
                 .andExpect(status().isNotFound());
     }
+
+    /** #465: параллельные PUT одной пары — оба 204, без 500 на PK. */
+    @Test
+    void parallelAddIsIdempotent() throws Exception {
+        String sfx = UUID.randomUUID().toString().substring(0, 6);
+        Auth alice = register("pa" + sfx);
+        Auth bob = register("pb" + sfx);
+        for (int round = 0; round < 3; round++) {
+            Auth target = round == 0 ? bob : register("pc" + round + sfx);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+                java.util.List<java.util.concurrent.Future<Integer>> fs = new java.util.ArrayList<>();
+                for (int i = 0; i < 2; i++) {
+                    fs.add(pool.submit(() -> {
+                        go.await();
+                        return mockMvc.perform(put("/api/users/{id}/contact", target.userId()).header("Authorization", bearer(alice)))
+                                .andReturn().getResponse().getStatus();
+                    }));
+                }
+                go.countDown();
+                for (var f : fs) assertEquals(204, f.get());
+            } finally {
+                pool.shutdownNow();
+            }
+            assertTrue(inContacts(alice, target.userId()));
+        }
+    }
 }
