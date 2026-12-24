@@ -4,7 +4,7 @@ package ru.spiritus.android.ui
  * #525: вкладки главного экрана. В сохранённом состоянии вкладка хранится по имени (`TAB:CALLS`), а не по индексу —
  * порядок вкладок можно менять без поломки восстановления. [index] — позиция в нижней панели/рейле.
  */
-enum class HomeTab { CHATS, CALLS, PROFILE, SETTINGS;
+enum class HomeTab { CHATS, PROFILE, SETTINGS;
     val index: Int get() = ordinal
 
     companion object {
@@ -16,8 +16,8 @@ enum class HomeTab { CHATS, CALLS, PROFILE, SETTINGS;
         fun encode(index: Int): String = PREFIX + byIndex(index).name
 
         /**
-         * Разбор сохранённого значения (без префикса). Имя — как есть; число — старый формат (до #471):
-         * 0 = «Чаты», 1 = «Профиль», 2 = «Настройки» → переводим в текущие индексы. Мусор → «Чаты».
+         * Разбор сохранённого значения (без префикса). Имя — как есть; число — старый формат: 0/1/2 = «Чаты»/«Профиль»/«Настройки»
+         * (#528: вкладки «Звонки» нет, индексы снова как до #471). `CALLS` (#525) и мусор → «Чаты».
          */
         fun decode(value: String?): HomeTab {
             if (value.isNullOrBlank()) return CHATS

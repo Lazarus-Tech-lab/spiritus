@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import ru.spiritus.android.R
+import ru.spiritus.android.ui.CallKind
+import ru.spiritus.android.ui.callKind
 import ru.spiritus.android.core.encodeQr
 import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.AppScreen
@@ -50,6 +52,7 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     private val avatar = AvatarView(ctx, 112.dp)
     private lateinit var name: TextView
     private lateinit var sub: TextView
+    private var callsRow: ru.spiritus.android.ui.widgets.SettingsRowView? = null
 
     val view: View = ScrollView(ctx).apply {
         bg { it.surf }
@@ -80,6 +83,8 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
                     settingsRow(ctx.getString(R.string.redesign_profile_edit)) { owner.open(Dest.EditProfile) }
                     settingsRow(ctx.getString(R.string.contacts_title)) { owner.open(Dest.Contacts) }
                     settingsRow(ctx.getString(R.string.chat_saved_messages)) { openSaved() }
+                    // #528: история звонков (раньше — вкладка); справа — число пропущенных на первой странице.
+                    callsRow = settingsRow(ctx.getString(R.string.calls_title), iconRes = R.drawable.ic_call) { owner.open(Dest.Calls) }
                     // #492: аккаунты на устройстве.
                     settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
                     settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
@@ -96,6 +101,15 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
 
     fun bind() {
         with(owner) { vm.selfUser.watch { render(it) } }
+        refreshMissed()
+    }
+
+    /** #528: счётчик пропущенных рядом со строкой «Звонки» (по первой странице истории; сбой — без счётчика). */
+    fun refreshMissed() {
+        owner.launch {
+            val n = runCatching { vm.api.callHistory(null).items.count { callKind(it) == CallKind.MISSED } }.getOrDefault(0)
+            callsRow?.setValue(if (n > 0) n.toString() else null)
+        }
     }
 
     private fun render(u: UserResponse?) {
