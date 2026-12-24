@@ -10,6 +10,11 @@ class EmojiMatchTest {
         assertEquals("😀", EmojiMatch.singleEmoji(" 😀 "))
     }
 
+    @Test fun twoEmojisAreNotSingle() { // #462: подсказка только по одному эмодзи
+        assertNull(EmojiMatch.singleEmoji("😀😀"))
+        assertNull(EmojiMatch.singleEmoji("😀 привет"))
+    }
+
     @Test fun variationSelectorIsNormalized() {
         assertEquals("❤", EmojiMatch.singleEmoji("❤️"))
         assertEquals(EmojiMatch.singleEmoji("❤"), EmojiMatch.singleEmoji("❤️"))

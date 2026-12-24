@@ -2,4 +2,6 @@
 <resources>
     <!-- #317: подсказки стикеров при вводе эмодзи -->
     <string name="settings_sticker_hints">Подсказки стикеров</string>
+    <!-- #462 -->
+    <string name="settings_sticker_hints_mine">Только из моих паков</string>
 </resources>

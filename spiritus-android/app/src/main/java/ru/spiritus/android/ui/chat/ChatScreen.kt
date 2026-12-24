@@ -142,6 +142,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var panel: FrameLayout
     private lateinit var mentions: LinearLayout
     private lateinit var stickerHints: android.widget.HorizontalScrollView
+    private lateinit var stickerPanel: android.widget.ScrollView // #462
+    private var stickerPanelFor: String? = null
+    private var stickerPanelDismissed: String? = null
+    private var stickerMineOnly = false
     private var stickerHintsFor: String? = null
     private lateinit var root: FrameLayout
     private var videoOverlay: VideoNoteOverlay? = null
@@ -383,6 +387,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         composer = ComposerView(context, input, composerActions)
         mentions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
+        stickerPanel = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; visibility = View.GONE }
+        composer.extras.addView(stickerPanel, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         composer.extras.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(composer, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -443,9 +449,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.settings.reactionSet.watch { reactionSet = it }
         vm.settings.scrollOnKeyboard.watch { scrollOnKeyboard = it }
         vm.backgrounds.watch { bindBackground() }
-        vm.settings.emojiSuggest.watch { emojiSuggestOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
+        vm.settings.emojiSuggest.watch { emojiSuggestOn = it; resetStickerHints() }
         vm.settings.emojiAutoReplace.watch { emojiAutoOn = it }
-        vm.settings.stickerHints.watch { stickerHintsOn = it; stickerHintsFor = "\u0000"; renderStickerHints() }
+        vm.settings.stickerHints.watch { stickerHintsOn = it; resetStickerHints() }
+        vm.settings.stickerHintsMineOnly.watch { stickerMineOnly = it; resetStickerHints() }
         vm.settings.autoDownload.watch { env.autoConfig = it }
         SseHub.connectionState.watch { renderHeader() }
         // Своё «печатает…»: не чаще раза в 4 с, пока меняется текст.
@@ -495,6 +502,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
         selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
         panelOpen -> { setPanel(false); true }
+        stickerPanel.visible -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
+            stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
+            if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
+            true
+        }
         suggestVisible -> { // #461: Back скрывает строку подсказок эмодзи
             suggestDismissed = stickerHintsFor; suggestVisible = false
             stickerHints.visible = false; true
@@ -890,35 +902,85 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         return true
     }
 
-    /** #169: ровно один эмодзи в поле — подсказки стикеров с этим эмодзи; тап отправляет стикер. */
+    /**
+     * #462: панель стикеров над строкой эмодзи — когда всё поле одно слово или один эмодзи (#169).
+     * #461 (+#319): слово/текстовка/:name: перед курсором и свои смайлики по эмодзи — строка эмодзи под панелью.
+     */
     private fun renderStickerHints() {
-        val single = if (timeline.isSecretChat || !stickerHintsOn) null else ru.spiritus.android.core.EmojiMatch.singleEmoji(input.text.toString())
-        // #461 (+#319): слово/текстовка/:name: перед курсором и свои смайлики по эмодзи — одна строка.
+        renderStickerPanel()
         // Упоминания «@» (#25) разбираются отдельно: для них триггер эмодзи null.
-        if (single == null) {
-            if (renderEmojiSuggest(input.text.toString(), input.selectionStart)) return
-            suggestVisible = false
+        if (renderEmojiSuggest(input.text.toString(), input.selectionStart)) return
+        suggestVisible = false
+        if (stickerHintsFor != null) {
+            stickerHintsFor = null
+            stickerHints.removeAllViews()
+            stickerHints.visible = false
         }
-        val key = single
-        if (key == stickerHintsFor) return
-        stickerHintsFor = key
-        stickerHints.removeAllViews()
-        stickerHints.visible = false
-        val emoji = single ?: return
+    }
+
+    private fun resetStickerHints() { stickerHintsFor = "\u0000"; stickerPanelFor = "\u0000"; renderStickerHints() }
+
+    private fun renderStickerPanel() {
+        val q = if (timeline.isSecretChat || !stickerHintsOn || editing != null) null
+        else ru.spiritus.android.core.StickerHints.query(input.text.toString())
+        val key = q?.let { "$it|$stickerMineOnly" }
+        if (key == stickerPanelFor) return
+        if (key != stickerPanelDismissed && key != "\u0000") stickerPanelDismissed = null // новый запрос — Back больше не действует
+        stickerPanelFor = key
+        stickerPanel.removeAllViews()
+        stickerPanel.visible = false
+        if (q == null || key == stickerPanelDismissed) return
         launch {
-            val items = ru.spiritus.android.ui.StickerEmojiIndex.forEmoji(vm, emoji)
-            if (stickerHintsFor != emoji || items.isEmpty()) return@launch
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12.dp, 6.dp, 12.dp, 6.dp) }
-            for (st in items) row.addView(android.widget.ImageView(context).apply {
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                contentDescription = st.emoji
-                setOnClickListener { input.clear(); sendSticker(st.id) }
-                bindSticker(scope, vm, st.packId, st.id)
-            }, LinearLayout.LayoutParams(64.dp, 64.dp).apply { marginEnd = 8.dp })
-            stickerHints.addView(row)
-            stickerHints.themed { p -> setBackgroundColor(p.surf) }
-            stickerHints.visible = true
+            val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
+            val emojis = ru.spiritus.android.core.StickerHints.emojisFor(q, dict)
+            if (emojis.isEmpty()) return@launch
+            val cands = ru.spiritus.android.ui.StickerEmojiIndex.hintCandidates(vm, !stickerMineOnly)
+            val recents = runCatching { vm.settings.stickerRecents.first() }.getOrDefault(emptyList())
+            val favs = runCatching { vm.settings.stickerFavorites.first() }.getOrDefault(emptyList())
+            val items = ru.spiritus.android.core.StickerHints.select(cands, emojis, recents, favs, stickerMineOnly)
+            if (stickerPanelFor != key || items.isEmpty()) return@launch
+            val cell = 72.dp
+            val width = stickerPanel.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+            val cols = ((width - 16.dp) / cell).coerceAtLeast(3)
+            val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(8.dp, 4.dp, 8.dp, 4.dp) }
+            for (chunk in items.chunked(cols)) {
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                for (st in chunk) row.addView(android.widget.ImageView(context).apply {
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    setPadding(4.dp, 4.dp, 4.dp, 4.dp)
+                    contentDescription = st.emojis.firstOrNull()
+                    setOnClickListener {
+                        launch { runCatching { vm.settings.pushStickerRecent("${st.packId}:${st.stickerId}") } }
+                        input.clear(); sendSticker(st.stickerId)
+                    }
+                    setOnLongClickListener { previewHintSticker(st); true }
+                    bindSticker(scope, vm, st.packId, st.stickerId)
+                }, LinearLayout.LayoutParams(0, cell, 1f))
+                // Неполный ряд добиваем пустышками, чтобы ячейки не растягивались.
+                repeat(cols - chunk.size) { row.addView(View(context), LinearLayout.LayoutParams(0, cell, 1f)) }
+                grid.addView(row, LinearLayout.LayoutParams(MATCH, cell))
+            }
+            val rows = (items.size + cols - 1) / cols
+            val h = minOf(cell * 7 / 4, rows * cell + 8.dp) // 1,75 ряда: нижний ряд виден наполовину — видно, что листается
+            stickerPanel.removeAllViews() // ScrollView держит одного ребёнка; параллельные корутины одного ключа
+            stickerPanel.addView(grid)
+            stickerPanel.layoutParams = (stickerPanel.layoutParams as LinearLayout.LayoutParams).apply { height = h }
+            stickerPanel.themed { p -> setBackgroundColor(p.surf) }
+            stickerPanel.scrollTo(0, 0)
+            stickerPanel.visible = true
         }
+    }
+
+    /** #462: долгое нажатие — крупное превью с кнопкой «Отправить». */
+    private fun previewHintSticker(st: ru.spiritus.android.core.HintSticker) {
+        app.overlays.show(ru.spiritus.android.ui.kit.Dialog(context, null, null, body = {
+            val iv = android.widget.ImageView(context).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+            addView(iv, LinearLayout.LayoutParams(MATCH, 220.dp))
+            iv.bindSticker(scope, vm, st.packId, st.stickerId)
+        }, buttons = listOf(string(R.string.common_send) to {
+            launch { runCatching { vm.settings.pushStickerRecent("${st.packId}:${st.stickerId}") } }
+            input.clear(); sendSticker(st.stickerId); true
+        })))
     }
 
     /** #27: подсказки участников при вводе «@» — только в группах и каналах. */

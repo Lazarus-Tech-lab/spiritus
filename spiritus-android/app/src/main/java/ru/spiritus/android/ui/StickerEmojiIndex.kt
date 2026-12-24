@@ -2,6 +2,7 @@ package ru.spiritus.android.ui
 
 import ru.spiritus.android.core.CustomCandidate
 import ru.spiritus.android.core.EmojiMatch
+import ru.spiritus.android.core.HintSticker
 import ru.spiritus.android.data.StickerResponse
 
 /** #169: индекс «эмодзи → стикеры» по установленным и своим пакам; кэш на 10 минут, сбрасывается правками паков. */
@@ -15,7 +16,7 @@ object StickerEmojiIndex {
     /** #461: все свои смайлики для подсказок по слову/имени. */
     @Volatile private var customAll: List<CustomCandidate> = emptyList()
 
-    fun invalidate() { loadedAt = 0L }
+    fun invalidate() { loadedAt = 0L; hintLoadedAt = 0L }
 
     suspend fun allCustoms(vm: MainViewModel): List<CustomCandidate> {
         load(vm)
@@ -32,6 +33,47 @@ object StickerEmojiIndex {
         load(vm)
         return emojiIndex[EmojiMatch.searchKey(emoji)].orEmpty()
     }
+
+    /** #462: все стикеры (не смайлики) — свои паки и публичные неустановленные — для панели подсказок. */
+    @Volatile private var hintAll: List<HintSticker> = emptyList()
+    @Volatile private var hintLoadedAt = 0L
+    private const val PUBLIC_PACKS_LIMIT = 20
+
+    suspend fun hintCandidates(vm: MainViewModel, withPublic: Boolean): List<HintSticker> {
+        load(vm)
+        if (System.currentTimeMillis() - hintLoadedAt > TTL_MS) {
+            val out = ArrayList<HintSticker>()
+            val seen = HashSet<String>()
+            runCatching {
+                for (pack in vm.api.myStickerPacks()) {
+                    if (pack.kind == "EMOJI") continue
+                    seen += pack.id
+                    val detail = runCatching { vm.api.stickerPackDetail(pack.id) }.getOrNull() ?: continue
+                    for (s in detail.stickers) out += HintSticker(pack.id, s.id, s.emojis.ifEmpty { EmojiMatch.split(s.emoji.orEmpty()) }, true)
+                }
+            }
+            hintMine = out.toList()
+            hintLoadedAt = System.currentTimeMillis()
+            hintPublicLoaded = false
+        }
+        if (withPublic && !hintPublicLoaded) {
+            val pub = ArrayList<HintSticker>()
+            runCatching {
+                val mine = hintMine.map { it.packId }.toSet()
+                for (pack in vm.api.stickerPacksCatalog(kind = "STICKER").filter { it.id !in mine && !it.installedByMe }.take(PUBLIC_PACKS_LIMIT)) {
+                    val detail = runCatching { vm.api.stickerPackDetail(pack.id) }.getOrNull() ?: continue
+                    for (s in detail.stickers) pub += HintSticker(pack.id, s.id, s.emojis.ifEmpty { EmojiMatch.split(s.emoji.orEmpty()) }, false)
+                }
+                hintPublic = pub
+            }
+            hintPublicLoaded = true // и при ошибке: повторим только после обновления кэша (не на каждое слово)
+        }
+        return if (withPublic) hintMine + hintPublic else hintMine
+    }
+
+    @Volatile private var hintMine: List<HintSticker> = emptyList()
+    @Volatile private var hintPublic: List<HintSticker> = emptyList()
+    @Volatile private var hintPublicLoaded = false
 
     private suspend fun load(vm: MainViewModel) {
         if (System.currentTimeMillis() - loadedAt <= TTL_MS) return
