@@ -497,22 +497,27 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.setOpenChat(null)
     }
 
-    override fun onBack(): Boolean = when {
-        videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview") -> { video.discard(); true }
-        voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
-        selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
-        panelOpen -> { setPanel(false); true }
-        stickerPanel.visible -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
-            stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
-            if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
-            true
+    /** Порядок «Назад» задан в [ru.spiritus.android.core.ChatBack] (подсказки → панель → клавиатура/правка/ответ → экран). */
+    override fun onBack(): Boolean {
+        val videoActive = videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview")
+        val voiceActive = voice.state == "locked" || voice.state == "preview"
+        return when (ru.spiritus.android.core.ChatBack.next(videoActive, voiceActive, selectedIds.isNotEmpty(), panelOpen, stickerPanel.visible, suggestVisible, editing != null)) {
+            ru.spiritus.android.core.BackStep.VIDEO -> { video.discard(); true }
+            ru.spiritus.android.core.BackStep.VOICE -> { voice.discard(); true }
+            ru.spiritus.android.core.BackStep.SELECTION -> { setSelection(emptySet()); true }
+            ru.spiritus.android.core.BackStep.PANEL -> { setPanel(false); true }
+            ru.spiritus.android.core.BackStep.STICKER_PANEL -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
+                stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
+                if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
+                true
+            }
+            ru.spiritus.android.core.BackStep.EMOJI_SUGGEST -> { // #461: Back скрывает строку подсказок эмодзи
+                suggestDismissed = stickerHintsFor; suggestVisible = false
+                stickerHints.visible = false; true
+            }
+            ru.spiritus.android.core.BackStep.EDITING -> { cancelEditing(); true }
+            ru.spiritus.android.core.BackStep.NONE -> false
         }
-        suggestVisible -> { // #461: Back скрывает строку подсказок эмодзи
-            suggestDismissed = stickerHintsFor; suggestVisible = false
-            stickerHints.visible = false; true
-        }
-        editing != null -> { cancelEditing(); true }
-        else -> false
     }
 
     override val swipeBack: Boolean get() = voice.state == "idle" && video.state == "idle"
@@ -827,15 +832,19 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     /** #461: автозамена точной текстовки / `:name:` на эмодзи — после пробела (токен перед ним) и при отправке. */
     private fun autoReplaceOnSpace() {
-        if (!emojiAutoOn || autoReplacing) return
         val t = input.text.toString()
+        val prev = prevInputText
+        prevInputText = t
+        if (!emojiAutoOn || autoReplacing) return
         val c = input.selectionStart
-        if (c < 1 || c > t.length || t[c - 1] != ' ') return
+        if (!ru.spiritus.android.core.EmojiSuggest.isSpaceTyped(prev, t, c)) return // #498: только ввод пробела
         val ranges = ru.spiritus.android.core.EmojiSuggest.autoReplaceRanges(t, ru.spiritus.android.ui.EmojiDict.get(context), c - 1)
         if (ranges.isEmpty()) return
         autoReplacing = true
-        try { input.replaceRanges(ranges) } finally { autoReplacing = false }
+        try { input.replaceRanges(ranges) } finally { autoReplacing = false; prevInputText = input.text.toString() }
     }
+
+    private var prevInputText = ""
 
     private fun autoReplaceOnSend() {
         if (!emojiAutoOn) return

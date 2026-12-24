@@ -92,4 +92,36 @@ class EmojiSuggestTest {
         val r = EmojiSuggest.autoReplaceRanges(text, dict, onlyEndingAt = 5)
         assertEquals(1, r.size); assertEquals(3, r[0].first)
     }
+
+    // #498
+    @Test fun spaceTypedOnlyOnInsert() {
+        assertTrue(EmojiSuggest.isSpaceTyped(":)", ":) ", 3))
+        assertTrue(!EmojiSuggest.isSpaceTyped(":) ", ":)", 2)) // Backspace
+        assertTrue(!EmojiSuggest.isSpaceTyped("a :) ", "a :) ", 5)) // смена курсора
+        assertTrue(!EmojiSuggest.isSpaceTyped("ab", "a b", 1)) // пробел не перед курсором-вставкой
+        assertTrue(!EmojiSuggest.isSpaceTyped("", "a b", 3)) // вставка фрагмента
+    }
+
+    @Test fun refreshGateOneRequestPerTtl() {
+        val g = RefreshGate(1000, 100)
+        assertTrue(g.tryStart(1)); assertTrue(!g.tryStart(2)) // уже идёт
+        g.done(5, true)
+        assertTrue(g.hasData); assertTrue(!g.tryStart(500)); assertTrue(!g.tryStart(1004))
+        assertTrue(g.tryStart(1006)); g.done(1010, false)
+        assertTrue(!g.tryStart(1050)); assertTrue(g.hasData) // после ошибки кэш остаётся, повтор не сразу
+        assertTrue(g.tryStart(1200))
+    }
+
+    @Test fun backOrder() {
+        fun n(sel: Boolean = false, panel: Boolean = false, st: Boolean = false, sug: Boolean = false, ed: Boolean = false) =
+            ChatBack.next(false, false, sel, panel, st, sug, ed)
+        assertEquals(BackStep.STICKER_PANEL, n(panel = true, st = true, sug = true))
+        assertEquals(BackStep.EMOJI_SUGGEST, n(panel = true, sug = true))
+        assertEquals(BackStep.PANEL, n(panel = true, ed = true))
+        assertEquals(BackStep.STICKER_PANEL, n(st = true, sug = true, ed = true))
+        assertEquals(BackStep.EMOJI_SUGGEST, n(sug = true, ed = true))
+        assertEquals(BackStep.EDITING, n(ed = true))
+        assertEquals(BackStep.NONE, n())
+        assertEquals(BackStep.VIDEO, ChatBack.next(true, true, true, true, true, true, true))
+    }
 }
