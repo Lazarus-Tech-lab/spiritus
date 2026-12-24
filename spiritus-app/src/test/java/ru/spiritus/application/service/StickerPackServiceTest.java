@@ -105,6 +105,16 @@ class StickerPackServiceTest {
     }
 
     @Test
+    void stickerNameValidator() {
+        StickerPackService.validateName("ok_Имя1");
+        for (String bad : new String[]{"a", "has space", "x".repeat(33), "dash-name", ""}) {
+            assertThrows(ApiException.class, () -> StickerPackService.validateName(bad), bad);
+        }
+        assertEquals(java.util.List.of("Cat", "dog"),
+                StickerPackService.validateKeywords(java.util.List.of("Cat", "cat", "dog")));
+    }
+
+    @Test
     void privatePackInvisibleToStranger() {
         StickerPack priv = new StickerPack(UUID.randomUUID(), owner, "Priv", null, null, false, Instant.now(), Instant.now(), null);
         when(repository.findPackById(priv.getId())).thenReturn(Optional.of(priv));

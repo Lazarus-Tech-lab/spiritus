@@ -45,7 +45,26 @@ public class StickerJpaEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(length = 32)
+    private String name;
+
+    @jakarta.persistence.Convert(converter = StringListJsonConverter.class)
+    @Column(length = 1024)
+    private java.util.List<String> emojis;
+
+    @jakarta.persistence.Convert(converter = StringListJsonConverter.class)
+    @Column(length = 1024)
+    private java.util.List<String> keywords;
+
     protected StickerJpaEntity() {}
+
+    public StickerJpaEntity withMeta(String name, java.util.List<String> emojis, java.util.List<String> keywords) {
+        this.name = name; this.emojis = emojis; this.keywords = keywords;
+        return this;
+    }
+    public String getName() { return name; }
+    public java.util.List<String> getEmojis() { return emojis; }
+    public java.util.List<String> getKeywords() { return keywords; }
 
     public StickerJpaEntity(UUID id, UUID packId, String storageKey, String contentType, long sizeBytes,
                             Integer width, Integer height, String emoji, Integer sortOrder, Instant createdAt, Instant deletedAt) {

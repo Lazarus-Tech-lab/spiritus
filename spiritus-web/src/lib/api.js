@@ -297,6 +297,33 @@ class ApiClient {
     return res.blob();
   }
 
+  // #457: стикеры/смайлики. StickerResponse += name, emojis[], keywords[];
+  // kind = 'STICKER' | 'EMOJI' (без kind — все паки, как раньше).
+  /** GET /api/sticker-packs?search=&kind= — каталог публичных паков. */
+  async listStickerPacks({ search, kind } = {}) {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    if (kind) qs.set('kind', kind);
+    const s = qs.toString();
+    const result = await this.get(`/api/sticker-packs${s ? `?${s}` : ''}`);
+    return Array.isArray(result) ? result : [];
+  }
+
+  /** GET /api/users/me/sticker-packs?kind= — установленные паки. */
+  async listMyStickerPacks(kind) {
+    const result = await this.get(`/api/users/me/sticker-packs${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`);
+    return Array.isArray(result) ? result : [];
+  }
+
+  /** PATCH /api/sticker-packs/{packId}/stickers/{stickerId} { name?, emojis?, keywords? } -> StickerResponse. */
+  updateSticker(packId, stickerId, { name, emojis, keywords } = {}) {
+    const body = {};
+    if (name !== undefined) body.name = name;
+    if (emojis !== undefined) body.emojis = emojis;
+    if (keywords !== undefined) body.keywords = keywords;
+    return this.patch(`/api/sticker-packs/${packId}/stickers/${stickerId}`, body);
+  }
+
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
     const res = await this._fetch(path, () => ({
