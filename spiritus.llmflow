@@ -2161,7 +2161,7 @@
           "y": 880.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: паки (каталог, soft-delete), стикеры пака, установленные паки (UserStickerPack, лимит 120 стикеров в паке проверяет сервис). StickerJpaEntity: поля name VARCHAR(32), emojis и keywords (List<String>, конвертер StringListJsonConverter — JSON-массив в VARCHAR(1024)); withMeta(); StickerPackRepositoryAdapter маппит name/emojis/keywords в домен Sticker и обратно (toStickerEntity/toStickerDomain). Новый класс StringListJsonConverter. Sticker (domain) и ApiMapper.toStickerResponse отдают name, emojis, keywords. StickerJpaEntity/Sticker: колонка rev (миграция V20261224_10), таблица maintenance_markers",
+          "notes": "Порт + JPA: паки (каталог, soft-delete), стикеры пака, установленные паки (UserStickerPack, лимит 120 стикеров в паке проверяет сервис). StickerJpaEntity: поля name VARCHAR(32), emojis и keywords (List<String>, конвертер StringListJsonConverter — JSON-массив в VARCHAR(1024)); withMeta(); StickerPackRepositoryAdapter маппит name/emojis/keywords в домен Sticker и обратно (toStickerEntity/toStickerDomain). Новый класс StringListJsonConverter. Sticker (domain) и ApiMapper.toStickerResponse отдают name, emojis, keywords. StickerJpaEntity/Sticker: колонка rev (миграция V20261224_10), таблица maintenance_markers Миграция колонки rev и таблицы maintenance_markers — V20261224_11 (не _10: версия 20261224.10 занята миграцией звонков #465).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2173,7 +2173,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 4,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -13698,6 +13698,12 @@
       "at": "2026-12-24 19:36:07",
       "kind": "fix",
       "text": "StickerJpaEntity/Sticker: колонка rev (миграция V20261224_10), таблица maintenance_markers"
+    },
+    {
+      "id": "changelog_511_migration11",
+      "at": "2026-12-24 21:30:53",
+      "kind": "fix",
+      "text": "Миграция колонки rev и таблицы maintenance_markers — V20261224_11 (не _10: версия 20261224.10 занята миграцией звонков #465)."
     }
   ],
   "saved_services": [
