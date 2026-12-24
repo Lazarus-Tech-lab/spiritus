@@ -3,13 +3,13 @@
 # Сессия стартует внутри worktree, поэтому rules/hooks/CLAUDE.md берутся оттуда (харнесс должен быть в master).
 #
 #   run-issues.sh [опции] <issue> [<issue>…]
-#     --parallel N     сколько задач одновременно (по умолчанию 3; Gradle сам встаёт в общую очередь — scripts/harness/gradle.sh;
+#     --parallel N     сколько задач одновременно (по умолчанию 3; Gradle сам встаёт в общую очередь — gradle.sh;
 #                      параллелить только задачи в разных файлах/горячих точках)
 #     --budget USD     потолок расходов на задачу (по умолчанию 8)
 #     --turns N        потолок ходов на задачу (по умолчанию 80)
 #     --model M        модель лидера: sonnet|opus|haiku|fable (по умолчанию sonnet); субагенты — по своим frontmatter
 #     --dry-run        показать команды, ничего не запускать
-# Результат: .harness/logs/run-<issue>.json (итог сессии), PR создаёт сама сессия. Мёрж — агент merger (run-merger.sh) или владелец.
+# Результат: .harness/logs/run-<issue>.json (итог сессии), PR создаёт сама сессия. Мёрж — только владелец.
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
 PAR=3; BUDGET=8; TURNS=80; MODEL=sonnet; DRY=0; ISSUES=()
@@ -27,6 +27,7 @@ done
 [ ${#ISSUES[@]} -gt 0 ] || { sed -n '2,13p' "$0"; exit 1; }
 mkdir -p .harness/logs
 
+# Массивом: строкой без кавычек правила с пробелами ('Bash(git push*)') дробились на слова и не действовали (#474)
 ALLOWED=(
   'Bash(git add*)'
   'Bash(git commit*)'
@@ -36,6 +37,8 @@ ALLOWED=(
   'Bash(git log*)'
   'Bash(git fetch*)'
   'Bash(git rebase origin/master)'
+  'Bash(git merge origin/master*)'
+  'Bash(git merge --abort)'
   'Bash(gh pr create*)'
   'Bash(gh pr view*)'
   'Bash(gh issue view*)'
@@ -76,7 +79,7 @@ run_one() {
     return 0
   fi
   [ -d "$wt" ] || bash scripts/harness/worktree.sh new "$n" task "$kind" >/dev/null
-  local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …». Технически: git commit и git push — отдельными командами (не через &&), временные файлы (тело PR и т.п.) — Write-ом в .harness/work/$n/, не в /tmp; Gradle — только bash scripts/harness/gradle.sh."
+  local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …». После PR — автомёрж по шагу 6 скилла feature (bash scripts/harness/automerge.sh <PR>). Про разрешения: ты в корне worktree — не делай cd, не используй абсолютные пути и цепочки через && ; | — запускай «bash scripts/harness/gate.sh», «python3 scripts/harness/llmflow.py …», «git add …», «git commit …», «git push -u origin <ветка>», «gh pr create …», «bash scripts/harness/automerge.sh <PR>» отдельными командами; Gradle — только «bash scripts/harness/gradle.sh <задачи>» (общая очередь сборок), иначе команда не пройдёт allowlist. Правки файлов — инструментами Edit/Write, а не скриптами в Bash."
   ( cd "$wt" && SPIRITUS_HARNESS_CHILD=1 claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
       --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format json \
       --allowedTools "${ALLOWED[@]}" ) > ".harness/logs/run-$n.json" 2> ".harness/logs/run-$n.err" \

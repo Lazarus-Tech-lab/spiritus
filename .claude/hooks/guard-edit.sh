@@ -6,9 +6,6 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"
 rel="${f#$root/}"
 deny() { echo "ЗАБЛОКИРОВАНО хуком guard-edit: $1" >&2; exit 2; }
 
-case "$f" in
-  */spiritus-merger/*|*/.harness/merge/*) deny "состояние мёржера (#474) правит только scripts/harness/run-merger.sh." ;;
-esac
 case "$rel" in
   spiritus.llmflow|sync.manifest.json|*/spiritus.llmflow|*/sync.manifest.json)
     deny "llmflow/manifest правятся только CLI: python3 scripts/harness/llmflow.py note|list|show|check (см. .claude/rules/llmflow.md)." ;;

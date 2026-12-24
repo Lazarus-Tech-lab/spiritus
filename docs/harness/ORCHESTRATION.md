@@ -33,7 +33,7 @@
 
 Порядок (docs Claude Code, subagents): 1) параметр `model` при запуске агента → 2) `model:` во frontmatter агента → 3) env `CLAUDE_CODE_SUBAGENT_MODEL` → 4) модель основной сессии. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` заставляет все субагенты идти на одной модели (режим «жёсткой экономии»).
 Значения: `opus`, `sonnet`, `haiku`, `fable`, `inherit` или полный id (`claude-opus-5-5`).
-Поэтому `/feature` не передаёт `model` при запуске агентов — действует раскладка из `.claude/agents/*.md`. Лидер (основная сессия) — та модель, с которой запущен `claude` / `run-issues.sh --model`.
+Поэтому `/feature` не передаёт `model` при запуске агентов — действует раскладка из `.claude/agents/*.md`. Лидер (основная сессия) — та модель, с которой запущен `claude` / `run-issues.sh --model`. Задачи идут параллельно; **Gradle — одна сборка на все worktree** (`scripts/harness/gradle.sh`, `flock`), остальные ждут в очереди; прямой `./gradlew` блокирует хук.
 
 **Почему так:** на Opus — то, где дорога ошибка рассуждения (план и ревью: пропущенная регрессия стоит дороже токенов); Sonnet — реализация по готовому плану; Haiku — механика по скрипту (гейты, llmflow CLI). Если dev-агент дважды провалил гейты по существу — один повтор на Opus. Сложная архитектурная задача — лидера запускать на `opus` или `fable`.
 
@@ -44,8 +44,7 @@
   `systemd-inhibit --what=sleep:idle:handle-lid-switch claude --model opus --permission-mode acceptEdits`
   (inhibit не даёт ноутбуку уснуть и закрытая крышка не усыпляет; питание от сети). Первая фраза, например: «пройдись по issue: где нужны рассуждения — отпиши вопросы с номерами, где можно — реализуй, сам иди волнами, не спрашивай». Лидера на первый запуск лучше брать на **opus**: триаж («обсудить / реализовать») — самое дорогое по ошибке решение, а сам лидер читает мало. Реализация идёт в дочерних сессиях (`sonnet`, planner/reviewer — opus). Лимиты: 6 задач и 8 USD на задачу по умолчанию; триаж и отчёт — `.harness/work/triage.md`, `.harness/work/report.md`.
 - **Одна задача, интерактивно:** `bash scripts/harness/worktree.sh new <N> <slug>` → `cd .claude/worktrees/<N>-<slug>` → `claude` → `/feature <N>`. Новый чат на каждую задачу: контекст не копится и не тащит чужие решения.
-- **Пачка issue, без присмотра:** `bash scripts/harness/run-issues.sh [--parallel 3] [--model sonnet] [--budget 8] 101 102 103` — на каждый issue свой worktree и свежая сессия `claude -p`, итог в `.harness/logs/run-<N>.json`, PR открывает сама сессия. `--dry-run` показывает команды. Задачи идут параллельно; **Gradle — одна сборка на все worktree** (`scripts/harness/gradle.sh`, `flock`), остальные сборки ждут в очереди.
-- **Мёржер (#474):** `bash scripts/harness/run-merger.sh <PR…> | open` — по каждому PR: формальные проверки + обновление с `origin/master` + зелёный CI (`merge-pr.sh check`), затем read-only ревью агентом `merger` (opus) → PASS: мёрж (`merge-pr.sh merge`), иначе «развернуть» (комментарий + метка `needs-work`). После пачки — `release.sh`: PR `chore/release-*` с подъёмом версий затронутых слоёв, вливается так же. `merge-pr.sh`/`release.sh` работают только внутри `run-merger.sh` (`SPIRITUS_MERGER=1`), прямой мёрж через gh заблокирован хуком.
+- **Пачка issue, без присмотра:** `bash scripts/harness/run-issues.sh [--parallel 3] [--model sonnet] [--budget 8] 101 102 103` — на каждый issue свой worktree и свежая сессия `claude -p`, итог в `.harness/logs/run-<N>.json`, PR открывает сама сессия, мёрж — вы. `--dry-run` показывает команды.
 - Параллелить только задачи в разных слоях/файлах (горячие точки — TEAM.md §3: `Dto.kt`, `ApiClient.kt`, `Dest.kt`, llmflow). Две Android-задачи про чат — последовательно.
 - Брать S/M-задачи с критериями приёмки; XS-задачи конвейера локальной LLM — через `/llm`.
 - Харнесс должен быть **влит в master** до первого запуска: worktree создаётся от origin/master и иначе не содержит rules, хуков и скриптов.
@@ -59,7 +58,7 @@ issue ─► PLAN.md (цель, приёмка, слои, контракт, ри
       ─► gatekeeper (gate.sh)  ─ красно ─► назад к dev (≤ 2 цикла)
       ─► reviewer              ─ BLOCK/FIX ─► правки ─► гейты
       ─► llmflow-scribe + llmflow.py check
-      ─► PR (Closes #N; гейты; вердикт; смоук; «на устройстве …»)   ─► мёржер (run-merger.sh) или владелец
+      ─► PR (Closes #N; гейты; вердикт; смоук; «на устройстве …»)   ─► мёрж — владелец
 ```
 
 Обмен между агентами — файлами в `.harness/work/<issue>/` (в `.gitignore`), ответы агентов ≤ 15 строк.
@@ -78,7 +77,7 @@ issue ─► PLAN.md (цель, приёмка, слои, контракт, ри
 | Хук | Что делает |
 |---|---|
 | SessionStart | статус: ветка, отставание от origin/master, версия Android на master |
-| PreToolUse Bash | блок: commit/merge на master, push в master, force-push, `--no-verify`, `gh pr merge`, прямой `./gradlew` (только `gradle.sh`), `merge-pr.sh`/`release.sh` вне мёржера |
+| PreToolUse Bash | блок: commit/merge на master, push в master, force-push, `--no-verify`; прямой `gh pr merge` — диалог подтверждения владельца (`ask`), в дочерних сессиях `run-issues.sh` (`SPIRITUS_HARNESS_CHILD=1`) — блок; мёрж задач — `scripts/harness/automerge.sh` (#475) |
 | PreToolUse Edit/Write | блок: прямая правка llmflow/manifest, правка существующих миграций, `androidx.compose` в Android-коде |
 | PreToolUse Read | блок: полное чтение больших файлов, `node_modules`/`target`/`build`/логи |
 | Stop | один раз возвращает агента, если код менялся, а llmflow нет |
