@@ -18,9 +18,11 @@ fi
 # поэтому из ЛЮБОЙ сессии Claude их запуск запрещён; разрешено только чтение (git diff/log/show, cat, grep, sed -n…).
 readonly_cmd='^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(diff|log|show|blame)|cat|grep|rg|sed[[:space:]]+-n|head|tail|wc|less|ls)[[:space:]]'
 if echo "$cmd" | grep -Eq '(merge-pr|release)\.sh|SPIRITUS_MERGER|\.harness/merge/|spiritus-merger/'; then
-  echo "$cmd" | grep -Eq "$readonly_cmd" && ! echo "$cmd" | grep -Eq '[;&|]|SPIRITUS_MERGER=' \
+  echo "$cmd" | grep -Eq "$readonly_cmd" && ! echo "$cmd" | grep -Eq '[;&|<>`]|\$\(|SPIRITUS_MERGER=' \
     || deny "merge-pr.sh/release.sh и их состояние — только через scripts/harness/run-merger.sh (#474)."
 fi
+# MERGER_BOOTSTRAP (разовый запуск мёржера из worktree для #476) — только из терминала человека, не из сессий Claude.
+echo "$cmd" | grep -q 'MERGER_BOOTSTRAP' && deny "MERGER_BOOTSTRAP — только вручную из терминала владельца (#474)."
 # run-merger.sh — только сессия владельца/диспетчера, не дочерние сессии задач и ревью (SPIRITUS_HARNESS_CHILD=1).
 if [ "${SPIRITUS_HARNESS_CHILD:-}" = "1" ] && echo "$cmd" | grep -Eq 'run-merger\.sh|run-issues\.sh'; then
   echo "$cmd" | grep -Eq "$readonly_cmd" && ! echo "$cmd" | grep -Eq '[;&|]' \
