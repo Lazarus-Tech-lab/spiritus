@@ -72,6 +72,7 @@ class SettingsStore(context: Context) {
     private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
     /** #317: подсказки стикеров при вводе одного эмодзи (#169). */
     private val stickerHintsKey = androidx.datastore.preferences.core.booleanPreferencesKey("sticker_hints")
+    private val stickerHintsMineOnlyKey = androidx.datastore.preferences.core.booleanPreferencesKey("sticker_hints_mine_only")
     private val emojiSuggestKey = androidx.datastore.preferences.core.booleanPreferencesKey("emoji_suggest")
     private val emojiAutoReplaceKey = androidx.datastore.preferences.core.booleanPreferencesKey("emoji_auto_replace")
     // #253: папки на планшете — «side» (в полосе разделов) или «top» (вкладками, как на телефоне).
@@ -101,6 +102,9 @@ class SettingsStore(context: Context) {
     val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
+    /** #462: подсказки стикеров только из моих паков (выкл. — предлагаем и публичные неустановленные). */
+    val stickerHintsMineOnly: Flow<Boolean> = ds.data.map { it[stickerHintsMineOnlyKey] ?: false }
+    suspend fun setStickerHintsMineOnly(enabled: Boolean) = ds.edit { it[stickerHintsMineOnlyKey] = enabled }
     val tabletFolders: Flow<String> = ds.data.map { it[tabletFoldersKey] ?: "side" }
     /** #461: строка подсказок эмодзи над полем ввода (вкл.) и автозамена текстовок/:name: (выкл.). */
     val emojiSuggest: Flow<Boolean> = ds.data.map { it[emojiSuggestKey] ?: true }
