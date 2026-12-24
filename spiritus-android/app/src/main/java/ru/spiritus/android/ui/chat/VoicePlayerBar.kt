@@ -49,6 +49,14 @@ class VoicePlayerBar(context: Context, private val onOpen: (chatId: String) -> U
         visibility = View.GONE
     }
 
+    /** #431: плеер скрыт (GONE) — layout не приходит, поэтому владельцу нужен отдельный сигнал, чтобы убрать отступ. */
+    var onHidden: (() -> Unit)? = null
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this && visibility != VISIBLE) onHidden?.invoke()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         unsubscribe = VoicePlayer.observe { render() }
