@@ -182,8 +182,14 @@ class ServerScreen(private val showBack: Boolean, private val onReady: () -> Uni
     private fun showError(t: String) { error.text = t; error.visible = true }
 }
 
-/** Вход и регистрация: ник, имя (регистрация), пароль, имя устройства; проблемы сертификата — ⚠. */
-class AuthScreen(private val onChangeServer: () -> Unit, private val onCertProblems: () -> Unit) : AppScreen() {
+/** Вход и регистрация: ник, имя (регистрация), пароль, имя устройства; проблемы сертификата — ⚠.
+ * #492: [addingAccount] — вход новым аккаунтом при уже активном (предупреждение о дубле, отмена). */
+class AuthScreen(
+    private val onChangeServer: () -> Unit,
+    private val onCertProblems: () -> Unit,
+    private val onCancel: (() -> Unit)? = null,
+    private val addingAccount: Boolean = false,
+) : AppScreen() {
     override val dest: Dest? get() = null
     override val swipeBack: Boolean get() = false
     private var register = false
@@ -212,6 +218,18 @@ class AuthScreen(private val onChangeServer: () -> Unit, private val onCertProbl
         toggle = text(null, Type.Tab) {
             layoutGravity = Gravity.CENTER_HORIZONTAL; color { it.link }; pad(16.dp, 14.dp); margins(top = 8.dp)
             clickable(16f.dp) { register = !register; this@AuthScreen.error.visible = false; this@AuthScreen.render() }
+        }
+        if (addingAccount) {
+            // #492: пометка «новый аккаунт» и отмена — текущий аккаунт остаётся на устройстве.
+            text(string(R.string.accounts_add_note), Type.Subtitle, MATCH) {
+                gravity = Gravity.CENTER; color { it.muted }; margins(top = 8.dp)
+            }
+            onCancel?.let { cancel ->
+                text(string(R.string.common_cancel), Type.Tab) {
+                    layoutGravity = Gravity.CENTER_HORIZONTAL; color { it.link }; pad(16.dp, 14.dp); margins(top = 4.dp)
+                    clickable(16f.dp) { cancel() }
+                }
+            }
         }
         render()
     }
@@ -245,6 +263,15 @@ class AuthScreen(private val onChangeServer: () -> Unit, private val onCertProbl
     private fun submit() {
         val u = username.text.toString().trim(); val p = password.text.toString(); val n = displayName.text.toString().trim()
         if (busy || u.isBlank() || p.isBlank() || (register && n.isBlank())) return
+        if (addingAccount) {
+            // #492: предупреждение, если такой (сервер, пользователь) уже добавлен на устройстве.
+            val sid = vm.currentServer.value?.id
+            val dup = sid != null && vm.accountsList.value.any { it.serverId == sid && it.username.equals(u, ignoreCase = true) }
+            if (dup) {
+                error.text = string(R.string.accounts_already_added)
+                error.visible = true
+            }
+        }
         busy = true
         render()
         launch {

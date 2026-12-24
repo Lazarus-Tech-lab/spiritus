@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #492: аккаунты на устройстве (мультиаккаунт) -->
+    <string name="accounts_title">Аккаунты</string>
+    <string name="accounts_empty">Аккаунтов пока нет</string>
+    <string name="accounts_active">Активен</string>
+    <string name="accounts_add">Добавить аккаунт</string>
+    <string name="accounts_add_note">Вы добавляете новый аккаунт; текущий останется на устройстве</string>
+    <string name="accounts_already_added">Этот аккаунт уже добавлен на устройство</string>
+    <string name="accounts_logout_confirm">Выйти из аккаунта %1$s? Аккаунт будет удалён с устройства</string>
+    <string name="accounts_switch">Переключить</string>
+    <string name="accounts_switch_confirm">Переключиться на %1$s?</string>
+</resources>
