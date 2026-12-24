@@ -187,7 +187,7 @@ class SseDaemonService : Service() {
 
     private suspend fun maybeNotify(payload: NotificationPayload) {
         val chatId = payload.chatId ?: return
-        if (SseHub.appInForeground && SseHub.openChatId == chatId) return
+        if (SseHub.isChatOnScreen(chatId)) return
         // #7/#85: чат замьючен — системное уведомление не показываем, непрочитанное остаётся в чате.
         if (payload.muted) {
             payload.id?.let { markShown(it) }
@@ -332,6 +332,11 @@ class SseDaemonService : Service() {
         builder.setContentText(bodyText)
         if (!senderUsername.isNullOrBlank()) builder.setSubText("@$senderUsername")
 
+        // #428: пока грузили чат/сообщение/аватарку, пользователь мог открыть этот чат — повторная проверка.
+        if (SseHub.isChatOnScreen(chatId)) {
+            payload.id?.let { markShown(it) }
+            return
+        }
         try {
             NotificationManagerCompat.from(this).notify(chatId, chatId.hashCode(), builder.build())
             payload.id?.let { markShown(it) }

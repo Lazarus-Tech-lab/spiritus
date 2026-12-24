@@ -22,36 +22,36 @@ public class FfmpegCliMediaAdapter implements FfmpegMediaPort {
     }
 
     @Override
-    public Processed processImage(byte[] input) {
+    public Processed processImage(Path input) {
         // #84: preview ограничен 1280 px, оригинал остаётся отдельным файлом.
         return run(input, "jpg", "image/jpeg", List.of("-vf", "scale='min(1280,iw)':-2", "-q:v", "3"));
     }
 
     @Override
-    public Processed processImageThumb(byte[] input) {
+    public Processed processImageThumb(Path input) {
         return run(input, "jpg", "image/jpeg", List.of("-vf", "scale='min(320,iw)':-2", "-q:v", "5"));
     }
 
     @Override
-    public Processed processAudio(byte[] input) {
+    public Processed processAudio(Path input) {
         return run(input, "webm", "audio/webm", List.of("-vn", "-c:a", "libopus", "-b:a", "64k"));
     }
 
     @Override
-    public Processed processVideo(byte[] input) {
+    public Processed processVideo(Path input) {
         return run(input, "mp4", "video/mp4", List.of(
                 "-vf", "scale=-2:720",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
                 "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"));
     }
 
-    private Processed run(byte[] input, String extension, String contentType, List<String> ffmpegArgs) {
+    /** Вход читается ffmpeg прямо с диска, результат остаётся файлом во временном каталоге (его удаляет {@link Processed#close()}). */
+    private Processed run(Path in, String extension, String contentType, List<String> ffmpegArgs) {
         Path dir = null;
+        boolean ok = false;
         try {
             dir = Files.createTempDirectory("spiritus-media-");
-            Path in = dir.resolve("input.bin");
             Path out = dir.resolve("output." + extension);
-            Files.write(in, input);
             List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-i", in.toString()));
             command.addAll(ffmpegArgs);
             command.add(out.toString());
@@ -66,14 +66,16 @@ public class FfmpegCliMediaAdapter implements FfmpegMediaPort {
             if (process.exitValue() != 0 || !Files.exists(out)) {
                 throw new IllegalStateException("ffmpeg failed with exit code " + process.exitValue());
             }
-            return new Processed(Files.readAllBytes(out), contentType, extension);
+            Processed result = new Processed(out, Files.size(out), contentType, extension);
+            ok = true;
+            return result;
         } catch (IOException e) {
             throw new UncheckedIOException("ffmpeg failed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("ffmpeg interrupted", e);
         } finally {
-            deleteQuietly(dir);
+            if (!ok) deleteQuietly(dir);
         }
     }
 

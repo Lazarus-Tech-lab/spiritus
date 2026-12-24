@@ -310,12 +310,21 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         forwarded.visibility = if (!m.forwardedFromNickname.isNullOrBlank()) View.VISIBLE else View.GONE
         forwarded.text = context.getString(R.string.chat_forwarded_from, m.forwardedFromNickname ?: "")
         forwarded.setTextColor(if (own && !channelPost) fg else p.link)
-        val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted && !bare
+        val showName = chat != null && chat.type != "DIRECT" && chat.type != "SELF" && chat.type != "CHANNEL" && !own && !m.deleted
         val participant = chat?.participants?.firstOrNull { it.userId == m.senderId }
         voiceTitle = if (own) context.getString(R.string.voice_bar_you) else participant?.displayName ?: chat?.title
         sender.visibility = if (showName && participant != null) View.VISIBLE else View.GONE
         sender.text = participant?.displayName
-        sender.setTextColor(avatarColor(m.senderId))
+        // #433: у стикера/кружка нет пузыря — имя автора в группе показываем плашкой над ним.
+        if (bare) {
+            sender.setTextColor(p.onChip)
+            sender.background = roundRect(withAlpha(p.chip, 0.9f), 8f.dp)
+            sender.setPadding(6.dp, 1.dp, 6.dp, 1.dp)
+        } else {
+            sender.setTextColor(avatarColor(m.senderId))
+            sender.background = null
+            sender.setPadding(0, 0, 0, 0)
+        }
         sender.setOnClickListener { actions.onOpenUser(m.senderId) }
 
         // Цитата ответа (#8).
@@ -659,8 +668,8 @@ class BubbleColumn(context: Context) : LinearLayout(context) {
 private const val QUOTE_ITEM = 0x5150
 
 /**
- * #408: капсула реакции — скругление на всю высоту (~34 dp), полупрозрачный фон в тон пузыря, отступы 4–5 dp;
- * эмодзи ~26 dp и справа — круглые аватарки поставивших (с наложением) или число.
+ * #408/#426: капсула реакции — скругление на всю высоту (~28 dp), полупрозрачный фон в тон пузыря, отступы 3–5 dp;
+ * эмодзи 16 sp и справа — круглые аватарки поставивших (с наложением) или число.
  */
 @SuppressLint("ViewConstructor")
 class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int, fill: Int, stroke: Int) : LinearLayout(context) {
@@ -669,10 +678,10 @@ class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = 34.dp
-        setPadding(6.dp, 4.dp, 5.dp, 4.dp)
+        minimumHeight = 28.dp
+        setPadding(5.dp, 3.dp, 4.dp, 3.dp)
         background = roundRect(fill, 999f, stroke, if (stroke != 0) 1.dp else 0)
-        val e = context.textView(emoji, Type.Body).apply { textSize = 19f; includeFontPadding = false }
+        val e = context.textView(emoji, Type.Body).apply { textSize = 16f; includeFontPadding = false }
         addView(e, LayoutParams(WRAP, WRAP))
         if (count != null) {
             addView(context.textView(count.toString(), Type.Tab).apply { setTextColor(textColor) },
@@ -684,8 +693,8 @@ class ReactionPill(context: Context, emoji: String, count: Long?, textColor: Int
 
     /** Аватарка поставившего (до трёх, следующие наползают на предыдущую). */
     fun addAvatar(bind: (ru.spiritus.android.ui.widgets.AvatarView) -> Unit) {
-        val av = ru.spiritus.android.ui.widgets.AvatarView(context, 26.dp)
-        avatars.addView(av, LayoutParams(26.dp, 26.dp).apply { if (avatars.childCount > 0) marginStart = (-8).dp })
+        val av = ru.spiritus.android.ui.widgets.AvatarView(context, 20.dp)
+        avatars.addView(av, LayoutParams(20.dp, 20.dp).apply { if (avatars.childCount > 0) marginStart = (-6).dp })
         bind(av)
     }
 }
