@@ -82,6 +82,11 @@ class MainActivity : ComponentActivity() {
             // Одноразово: intent остаётся у Activity и вернётся при её пересоздании.
             intent.removeExtra(EXTRA_OPEN_CHAT_ID)
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_CALL, false) == true) {
+            // #467: нажатие на уведомление звонка — вернуться на экран звонка (App откроет Dest.Call).
+            (application as SpiritusApp).container.calls.openScreenRequested.value = true
+            intent.removeExtra(EXTRA_OPEN_CALL)
+        }
         if (intent?.action == Intent.ACTION_VIEW) {
             val token = ru.spiritus.android.core.parseInviteToken(intent.dataString)
             if (token != null) {
@@ -117,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
+        const val EXTRA_OPEN_CALL = "open_call"
 
         fun openChatIntent(context: Context, chatId: String): Intent =
             Intent(context, MainActivity::class.java).apply {
