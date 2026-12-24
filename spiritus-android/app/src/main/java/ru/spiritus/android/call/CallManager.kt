@@ -114,12 +114,14 @@ class CallManager(
     /** #522: когда машина получила текущий звонок (для отсечения устаревших ответов `/active`). */
     private var callCreatedMs: Long? = null
     /** #522: «Ответить» из уведомления до получения звонка — применить, пока не истекло. */
-    private var pendingAnswerUntilMs = 0L
+    private var pendingAnswer: ru.spiritus.android.core.call.PendingAnswer? = null
 
     /** «Ответить» из уведомления: сразу, если звонок уже входящий, иначе запомнить на [PENDING_ANSWER_MS]. */
-    fun requestAnswer() {
-        if (machine.phase == CallPhase.INCOMING) { openScreenRequested.value = true; answerRequested.value = true }
-        else pendingAnswerUntilMs = SystemClock.elapsedRealtime() + PENDING_ANSWER_MS
+    fun requestAnswer(callId: String?) {
+        if (callId == null) return // #533: без id не запоминаем — можно принять чужой звонок
+        if (machine.phase == CallPhase.INCOMING) {
+            if (machine.callId == callId) { openScreenRequested.value = true; answerRequested.value = true }
+        } else pendingAnswer = ru.spiritus.android.core.call.PendingAnswer(callId, SystemClock.elapsedRealtime() + PENDING_ANSWER_MS)
     }
 
     fun isBusy(): Boolean = starting || machine.isLive
@@ -424,9 +426,9 @@ class CallManager(
         val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
         val idle = phase == CallPhase.IDLE
         if (phase == CallPhase.ENDED || phase == CallPhase.IDLE) answerRequested.value = false
-        if (phase == CallPhase.ENDED) pendingAnswerUntilMs = 0L // #522: намерение не переносим на следующий звонок
-        if (CallNotifyLogic.shouldApplyPendingAnswer(phase, pendingAnswerUntilMs, SystemClock.elapsedRealtime())) {
-            pendingAnswerUntilMs = 0L
+        pendingAnswer = CallNotifyLogic.clearPendingOnPhase(pendingAnswer, phase, machine.callId) // #533
+        if (CallNotifyLogic.shouldApplyPendingAnswer(phase, machine.callId, pendingAnswer, SystemClock.elapsedRealtime())) {
+            pendingAnswer = null
             openScreenRequested.value = true; answerRequested.value = true
         }
         if (phase == CallPhase.INCOMING) machine.callId?.let { if (seenIncoming.add(it) && seenIncoming.size > 30) seenIncoming.remove(seenIncoming.first()) }

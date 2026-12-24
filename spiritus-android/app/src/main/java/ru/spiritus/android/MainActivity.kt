@@ -121,8 +121,9 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_CALL)
             // #468: «Ответить» из уведомления — экран звонка примет вызов (запросив микрофон).
             if (intent.getBooleanExtra(EXTRA_CALL_ANSWER, false)) {
-                (application as SpiritusApp).container.calls.requestAnswer()
+                (application as SpiritusApp).container.calls.requestAnswer(intent.getStringExtra(EXTRA_CALL_ID))
                 intent.removeExtra(EXTRA_CALL_ANSWER)
+                intent.removeExtra(EXTRA_CALL_ID)
             }
         }
         if (intent?.action == Intent.ACTION_VIEW) {
@@ -162,6 +163,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
         const val EXTRA_OPEN_CALL = "open_call"
         const val EXTRA_CALL_ANSWER = "call_answer"
+        /** #533: id звонка, к которому относится «Ответить». */
+        const val EXTRA_CALL_ID = "call_id"
 
         fun openChatIntent(context: Context, chatId: String): Intent =
             Intent(context, MainActivity::class.java).apply {

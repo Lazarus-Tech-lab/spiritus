@@ -27,6 +27,8 @@ class AppContainer(context: Context) {
     val repo = ChatRepository(context.applicationContext, api, settings)
     /** #467: голосовой звонок 1:1 (единственный на процесс). */
     val calls = ru.spiritus.android.call.CallManager(context.applicationContext, api, sessions, settings)
+    /** #533: единственный in-app SSE-поток (без демона) — процесс-скоуп, держатели UI/CALL. */
+    val inAppSse = ru.spiritus.android.data.InAppSse(api, settings, calls)
 }
 
 open class SpiritusApp : Application() {

@@ -63,9 +63,15 @@ class CallForegroundService : Service() {
             val sc = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             scope = sc
             watcher = sc.launch {
+                val sse = (application as SpiritusApp).container.inAppSse
                 calls.ui.collect { st ->
-                    if (!st.isLive) stopSelf()
-                    else getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(st))
+                    if (!st.isLive) {
+                        sse.release(ru.spiritus.android.data.InAppSse.Holder.CALL)
+                        stopSelf()
+                    } else {
+                        sse.acquire(ru.spiritus.android.data.InAppSse.Holder.CALL) // #533: SSE звонка не зависит от Activity
+                        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(st))
+                    }
                 }
             }
         }
@@ -73,6 +79,7 @@ class CallForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        (application as SpiritusApp).container.inAppSse.release(ru.spiritus.android.data.InAppSse.Holder.CALL)
         scope?.cancel()
         scope = null
         watcher = null

@@ -1,5 +1,6 @@
 package ru.spiritus.android.core.call
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,11 +15,33 @@ class CallNotifyLogicTest {
 
     @Test fun ownCancelOfOutgoingIsNotMissed() = assertFalse(missed(CallPhase.OUTGOING, CallPhase.ENDED, true, CallEndReason.CANCELLED))
 
-    @Test fun pendingAnswerAppliesOnlyForIncomingBeforeDeadline() {
-        assertTrue(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 1000, 500))
-        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 1000, 1000))
-        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.IDLE, 1000, 500))
-        assertFalse(CallNotifyLogic.shouldApplyPendingAnswer(CallPhase.INCOMING, 0, 500))
+    private fun apply(phase: CallPhase, id: String?, p: PendingAnswer?, now: Long) =
+        CallNotifyLogic.shouldApplyPendingAnswer(phase, id, p, now)
+
+    @Test fun pendingAnswerAppliesOnlyForSameIdBeforeDeadline() {
+        val p = PendingAnswer("A", 1000)
+        assertTrue(apply(CallPhase.INCOMING, "A", p, 500))
+        assertFalse(apply(CallPhase.INCOMING, "A", p, 1000))
+        assertFalse(apply(CallPhase.IDLE, "A", p, 500))
+        assertFalse(apply(CallPhase.INCOMING, "A", null, 500))
+        assertFalse(apply(CallPhase.INCOMING, null, p, 500))
+    }
+
+    @Test fun pendingAnswerForForeignIdIsIgnored() {
+        assertFalse(apply(CallPhase.INCOMING, "B", PendingAnswer("A", 1000), 500))
+    }
+
+    @Test fun cancelledAThenBWithinWindowIsNotAnswered() {
+        var p: PendingAnswer? = PendingAnswer("A", 15_000)
+        p = CallNotifyLogic.clearPendingOnPhase(p, CallPhase.ENDED, "A")
+        assertEquals(null, p)
+        assertFalse(apply(CallPhase.INCOMING, "B", p, 5_000))
+    }
+
+    @Test fun endOfOtherCallKeepsPending() {
+        val p = PendingAnswer("A", 15_000)
+        assertEquals(p, CallNotifyLogic.clearPendingOnPhase(p, CallPhase.ENDED, "B"))
+        assertEquals(p, CallNotifyLogic.clearPendingOnPhase(p, CallPhase.INCOMING, "A"))
     }
 
     @Test fun sseHeldWhileCallLive() {
