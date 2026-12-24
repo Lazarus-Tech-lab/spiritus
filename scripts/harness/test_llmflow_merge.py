@@ -27,12 +27,13 @@ def conflict(name, b, o, t):
 
 
 # версии: обе стороны подняли с 184 → 186, даже если числа совпали
-check("версии суммируются", merge({"v": 184}, {"v": 185}, {"v": 185}), {"v": 186})
-check("версия одной стороны", merge({"v": 3}, {"v": 4}, {"v": 3}), {"v": 4})
+check("версии суммируются", merge({"template_version": 184}, {"template_version": 185}, {"template_version": 185}), {"template_version": 186})
+check("версия одной стороны", merge({"expected_version": 3}, {"expected_version": 4}, {"expected_version": 3}), {"expected_version": 4})
+check("координата: одинаковый сдвиг не суммируется", merge({"x": 10}, {"x": 20}, {"x": 20}), {"x": 20})
 # одинаковые контейнеры, изменённые обеими, — разбор глубже
-check("одинаковые элементы манифеста", merge({"e": {"x": 1}}, {"e": {"x": 2}}, {"e": {"x": 2}}), {"e": {"x": 3}})
+check("одинаковые элементы манифеста", merge({"e": {"expected_version": 1}}, {"e": {"expected_version": 2}}, {"e": {"expected_version": 2}}), {"e": {"expected_version": 3}})
 # notes: обе дописали
-check("дописки notes", merge({"n": "A"}, {"n": "A B"}, {"n": "A C"}), {"n": "A C B"})
+check("дописки notes", merge({"notes": "A"}, {"notes": "A B"}, {"notes": "A C"}), {"notes": "A C B"})
 # списки по id: новые с обеих сторон, порядок база → их → наши
 b = [{"id": "c1", "t": 1}]
 check("changelog по id", merge(b, b + [{"id": "c_ours"}], b + [{"id": "c_theirs"}]),
@@ -44,6 +45,9 @@ check("дубли id сохраняются", merge(d, d + [{"id": "y"}], d), d 
 check("удаление ключа", merge({"a": 1, "b": 2}, {"a": 1}, {"a": 1, "b": 2, "c": 3}), {"a": 1, "c": 3})
 # настоящие конфликты
 conflict("разные правки строки", {"s": "A"}, {"s": "B"}, {"s": "C"})
+conflict("label с общим префиксом — не склеивать", {"label": "Chat"}, {"label": "ChatList"}, {"label": "ChatView"})
+conflict("координаты изменены по-разному", {"x": 1}, {"x": 2}, {"x": 3})
+conflict("список: удалён vs изменён", [{"id": "a", "v": 1}], [], [{"id": "a", "v": 2}])
 conflict("удалён vs изменён", {"a": {"x": 1}}, {}, {"a": {"x": 2}})
 
 print("итог:", "OK" if not fails else f"{fails} провал(ов)")

@@ -10,8 +10,9 @@ Git merge-драйвер (подключается `bash scripts/harness/setup-m
 Правила (параллельные задачи почти всегда дописывают, а не переписывают):
   - одинаково с обеих сторон / изменила одна сторона — берём изменение;
   - словари — по ключам рекурсивно; списки объектов с "id" — по id (порядок: база → новые master → новые ветки);
-  - числа — всегда сумма приращений обеих сторон, даже при совпадении (template_version, expected_version, spec_version);
-  - строки, которые обе стороны ДОПИСАЛИ к базе (notes) — база + дописка их + дописка наша;
+  - поля *version* — всегда сумма приращений обеих сторон, даже при совпадении (template_version, expected_version,
+    spec_version); прочие числа (координаты и т.п.), изменённые обеими по-разному, — конфликт;
+  - текстовые поля (notes/desc/description/text), которые обе стороны ДОПИСАЛИ к непустой базе, — база + их + наша;
   - всё прочее, изменённое обеими по-разному, — настоящий конфликт: выход 1, git оставит маркеры.
 """
 import json
@@ -23,10 +24,17 @@ class Conflict(Exception):
     pass
 
 
+TEXT_KEYS = {"notes", "desc", "description", "text"}  # свободный текст: дописки обеих сторон склеиваем
+
+
+def _key(path):
+    return path.rsplit(".", 1)[-1] if "." in path else path
+
+
 def merge(b, o, t, path="$"):
     # Версии: каждая сторона подняла — складываем приращения, даже если числа совпали (184→185 и 184→185 = 186),
     # иначе локальная LLM, синхронизированная на 185 после одной правки, не увидит вторую.
-    if all(isinstance(x, int) and not isinstance(x, bool) for x in (b, o, t)):
+    if "version" in _key(path) and all(isinstance(x, int) and not isinstance(x, bool) for x in (b, o, t)):
         return b + (o - b) + (t - b)
     if o == t and not (isinstance(o, (dict, list)) and o != b):
         return o  # одинаковые контейнеры, изменённые обеими сторонами, разбираем глубже (там могут быть версии)
@@ -73,16 +81,21 @@ def merge(b, o, t, path="$"):
             elif i in om:
                 if i in bm and om[i] == bm[i]:
                     continue  # удалён ими
+                if i in bm:
+                    raise Conflict(f"{path}[{i[0]}]: удалён с одной стороны, изменён с другой")
                 out.append(om[i])
             elif i in tm:
                 if i in bm and tm[i] == bm[i]:
                     continue  # удалён нами
+                if i in bm:
+                    raise Conflict(f"{path}[{i[0]}]: удалён с одной стороны, изменён с другой")
                 out.append(tm[i])
         return out
     if isinstance(o, list) and isinstance(t, list) and all(not isinstance(x, (dict, list)) for x in o + t):
         b = b if isinstance(b, list) else []
         return [x for x in o if x in t or x not in b] + [x for x in t if x not in o and x not in b]
-    if all(isinstance(x, str) for x in (b, o, t)) and o.startswith(b) and t.startswith(b):
+    if (_key(path) in TEXT_KEYS and all(isinstance(x, str) for x in (b, o, t)) and b
+            and o.startswith(b) and t.startswith(b)):
         return b + t[len(b):] + o[len(b):]
     raise Conflict(f"{path}: обе стороны изменили по-разному")
 
@@ -112,7 +125,7 @@ def main(argv):
                 print(f"✔ {p}: слито семантически")
             except Conflict as e:
                 print(f"✘ {p}: {e}", file=sys.stderr); rc = 1
-            except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+            except (subprocess.CalledProcessError, json.JSONDecodeError, TypeError) as e:
                 print(f"✘ {p}: нет стадий конфликта или битый JSON ({e})", file=sys.stderr); rc = 1
         return rc
     if len(argv) != 3:
@@ -122,7 +135,7 @@ def main(argv):
     try:
         dump(ours_p, merge(load(base_p), load(ours_p), load(theirs_p)))
         return 0
-    except (Conflict, json.JSONDecodeError) as e:
+    except (Conflict, json.JSONDecodeError, TypeError) as e:
         print(f"llmflow_merge: {e}", file=sys.stderr)
         return 1
 
