@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
+import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.profile.showInviteJoin
 import ru.spiritus.android.ui.kit.Navigator
@@ -62,12 +63,16 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     /** Корутины уровня Activity (диалоги приложения). */
     val scope get() = activity.lifecycleScope
 
-    private enum class Phase { LOADING, SERVER, WELCOME, AUTH, MAIN }
+    private enum class Phase { LOADING, SERVER, WELCOME, AUTH, AUTH_ADD, MAIN }
     private var phase: Phase? = null
     private var showServerPicker = false
     private var welcomeDone = savedState?.getBoolean(KEY_WELCOME) ?: false
     private var restoredStack: List<String>? = savedState?.getStringArrayList(KEY_STACK)
     private var builtForTablet = isTablet
+    /** #492: стек главного экрана, сохранённый на время «добавить аккаунт». */
+    private var shellSavedStack: List<String>? = null
+    /** #492: switchEpoch, отрендеренный шеллом (пересоздание при переключении аккаунта). */
+    private var shellEpoch: Int = -1
 
     /** Стек экранов до входа (сервер / приветствие / вход). */
     private var preNav: Navigator? = null
@@ -95,6 +100,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
                 if (overlays.handleBack()) return
                 val handled = when (phase) {
                     Phase.MAIN -> shell?.handleBack() == true
+                    Phase.AUTH_ADD -> { vm.finishAddAccount(); true } // #492: отмена «добавить аккаунт»
                     else -> preNav?.handleBack() == true
                 }
                 if (!handled) activity.moveTaskToBack(true)
@@ -173,13 +179,21 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     private fun observePhase() {
         activity.lifecycleScope.launch {
-            combine(vm.ready, vm.currentServer, vm.isLoggedIn) { ready, server, loggedIn -> Triple(ready, server, loggedIn) }
-                .collect { updatePhase() }
+            combine(vm.ready, vm.currentServer, vm.isLoggedIn, vm.addAccountMode, vm.switchEpoch) { ready, server, loggedIn, addAcc, _ ->
+                PhaseState(ready, server, loggedIn, addAcc)
+            }.collect { updatePhase() }
         }
         activity.lifecycleScope.launch {
             vm.onboardingDone.collect { if (!it && vm.ready.value) vm.completeOnboarding() }
         }
     }
+
+    private data class PhaseState(
+        val ready: Boolean,
+        val server: ServerConfig?,
+        val loggedIn: Boolean,
+        val addAccount: Boolean,
+    )
 
     private fun updatePhase() {
         val ready = vm.ready.value
@@ -189,12 +203,23 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
             vm.currentServer.value == null || showServerPicker -> Phase.SERVER
             !vm.isLoggedIn.value && !welcomeDone -> Phase.WELCOME
             !vm.isLoggedIn.value -> Phase.AUTH
+            vm.addAccountMode.value -> Phase.AUTH_ADD // #492: форма входа нового аккаунта поверх main
             else -> Phase.MAIN
         }
-        if (next == phase) return
+        if (next == phase) {
+            // #492: переключение аккаунта не меняет фазу — пересоздать шелл, чтобы не
+            // показывать данные прежнего аккаунта (списки, открытый чат).
+            if (next == Phase.MAIN && vm.switchEpoch.value != shellEpoch) {
+                shell?.destroy(); shell = null
+            } else return
+        }
+        val prev = phase
         phase = next
-        certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH
+        shellEpoch = vm.switchEpoch.value
+        certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH || next == Phase.AUTH_ADD
         if (next != Phase.MAIN) {
+            // #492: на время «добавить аккаунт» сохраняем стек главного экрана.
+            if (prev == Phase.MAIN) shellSavedStack = shell?.saveState()
             shell?.destroy(); shell = null
         }
         when (next) {
@@ -209,7 +234,17 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
                 onChangeServer = { showServerPicker = true; updatePhase() },
                 onCertProblems = { showCertDetails() },
             ))
-            Phase.MAIN -> showMain()
+            Phase.AUTH_ADD -> showPre(ru.spiritus.android.ui.auth.AuthScreen(
+                onChangeServer = { vm.finishAddAccount() },
+                onCertProblems = { showCertDetails() },
+                onCancel = { vm.finishAddAccount() },
+                addingAccount = true,
+            ))
+            Phase.MAIN -> {
+                restoredStack = restoredStack ?: shellSavedStack // #492: стек вернулся после «добавить аккаунт»
+                shellSavedStack = null
+                showMain()
+            }
         }
     }
 

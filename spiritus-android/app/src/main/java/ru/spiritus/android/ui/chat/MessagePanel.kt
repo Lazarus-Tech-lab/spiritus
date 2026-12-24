@@ -267,7 +267,7 @@ class MessagePanel(
             // #497: обложка своего пака — его первый смайлик (порядок = порядок секций)
             customPacks.forEach { p ->
                 val cover = details[p.id].orEmpty().firstOrNull() ?: return@forEach
-                stripItems += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id) })
+                stripItems += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id, cover.rev) })
             }
             sectionStarts = stickerSectionStarts(sections.map { it.second.size })
             for ((title, items) in sections) { cells += ECell.Header(title); cells += items }
@@ -331,7 +331,7 @@ class MessagePanel(
                         }
                         is ECell.Custom -> {
                             val iv = h.itemView as ImageView
-                            bindSticker(iv, c.packId, c.s.id) // анимированные анимируются
+                            bindSticker(iv, c.packId, c.s.id, c.s.rev) // анимированные анимируются
                             iv.contentDescription = c.s.emoji ?: context.getString(R.string.chat_preview_sticker)
                             iv.setOnClickListener { actions.customEmoji(c.packId, c.s.id, c.s.emoji ?: "🙂") } // #319
                         }
@@ -406,7 +406,7 @@ class MessagePanel(
                 if (first is Cell.Header && first.title == context.getString(R.string.stickers_recent)) items += PackStrip.Item(first.title, "🕑")
                 for (p in loaded) {
                     val cover = details[p.id].orEmpty().firstOrNull() ?: continue
-                    items += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id) })
+                    items += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id, cover.rev) })
                 }
             }
             if (items.isNotEmpty() && items.size == starts.size) {
@@ -443,7 +443,7 @@ class MessagePanel(
                 is Cell.Header -> (h.itemView as TextView).text = c.title
                 is Cell.Sticker -> {
                     val iv = h.itemView as ImageView
-                    bindSticker(iv, c.packId, c.s.id)
+                    bindSticker(iv, c.packId, c.s.id, c.s.rev)
                     iv.contentDescription = c.s.emoji ?: context.getString(R.string.chat_preview_sticker)
                     iv.setOnClickListener {
                         scope.launch { vm.settings.pushStickerRecent("${c.packId}:${c.s.id}") }
@@ -467,7 +467,7 @@ class MessagePanel(
         }
     }
 
-    private fun bindSticker(iv: ImageView, packId: String, stickerId: String) = iv.bindSticker(scope, vm, packId, stickerId)
+    private fun bindSticker(iv: ImageView, packId: String, stickerId: String, rev: Int = 0) = iv.bindSticker(scope, vm, packId, stickerId, rev)
 
     // ---------- GIF ----------
 
@@ -500,7 +500,7 @@ class MessagePanel(
                     }) {}
                     override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
                         val g = gifs[position]
-                        bindSticker(h.itemView as ImageView, pid, g.id)
+                        bindSticker(h.itemView as ImageView, pid, g.id, g.rev)
                         h.itemView.setOnClickListener { actions.sticker(pid, g.id) }
                         h.itemView.setOnLongClickListener {
                             overlays.confirm(context, context.getString(R.string.gif_delete_title), null, context.getString(R.string.gif_delete), danger = true) {

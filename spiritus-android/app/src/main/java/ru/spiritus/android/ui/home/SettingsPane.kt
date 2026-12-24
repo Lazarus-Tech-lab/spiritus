@@ -158,11 +158,14 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)
         }
         owner.launch { vm.daemonEnabled.collect { sw.isChecked = it } }
+        // #492: аккаунты на устройстве — рядом с сервером.
+        settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
         serverRow = settingsRow(ctx.getString(R.string.settings_server), "") { owner.open(Dest.ServerManage) }
     }
 
     private fun groupSecurity(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_security), tablet) {
         settingsRow(ctx.getString(R.string.privacy_avatar_title)) { owner.open(Dest.AvatarPrivacy) }
+        settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
         settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
         settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
         adminRow = settingsRow(ctx.getString(R.string.settings_admin), ctx.getString(R.string.redesign_admin_tag)) { owner.open(Dest.Admin) }

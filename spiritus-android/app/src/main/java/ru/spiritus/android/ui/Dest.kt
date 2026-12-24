@@ -20,6 +20,8 @@ sealed interface Dest {
     data object CreateChannel : Dest
     data object Folders : Dest
     data object Sessions : Dest
+    /** #492: шит аккаунтов (мультиаккаунт): активный, «Добавить аккаунт», «Выйти». */
+    data object Accounts : Dest
     data object Admin : Dest
     data object ThemePicker : Dest
     data object LanguagePicker : Dest
@@ -48,6 +50,8 @@ sealed interface Dest {
     data class ChatBackground(val chatId: String?, val forAll: Boolean = false) : Dest
     /** #332: кто видит фото профиля. */
     data object AvatarPrivacy : Dest
+    /** #471: «Кто может мне звонить». */
+    data object CallsPrivacy : Dest
     /** #327: новый опрос или список задач в чате. */
     data class CreatePoll(val chatId: String) : Dest
     /** #29: проверка ключа секретного чата (эмодзи-отпечаток). */
@@ -77,6 +81,7 @@ fun Dest.encode(): String = when (this) {
     Dest.CreateChannel -> "CreateChannel"
     Dest.Folders -> "Folders"
     Dest.Sessions -> "Sessions"
+    Dest.Accounts -> "Accounts"
     Dest.Admin -> "Admin"
     Dest.ThemePicker -> "ThemePicker"
     Dest.LanguagePicker -> "LanguagePicker"
@@ -99,6 +104,7 @@ fun Dest.encode(): String = when (this) {
     Dest.ReactionSettings -> "ReactionSettings"
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
+    Dest.CallsPrivacy -> "CallsPrivacy"
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
     is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
     is Dest.InviteLinks -> "InviteLinks$FIELD_SEP$chatId"
@@ -122,6 +128,7 @@ fun destFromKey(s: String): Dest? {
         "CreateChannel" -> Dest.CreateChannel
         "Folders" -> Dest.Folders
         "Sessions" -> Dest.Sessions
+        "Accounts" -> Dest.Accounts
         "Admin" -> Dest.Admin
         "ThemePicker" -> Dest.ThemePicker
         "LanguagePicker" -> Dest.LanguagePicker
@@ -148,6 +155,7 @@ fun destFromKey(s: String): Dest? {
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
+        "CallsPrivacy" -> Dest.CallsPrivacy
         "Call" -> Dest.Call
         "CallSettings" -> Dest.CallSettings
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null

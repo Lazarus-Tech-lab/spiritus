@@ -386,7 +386,7 @@ class ChatRepository(
      */
     suspend fun flush(): FlushResult {
         // Воркер может стартовать в свежем процессе — сервер ещё не выбран.
-        if (api.server == null) runCatching { api.switchServer(settings.currentServerOnce()) }
+        if (api.server == null) runCatching { api.restoreActiveContext() } // #492: + активный аккаунт
 
         val rows = runCatching { dao().outbox() }.getOrDefault(emptyList())
             .filter { it.status != OutboxEntry.STATUS_ERROR }

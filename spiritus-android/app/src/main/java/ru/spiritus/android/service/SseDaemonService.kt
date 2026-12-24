@@ -98,9 +98,7 @@ class SseDaemonService : Service() {
 
         val sse = SseClient(
             api = api,
-            accessTokenProvider = {
-                api.server?.let { api.sessions.accessToken(it.id) }
-            },
+            accessTokenProvider = { api.currentAccessToken() },
             onUnauthorized = { api.refreshSession() }
         )
         streamJob = scope.launch {
@@ -402,11 +400,11 @@ class BootReceiver : android.content.BroadcastReceiver() {
         Thread {
             try {
                 val container = app.container
-                val server = kotlinx.coroutines.runBlocking { container.settings.currentServerOnce() }
+                // #492: восстанавливаем контекст «сервер + активный аккаунт» в свежем процессе.
+                val server = kotlinx.coroutines.runBlocking { container.api.restoreActiveContext() }
                     ?: return@Thread
-                kotlinx.coroutines.runBlocking { container.api.switchServer(server) }
                 val enabled = kotlinx.coroutines.runBlocking { container.settings.daemonEnabled.first() }
-                if (enabled && container.sessions.hasSession(server.id)) {
+                if (enabled && container.sessions.hasSession(server.id, container.api.accountId)) {
                     SseDaemonService.start(context)
                 }
             } catch (e: Exception) {

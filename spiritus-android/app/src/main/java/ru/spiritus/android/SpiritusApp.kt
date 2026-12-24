@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import ru.spiritus.android.core.AccountStore
 import ru.spiritus.android.core.CacheCleaner
 import ru.spiritus.android.core.SessionStore
 import ru.spiritus.android.core.SettingsStore
@@ -18,8 +19,10 @@ import ru.spiritus.android.data.ChatRepository
 class AppContainer(context: Context) {
     val settings = SettingsStore(context)
     val sessions = SessionStore(context)
+    /** #492: аккаунты на устройстве (сервер+пользователь), активный — один. */
+    val accounts = AccountStore(context)
     val certMonitor = CertMonitor(context.applicationContext)
-    val api = ApiClient(context.applicationContext, settings, sessions, certMonitor)
+    val api = ApiClient(context.applicationContext, settings, sessions, accounts, certMonitor)
     /** #31: слой Repository — cache-first чтение и очередь исходящих. */
     val repo = ChatRepository(context.applicationContext, api, settings)
     /** #467: голосовой звонок 1:1 (единственный на процесс). */

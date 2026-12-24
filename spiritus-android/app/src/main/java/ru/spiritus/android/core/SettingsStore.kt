@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 /**
  * A user-configured Spiritus server. The app talks to the API on [apiUrl]
@@ -298,106 +300,189 @@ class SettingsStore(context: Context) {
 }
 
 /**
- * Secrets per server (access token, refresh cookie, cached user JSON),
+ * Secrets per server and account (access token, refresh cookie, cached user JSON),
  * encrypted with the Android Keystore before touching SharedPreferences.
+ *
+ * #492: ключи — `s_<serverId>_a_<accountId>_<what>`; старый формат `s_<serverId>_<what>`
+ * читается как fallback и мигрирует в аккаунт при первом обращении с accountId
+ * (userId из cachedUser; без профиля старая сессия сбрасывается, старые ключи удаляются).
  */
 class SessionStore(context: Context) : SecretKeyStore {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("spiritus_secure", Context.MODE_PRIVATE)
 
+    /** Ключ старого формата (до #492): сервер + слот. */
     private fun key(serverId: String, what: String) = "s_${serverId}_$what"
 
-    @Synchronized
-    fun accessToken(serverId: String): String? =
-        prefs.getString(key(serverId, "access"), null)?.let { KeystoreCrypto.decrypt(it) }
+    /** Ключ #492: сервер + аккаунт + слот; accountId null — старый формат. */
+    private fun key(serverId: String, accountId: String?, what: String) =
+        if (accountId == null) key(serverId, what) else "s_${serverId}_a_${accountId}_$what"
+
+    // ---------------- #492: миграция старой сессии ----------------
+
+    private val legacySlots = setOf("access", "cookies", "user", "secret_priv")
+    private val legacyPrefixes = listOf("secret_peer_", "secret_hello_", "secret_verified_", "secret_changed_")
+
+    private fun isLegacySlot(rest: String): Boolean =
+        rest in legacySlots || legacyPrefixes.any { rest.startsWith(it) }
+
+    /** userId из accountId (`AccountConfig.idOf` = «serverId:userId»); null — не распознан. */
+    private fun expectedUserId(accountId: String): String? =
+        accountId.substringAfterLast(':', "").takeIf { it.isNotEmpty() }
+
+    private fun parseUserId(userJson: String): String? = runCatching {
+        Json.parseToJsonElement(userJson).jsonObject["id"]
+            ?.let { (it as JsonPrimitive).content }
+    }.getOrNull()
+
+    /**
+     * Перенос старых ключей `s_<serverId>_*` в аккаунт: с профилем (cachedUser) — копируем
+     * все слоты в `s_<serverId>_a_<accountId>_*`; без профиля (или чужого userId) — сброс.
+     * Старые ключи в обоих случаях удаляются. Вызывается под [lock] из чтения/записи токена.
+     */
+    private fun migrateLegacyLocked(serverId: String, accountId: String) {
+        val all = prefs.all
+        val legacyPrefix = "s_${serverId}_"
+        val legacyKeys = all.keys.filter { k ->
+            k.startsWith(legacyPrefix) && isLegacySlot(k.removePrefix(legacyPrefix))
+        }
+        if (legacyKeys.isEmpty()) return
+        val newPrefix = key(serverId, accountId, "")
+        val edit = prefs.edit()
+        val userJson = prefs.getString(key(serverId, "user"), null)?.let { KeystoreCrypto.decrypt(it) }
+        val userId = userJson?.let { parseUserId(it) }
+        val expected = expectedUserId(accountId)
+        if (userId.isNullOrBlank() || (expected != null && userId != expected)) {
+            // Без профиля (или профиль чужого аккаунта) старую сессию не атрибутируем — сброс (#492).
+            legacyKeys.forEach { edit.remove(it) }
+        } else {
+            legacyKeys.forEach { old ->
+                val rest = old.removePrefix(legacyPrefix)
+                when (val v = all[old]) {
+                    // Значения в spiritus_secure уже зашифрованы KeystoreCrypto — копируем как есть.
+                    is String -> edit.putString(newPrefix + rest, v)
+                    is Boolean -> edit.putBoolean(newPrefix + rest, v)
+                }
+                edit.remove(old)
+            }
+        }
+        edit.apply()
+    }
+
+    // ---------------- токен / куки / профиль ----------------
 
     @Synchronized
-    fun saveAccessToken(serverId: String, token: String?) {
-        val k = key(serverId, "access")
+    fun accessToken(serverId: String, accountId: String? = null): String? {
+        if (accountId == null) {
+            return prefs.getString(key(serverId, "access"), null)?.let { KeystoreCrypto.decrypt(it) }
+        }
+        migrateLegacyLocked(serverId, accountId)
+        return prefs.getString(key(serverId, accountId, "access"), null)?.let { KeystoreCrypto.decrypt(it) }
+    }
+
+    @Synchronized
+    fun saveAccessToken(serverId: String, token: String?, accountId: String? = null) {
+        if (accountId != null) migrateLegacyLocked(serverId, accountId)
+        val k = key(serverId, accountId, "access")
         if (token.isNullOrBlank()) prefs.edit().remove(k).apply()
         else prefs.edit().putString(k, KeystoreCrypto.encrypt(token)).apply()
     }
 
-    /** Serialized OkHttp cookies for this server (the httpOnly refresh cookie). */
+    /** Serialized OkHttp cookies for this server+account (the httpOnly refresh cookie). */
     @Synchronized
-    fun cookies(serverId: String): String? =
-        prefs.getString(key(serverId, "cookies"), null)?.let { KeystoreCrypto.decrypt(it) }
+    fun cookies(serverId: String, accountId: String? = null): String? {
+        if (accountId != null) migrateLegacyLocked(serverId, accountId)
+        return prefs.getString(key(serverId, accountId, "cookies"), null)?.let { KeystoreCrypto.decrypt(it) }
+    }
 
     @Synchronized
-    fun saveCookies(serverId: String, serialized: String?) {
-        val k = key(serverId, "cookies")
+    fun saveCookies(serverId: String, serialized: String?, accountId: String? = null) {
+        val k = key(serverId, accountId, "cookies")
         if (serialized.isNullOrBlank()) prefs.edit().remove(k).apply()
         else prefs.edit().putString(k, KeystoreCrypto.encrypt(serialized)).apply()
     }
 
     @Synchronized
-    fun cachedUser(serverId: String): String? =
-        prefs.getString(key(serverId, "user"), null)?.let { KeystoreCrypto.decrypt(it) }
+    fun cachedUser(serverId: String, accountId: String? = null): String? {
+        if (accountId != null) migrateLegacyLocked(serverId, accountId)
+        return prefs.getString(key(serverId, accountId, "user"), null)?.let { KeystoreCrypto.decrypt(it) }
+    }
 
     @Synchronized
-    fun saveCachedUser(serverId: String, json: String?) {
-        val k = key(serverId, "user")
+    fun saveCachedUser(serverId: String, json: String?, accountId: String? = null) {
+        val k = key(serverId, accountId, "user")
         if (json.isNullOrBlank()) prefs.edit().remove(k).apply()
         else prefs.edit().putString(k, KeystoreCrypto.encrypt(json)).apply()
     }
 
+    /**
+     * Удалить сессию: [accountId] null — все ключи сервера (старый формат и все аккаунты,
+     * удаление сервера); иначе — ключи одного аккаунта (#492).
+     */
     @Synchronized
-    fun clear(serverId: String) {
-        prefs.edit()
-            .remove(key(serverId, "access"))
-            .remove(key(serverId, "cookies"))
-            .remove(key(serverId, "user"))
-            .apply()
+    fun clear(serverId: String, accountId: String? = null) {
+        val prefix = "s_${serverId}_"
+        val edit = prefs.edit()
+        for ((k, _) in prefs.all) {
+            if (!k.startsWith(prefix)) continue
+            val rest = k.removePrefix(prefix)
+            val mine = if (accountId == null) true else rest.startsWith("a_${accountId}_")
+            if (mine && (isLegacySlot(rest) || rest.startsWith("a_"))) edit.remove(k)
+        }
+        edit.apply()
     }
 
-    fun hasSession(serverId: String): Boolean = !accessToken(serverId).isNullOrBlank()
+    fun hasSession(serverId: String, accountId: String? = null): Boolean =
+        !accessToken(serverId, accountId).isNullOrBlank()
 
-    // --- SECRET (E2EE) key material, encrypted like the tokens above ---
+    // --- SECRET (E2EE) key material, encrypted like the tokens above; #492 — по аккаунту ---
     @Synchronized
-    override fun secretIdentityPriv(serverId: String): String? =
-        prefs.getString(key(serverId, "secret_priv"), null)?.let { KeystoreCrypto.decrypt(it) }
+    override fun secretIdentityPriv(serverId: String, accountId: String?): String? {
+        if (accountId != null) migrateLegacyLocked(serverId, accountId)
+        return prefs.getString(key(serverId, accountId, "secret_priv"), null)?.let { KeystoreCrypto.decrypt(it) }
+    }
 
     @Synchronized
-    override fun saveSecretIdentityPriv(serverId: String, b64: String?) {
-        val k = key(serverId, "secret_priv")
+    override fun saveSecretIdentityPriv(serverId: String, accountId: String?, b64: String?) {
+        val k = key(serverId, accountId, "secret_priv")
         if (b64.isNullOrBlank()) prefs.edit().remove(k).apply()
         else prefs.edit().putString(k, KeystoreCrypto.encrypt(b64)).apply()
     }
 
     @Synchronized
-    override fun secretPeerPub(serverId: String, chatId: String): String? =
-        prefs.getString(key(serverId, "secret_peer_$chatId"), null)?.let { KeystoreCrypto.decrypt(it) }
+    override fun secretPeerPub(serverId: String, accountId: String?, chatId: String): String? =
+        prefs.getString(key(serverId, accountId, "secret_peer_$chatId"), null)?.let { KeystoreCrypto.decrypt(it) }
 
     @Synchronized
-    override fun saveSecretPeerPub(serverId: String, chatId: String, b64: String) {
-        prefs.edit().putString(key(serverId, "secret_peer_$chatId"), KeystoreCrypto.encrypt(b64)).apply()
+    override fun saveSecretPeerPub(serverId: String, accountId: String?, chatId: String, b64: String) {
+        prefs.edit().putString(key(serverId, accountId, "secret_peer_$chatId"), KeystoreCrypto.encrypt(b64)).apply()
     }
 
     @Synchronized
-    override fun secretHelloSent(serverId: String, chatId: String): Boolean =
-        prefs.getBoolean(key(serverId, "secret_hello_$chatId"), false)
+    override fun secretHelloSent(serverId: String, accountId: String?, chatId: String): Boolean =
+        prefs.getBoolean(key(serverId, accountId, "secret_hello_$chatId"), false)
 
     @Synchronized
-    override fun markSecretHelloSent(serverId: String, chatId: String) {
-        prefs.edit().putBoolean(key(serverId, "secret_hello_$chatId"), true).apply()
+    override fun markSecretHelloSent(serverId: String, accountId: String?, chatId: String) {
+        prefs.edit().putBoolean(key(serverId, accountId, "secret_hello_$chatId"), true).apply()
     }
 
     @Synchronized
-    override fun secretKeyVerified(serverId: String, chatId: String): String? =
-        prefs.getString(key(serverId, "secret_verified_$chatId"), null)
+    override fun secretKeyVerified(serverId: String, accountId: String?, chatId: String): String? =
+        prefs.getString(key(serverId, accountId, "secret_verified_$chatId"), null)
 
     @Synchronized
-    override fun saveSecretKeyVerified(serverId: String, chatId: String, hex: String?) {
-        val k = key(serverId, "secret_verified_$chatId")
+    override fun saveSecretKeyVerified(serverId: String, accountId: String?, chatId: String, hex: String?) {
+        val k = key(serverId, accountId, "secret_verified_$chatId")
         if (hex == null) prefs.edit().remove(k).apply() else prefs.edit().putString(k, hex).apply()
     }
 
     @Synchronized
-    override fun secretKeyChanged(serverId: String, chatId: String): Boolean =
-        prefs.getBoolean(key(serverId, "secret_changed_$chatId"), false)
+    override fun secretKeyChanged(serverId: String, accountId: String?, chatId: String): Boolean =
+        prefs.getBoolean(key(serverId, accountId, "secret_changed_$chatId"), false)
 
     @Synchronized
-    override fun saveSecretKeyChanged(serverId: String, chatId: String, changed: Boolean) {
-        prefs.edit().putBoolean(key(serverId, "secret_changed_$chatId"), changed).apply()
+    override fun saveSecretKeyChanged(serverId: String, accountId: String?, chatId: String, changed: Boolean) {
+        prefs.edit().putBoolean(key(serverId, accountId, "secret_changed_$chatId"), changed).apply()
     }
 }

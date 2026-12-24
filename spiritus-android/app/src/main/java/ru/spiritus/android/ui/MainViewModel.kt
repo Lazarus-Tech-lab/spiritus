@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.spiritus.android.SpiritusApp
+import ru.spiritus.android.core.AccountConfig
+import ru.spiritus.android.core.SecretSession
 import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.data.ApiException
 import ru.spiritus.android.data.SseHub
@@ -37,11 +39,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val api get() = container.api
     val settings get() = container.settings
     val sessions get() = container.sessions
+    /** #492: аккаунты на устройстве; активный — один. */
+    val accounts get() = container.accounts
     /** #31: слой Repository — cache-first чтение и очередь исходящих. */
     val repo get() = container.repo
 
     val servers: StateFlow<List<ServerConfig>> =
         settings.servers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** #492: все аккаунты устройства. */
+    val accountsList: StateFlow<List<AccountConfig>> =
+        accounts.accounts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** #492: id активного аккаунта (`serverId:userId`). */
+    private val _activeAccountId = MutableStateFlow<String?>(null)
+    val activeAccountId: StateFlow<String?> = _activeAccountId.asStateFlow()
+
+    /** #492: идёт «добавить аккаунт» (форма входа поверх основной фазы). */
+    private val _addAccountMode = MutableStateFlow(false)
+    val addAccountMode: StateFlow<Boolean> = _addAccountMode.asStateFlow()
+    /** #492: счётчик переключений аккаунта — главный экран пересоздаётся с данными нового аккаунта. */
+    private val _switchEpoch = MutableStateFlow(0)
+    val switchEpoch: StateFlow<Int> = _switchEpoch.asStateFlow()
     val currentServer = MutableStateFlow<ServerConfig?>(null)
     val themePalette: StateFlow<String> =
         settings.themePalette.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeIds.DYNAMIC)
@@ -100,10 +117,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val server = settings.currentServerOnce()
-            api.switchServer(server)
+            if (server != null) migrateLegacySession(server) // #492: старая сессия → аккаунт
+            val account = resolveAccount(server)
+            api.switchServer(server, account?.id)
+            _activeAccountId.value = account?.id
             currentServer.value = server
             if (server != null) {
-                restoreSession(server, fetchProfile = true)
+                restoreSession(server, account?.id, fetchProfile = true)
             }
             _ready.value = true
             maybeStartDaemon()
@@ -135,14 +155,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun restoreSession(server: ServerConfig, fetchProfile: Boolean) {
-        val hasToken = sessions.hasSession(server.id)
+    // ---------------- #492: аккаунты ----------------
+
+    /**
+     * Миграция сессии до #492: если на сервере нет аккаунтов, но есть старая сессия
+     * `s_<serverId>_*` — создаём аккаунт по userId из cachedUser; без профиля сбрасываем
+     * (ключи и так удалит SessionStore при первом обращении с accountId).
+     */
+    private suspend fun migrateLegacySession(server: ServerConfig) {
+        if (accounts.forServer(server.id).isNotEmpty()) return
+        if (!sessions.hasSession(server.id)) return
+        val raw = sessions.cachedUser(server.id)
+        val user = raw?.let { runCatching { api.json.decodeFromString<UserResponse>(it) }.getOrNull() }
+        if (user != null) {
+            val acc = accounts.upsertBy(server.id, user.id, user.displayName, user.username, user.avatarUrl)
+            accounts.setActive(acc.id)
+        } else {
+            sessions.clear(server.id) // без профиля старую сессию не атрибутируем — сброс
+        }
+    }
+
+    /** #492: активный аккаунт сервера (или первый из добавленных на нём). */
+    private suspend fun resolveAccount(server: ServerConfig?): AccountConfig? {
+        if (server == null) return null
+        return accounts.activeOnce()?.takeIf { it.serverId == server.id }
+            ?: accounts.forServer(server.id).firstOrNull()
+    }
+
+    /** #492: E2EE-сессия активного аккаунта (ключи — по паре сервер+аккаунт). */
+    fun secretSession(): SecretSession? =
+        currentServer.value?.let { SecretSession(sessions, it.id, api.accountId) }
+
+    fun beginAddAccount() {
+        _addAccountMode.value = true
+    }
+
+    fun finishAddAccount() {
+        _addAccountMode.value = false
+    }
+
+    /** #492: переключиться на другой аккаунт (тот же или другой сервер). */
+    suspend fun switchAccount(account: AccountConfig) {
+        val server = servers.value.firstOrNull { it.id == account.serverId } ?: return
+        // Потоки OkHttp читают server/accountId — переключаем при остановленных SSE/демоне.
+        stopDaemon()
+        settings.setCurrentServer(server.id)
+        currentServer.value = server
+        api.switchServer(server, account.id)
+        runCatching { accounts.setActive(account.id) }
+        runCatching { accounts.upsertBy(account.serverId, account.userId, account.displayName, account.username, account.avatarUrl) }
+        _activeAccountId.value = account.id
+        _selfUser.value = null
+        _loggedIn.value = sessions.hasSession(server.id, account.id)
+        _selfUser.value = api.cachedUser()
+        if (_loggedIn.value) {
+            runCatching { api.me() }.onSuccess {
+                _selfUser.value = it
+                runCatching { repo.saveSelfUser(it) } // #31
+                runCatching { accounts.updateProfile(account.id, it.displayName, it.username, it.avatarUrl) }
+            }
+            syncPush()
+        }
+        _switchEpoch.value += 1 // #492: главный экран пересоздать с данными нового аккаунта (ревью)
+        restartDaemonForCurrentServer()
+    }
+
+    private suspend fun restoreSession(server: ServerConfig, accountId: String?, fetchProfile: Boolean) {
+        val hasToken = sessions.hasSession(server.id, accountId)
         _loggedIn.value = hasToken
         _selfUser.value = api.cachedUser()
         if (hasToken && fetchProfile) {
             runCatching { api.me() }.onSuccess {
                 _selfUser.value = it
                 runCatching { repo.saveSelfUser(it) } // #31: профиль в кэш пользователей
+                if (accountId != null) {
+                    runCatching { accounts.updateProfile(accountId, it.displayName, it.username, it.avatarUrl) }
+                }
             }
                 .onFailure { if (it is ApiException && it.isUnauthorized) _loggedIn.value = false }
         }
@@ -204,7 +292,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (inAppSseJob == null) {
                     val sse = SseClient(
                         api = api,
-                        accessTokenProvider = { api.server?.let { api.sessions.accessToken(it.id) } },
+                        accessTokenProvider = { api.currentAccessToken() },
                         onUnauthorized = { api.refreshSession() }
                     )
                     ru.spiritus.android.core.AppLog.i("sse", "in-app stream start (daemon off)")
@@ -281,11 +369,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun selectServer(server: ServerConfig) {
         val previousId = currentServer.value?.id
         settings.setCurrentServer(server.id)
-        currentServer.value = server
-        api.switchServer(server)
         if (previousId != server.id) {
+            // #492: контекст (сервер+аккаунт) меняем только с остановленными SSE/демоном.
+            stopDaemon()
+            val account = resolveAccount(server)
+            _activeAccountId.value = account?.id
+            api.switchServer(server, account?.id)
+            currentServer.value = server
             _selfUser.value = null
-            _loggedIn.value = sessions.hasSession(server.id)
+            _loggedIn.value = sessions.hasSession(server.id, account?.id)
             _selfUser.value = api.cachedUser()
             if (_loggedIn.value) {
                 runCatching { api.me() }.onSuccess {
@@ -294,6 +386,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             restartDaemonForCurrentServer()
+        } else {
+            currentServer.value = server
         }
     }
 
@@ -302,27 +396,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun deleteServer(server: ServerConfig) {
-        sessions.clear(server.id)
+        sessions.clear(server.id) // #492: ключи всех аккаунтов этого сервера
+        runCatching {
+            accounts.forServer(server.id).forEach { accounts.remove(it.id) }
+        }
         settings.deleteServer(server.id)
         if (currentServer.value?.id == server.id) {
             val next = settings.currentServerOnce()
+            // #492: активный аккаунт следующего сервера — из AccountStore, состояние VM синхронно с DataStore.
+            val nextAccount = next?.let { srv -> accounts.forServer(srv.id).firstOrNull() }
             currentServer.value = next
-            api.switchServer(next)
-            _selfUser.value = null
-            _loggedIn.value = false
+            api.switchServer(next, nextAccount?.id)
+            runCatching { if (nextAccount != null) accounts.setActive(nextAccount.id) else accounts.clearActive() }
+            _activeAccountId.value = nextAccount?.id
             stopDaemon()
+            if (next != null && nextAccount != null) restoreSession(next, nextAccount.id, fetchProfile = true)
+            else {
+                _selfUser.value = null
+                _loggedIn.value = false
+            }
+            if (_loggedIn.value) restartDaemonForCurrentServer()
         }
     }
 
     suspend fun login(username: String, password: String, deviceName: String = this.deviceName): Result<UserResponse> {
         return try {
             val auth = api.login(username, password, deviceName.ifBlank { this.deviceName })
+            // #492: аккаунт создан/обновлён в saveAuth и стал активным.
+            _activeAccountId.value = api.accountId
             _loggedIn.value = true
             val me = runCatching { api.me() }.getOrElse {
                 UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null)
             }
             _selfUser.value = me
-            maybeStartDaemon()
+            runCatching {
+                api.accountId?.let { accounts.updateProfile(it, me.displayName, me.username, me.avatarUrl) }
+            }
+            _addAccountMode.value = false // #492: вход в режиме «добавить аккаунт» завершён
+            restartDaemonForCurrentServer()
             syncPush()
             Result.success(me)
         } catch (e: ApiException) {
@@ -333,12 +444,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun register(username: String, displayName: String, password: String, deviceName: String = this.deviceName): Result<UserResponse> {
         return try {
             val auth = api.register(username, displayName, password, deviceName.ifBlank { this.deviceName })
+            _activeAccountId.value = api.accountId
             _loggedIn.value = true
             val me = runCatching { api.me() }.getOrElse {
                 UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null)
             }
             _selfUser.value = me
-            maybeStartDaemon()
+            _addAccountMode.value = false // #492
+            restartDaemonForCurrentServer()
             Result.success(me)
         } catch (e: ApiException) {
             Result.failure(e)
@@ -349,18 +462,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // #11: сначала гасим пуш-регистрацию (после logout токен уже невалиден).
         deletePushRegistrationQuietly()
         runCatching { api.logout() }
+        removeActiveAccount()
         _selfUser.value = null
         _loggedIn.value = false
         stopDaemon()
+        resumeNextAccount()
     }
 
     suspend fun logoutAll() {
         // #11: logoutAll гасит сессию везде — регистрацию пуша тоже.
         deletePushRegistrationQuietly()
         runCatching { api.logoutAll() }
+        // #492: сессия отозвана везде — удаляем все аккаунты устройства и их ключи
+        // (по серверу КАЖДОГО аккаунта, а не только текущего).
+        accounts.accountsOnce().forEach { a ->
+            sessions.clear(a.serverId, a.id)
+            runCatching { accounts.remove(a.id) }
+        }
         _selfUser.value = null
         _loggedIn.value = false
         stopDaemon()
+    }
+
+    /** #492: «выйти» = удалить запись активного аккаунта и его ключи. */
+    private suspend fun removeActiveAccount() {
+        val accId = api.accountId
+        val serverId = api.server?.id
+        if (accId != null && serverId != null) sessions.clear(serverId, accId)
+        if (accId != null) runCatching { accounts.remove(accId) }
+    }
+
+    /** #492: если после выхода остались другие аккаунты — переключаемся на первый (тот же сервер). */
+    private suspend fun resumeNextAccount() {
+        val serverId = api.server?.id
+        val remaining = accounts.accountsOnce()
+        val next = remaining.firstOrNull { it.serverId == serverId } ?: remaining.firstOrNull()
+        if (next != null) switchAccount(next)
     }
 
     fun onProfileUpdated(user: UserResponse) {

@@ -56,7 +56,14 @@ public class StickerJpaEntity {
     @Column(length = 1024)
     private java.util.List<String> keywords;
 
+    /** #511: ревизия файла (после починки анимации = 1). */
+    @Column(nullable = false, columnDefinition = "integer default 0")
+    private int rev;
+
     protected StickerJpaEntity() {}
+
+    public StickerJpaEntity withRev(int rev) { this.rev = rev; return this; }
+    public int getRev() { return rev; }
 
     public StickerJpaEntity withMeta(String name, java.util.List<String> emojis, java.util.List<String> keywords) {
         this.name = name; this.emojis = emojis; this.keywords = keywords;
