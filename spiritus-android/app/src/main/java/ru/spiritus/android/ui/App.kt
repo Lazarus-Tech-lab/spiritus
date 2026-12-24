@@ -68,6 +68,8 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     private var builtForTablet = isTablet
     /** #492: стек главного экрана, сохранённый на время «добавить аккаунт». */
     private var shellSavedStack: List<String>? = null
+    /** #492: switchEpoch, отрендеренный шеллом (пересоздание при переключении аккаунта). */
+    private var shellEpoch: Int = -1
 
     /** Стек экранов до входа (сервер / приветствие / вход). */
     private var preNav: Navigator? = null
@@ -172,7 +174,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     private fun observePhase() {
         activity.lifecycleScope.launch {
-            combine(vm.ready, vm.currentServer, vm.isLoggedIn, vm.addAccountMode) { ready, server, loggedIn, addAcc ->
+            combine(vm.ready, vm.currentServer, vm.isLoggedIn, vm.addAccountMode, vm.switchEpoch) { ready, server, loggedIn, addAcc, _ ->
                 PhaseState(ready, server, loggedIn, addAcc)
             }.collect { updatePhase() }
         }
@@ -199,9 +201,16 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
             vm.addAccountMode.value -> Phase.AUTH_ADD // #492: форма входа нового аккаунта поверх main
             else -> Phase.MAIN
         }
-        if (next == phase) return
+        if (next == phase) {
+            // #492: переключение аккаунта не меняет фазу — пересоздать шелл, чтобы не
+            // показывать данные прежнего аккаунта (списки, открытый чат).
+            if (next == Phase.MAIN && vm.switchEpoch.value != shellEpoch) {
+                shell?.destroy(); shell = null
+            } else return
+        }
         val prev = phase
         phase = next
+        shellEpoch = vm.switchEpoch.value
         certBanner.visibleIn = next == Phase.MAIN || next == Phase.AUTH || next == Phase.AUTH_ADD
         if (next != Phase.MAIN) {
             // #492: на время «добавить аккаунт» сохраняем стек главного экрана.

@@ -76,11 +76,6 @@ class ApiClient(
     var accountId: String? = null
         private set
 
-    /** #492: последний вход создал новый аккаунт (false — уже был добавлен ранее). */
-    @Volatile
-    var lastLoginNewAccount: Boolean = false
-        private set
-
     /** Called when refresh fails and the local session is dropped. */
     var onAuthExpired: (() -> Unit)? = null
 
@@ -235,20 +230,30 @@ class ApiClient(
         return auth
     }
 
-    private fun saveAuth(auth: AuthResponse) {
+    /**
+     * Сохранить результат входа. [activate] false — путь refresh (поток OkHttp): обновляем
+     * только токен/профиль текущего активного аккаунта, активный контекст не трогаем,
+     * иначе гонка с [switchServer] откатила бы его на старый аккаунт (#492, ревью).
+     */
+    private fun saveAuth(auth: AuthResponse, activate: Boolean = true) {
         val sid = server?.id ?: return
-        // #492: аккаунт = (server, userId); даже если текущий accountId указывает на другой
-        // аккаунт (вход новым пользователем), создаём/обновляем запись этого аккаунта и делаем активной.
+        val userJson = json.encodeToString(UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null))
+        if (!activate) {
+            val accId = accountId ?: return
+            // Токен пишем только если refresh вернул того же пользователя, что и активный аккаунт.
+            if (accId.substringAfterLast(':') != auth.id) return
+            sessions.saveAccessToken(sid, auth.accessToken, accId)
+            sessions.saveCachedUser(sid, userJson, accId)
+            return
+        }
+        // #492: аккаунт = (server, userId); вход создаёт/обновляет запись и делает её активной.
         val acc = kotlinx.coroutines.runBlocking {
-            val existing = runCatching { accountId?.let { accounts.byId(it) } }.getOrNull()
             val a = accounts.upsertBy(sid, auth.id, auth.displayName, auth.username, touch = false)
             accounts.setActive(a.id)
-            lastLoginNewAccount = existing?.id != a.id
             a
         }
         accountId = acc.id
         sessions.saveAccessToken(sid, auth.accessToken, acc.id)
-        val userJson = json.encodeToString(UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null))
         sessions.saveCachedUser(sid, userJson, acc.id)
     }
 
@@ -280,7 +285,7 @@ class ApiClient(
                     false
                 } else {
                     val auth = json.decodeFromString<AuthResponse>(resp.body!!.string())
-                    saveAuth(auth)
+                    saveAuth(auth, activate = false) // refresh не трогает активный контекст (#492)
                     true
                 }
             }

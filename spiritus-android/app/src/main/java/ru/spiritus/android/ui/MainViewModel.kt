@@ -56,6 +56,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** #492: идёт «добавить аккаунт» (форма входа поверх основной фазы). */
     private val _addAccountMode = MutableStateFlow(false)
     val addAccountMode: StateFlow<Boolean> = _addAccountMode.asStateFlow()
+    /** #492: счётчик переключений аккаунта — главный экран пересоздаётся с данными нового аккаунта. */
+    private val _switchEpoch = MutableStateFlow(0)
+    val switchEpoch: StateFlow<Int> = _switchEpoch.asStateFlow()
     val currentServer = MutableStateFlow<ServerConfig?>(null)
     val themePalette: StateFlow<String> =
         settings.themePalette.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeIds.DYNAMIC)
@@ -213,6 +216,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             syncPush()
         }
+        _switchEpoch.value += 1 // #492: главный экран пересоздать с данными нового аккаунта (ревью)
         restartDaemonForCurrentServer()
     }
 
@@ -391,12 +395,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings.deleteServer(server.id)
         if (currentServer.value?.id == server.id) {
             val next = settings.currentServerOnce()
+            // #492: активный аккаунт следующего сервера — из AccountStore, состояние VM синхронно с DataStore.
+            val nextAccount = next?.let { srv -> accounts.forServer(srv.id).firstOrNull() }
             currentServer.value = next
-            api.switchServer(next)
-            _activeAccountId.value = null
-            _selfUser.value = null
-            _loggedIn.value = false
+            api.switchServer(next, nextAccount?.id)
+            runCatching { if (nextAccount != null) accounts.setActive(nextAccount.id) else accounts.clearActive() }
+            _activeAccountId.value = nextAccount?.id
             stopDaemon()
+            if (next != null && nextAccount != null) restoreSession(next, nextAccount.id, fetchProfile = true)
+            else {
+                _selfUser.value = null
+                _loggedIn.value = false
+            }
+            if (_loggedIn.value) restartDaemonForCurrentServer()
         }
     }
 
@@ -454,10 +465,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // #11: logoutAll гасит сессию везде — регистрацию пуша тоже.
         deletePushRegistrationQuietly()
         runCatching { api.logoutAll() }
-        // #492: сессия отозвана везде — удаляем все аккаунты устройства и их ключи.
-        val srv = api.server?.id
+        // #492: сессия отозвана везде — удаляем все аккаунты устройства и их ключи
+        // (по серверу КАЖДОГО аккаунта, а не только текущего).
         accounts.accountsOnce().forEach { a ->
-            srv?.let { sessions.clear(it, a.id) }
+            sessions.clear(a.serverId, a.id)
             runCatching { accounts.remove(a.id) }
         }
         _selfUser.value = null
