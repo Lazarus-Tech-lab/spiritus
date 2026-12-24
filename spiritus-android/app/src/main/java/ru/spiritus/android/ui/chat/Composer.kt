@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -36,6 +37,8 @@ interface ComposerActions {
     fun onTogglePanel()
     fun onAttach()
     fun onSend()
+    /** #28: долгое нажатие «Отправить» — отложенная отправка (в SECRET-чате ничего не делает). */
+    fun onSendLater() {}
     fun onCancelReply()
     fun onReplyClick()
     fun onRecordStart(mode: String): Boolean
@@ -203,6 +206,7 @@ class RecordButton(context: Context, private val actions: ComposerActions) : Fra
     private var downX = 0f; private var downY = 0f; private var downTime = 0L
     private var started = false; private var modeAtStart = "voice"
     private var cancelled = false; private var locked = false
+    private var sendLongFired = false
     /** #288: режим правки — кнопка «Сохранить» (галочка) вместо отправки/микрофона. */
     var editing = false
         set(v) { if (field != v) { field = v; render() } }
@@ -235,7 +239,17 @@ class RecordButton(context: Context, private val actions: ComposerActions) : Fra
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (canSend) {
-            if (e.actionMasked == MotionEvent.ACTION_UP && !sending) { performClick(); actions.onSend() }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sendLongFired = false; downTime = System.currentTimeMillis() }
+                MotionEvent.ACTION_UP -> if (!sending && !sendLongFired) {
+                    // #28: долгое нажатие (не правка) — «Отправить позже»
+                    if (!editing && System.currentTimeMillis() - downTime >= ViewConfiguration.getLongPressTimeout()) {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        sendLongFired = true
+                        actions.onSendLater()
+                    } else { performClick(); actions.onSend() }
+                }
+            }
             return true
         }
         when (e.actionMasked) {
