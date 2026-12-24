@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Component
 public class FfmpegCliAdapter implements FfmpegPort {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FfmpegCliAdapter.class);
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
     private static final byte[] EBML = {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
@@ -68,47 +69,15 @@ public class FfmpegCliAdapter implements FfmpegPort {
                 }
                 return new Converted(Files.readAllBytes(output), "image/webp");
             }
-            List<String> cmd = new ArrayList<>();
-            cmd.add("ffmpeg");
-            cmd.add("-y");
-            cmd.add("-i");
-            cmd.add(input.toString());
-            cmd.add("-vf");
-            cmd.add(scalePad);
-            // WebP с альфой вместо WebM VP9: плеер Android не рисует альфу VP9,
-            // прозрачный фон стикера отображался чёрным. Качество альфы — дефолт
-            // libwebp (100): явный -alpha_q есть не во всех сборках ffmpeg.
-            cmd.add("-c:v");
-            cmd.add("libwebp");
-            cmd.add("-lossless");
-            cmd.add("0");
-            cmd.add("-q:v");
-            cmd.add("90");
-            if (animated) {
-                cmd.add("-loop");
-                cmd.add("0"); // бесконечное повторение (0 в ANIM-чанке WebP)
-                cmd.add("-t");
-                cmd.add(String.valueOf(MAX_ANIM_SECONDS));
-                cmd.add("-r");
-                cmd.add(String.valueOf(MAX_ANIM_FPS));
-            } else {
-                cmd.add("-frames:v");
-                cmd.add("1");
+            int exit = runSticker(buildStickerCommand(input, output, scalePad, animated, null, true));
+            if (animated && (exit != 0 || !Files.exists(output))) {
+                // Запасной путь: в сборке ffmpeg нет libwebp_anim — libwebp (кадры могут «шлейфить»).
+                log.warn("ffmpeg: libwebp_anim недоступен или упал (код {}), повтор с libwebp", exit);
+                Files.deleteIfExists(output);
+                exit = runSticker(buildStickerCommand(input, output, scalePad, true, null, false));
             }
-            cmd.add("-an");
-            cmd.add(output.toString());
-            Process process = new ProcessBuilder(cmd)
-                    .redirectErrorStream(true)
-                    // Вывод обязательно сливать: непрочитанный пайп (~64 КБ) блокирует ffmpeg до таймаута.
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start();
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException("ffmpeg sticker conversion timed out");
-            }
-            if (process.exitValue() != 0 || !Files.exists(output)) {
-                throw new IllegalStateException("ffmpeg sticker conversion failed with exit code " + process.exitValue());
+            if (exit != 0 || !Files.exists(output)) {
+                throw new IllegalStateException("ffmpeg sticker conversion failed with exit code " + exit);
             }
             return new Converted(Files.readAllBytes(output), "image/webp");
         } catch (IOException e) {
@@ -123,13 +92,23 @@ public class FfmpegCliAdapter implements FfmpegPort {
 
     /** Команда конвертации анимированного стикера в WebP; [decoder] — явный декодер входа или null. */
     private List<String> buildStickerCommand(Path input, Path output, String scalePad, boolean animated, String decoder) {
+        return buildStickerCommand(input, output, scalePad, animated, decoder, true);
+    }
+
+    /**
+     * Анимация кодируется libwebp_anim (WebPAnimEncoder ставит blend/dispose; обычный libwebp
+     * не стирает прошлый кадр — «шлейф», #499). Статика — libwebp.
+     */
+    static List<String> buildStickerCommand(Path input, Path output, String scalePad, boolean animated,
+                                            String decoder, boolean useAnimEncoder) {
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-y"));
         if (decoder != null) {
             cmd.add("-c:v");
             cmd.add(decoder);
         }
+        String encoder = animated && useAnimEncoder ? "libwebp_anim" : "libwebp";
         cmd.addAll(List.of("-i", input.toString(), "-vf", scalePad,
-                "-c:v", "libwebp", "-lossless", "0", "-q:v", "90"));
+                "-c:v", encoder, "-lossless", "0", "-q:v", "90"));
         if (animated) {
             cmd.addAll(List.of("-loop", "0", "-t", String.valueOf(MAX_ANIM_SECONDS), "-r", String.valueOf(MAX_ANIM_FPS)));
         } else {
