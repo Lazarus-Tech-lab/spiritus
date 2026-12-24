@@ -39,7 +39,7 @@ run_one() {
   fi
   [ -d "$wt" ] || bash scripts/harness/worktree.sh new "$n" task "$kind" >/dev/null
   local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …»."
-  ( cd "$wt" && claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
+  ( cd "$wt" && SPIRITUS_HARNESS_CHILD=1 claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
       --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format json \
       --allowedTools $ALLOWED ) > ".harness/logs/run-$n.json" 2> ".harness/logs/run-$n.err" \
     && echo "✔ #$n — итог: .harness/logs/run-$n.json" || echo "✘ #$n — см. .harness/logs/run-$n.err"
