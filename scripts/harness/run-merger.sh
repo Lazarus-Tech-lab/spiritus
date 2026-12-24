@@ -31,14 +31,36 @@ export SPIRITUS_MERGER=1   # только для скриптов этого she
 git fetch -q origin master
 [ "$(git rev-parse --abbrev-ref HEAD)" = master ] && git merge -q --ff-only origin/master 2>/dev/null || true
 
-RO='Bash(gh pr view*) Bash(gh pr diff*) Bash(gh issue view*) Bash(git -C * diff*) Bash(git -C * log*) Bash(git -C * show*) Bash(git diff*) Bash(git log*) Bash(git show*) Bash(cd * && python3 scripts/harness/llmflow.py check*) Bash(grep *) Bash(cat *) Bash(head *) Bash(tail *) Bash(sed -n*) Bash(jq *) Bash(wc *) Bash(ls *) Read Grep Glob'
+RO=(
+  'Bash(gh pr view*)'
+  'Bash(gh pr diff*)'
+  'Bash(gh issue view*)'
+  'Bash(git -C * diff*)'
+  'Bash(git -C * log*)'
+  'Bash(git -C * show*)'
+  'Bash(git diff*)'
+  'Bash(git log*)'
+  'Bash(git show*)'
+  'Bash(cd * && python3 scripts/harness/llmflow.py check*)'
+  'Bash(grep *)'
+  'Bash(cat *)'
+  'Bash(head *)'
+  'Bash(tail *)'
+  'Bash(sed -n*)'
+  'Bash(jq *)'
+  'Bash(wc *)'
+  'Bash(ls *)'
+  'Read'
+  'Grep'
+  'Glob'
+)
 merged=0; report=()
 
 review() { # review <PR> <worktree> → stdout: результат агента
   local pr="$1" wt="$2" out=".harness/logs/merger-review-$1.json"
   env -u SPIRITUS_MERGER claude -p "Ты агент merger: прочитай .claude/agents/merger.md и выполняй его. PR #$pr, проверенная голова (уже обновлена с origin/master, CI зелёный) — в worktree $wt." \
     --model "$MODEL" --permission-mode default --max-turns 60 --max-budget-usd "$BUDGET" --output-format json \
-    --allowedTools $RO --disallowedTools Edit Write NotebookEdit > "$out" 2> "${out%.json}.err"
+    --allowedTools "${RO[@]}" --disallowedTools Edit Write NotebookEdit > "$out" 2> "${out%.json}.err"
   jq -r '.result // empty' "$out" 2>/dev/null
 }
 
