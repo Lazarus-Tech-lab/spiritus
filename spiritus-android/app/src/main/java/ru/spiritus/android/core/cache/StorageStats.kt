@@ -45,6 +45,7 @@ object StorageStats {
         if (stickerId != null) {
             val key = sanitizeKey(stickerId)
             names += "sticker_$key"
+            names += "sticker2_$key"
             names += "stickerframe_$key.jpg"
         }
         return names

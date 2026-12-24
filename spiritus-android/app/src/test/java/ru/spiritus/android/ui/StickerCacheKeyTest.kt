@@ -21,13 +21,13 @@ class StickerCacheKeyTest {
 
     @Test
     fun prefersStickerIdOverSnapshotId() {
-        assertEquals("sticker_sk1", stickerCacheKey(att(id = "att-1", stickerId = "sk1")))
+        assertEquals("sticker2_sk1", stickerCacheKey(att(id = "att-1", stickerId = "sk1")))
     }
 
     @Test
     fun fallsBackToAttachmentIdWithoutStickerId() {
         // Старый сервер не присылает stickerId — ключуем по id вложения, как раньше.
-        assertEquals("sticker_att-2", stickerCacheKey(att(id = "att-2", stickerId = null)))
+        assertEquals("sticker2_att-2", stickerCacheKey(att(id = "att-2", stickerId = null)))
     }
 
     @Test
