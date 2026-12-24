@@ -131,6 +131,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var selectionForward: View
     private lateinit var selectionDelete: View
     private lateinit var avatar: AvatarView
+    private lateinit var callButton: ImageView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
     private lateinit var loadingBar: ProgressBar
@@ -260,6 +261,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 clickable(10f.dp) { openHeader() }
             }
             if (app.isTablet) iconButton(R.drawable.ic_panel, context.getString(R.string.redesign_attachments), { it.text }) { toggleSidePanel() }
+            // #467: голосовой звонок — только в личном чате (DIRECT); кнопка показывается в renderHeader.
+            callButton = iconButton(R.drawable.ic_call, context.getString(R.string.call_button), { it.text }) { startCall() }
+            callButton.visibility = View.GONE
             iconButton(R.drawable.ic_search, context.getString(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
             iconButton(R.drawable.ic_more, context.getString(R.string.redesign_chat_menu), { it.text }) { showChatMenu() }
         }
@@ -608,10 +612,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
             else -> "" to false
         }
+        callButton.visible = c?.type == "DIRECT" && other != null
         subtitle.text = text
         subtitle.visible = text.isNotEmpty()
         subtitle.setTextColor(if (accent) p.link else p.muted)
         loadingBar.visibility = if (timeline.loading || timeline.loadingOlder || conn == SseConnectionState.CONNECTING) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** #467: RECORD_AUDIO — в момент нажатия; идёт другой звонок — просто вернуться к нему. */
+    private fun startCall() {
+        val c = chat ?: return
+        val other = c.otherParticipant(selfId) ?: return
+        val calls = (context.applicationContext as ru.spiritus.android.SpiritusApp).container.calls
+        if (calls.isBusy()) { open(Dest.Call); return }
+        val mic = android.Manifest.permission.RECORD_AUDIO
+        app.requestPermissions(arrayOf(mic), R.string.perm_mic_denied, { AppPermissions.has(context, mic) }) { ok ->
+            if (!ok) return@requestPermissions
+            val photo = Images.versioned(other.avatarUrl?.let { vm.api.absoluteUrl(it) }, other.updatedAt)
+            calls.startOutgoing(c.id, other.userId, other.displayName, photo)
+            open(Dest.Call)
+        }
     }
 
     private fun presence(online: Boolean, lastSeen: String?): String =
@@ -655,7 +675,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             else items += ChatItem.Outbox(row, outboxBody(row), null)
         }
         val wasAtBottom = !list.canScrollVertically(1)
-        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
+        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom); openMenu?.let { mn -> list.post { mn.refresh() } } }
         placeholder.removeAllViews()
         when {
             timeline.loading && msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.progress(), FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
@@ -1192,6 +1212,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         return (lm.findViewByPosition(idx) as? MessageView)?.bubble?.takeIf { it.isAttachedToWindow }
     }
 
+    /** #509: открытое меню сообщения — его выделенная копия обновляется вместе с лентой. */
+    private var openMenu: MessageMenu? = null
+
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
         val c = chat
         val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
@@ -1255,7 +1278,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
-        app.overlays.show(MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items) { e -> react(m, e) })
+        val menu = MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items,
+            liveAnchor = { messageBubble(m.id) }) { e -> react(m, e) }
+        openMenu = menu
+        menu.onDismiss = { if (openMenu === menu) openMenu = null }
+        app.overlays.show(menu)
     }
 
     /** Реакция (#9): тот же эмодзи — снять, другой — поставить; оптимистично с откатом. */

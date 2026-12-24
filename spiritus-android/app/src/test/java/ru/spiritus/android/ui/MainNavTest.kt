@@ -50,7 +50,8 @@ class MainNavTest {
             Dest.ChatBackground("c1", forAll = true),
             Dest.AvatarPrivacy,
             Dest.CreatePoll("c1"),
-            Dest.InviteLinks("c1")
+            Dest.InviteLinks("c1"),
+            Dest.Call
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))

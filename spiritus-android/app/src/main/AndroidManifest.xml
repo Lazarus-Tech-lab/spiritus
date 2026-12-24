@@ -24,6 +24,11 @@
     <!-- Background SSE daemon (no Firebase/FCM available) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- #467: голосовые звонки (foreground-сервис phoneCall|microphone, выбор Bluetooth-гарнитуры) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -111,6 +116,12 @@
             android:name=".service.SseDaemonService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- #467: держит процесс и микрофон во время звонка -->
+        <service
+            android:name=".service.CallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
 
         <receiver
             android:name=".service.BootReceiver"

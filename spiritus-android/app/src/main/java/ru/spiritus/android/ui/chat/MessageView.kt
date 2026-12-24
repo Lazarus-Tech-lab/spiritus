@@ -386,6 +386,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             m.deleted -> context.getString(R.string.chat_deleted_message)
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
             m.poll != null -> null // #327: вопрос показывает PollView
+            m.call != null -> callBubbleText(m.call, own) // #467: итог звонка
             // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
@@ -406,7 +407,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
         text.body.setTextIsSelectable(s.textSelectable)
         if (s.textSelectable) installQuoteMenu(m)
-        if (bodyText != null && !m.deleted && !m.isUnsupported) {
+        if (bodyText != null && !m.deleted && !m.isUnsupported && m.call == null) {
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
             messageText.set(bodyText, mentionParticipants, p, fg, key = m.id)
         } else text.body.text = bodyText
@@ -506,6 +507,21 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         d.setTint(color)
         tv.setCompoundDrawables(null, null, d, null)
         tv.compoundDrawablePadding = 3.dp
+    }
+
+    /** #467: «Исходящий/Входящий/Пропущенный/Отменённый звонок · м:сс». */
+    private fun callBubbleText(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
+        val res = when (info.reason?.uppercase()) {
+            "MISSED" -> R.string.call_msg_missed
+            "CANCELLED" -> R.string.call_msg_cancelled
+            "DECLINED" -> R.string.call_msg_declined
+            "FAILED", "BUSY" -> R.string.call_msg_failed
+            else -> if (own) R.string.call_msg_outgoing else R.string.call_msg_incoming
+        }
+        val title = context.getString(res)
+        return if (info.durationSec > 0) {
+            context.getString(R.string.call_msg_with_duration, title, ru.spiritus.android.ui.call.callClock(info.durationSec * 1000))
+        } else title
     }
 
     private fun addAttachment(att: AttachmentResponse, width: Int) {

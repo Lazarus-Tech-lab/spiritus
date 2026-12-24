@@ -54,6 +54,8 @@ sealed interface Dest {
     data class SecretKeyVerify(val chatId: String) : Dest
     /** #30: ссылки-приглашения группы/канала (владелец). */
     data class InviteLinks(val chatId: String) : Dest
+    /** #467: экран текущего голосового звонка (состояние живёт в CallManager, не в Dest). */
+    data object Call : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
@@ -98,6 +100,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
     is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
     is Dest.InviteLinks -> "InviteLinks$FIELD_SEP$chatId"
+    Dest.Call -> "Call"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -142,6 +145,7 @@ fun destFromKey(s: String): Dest? {
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
+        "Call" -> Dest.Call
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
         "SecretKeyVerify" -> if (parts.size == 2) Dest.SecretKeyVerify(parts[1]) else null
         "InviteLinks" -> if (parts.size == 2) Dest.InviteLinks(parts[1]) else null
