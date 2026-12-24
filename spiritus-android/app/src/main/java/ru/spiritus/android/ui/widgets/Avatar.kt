@@ -43,7 +43,23 @@ const val SAVED_AVATAR_COLOR = 0xFF4A6FD4.toInt()
  */
 @SuppressLint("ViewConstructor")
 class AvatarView(context: Context, val sizePx: Int) : FrameLayout(context) {
-    private val circle = FrameLayout(context)
+    /**
+     * Круг/скруглённый квадрат. Обрезка — и outline, и явный clipPath: при отрисовке в программный Canvas
+     * (снимок пузыря в меню сообщения, #509) clipToOutline не работает и аватарка получалась квадратной.
+     */
+    private val circle = object : FrameLayout(context) {
+        private val path = android.graphics.Path()
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            val save = canvas.save()
+            path.reset()
+            val r = this@AvatarView.cornerRadius
+            if (r < 0) path.addOval(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
+            else path.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, android.graphics.Path.Direction.CW)
+            canvas.clipPath(path)
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(save)
+        }
+    }
     private val initial: TextView = context.textView(null, Type.RowTitle) {
         gravity = Gravity.CENTER
         setTextColor(0xFFFFFFFF.toInt())

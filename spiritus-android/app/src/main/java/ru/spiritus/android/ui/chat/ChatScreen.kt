@@ -655,7 +655,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             else items += ChatItem.Outbox(row, outboxBody(row), null)
         }
         val wasAtBottom = !list.canScrollVertically(1)
-        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
+        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom); openMenu?.let { mn -> list.post { mn.refresh() } } }
         placeholder.removeAllViews()
         when {
             timeline.loading && msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.progress(), FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
@@ -1192,6 +1192,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         return (lm.findViewByPosition(idx) as? MessageView)?.bubble?.takeIf { it.isAttachedToWindow }
     }
 
+    /** #509: открытое меню сообщения — его выделенная копия обновляется вместе с лентой. */
+    private var openMenu: MessageMenu? = null
+
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
         val c = chat
         val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
@@ -1255,7 +1258,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
-        app.overlays.show(MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items) { e -> react(m, e) })
+        val menu = MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items,
+            liveAnchor = { messageBubble(m.id) }) { e -> react(m, e) }
+        openMenu = menu
+        menu.onDismiss = { if (openMenu === menu) openMenu = null }
+        app.overlays.show(menu)
     }
 
     /** Реакция (#9): тот же эмодзи — снять, другой — поставить; оптимистично с откатом. */

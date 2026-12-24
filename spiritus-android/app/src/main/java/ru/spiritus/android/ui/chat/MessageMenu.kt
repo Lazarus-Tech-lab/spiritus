@@ -40,6 +40,8 @@ class MessageMenu(
     private val mine: String?,
     private val canReact: Boolean,
     private val items: List<MenuItem>,
+    /** #509: актуальный View сообщения в ленте (после обновления модели он может смениться). */
+    private val liveAnchor: (() -> View?)? = null,
     private val onReact: (String) -> Unit,
 ) : Overlay(context) {
     override val scrimStrong: Boolean get() = android.os.Build.VERSION.SDK_INT < 31
@@ -76,7 +78,7 @@ class MessageMenu(
             Bitmap.createBitmap(anchor.width.coerceAtLeast(1), anchor.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { anchor.draw(Canvas(it)) }
         }.getOrNull()
         // Тап по самому сообщению тоже закрывает меню.
-        val bubble = ImageView(context).apply { setImageBitmap(snapshot); setOnClickListener { dismiss() } }
+        val bubble = ImageView(context).apply { setImageBitmap(snapshot); scaleType = ImageView.ScaleType.FIT_XY; setOnClickListener { dismiss() } }
         bubbleView = bubble
         root.addView(bubble, FrameLayout.LayoutParams(anchor.width, anchor.height).apply { leftMargin = loc[0]; topMargin = loc[1] })
 
@@ -112,7 +114,8 @@ class MessageMenu(
             }
             val stripBox = SwipeBox(context) { down -> setExpanded(down) }.apply {
                 orientation = LinearLayout.VERTICAL
-                elevation = 8f.dp
+                // #509: полоса и сетка — поверх карточки действий (у той elevation 8).
+                elevation = 16f.dp
                 background = roundRect(p.bg, 26f.dp)
                 setPadding(8.dp, 4.dp, 8.dp, 4.dp)
                 isClickable = true
@@ -142,6 +145,27 @@ class MessageMenu(
         cardView = card
         cardBelow = cardTop >= loc[1] + anchor.height / 2
         return root
+    }
+
+    /**
+     * #509: перерисовать выделенную копию по актуальному View сообщения (реакции других, правка).
+     * Позиция (левый верх) не меняется, меняется только размер снимка.
+     */
+    fun refresh() {
+        // Сообщение ушло из видимой области (View мог достаться другому) — копию не трогаем.
+        val src = if (liveAnchor != null) liveAnchor.invoke() ?: return else anchor
+        if (!src.isAttachedToWindow || src.width <= 0 || src.height <= 0 || !::bubbleView.isInitialized) return
+        val bmp = runCatching {
+            Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).also { src.draw(Canvas(it)) }
+        }.getOrNull() ?: return
+        val iv = bubbleView as ImageView
+        iv.setImageBitmap(bmp)
+        iv.clipBounds = null // обрезка по старой высоте уже неверна
+        val lp = iv.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != src.width || lp.height != src.height) {
+            lp.width = src.width; lp.height = src.height
+            iv.layoutParams = lp
+        }
     }
 
     // ---------- #295: анимация ----------
@@ -209,6 +233,7 @@ class MessageMenu(
         expanded = e
         expandBtn.animate().rotation(if (e) 180f else 0f).setDuration(150).start()
         gridScroll.visibility = if (e) View.VISIBLE else View.GONE
+        if (e) stripView?.bringToFront()
         (gridScroll.layoutParams as LinearLayout.LayoutParams).height = if (e) minOf(260.dp, grid.let { 7 * 44.dp }) else WRAP
         gridScroll.requestLayout()
     }
