@@ -166,3 +166,21 @@ fun maybeAskNotifications(app: App) {
         ctx.getString(R.string.perm_allow) to { app.launch(ActivityResultContracts.RequestPermission(), Manifest.permission.POST_NOTIFICATIONS) {}; true },
     )))
 }
+
+/**
+ * #468: при первом звонке (исходящем или входящем в открытом приложении) — уведомления (13+), затем один раз
+ * право показывать входящий поверх блокировки (14+, ссылка в системные настройки). По одному диалогу за раз.
+ */
+fun maybeAskCallPermissions(app: App) {
+    val ctx = app.context
+    val prefs = ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+    val needNotif = Build.VERSION.SDK_INT >= 33 && !AppPermissions.has(ctx, Manifest.permission.POST_NOTIFICATIONS) &&
+        !prefs.getBoolean("notif_perm_asked", false)
+    if (needNotif) { maybeAskNotifications(app); return }
+    if (Build.VERSION.SDK_INT < 34 || AppPermissions.canUseFullScreenIntent(ctx) || prefs.getBoolean("fsi_asked", false)) return
+    prefs.edit().putBoolean("fsi_asked", true).apply()
+    app.overlays.show(Dialog(ctx, ctx.getString(R.string.perm_fsi_title), ctx.getString(R.string.perm_fsi_ask), buttons = listOf(
+        ctx.getString(R.string.perm_not_now) to { true },
+        ctx.getString(R.string.perm_open_settings) to { AppPermissions.openFullScreenIntentSettings(ctx); true },
+    )))
+}

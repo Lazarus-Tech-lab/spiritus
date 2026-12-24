@@ -50,6 +50,10 @@ object SseHub {
 
     @Volatile
     var appInForeground: Boolean = false
+        set(v) { field = v; appForegroundFlow.value = v }
+
+    /** #468: то же, что [appInForeground], но как поток (уведомление входящего звонка реагирует на уход в фон). */
+    val appForegroundFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** #428: чат открыт на экране при приложении на переднем плане — уведомления о нём не показываем. */
     fun isChatOnScreen(chatId: String?): Boolean =
