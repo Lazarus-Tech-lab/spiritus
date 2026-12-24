@@ -21,6 +21,7 @@ class MainNavTest {
             Dest.Comments("c1", "p1", "текст"),
             Dest.UserProfile("u1"),
             Dest.NewChat,
+            Dest.Contacts,
             Dest.CreateGroup,
             Dest.CreateChannel,
             Dest.Folders,
