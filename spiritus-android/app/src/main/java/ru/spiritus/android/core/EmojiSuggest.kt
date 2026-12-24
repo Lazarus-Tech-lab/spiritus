@@ -112,4 +112,13 @@ object EmojiSuggest {
         }
         return out
     }
+
+    /**
+     * #498: автозамена только когда пользователь ввёл пробел (вставка ровно одного пробела перед курсором).
+     * Backspace, смена курсора, вставка/замена фрагмента — не триггер: стёртая замена не возвращается.
+     */
+    fun isSpaceTyped(prev: String, cur: String, cursor: Int): Boolean {
+        if (cur.length != prev.length + 1 || cursor < 1 || cursor > cur.length || cur[cursor - 1] != ' ') return false
+        return cur.removeRange(cursor - 1, cursor) == prev
+    }
 }
