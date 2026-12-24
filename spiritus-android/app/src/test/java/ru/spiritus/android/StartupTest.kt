@@ -80,11 +80,15 @@ class StartupTest {
     private fun loggedIn() {
         val app = RuntimeEnvironment.getApplication() as SpiritusApp
         val server = ServerConfig("s1", "https://127.0.0.1:1", "https://127.0.0.1:1")
+        // #492: вход = аккаунт (server, user) + токен по паре ключей.
+        val accId = ru.spiritus.android.core.AccountConfig.idOf(server.id, "u1")
         runBlocking {
             app.container.settings.upsertServer(server)
             app.container.settings.setCurrentServer(server.id)
+            app.container.accounts.upsertBy(server.id, "u1", "User One", "user1", touch = false)
+            app.container.accounts.setActive(accId)
         }
-        app.container.sessions.saveAccessToken(server.id, "token")
+        app.container.sessions.saveAccessToken(server.id, "token", accId)
     }
 
     @Test fun freshInstall() = launch()
@@ -97,7 +101,7 @@ class StartupTest {
     private val allDests = listOf(
         Dest.Chat("c1"), Dest.Chat("c1", "m1"), Dest.SharePicker, Dest.ChatInfo("c1"), Dest.Comments("c1", "p1", "пост"),
         Dest.ChannelComments("c1"), Dest.UserProfile("u1"), Dest.NewChat, Dest.CreateGroup, Dest.CreateChannel,
-        Dest.Folders, Dest.Sessions, Dest.Admin, Dest.ThemePicker, Dest.LanguagePicker, Dest.Permissions,
+        Dest.Folders, Dest.Sessions, Dest.Accounts, Dest.Admin, Dest.ThemePicker, Dest.LanguagePicker, Dest.Permissions,
         Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")),
         Dest.Stickers, Dest.Emojis, Dest.EmojiCatalog, Dest.GlobalSearch, Dest.Notifications, Dest.DataStorage, Dest.AutoDownload, Dest.EditProfile,
         Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.ReactionSettings,
