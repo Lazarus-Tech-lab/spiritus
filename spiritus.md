@@ -274,6 +274,7 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |
 | StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля (?kind=STICKER\|EMOJI) |
+| StickerPackController | PUT | /api/sticker-packs/order | Порядок установленных паков одного kind: ?kind=STICKER\|EMOJI (обязателен), тело {packIds:[uuid,...]} (без дублей, только установленные паки этого kind, иначе 400) → 204; не вошедшие в список идут после, в прежнем порядке. Новый/установленный пак встаёт в начало (#482) |
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |

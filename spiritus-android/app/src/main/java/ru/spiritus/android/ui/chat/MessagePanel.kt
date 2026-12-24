@@ -151,6 +151,13 @@ class MessagePanel(
                 if (!recentsLoaded) { recentsLoaded = true; renderPage(0) }
             }
         }
+        scope.launch {
+            var first = true
+            vm.stickerPacksChanged.collect {
+                if (first) { first = false; return@collect }
+                loadPacks(force = true)
+            }
+        }
         renderTabs()
     }
 
@@ -210,8 +217,8 @@ class MessagePanel(
     private var loadingPacks = false
 
     /** Паки грузим один раз; после загрузки перерисовываем страницы, которым они нужны. */
-    private fun loadPacks() {
-        if (packs != null || loadingPacks) return
+    private fun loadPacks(force: Boolean = false) {
+        if ((packs != null && !force) || loadingPacks) return
         loadingPacks = true
         scope.launch {
             try {

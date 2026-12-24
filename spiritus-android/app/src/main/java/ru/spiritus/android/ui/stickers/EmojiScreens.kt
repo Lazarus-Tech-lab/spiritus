@@ -66,7 +66,8 @@ class EmojisScreen : AppScreen() {
         list.removeAllViews()
         list.text(string(R.string.emoji_pack_title),Type.Section, MATCH) { color { it.link }; pad(20.dp, 12.dp, 20.dp, 6.dp) }
         if (mine.isEmpty()) list.text(string(R.string.emoji_my_empty), Type.Preview, MATCH) { color { it.muted }; pad(20.dp, 4.dp, 20.dp, 8.dp) }
-        for (p in mine) list.packRow(scope, vm, p, self) { open(Dest.StickerPack(p.id)) }
+        list.reorderablePacks(scope, vm, KIND, mine, self, draggable = true, onOpen = { open(Dest.StickerPack(it.id)) }, onError = { app.toast(apiErrorText(context, it)) })
+        if (mine.size > 1) list.text(string(R.string.packs_reorder_hint), Type.Subtitle, MATCH) { color { it.muted }; pad(20.dp, 2.dp, 20.dp, 8.dp) }
         list.button(string(R.string.emoji_catalog_open), filled = false) { open(Dest.EmojiCatalog) }
             .also { (it.layoutParams as? LinearLayout.LayoutParams)?.apply { setMargins(16.dp, 16.dp, 16.dp, 8.dp) } }
         Theme.apply(list)

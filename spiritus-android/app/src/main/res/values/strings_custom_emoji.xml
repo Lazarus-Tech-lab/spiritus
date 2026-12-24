@@ -11,4 +11,5 @@
     <string name="emoji_configure">Manage</string>
     <string name="emoji_catalog_empty">No public emoji packs yet</string>
     <string name="emoji_search_hint">Search emoji packs…</string>
+    <string name="packs_reorder_hint">Long-press a pack and drag to change the order</string>
 </resources>
