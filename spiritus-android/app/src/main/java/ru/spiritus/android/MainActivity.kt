@@ -1,8 +1,10 @@
 package ru.spiritus.android
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -54,6 +56,37 @@ class MainActivity : ComponentActivity() {
         val fromHistory = intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) handleIntent(intent)
         app = App(this, savedInstanceState)
+        observeCallLockScreen()
+    }
+
+    /**
+     * #468: поверх блокировки и с включением экрана — только пока звонок live (на IDLE/ENDED флаги снимаем,
+     * иначе приложение осталось бы доступным поверх блокировки). Закрыли экран звонка под блокировкой —
+     * просим систему разблокировать, а не показываем чаты поверх неё.
+     */
+    private fun observeCallLockScreen() {
+        val calls = (application as SpiritusApp).container.calls
+        lifecycleScope.launch {
+            var wasOpen = false
+            var closedInCall = false
+            var keep = false
+            kotlinx.coroutines.flow.combine(calls.ui, calls.screenOpenFlow) { st, open -> st to open }.collect { (st, open) ->
+                if (!st.isLive) closedInCall = false
+                if (wasOpen && !open && st.isLive) closedInCall = true
+                wasOpen = open
+                val want = ru.spiritus.android.core.call.CallNotifyLogic.keepOverLockscreen(st.phase, open, closedInCall)
+                if (Build.VERSION.SDK_INT >= 27) {
+                    setShowWhenLocked(want)
+                    setTurnScreenOn(want)
+                }
+                // Ушли с экрана звонка под блокировкой — флаги сняты, просим разблокировать.
+                if (keep && !want && st.isLive) {
+                    val km = getSystemService(KeyguardManager::class.java)
+                    if (km?.isKeyguardLocked == true) km.requestDismissKeyguard(this@MainActivity, null)
+                }
+                keep = want
+            }
+        }
     }
 
     /** Корень UI на View (#253). */
@@ -86,6 +119,11 @@ class MainActivity : ComponentActivity() {
             // #467: нажатие на уведомление звонка — вернуться на экран звонка (App откроет Dest.Call).
             (application as SpiritusApp).container.calls.openScreenRequested.value = true
             intent.removeExtra(EXTRA_OPEN_CALL)
+            // #468: «Ответить» из уведомления — экран звонка примет вызов (запросив микрофон).
+            if (intent.getBooleanExtra(EXTRA_CALL_ANSWER, false)) {
+                (application as SpiritusApp).container.calls.answerRequested.value = true
+                intent.removeExtra(EXTRA_CALL_ANSWER)
+            }
         }
         if (intent?.action == Intent.ACTION_VIEW) {
             val token = ru.spiritus.android.core.parseInviteToken(intent.dataString)
@@ -123,6 +161,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
         const val EXTRA_OPEN_CALL = "open_call"
+        const val EXTRA_CALL_ANSWER = "call_answer"
 
         fun openChatIntent(context: Context, chatId: String): Intent =
             Intent(context, MainActivity::class.java).apply {

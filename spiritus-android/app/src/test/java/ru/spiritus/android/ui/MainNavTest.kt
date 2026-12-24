@@ -54,7 +54,8 @@ class MainNavTest {
             Dest.CreatePoll("c1"),
             Dest.InviteLinks("c1"),
             Dest.Call,
-            Dest.Calls
+            Dest.Calls,
+            Dest.CallSettings
         )
         for (dest in all) {
             assertEquals("round-trip для $dest", dest, destFromKey(dest.encode()))

@@ -87,4 +87,5 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
     Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
     Dest.Calls -> ru.spiritus.android.ui.home.CallsScreen()
+    Dest.CallSettings -> ru.spiritus.android.ui.settings.CallSettingsScreen()
 }

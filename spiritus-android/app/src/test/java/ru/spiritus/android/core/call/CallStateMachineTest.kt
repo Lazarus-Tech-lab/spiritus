@@ -50,6 +50,19 @@ class CallStateMachineTest {
         assertFalse(CallEffect.CreateAndSendOffer in fx)
     }
 
+    @Test fun incomingTimesOutToMissedWithoutServerRequest() {
+        val (s0, fx0) = run(CallState(), CallInput.Incoming("c1", now = 1_000))
+        assertEquals(1_000 + CallStateMachine.INCOMING_TIMEOUT_MS, s0.deadlineMs)
+        assertTrue(CallEffect.StartTicker in fx0)
+        val early = CallStateMachine.reduce(s0, CallInput.Tick(1_000 + CallStateMachine.INCOMING_TIMEOUT_MS - 1))
+        assertEquals(CallPhase.INCOMING, early.state.phase)
+        val late = CallStateMachine.reduce(s0, CallInput.Tick(1_000 + CallStateMachine.INCOMING_TIMEOUT_MS))
+        assertEquals(CallPhase.ENDED, late.state.phase)
+        assertEquals(CallEndReason.MISSED, late.state.endReason)
+        assertTrue(late.effects.none { it is CallEffect.SendHangup || it == CallEffect.SendDecline })
+        assertTrue(CallEffect.CloseSession in late.effects)
+    }
+
     @Test fun answeredOnOtherDeviceEndsIncoming() {
         val (s, fx) = run(incoming(), CallInput.Accepted(1))
         assertEquals(CallPhase.ENDED, s.phase)

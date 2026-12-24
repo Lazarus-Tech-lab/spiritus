@@ -324,7 +324,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         activity.lifecycleScope.launch {
             var prev = ru.spiritus.android.core.call.CallPhase.IDLE
             calls.ui.collect { st ->
+                val started = st.isLive && !(prev != ru.spiritus.android.core.call.CallPhase.IDLE && prev != ru.spiritus.android.core.call.CallPhase.ENDED)
                 if (st.phase == ru.spiritus.android.core.call.CallPhase.INCOMING && prev != st.phase) openCallScreen()
+                if (started && phase == Phase.MAIN) maybeAskCallPermissions(this@App)
                 prev = st.phase
             }
         }

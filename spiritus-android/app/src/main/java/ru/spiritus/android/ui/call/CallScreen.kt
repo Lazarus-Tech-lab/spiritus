@@ -120,6 +120,12 @@ class CallScreen : AppScreen() {
         root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 40.dp })
 
         calls.ui.watch { render(it) }
+        calls.answerRequested.watch { req ->
+            if (req) {
+                calls.answerRequested.value = false
+                if (calls.ui.value.phase == CallPhase.INCOMING) accept()
+            }
+        }
         launch {
             while (true) { delay(1000); if (last.phase == CallPhase.ACTIVE) status.text = callStatusText(context, last) }
         }
