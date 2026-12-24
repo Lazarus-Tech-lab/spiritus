@@ -311,6 +311,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else if (inAppSseJob != null && inAppSseStopJob == null) {
                 inAppSseStopJob = viewModelScope.launch {
                     if (!appInForeground) delay(IN_APP_SSE_GRACE_MS)
+                    // #522: пока идёт звонок — держим SSE (сигналинг), гасим после его завершения.
+                    val calls = (getApplication<Application>() as ru.spiritus.android.SpiritusApp).container.calls
+                    if (!appInForeground) calls.ui.first { !ru.spiritus.android.core.call.CallNotifyLogic.holdSseForCall(it.phase) }
                     stopInAppSse()
                 }
             }
