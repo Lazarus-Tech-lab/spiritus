@@ -706,3 +706,20 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .sticker-ph { font-size: 28px; }
 .emoji-suggest { display: flex; gap: 2px; overflow-x: auto; padding: 4px 0 8px; }
 .emoji-suggest .emoji-cell { flex: 0 0 auto; border: 1px solid var(--border); }
+
+/* #527: навигация по пакам, подсказки стикеров, менеджер смайликов */
+.pack-nav { display: flex; gap: 4px; overflow-x: auto; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.pack-nav-btn { flex: 0 0 auto; width: 32px; height: 32px; padding: 2px; background: transparent; border: 0; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.pack-nav-btn:hover { background: var(--accent-soft); }
+.pack-nav-btn img { width: 100%; height: 100%; object-fit: contain; }
+.sticker-suggest { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0 8px; }
+.sticker-suggest .sticker-cell { flex: 0 0 auto; width: 64px; height: 64px; border: 1px solid var(--border); }
+.emoji-manager { max-width: 520px; max-height: 85vh; overflow-y: auto; }
+.emoji-manager-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.emoji-manager-list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.emoji-manager-list li.dragging { opacity: 0.4; }
+.emoji-manager-list .drag-handle { cursor: grab; color: var(--muted); }
+.emoji-manager-item { display: flex; flex-direction: column; align-items: center; width: 84px; font-size: 12px; }
+.emoji-manager-item img { width: 56px; height: 56px; object-fit: contain; }
+.emoji-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.field-error { color: var(--danger, #d33); }
