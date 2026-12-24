@@ -9,5 +9,10 @@ package ru.spiritus.application.port.out;
 public interface FfmpegPort {
     record Converted(byte[] data, String contentType) {}
 
-    Converted imageToWebp(byte[] imageData);
+    /** Квадрат size x size: 512 для стикеров, 160 для смайликов (#481). */
+    Converted imageToWebp(byte[] imageData, int size);
+
+    default Converted imageToWebp(byte[] imageData) {
+        return imageToWebp(imageData, 512);
+    }
 }

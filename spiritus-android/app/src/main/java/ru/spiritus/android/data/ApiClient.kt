@@ -1160,12 +1160,16 @@ class ApiClient(
     }
 
     suspend fun addStickerBytes(
-        packId: String, bytes: ByteArray, fileName: String, mime: String, emoji: String? = null
+        packId: String, bytes: ByteArray, fileName: String, mime: String, emoji: String? = null,
+        name: String? = null, emojis: List<String>? = null, keywords: List<String>? = null
     ): StickerResponse {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
             .apply { if (!emoji.isNullOrBlank()) addFormDataPart("emoji", emoji.trim().take(32)) }
+            .apply { if (!name.isNullOrBlank()) addFormDataPart("name", name.trim()) }
+            .apply { emojis?.forEach { addFormDataPart("emojis", it) } }
+            .apply { keywords?.forEach { addFormDataPart("keywords", it) } }
             .build()
         return requestJson(
             builder("/api/sticker-packs/$packId/stickers").post(multipart).build(),

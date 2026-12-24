@@ -194,7 +194,7 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
         p.description?.takeIf { it.isNotBlank() }?.let { body.text(it, Type.Preview, MATCH) { color { it.muted }; margins(bottom = 8.dp) } }
         body.text(string(R.string.stickers_count, stickers.size), Type.Subtitle, MATCH) { color { it.muted }; margins(bottom = 12.dp) }
         if (stickers.isEmpty()) body.text(string(R.string.stickers_no_stickers), Type.Preview, MATCH) { color { it.muted } }
-        body.addView(stickerGrid(context, scope, vm, packId, stickers, null, if (owner) { s -> deleteSticker(s) } else null))
+        body.addView(stickerGrid(context, scope, vm, packId, stickers, if (owner && p.kind == "EMOJI") { s -> editEmoji(s) } else null, if (owner) { s -> deleteSticker(s) } else null))
         val actions = context.vbox { margins(top = 16.dp) }
         body.addView(actions)
         if (owner) {
@@ -215,6 +215,27 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
             }
         }
         Theme.apply(body)
+    }
+
+    /** #481: правка имени/эмодзи/слов смайлика (PATCH); ошибка имени — у поля. */
+    private fun editEmoji(s: StickerResponse) {
+        val form = EmojiMetaForm(context, app.overlays, s.name.orEmpty(), s.emojis.ifEmpty { listOfNotNull(s.emoji) }, s.keywords)
+        lateinit var dialog: Dialog
+        dialog = Dialog(context, string(R.string.emoji_meta_edit), body = { addView(form.view) }, buttons = listOf(
+            string(R.string.common_cancel) to { true },
+            string(R.string.common_save) to {
+                if (form.validate()) launch {
+                    runCatching { vm.api.updateSticker(packId, s.id, form.name, form.emojis, form.keywords) }
+                        .onSuccess { vm.notifyStickerPacksChanged(); dialog.dismiss() }
+                        .onFailure { e ->
+                            val msg = apiErrorText(context, e)
+                            if (msg.startsWith("name") || msg.contains("sticker name")) form.setNameError(msg) else app.toast(msg)
+                        }
+                }
+                false
+            },
+        ))
+        app.overlays.show(dialog)
     }
 
     private fun deleteSticker(s: StickerResponse) {

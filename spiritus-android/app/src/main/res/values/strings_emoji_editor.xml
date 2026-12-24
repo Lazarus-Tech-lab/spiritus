@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #481: редактор смайлика — метаданные. -->
+<resources>
+    <string name="emoji_meta_name">Name</string>
+    <string name="emoji_meta_name_err">2-32 characters: letters, digits or underscore</string>
+    <string name="emoji_meta_emojis">Emoji (the first one is the main)</string>
+    <string name="emoji_meta_emoji_hint">Add an emoji</string>
+    <string name="emoji_meta_emoji_err">Add at least one emoji</string>
+    <string name="emoji_meta_kw">Keywords</string>
+    <string name="emoji_meta_kw_hint">Add a keyword</string>
+    <string name="emoji_meta_add">Add</string>
+    <string name="emoji_meta_first">Make main</string>
+    <string name="emoji_meta_left">Move left</string>
+    <string name="emoji_meta_right">Move right</string>
+    <string name="emoji_meta_remove">Remove</string>
+    <string name="emoji_meta_edit">Edit emoji</string>
+</resources>
