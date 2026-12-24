@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
     /** Контент из «Поделиться» другого приложения: ждёт выбора чата (SharePickerScreen). */
     val pendingShare = MutableStateFlow<SharePayload?>(null)
 
+    /** #30: токен ссылки-приглашения (spiritus://join/<t> или клик по ссылке в сообщении): ждёт диалога превью. */
+    val pendingJoinToken = MutableStateFlow<String?>(null)
+
     override fun attachBaseContext(newBase: Context) {
         // Mirror of the language preference (SharedPreferences) so the locale
         // can be applied synchronously before the first composition.
@@ -78,6 +81,14 @@ class MainActivity : ComponentActivity() {
             pendingChatId.value = chatId
             // Одноразово: intent остаётся у Activity и вернётся при её пересоздании.
             intent.removeExtra(EXTRA_OPEN_CHAT_ID)
+        }
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val token = ru.spiritus.android.core.parseInviteToken(intent.dataString)
+            if (token != null) {
+                pendingJoinToken.value = token
+                // Одноразово: иначе повторится при пересоздании Activity.
+                setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setData(null))
+            }
         }
         if (intent != null && ShareIntents.isShare(intent)) {
             // Право на чтение чужих Uri временное — копируем в кэш сразу, вне главного потока.

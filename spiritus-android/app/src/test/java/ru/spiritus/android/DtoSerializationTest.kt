@@ -144,4 +144,17 @@ class DtoSerializationTest {
         assertEquals("VOICE", reply.replyTo?.kind)
         assertEquals("Анна", reply.replyTo?.senderDisplayName)
     }
+
+    @Test
+    fun parsesInviteLinkDtos() {
+        val link = json.decodeFromString<ru.spiritus.android.data.InviteLinkResponse>(
+            """{"id":"i1","token":"tok","expiresAt":null,"usageLimit":10,"usageCount":2,"revoked":false,"createdBy":"u1","createdAt":"2026-12-24T10:00:00Z","x":1}""")
+        assertEquals(10, link.usageLimit)
+        assertEquals(2, link.usageCount)
+        val p = json.decodeFromString<ru.spiritus.android.data.InviteLinkPreview>(
+            """{"chatId":"c1","type":"CHANNEL","title":"T","avatarUrl":null,"participantsCount":5,"alreadyMember":true}""")
+        assertEquals("CHANNEL", p.type)
+        assertTrue(p.alreadyMember)
+        assertEquals("""{"usageLimit":1}""", json.encodeToString(ru.spiritus.android.data.CreateInviteLinkRequest.serializer(), ru.spiritus.android.data.CreateInviteLinkRequest(null, 1)))
+    }
 }

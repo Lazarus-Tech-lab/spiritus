@@ -154,6 +154,16 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                 }
             }
         }
+        // #30: ссылки-приглашения (владелец)
+        if (canManage) content.settingsGroup(null) {
+            hbox {
+                minimumHeight = 52.dp
+                pad(18.dp, 0, 18.dp, 0)
+                icon(R.drawable.ic_link, 22.dp, { it.link })
+                text(string(R.string.invite_links_item), Type.Body) { color { it.link }; margins(start = 16.dp) }
+                clickable { open(Dest.InviteLinks(chatId)) }
+            }
+        }
         // Участники.
         content.settingsGroup(string(R.string.chat_participants)) {
             if (canManage) hbox {

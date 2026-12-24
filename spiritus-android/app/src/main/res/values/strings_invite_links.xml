@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_links_title">Invite links</string>
+    <string name="invite_links_item">Invite links</string>
+    <string name="invite_links_create">Create link</string>
+    <string name="invite_links_empty">No links yet</string>
+    <string name="invite_links_expiry_title">Link lifetime</string>
+    <string name="invite_links_limit_title">Usage limit</string>
+    <string name="invite_links_exp_1h">1 hour</string>
+    <string name="invite_links_exp_1d">1 day</string>
+    <string name="invite_links_exp_7d">7 days</string>
+    <string name="invite_links_exp_none">No expiry</string>
+    <string name="invite_links_limit_none">Unlimited</string>
+    <string name="invite_links_limit_n">%1$d</string>
+    <string name="invite_links_usage">Joined: %1$d</string>
+    <string name="invite_links_usage_limit">Joined: %1$d of %2$d</string>
+    <string name="invite_links_until">until %1$s</string>
+    <string name="invite_links_revoked">Revoked</string>
+    <string name="invite_links_expired">Expired</string>
+    <string name="invite_links_copy">Copy link</string>
+    <string name="invite_links_share">Share</string>
+    <string name="invite_links_qr">Show QR code</string>
+    <string name="invite_links_revoke">Revoke</string>
+    <string name="invite_links_revoke_confirm">People will no longer be able to join with this link.</string>
+    <string name="invite_links_copied">Link copied</string>
+    <string name="invite_join_title">Join chat</string>
+    <string name="invite_join_members">Members: %1$d</string>
+    <string name="invite_join_group">Group</string>
+    <string name="invite_join_channel">Channel</string>
+    <string name="invite_join_button">Join</string>
+    <string name="invite_join_open">Open chat</string>
+    <string name="invite_join_invalid">The link is no longer valid</string>
+</resources>

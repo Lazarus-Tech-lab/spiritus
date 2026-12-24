@@ -541,6 +541,30 @@ class ApiClient(
             "/api/chats/$chatId/participants"
         )
 
+    // #30: ссылки-приглашения
+    suspend fun createInviteLink(chatId: String, expiresAt: String?, usageLimit: Int?): InviteLinkResponse =
+        requestJson(
+            builder("/api/chats/$chatId/invite-links").post(jsonBody(CreateInviteLinkRequest(expiresAt, usageLimit))).build(),
+            "/api/chats/$chatId/invite-links"
+        )
+
+    suspend fun inviteLinks(chatId: String): List<InviteLinkResponse> =
+        requestJson(builder("/api/chats/$chatId/invite-links").get().build(), "/api/chats/$chatId/invite-links")
+
+    suspend fun revokeInviteLink(chatId: String, id: String) {
+        execute(builder("/api/chats/$chatId/invite-links/$id").delete().build())
+            .requireSuccess("/api/chats/$chatId/invite-links/$id").close()
+    }
+
+    suspend fun invitePreview(token: String): InviteLinkPreview =
+        requestJson(builder("/api/invite-links/$token").get().build(), "/api/invite-links/{token}")
+
+    suspend fun joinByInvite(token: String): ChatResponse =
+        requestJson(
+            builder("/api/invite-links/$token/join").post(jsonBody<Map<String, String>?>(null)).build(),
+            "/api/invite-links/{token}/join"
+        )
+
     suspend fun setParticipantRole(chatId: String, userId: String, role: String): ChatResponse =
         requestJson(
             builder("/api/chats/$chatId/participants/$userId").patch(jsonBody(SetParticipantRoleRequest(role))).build(),

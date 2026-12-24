@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_links_title">Ссылки-приглашения</string>
+    <string name="invite_links_item">Ссылки-приглашения</string>
+    <string name="invite_links_create">Создать ссылку</string>
+    <string name="invite_links_empty">Ссылок пока нет</string>
+    <string name="invite_links_expiry_title">Срок действия</string>
+    <string name="invite_links_limit_title">Лимит вступлений</string>
+    <string name="invite_links_exp_1h">1 час</string>
+    <string name="invite_links_exp_1d">1 день</string>
+    <string name="invite_links_exp_7d">7 дней</string>
+    <string name="invite_links_exp_none">Без срока</string>
+    <string name="invite_links_limit_none">Без лимита</string>
+    <string name="invite_links_limit_n">%1$d</string>
+    <string name="invite_links_usage">Вступили: %1$d</string>
+    <string name="invite_links_usage_limit">Вступили: %1$d из %2$d</string>
+    <string name="invite_links_until">до %1$s</string>
+    <string name="invite_links_revoked">Отозвана</string>
+    <string name="invite_links_expired">Истекла</string>
+    <string name="invite_links_copy">Копировать ссылку</string>
+    <string name="invite_links_share">Поделиться</string>
+    <string name="invite_links_qr">Показать QR-код</string>
+    <string name="invite_links_revoke">Отозвать</string>
+    <string name="invite_links_revoke_confirm">По этой ссылке больше нельзя будет вступить.</string>
+    <string name="invite_links_copied">Ссылка скопирована</string>
+    <string name="invite_join_title">Вступить в чат</string>
+    <string name="invite_join_members">Участников: %1$d</string>
+    <string name="invite_join_group">Группа</string>
+    <string name="invite_join_channel">Канал</string>
+    <string name="invite_join_button">Вступить</string>
+    <string name="invite_join_open">Открыть чат</string>
+    <string name="invite_join_invalid">Ссылка недействительна</string>
+</resources>

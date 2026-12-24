@@ -65,6 +65,13 @@
                 <data android:mimeType="application/*" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- #30: ссылки-приглашения spiritus://join/<токен> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spiritus" android:host="join" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
