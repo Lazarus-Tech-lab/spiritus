@@ -18,12 +18,12 @@ import ru.spiritus.android.ui.stickerFileIsAnimated
  * `sticker_<id>`, анимированный WebP/GIF — с анимацией, иначе — кадр. Переиспользуемые
  * ячейки отсекаются по тегу.
  */
-fun ImageView.bindSticker(scope: CoroutineScope, vm: MainViewModel, packId: String, stickerId: String) {
+fun ImageView.bindSticker(scope: CoroutineScope, vm: MainViewModel, packId: String, stickerId: String, rev: Int = 0) {
     tag = stickerId
     setImageDrawable(null)
     scope.launch {
         val file = runCatching {
-            withContext(Dispatchers.IO) { AttachmentCache.obtain(context, "sticker_$stickerId") { dest -> vm.api.downloadStickerTo(packId, stickerId, dest) } }
+            withContext(Dispatchers.IO) { AttachmentCache.obtain(context, stickerFileKey(stickerId, rev)) { dest -> vm.api.downloadStickerTo(packId, stickerId, dest, rev) } }
         }.getOrNull() ?: return@launch
         if (tag != stickerId) return@launch
         val anim = if (withContext(Dispatchers.IO) { stickerFileIsAnimated(file) }) withContext(Dispatchers.IO) { decodeAnimatedSticker(file) } else null
@@ -34,3 +34,7 @@ fun ImageView.bindSticker(scope: CoroutineScope, vm: MainViewModel, packId: Stri
         if (tag == stickerId) setImageBitmap(bmp)
     }
 }
+
+/** Ключ файла стикера в кэше: id+rev (#511), префикс `sticker2_` (старый `sticker_` со шлейфом не используется). */
+fun stickerFileKey(stickerId: String, rev: Int): String =
+    if (rev > 0) "sticker2_${stickerId}_r$rev" else "sticker2_$stickerId"
