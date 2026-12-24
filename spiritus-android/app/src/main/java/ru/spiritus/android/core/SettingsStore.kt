@@ -58,6 +58,7 @@ class SettingsStore(context: Context) {
     private val notifShowTextKey = androidx.datastore.preferences.core.booleanPreferencesKey("notif_show_text")
     private val mediaAutoCleanDaysKey = androidx.datastore.preferences.core.intPreferencesKey("media_auto_clean_days")
     private val emojiRecentsKey = stringPreferencesKey("emoji_recents")
+    private val emojiToneKey = stringPreferencesKey("emoji_tone")
     private val reactionRecentsKey = stringPreferencesKey("reaction_recents")
     // #261: какие реакции показывать в быстром ряду меню сообщения (пусто — набор по умолчанию).
     private val reactionSetKey = stringPreferencesKey("reaction_set")
@@ -248,6 +249,10 @@ class SettingsStore(context: Context) {
         val updated = (listOf(emoji) + current.filter { it != emoji }).take(24)
         ds.edit { it[emojiRecentsKey] = updated.joinToString("|") }
     }
+
+    /** #458: выбранный оттенок кожи эмодзи (🏻..🏿); пусто — без оттенка. */
+    val emojiTone: Flow<String> = ds.data.map { it[emojiToneKey].orEmpty() }
+    suspend fun setEmojiTone(tone: String) = ds.edit { it[emojiToneKey] = tone }
 
     /** Недавние реакции (#77): новые первыми, для быстрой панели выбранного сообщения. */
     val reactionRecents: Flow<List<String>> = ds.data.map { splitIds(it[reactionRecentsKey]) }
