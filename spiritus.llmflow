@@ -3340,7 +3340,7 @@
           "y": 980.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#371: расшифровка голосовых/кружков через TranscriberPort (OpenAiTranscriber: POST {TRANSCRIBE_API_URL}/audio/transcriptions, multipart file+model[+language], Bearer TRANSCRIBE_API_KEY). Очередь — один поток; одна расшифровка на вложение (voice_transcriptions: PENDING/DONE/FAILED), общая для участников; SECRET — 400; готово/сбой — message.updated. prefetch — батч на страницу (AttachmentResponse.transcription). URL пуст — функции нет (GET /api/features).",
+          "notes": "#371: расшифровка голосовых/кружков через TranscriberPort (OpenAiTranscriber: POST {TRANSCRIBE_API_URL}/audio/transcriptions, multipart file+model[+language], Bearer TRANSCRIBE_API_KEY). Очередь — один поток; одна расшифровка на вложение (voice_transcriptions: PENDING/DONE/FAILED), общая для участников; SECRET — 400; готово/сбой — message.updated. prefetch — батч на страницу (AttachmentResponse.transcription). URL пуст — функции нет (GET /api/features). Новый TurnCredentialService + CallsController: GET /api/calls/ice-servers отдаёт STUN/TURN с временной учёткой coturn (use-auth-secret, HMAC-SHA1, TTL TURN_TTL_SECONDS); coturn в docker-compose (host network), настройки TURN_SECRET/TURN_EXTERNAL_IP",
           "desc": "Профиль: displayName, статус-текст, аватарка (отдельный endpoint, FileStorage, публичная отдача), поиск по @nickname, папки чатов (до 10, серверные) и дешёвый presence (Redis TTL + lastSeenAt в БД, считается при чтении).",
           "group_id": "grp_application",
           "db_type": "",
@@ -3352,7 +3352,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -13602,6 +13602,12 @@
       "at": "2026-12-24 15:57:23",
       "kind": "feat",
       "text": "Клиенты (Android и веб) сохраняют ручной порядок стикерпаков и смайлик-паков через PUT /api/sticker-packs/order; новый пак появляется в начале."
+    },
+    {
+      "id": "changelog_464_feat",
+      "at": "2026-12-24 17:18:38",
+      "kind": "feat",
+      "text": "Новый TurnCredentialService + CallsController: GET /api/calls/ice-servers отдаёт STUN/TURN с временной учёткой coturn (use-auth-secret, HMAC-SHA1, TTL TURN_TTL_SECONDS); coturn в docker-compose (host network), настройки TURN_SECRET/TURN_EXTERNAL_IP"
     }
   ],
   "saved_services": [

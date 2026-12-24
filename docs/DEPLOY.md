@@ -73,6 +73,18 @@ journalctl -u spiritus-update.service -f     # лог обновлений
 - Откат: `SPIRITUS_TAG=<прошлая версия>` в `.env` → `./scripts/server-update.sh`. Миграции Flyway вперёд-только — откат бэкенда через миграцию невозможен, только через восстановление БД.
 - Локальные правки в рабочей копии сервера ломают fast-forward — всё серверное держать в `.env` и `nginx/certs/` (они в `.gitignore`).
 
+### TURN/STUN (coturn, звонки, #464)
+
+Сервис `coturn` в `docker-compose.yaml` (`network_mode: host`). Переменные `.env`:
+
+| Переменная | Назначение |
+|---|---|
+| `TURN_SECRET` | общий секрет HMAC (`openssl rand -base64 32`); им бэкенд подписывает временные учётки |
+| `TURN_EXTERNAL_IP` | статический публичный IP сервера |
+| `TURN_TTL_SECONDS` | срок учётки, по умолчанию 3600 |
+
+Пока `TURN_SECRET`/`TURN_EXTERNAL_IP` пусты, coturn простаивает (TURN не работает), а `GET /api/calls/ice-servers` отдаёт пустой список. Владелец открывает порты: **3478 UDP+TCP**, **5349 TCP** (TURNS, сертификат `nginx/certs/server.crt` — тот же самоподписанный), **49160–49200 UDP** (relay). Образ coturn работает от `nobody`: если `nginx/certs/server.key` недоступен на чтение (права 600, владелец root), TURNS на 5349 не поднимется — дайте чтение узкой группе (напр. `chgrp nogroup server.key && chmod 640 server.key`; имя группы `nobody` в образе может отличаться) или держите отдельную копию ключа для coturn; без TURNS работает 3478. Relay в приватные сети, на собственный `TURN_EXTERNAL_IP` и multicast запрещён, анонимного доступа нет (только `use-auth-secret`).
+
 ## 3. Как выпустить обновление
 
 1. Работа идёт в ветках, CI проверяет каждый push.

@@ -698,6 +698,14 @@ data class PollVotersResponse(val optionId: String, val users: List<ReactionUser
 @Serializable
 data class TranscriptionResponse(val status: String, val text: String? = null)
 
+/** #464: ICE-сервер (STUN/TURN) для WebRTC; username/credential — только у TURN (временная учётка). */
+@Serializable
+data class IceServerDto(val urls: List<String> = emptyList(), val username: String? = null, val credential: String? = null)
+
+/** #464: GET /api/calls/ice-servers; пустой список — TURN на сервере не настроен. */
+@Serializable
+data class IceServersResponse(val iceServers: List<IceServerDto> = emptyList(), val ttlSeconds: Long = 0)
+
 /** #371: возможности сервера. */
 @Serializable
 data class FeaturesResponse(val transcription: Boolean = false)
