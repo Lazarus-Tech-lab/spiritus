@@ -1360,6 +1360,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
             override fun customEmoji(packId: String, stickerId: String, emoji: String) = input.insertCustomEmoji(emoji, packId, stickerId) // #319
                 override fun openPack(packId: String) = open(Dest.StickerPack(packId))
+                override fun openEmojis() = open(Dest.Emojis)
                 override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
                 override fun toast(text: CharSequence) = app.toast(text)
             }), FrameLayout.LayoutParams(MATCH, MATCH))

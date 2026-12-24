@@ -60,6 +60,8 @@ interface PanelActions {
     /** #319: вставить свой смайлик в текст. */
     fun customEmoji(packId: String, stickerId: String, emoji: String) {}
     fun openPack(packId: String)
+    /** #460: раздел «Смайлики» из секции своих смайликов. */
+    fun openEmojis() {}
     fun pickGif(onPicked: (android.net.Uri) -> Unit)
     fun toast(text: CharSequence)
 }
@@ -334,10 +336,17 @@ class MessagePanel(
             }
         }
         col.addView(rv, LayoutParams(MATCH, 0, 1f))
+        if (q.isEmpty()) col.addView(emojiConfigureLink(), LayoutParams(WRAP, WRAP).apply { gravity = Gravity.END }) // #460
         return col
     }
 
     // ---------- Стикеры ----------
+
+    /** #460: «Настроить» — вход в раздел «Смайлики» из секции своих смайликов. */
+    private fun emojiConfigureLink(): View = context.textView(context.getString(R.string.emoji_configure), Type.Section).apply {
+        setTextColor(Theme.palette.link); setPadding(12.dp, 8.dp, 12.dp, 8.dp)
+        setOnClickListener { actions.openEmojis() }
+    }
 
     private sealed class Cell { class Header(val title: String) : Cell(); class Sticker(val packId: String, val s: StickerResponse) : Cell() }
 
