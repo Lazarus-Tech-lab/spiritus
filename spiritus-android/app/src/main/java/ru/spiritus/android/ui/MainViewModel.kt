@@ -297,7 +297,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     ru.spiritus.android.core.AppLog.i("sse", "in-app stream start (daemon off)")
                     inAppSseJob = viewModelScope.launch {
-                        sse.stream(server!!).collect { event -> SseHub.events.tryEmit(event) }
+                        val calls = (getApplication<Application>() as ru.spiritus.android.SpiritusApp).container.calls
+                        sse.stream(server!!).collect { event ->
+                            when (event) {
+                                // #467: сигналинг звонка — напрямую (буфер SseHub теряет пачку ICE), как в SseDaemonService.
+                                is SseHub.SseEvent.Call -> calls.onSseCall(event.payload)
+                                is SseHub.SseEvent.Connected -> { calls.onSseConnected(); SseHub.events.tryEmit(event) }
+                                else -> SseHub.events.tryEmit(event)
+                            }
+                        }
                     }
                 }
             } else if (inAppSseJob != null && inAppSseStopJob == null) {

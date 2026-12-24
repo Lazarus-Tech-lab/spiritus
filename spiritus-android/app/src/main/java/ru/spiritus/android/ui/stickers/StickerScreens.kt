@@ -9,6 +9,9 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -82,6 +85,68 @@ internal fun LinearLayout.packRow(scope: CoroutineScope, vm: MainViewModel, p: S
     clickable { onClick() }
 }
 
+/**
+ * Мои паки вида [kind] с перетаскиванием (долгое нажатие). Порядок меняется оптимистично,
+ * затем PUT order; при ошибке — тост и перезагрузка списка через [MainViewModel.notifyStickerPacksChanged].
+ */
+internal fun LinearLayout.reorderablePacks(
+    scope: CoroutineScope, vm: MainViewModel, kind: String, packs: List<StickerPackResponse>, self: String?,
+    draggable: Boolean, onOpen: (StickerPackResponse) -> Unit, onError: (Throwable) -> Unit,
+) {
+    val items = packs.toMutableList()
+    val rv = RecyclerView(context)
+    rv.layoutManager = LinearLayoutManager(context)
+    rv.isNestedScrollingEnabled = false
+    rv.overScrollMode = View.OVER_SCROLL_NEVER
+    var startOrder = items.map { it.id }
+    var putJob: Job? = null
+    rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = items.size
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val box = LinearLayout(parent.context).apply { orientation = LinearLayout.VERTICAL; layoutParams = RecyclerView.LayoutParams(MATCH, WRAP) }
+            return object : RecyclerView.ViewHolder(box) {}
+        }
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
+            val box = h.itemView as LinearLayout
+            val p = items[position]
+            box.removeAllViews()
+            box.packRow(scope, vm, p, self) { onOpen(p) }
+            Theme.apply(box)
+        }
+    }
+    val touch = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0) {
+        override fun isLongPressDragEnabled() = draggable
+        override fun onMove(r: RecyclerView, v: RecyclerView.ViewHolder, t: RecyclerView.ViewHolder): Boolean {
+            val a = v.bindingAdapterPosition; val b = t.bindingAdapterPosition
+            if (a < 0 || b < 0) return false
+            items.add(b, items.removeAt(a))
+            r.adapter?.notifyItemMoved(a, b)
+            return true
+        }
+        override fun onSwiped(v: RecyclerView.ViewHolder, direction: Int) {}
+        override fun onSelectedChanged(v: RecyclerView.ViewHolder?, state: Int) {
+            super.onSelectedChanged(v, state)
+            v?.itemView?.alpha = 0.7f
+        }
+        override fun clearView(r: RecyclerView, v: RecyclerView.ViewHolder) {
+            super.clearView(r, v)
+            v.itemView.alpha = 1f
+            val order = items.map { it.id }
+            if (order == startOrder) return
+            startOrder = order
+            val prev = putJob
+            putJob = scope.launch {
+                prev?.join() // запросы уходят строго по очереди; OkHttp-вызов не отменяется, поэтому не cancel
+                runCatching { vm.api.reorderStickerPacks(kind, order) }
+                    .onSuccess { vm.notifyStickerPacksChanged() }
+                    .onFailure { onError(it); vm.notifyStickerPacksChanged() }
+            }
+        }
+    })
+    touch.attachToRecyclerView(rv)
+    addView(rv, LinearLayout.LayoutParams(MATCH, WRAP))
+}
+
 /** «Стикеры» (из настроек): мои паки и каталог с поиском, создание пака. */
 class StickersScreen : AppScreen() {
     override val dest: Dest get() = Dest.Stickers
@@ -126,7 +191,8 @@ class StickersScreen : AppScreen() {
         val my = mine.filter { q.isBlank() || it.title.contains(q, ignoreCase = true) }
         list.text(string(R.string.stickers_my), Type.Section, MATCH) { color { it.link }; pad(20.dp, 12.dp, 20.dp, 6.dp) }
         if (my.isEmpty()) list.text(string(R.string.stickers_empty_mine), Type.Preview, MATCH) { color { it.muted }; pad(20.dp, 4.dp, 20.dp, 8.dp) }
-        for (p in my) list.packRow(scope, vm, p, self) { open(Dest.StickerPack(p.id)) }
+        list.reorderablePacks(scope, vm, "STICKER", my, self, draggable = q.isBlank(), onOpen = { open(Dest.StickerPack(it.id)) }, onError = { app.toast(apiErrorText(context, it)) })
+        if (my.size > 1 && q.isBlank()) list.text(string(R.string.packs_reorder_hint), Type.Subtitle, MATCH) { color { it.muted }; pad(20.dp, 2.dp, 20.dp, 8.dp) }
         val others = catalog.filter { c -> my.none { it.id == c.id } }
         if (others.isNotEmpty()) {
             list.text(string(R.string.stickers_catalog), Type.Section, MATCH) { color { it.link }; pad(20.dp, 16.dp, 20.dp, 6.dp) }

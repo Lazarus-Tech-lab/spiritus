@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #467: голосовые звонки -->
+    <string name="call_button">Позвонить</string>
+    <string name="call_channel_name">Звонки</string>
+    <string name="call_title_fallback">Звонок</string>
+    <string name="call_hangup">Завершить</string>
+    <string name="call_accept">Ответить</string>
+    <string name="call_decline">Сбросить</string>
+    <string name="call_mute">Выключить микрофон</string>
+    <string name="call_unmute">Включить микрофон</string>
+    <string name="call_sound">Звук</string>
+    <string name="call_camera_soon">Камера</string>
+    <string name="call_status_calling">Вызов…</string>
+    <string name="call_status_incoming">Входящий звонок</string>
+    <string name="call_status_connecting">Соединение…</string>
+    <string name="call_status_reconnecting">Переподключение…</string>
+    <string name="call_status_ongoing">Идёт звонок</string>
+    <string name="call_end_completed">Звонок завершён</string>
+    <string name="call_end_declined">Звонок отклонён</string>
+    <string name="call_end_cancelled">Звонок отменён</string>
+    <string name="call_end_missed">Нет ответа</string>
+    <string name="call_end_busy">Занято</string>
+    <string name="call_end_failed">Не удалось соединиться</string>
+    <string name="call_end_elsewhere">Принят на другом устройстве</string>
+    <string name="call_end_unknown">Звонок завершён</string>
+    <string name="call_err_privacy">Пользователь не принимает звонки от вас</string>
+    <string name="call_err_not_direct">Звонки доступны только в личных чатах</string>
+    <string name="call_route_earpiece">Телефон</string>
+    <string name="call_route_speaker">Динамик</string>
+    <string name="call_route_wired">Проводная гарнитура</string>
+    <string name="call_route_bluetooth">Bluetooth</string>
+    <string name="call_return_bar">Нажмите, чтобы вернуться к звонку</string>
+    <string name="call_bar_with">%1$s · %2$s</string>
+    <string name="perm_bt_denied">Доступ к Bluetooth выключен. Разрешите его в настройках приложения, чтобы использовать Bluetooth-гарнитуру.</string>
+    <string name="call_msg_outgoing">Исходящий звонок</string>
+    <string name="call_msg_incoming">Входящий звонок</string>
+    <string name="call_msg_missed">Пропущенный звонок</string>
+    <string name="call_msg_cancelled">Отменённый звонок</string>
+    <string name="call_msg_declined">Отклонённый звонок</string>
+    <string name="call_msg_failed">Звонок не удался</string>
+    <string name="call_msg_with_duration">%1$s · %2$s</string>
+</resources>

@@ -109,7 +109,10 @@ class SseDaemonService : Service() {
                         maybeNotify(event.payload)
                     }
                     is SseHub.SseEvent.Chat -> SseHub.events.tryEmit(event)
+                    // #467: сигналинг звонка — напрямую в CallManager (буфер 64 теряет пачку ICE), без уведомления.
+                    is SseHub.SseEvent.Call -> app.container.calls.onSseCall(event.payload)
                     is SseHub.SseEvent.Connected -> {
+                        app.container.calls.onSseConnected()
                         // New connection: suppress the unread snapshot replay.
                         streamStartedAtMs = System.currentTimeMillis()
                         // #48: UI перечитает сервер при (пере)подключении — события могли потеряться.

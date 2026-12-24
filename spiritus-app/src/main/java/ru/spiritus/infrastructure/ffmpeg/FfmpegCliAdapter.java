@@ -4,6 +4,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import ru.spiritus.application.port.out.FfmpegPort;
 
+import javax.imageio.ImageIO;
+import java.awt.AlphaComposite;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -11,6 +15,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * CLI-адаптер FFmpeg: PNG/WebP/GIF -> WebP 512x512 с прозрачностью (ресайз/паддинг), таймаут на вызов (#13).
@@ -20,6 +26,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Component
 public class FfmpegCliAdapter implements FfmpegPort {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FfmpegCliAdapter.class);
     private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
     private static final byte[] WEBP = {'W', 'E', 'B', 'P'}; // в RIFF-контейнере смещение 8
     private static final byte[] EBML = {0x1A, 0x45, (byte) 0xDF, (byte) 0xA3};
@@ -68,47 +75,18 @@ public class FfmpegCliAdapter implements FfmpegPort {
                 }
                 return new Converted(Files.readAllBytes(output), "image/webp");
             }
-            List<String> cmd = new ArrayList<>();
-            cmd.add("ffmpeg");
-            cmd.add("-y");
-            cmd.add("-i");
-            cmd.add(input.toString());
-            cmd.add("-vf");
-            cmd.add(scalePad);
-            // WebP с альфой вместо WebM VP9: плеер Android не рисует альфу VP9,
-            // прозрачный фон стикера отображался чёрным. Качество альфы — дефолт
-            // libwebp (100): явный -alpha_q есть не во всех сборках ffmpeg.
-            cmd.add("-c:v");
-            cmd.add("libwebp");
-            cmd.add("-lossless");
-            cmd.add("0");
-            cmd.add("-q:v");
-            cmd.add("90");
-            if (animated) {
-                cmd.add("-loop");
-                cmd.add("0"); // бесконечное повторение (0 в ANIM-чанке WebP)
-                cmd.add("-t");
-                cmd.add(String.valueOf(MAX_ANIM_SECONDS));
-                cmd.add("-r");
-                cmd.add(String.valueOf(MAX_ANIM_FPS));
-            } else {
-                cmd.add("-frames:v");
-                cmd.add("1");
+            if (webp && animated && convertAnimWebpViaWebpTools(dir, input, output, scalePad)) {
+                return new Converted(Files.readAllBytes(output), "image/webp");
             }
-            cmd.add("-an");
-            cmd.add(output.toString());
-            Process process = new ProcessBuilder(cmd)
-                    .redirectErrorStream(true)
-                    // Вывод обязательно сливать: непрочитанный пайп (~64 КБ) блокирует ffmpeg до таймаута.
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start();
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException("ffmpeg sticker conversion timed out");
+            int exit = runSticker(buildStickerCommand(input, output, scalePad, animated, null, true));
+            if (animated && (exit != 0 || !Files.exists(output))) {
+                // Запасной путь: в сборке ffmpeg нет libwebp_anim — libwebp (кадры могут «шлейфить»).
+                log.warn("ffmpeg: libwebp_anim недоступен или упал (код {}), повтор с libwebp", exit);
+                Files.deleteIfExists(output);
+                exit = runSticker(buildStickerCommand(input, output, scalePad, true, null, false));
             }
-            if (process.exitValue() != 0 || !Files.exists(output)) {
-                throw new IllegalStateException("ffmpeg sticker conversion failed with exit code " + process.exitValue());
+            if (exit != 0 || !Files.exists(output)) {
+                throw new IllegalStateException("ffmpeg sticker conversion failed with exit code " + exit);
             }
             return new Converted(Files.readAllBytes(output), "image/webp");
         } catch (IOException e) {
@@ -121,15 +99,157 @@ public class FfmpegCliAdapter implements FfmpegPort {
         }
     }
 
+    /** Кадр анимированного WebP из {@code webpmux -info}. */
+    record WebpFrame(int width, int height, int x, int y, int durationMs, boolean disposeBackground, boolean blend) {}
+
+    /** Описание анимации из {@code webpmux -info}: размер холста и кадры. */
+    record WebpAnim(int canvasWidth, int canvasHeight, List<WebpFrame> frames) {}
+
+    private static final int MAX_ANIM_FRAMES = 300;
+    private static final int MAX_CANVAS = 2048;
+    private static final Pattern CANVAS = Pattern.compile("Canvas size:\\s*(\\d+)\\s*x\\s*(\\d+)");
+
+    /**
+     * Анимированный WebP-вход: нативный декодер ffmpeg < 7 анимацию не читает (#499). Утилиты пакета
+     * webp: {@code webpmux -info} даёт холст, смещения, длительности, dispose/blend; {@code webpmux -get frame}
+     * + {@code dwebp} — сами кадры; холст собирается здесь по правилам WebP, затем ffmpeg кодирует
+     * PNG-последовательность (concat). false — утилит нет, вход не разобрался или шаг упал/завис
+     * (вызывающий пробует ffmpeg напрямую).
+     */
+    boolean convertAnimWebpViaWebpTools(Path dir, Path input, Path output, String scalePad)
+            throws IOException, InterruptedException {
+        Path info = dir.resolve("info.txt");
+        if (tryRun(List.of("webpmux", "-info", input.toString()), info) != 0) return false;
+        WebpAnim anim = parseWebpmuxInfo(Files.readString(info));
+        if (anim == null || anim.frames().isEmpty()
+                || anim.canvasWidth() > MAX_CANVAS || anim.canvasHeight() > MAX_CANVAS) {
+            return false;
+        }
+        BufferedImage canvas = new BufferedImage(anim.canvasWidth(), anim.canvasHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = canvas.createGraphics();
+        StringBuilder list = new StringBuilder();
+        Path lastPng = null;
+        try {
+            WebpFrame prev = null;
+            long totalMs = 0;
+            // Общий бюджет на сборку кадров — таймаут одного вызова; не уложились — прямой ffmpeg
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+            for (int i = 0; i < anim.frames().size() && i < MAX_ANIM_FRAMES
+                    && totalMs < MAX_ANIM_SECONDS * 1000L; i++) {
+                if (System.nanoTime() > deadline) {
+                    log.warn("webpmux/dwebp: сборка кадров не уложилась в {} с", timeoutSeconds);
+                    return false;
+                }
+                WebpFrame f = anim.frames().get(i);
+                Path fw = dir.resolve(String.format("raw_%04d.webp", i));
+                Path fp = dir.resolve(String.format("raw_%04d.png", i));
+                if (tryRun(List.of("webpmux", "-get", "frame", String.valueOf(i + 1), input.toString(),
+                        "-o", fw.toString()), null) != 0) return false;
+                if (tryRun(List.of("dwebp", fw.toString(), "-o", fp.toString()), null) != 0) return false;
+                BufferedImage src = ImageIO.read(fp.toFile());
+                if (src == null) return false;
+                if (prev != null && prev.disposeBackground()) {
+                    g.setComposite(AlphaComposite.Clear);
+                    g.fillRect(prev.x(), prev.y(), prev.width(), prev.height());
+                }
+                g.setComposite(f.blend() ? AlphaComposite.SrcOver : AlphaComposite.Src);
+                g.drawImage(src, f.x(), f.y(), null);
+                Path png = dir.resolve(String.format("f_%04d.png", i));
+                ImageIO.write(canvas, "png", png.toFile());
+                int ms = f.durationMs() <= 10 ? 100 : f.durationMs(); // как браузеры: 0–10 мс → 100 мс
+                totalMs += ms;
+                list.append("file '").append(png.toString().replace("'", "'\\''")).append("'\n");
+                list.append("duration ").append(ms / 1000.0).append('\n');
+                lastPng = png;
+                prev = f;
+                Files.deleteIfExists(fw);
+                Files.deleteIfExists(fp);
+            }
+        } finally {
+            g.dispose();
+        }
+        if (lastPng == null) return false;
+        // concat: последний файл повторяется без duration, иначе его длительность теряется
+        list.append("file '").append(lastPng.toString().replace("'", "'\\''")).append("'\n");
+        Path listFile = dir.resolve("frames.txt");
+        Files.writeString(listFile, list.toString());
+        List<String> cmd = new ArrayList<>(buildStickerCommand(listFile, output, scalePad, true, null, true));
+        cmd.addAll(cmd.indexOf("-i"), List.of("-f", "concat", "-safe", "0"));
+        int exit = tryRun(cmd, null);
+        if (exit != 0 || !Files.exists(output)) {
+            Files.deleteIfExists(output);
+            log.warn("webpmux/dwebp: конвертация кадров не удалась (код {})", exit);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Разбор {@code webpmux -info}: «Canvas size: W x H» и строки кадров
+     * «N: width height alpha x_offset y_offset duration dispose blend image_size compression».
+     * null — не анимация или формат не распознан.
+     */
+    static WebpAnim parseWebpmuxInfo(String out) {
+        Matcher m = CANVAS.matcher(out);
+        if (!m.find()) return null;
+        int cw = Integer.parseInt(m.group(1));
+        int ch = Integer.parseInt(m.group(2));
+        List<WebpFrame> frames = new ArrayList<>();
+        for (String line : out.split("\n")) {
+            String[] t = line.trim().split("\\s+");
+            if (t.length < 9 || !t[0].matches("\\d+:")) continue;
+            try {
+                frames.add(new WebpFrame(Integer.parseInt(t[1]), Integer.parseInt(t[2]),
+                        Integer.parseInt(t[4]), Integer.parseInt(t[5]), Integer.parseInt(t[6]),
+                        t[7].equals("background"), t[8].equals("yes")));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return new WebpAnim(cw, ch, frames);
+    }
+
+    /**
+     * Запуск вспомогательной утилиты: код выхода; -1 — утилиты нет или таймаут (процесс убит).
+     * [stdout] — файл для вывода или null (вывод отбрасывается).
+     */
+    private int tryRun(List<String> cmd, Path stdout) throws InterruptedException {
+        try {
+            Process process = new ProcessBuilder(cmd)
+                    .redirectErrorStream(true)
+                    .redirectOutput(stdout != null ? ProcessBuilder.Redirect.to(stdout.toFile())
+                            : ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                log.warn("{}: таймаут", cmd.get(0));
+                return -1;
+            }
+            return process.exitValue();
+        } catch (IOException e) {
+            return -1; // утилита не установлена
+        }
+    }
+
     /** Команда конвертации анимированного стикера в WebP; [decoder] — явный декодер входа или null. */
     private List<String> buildStickerCommand(Path input, Path output, String scalePad, boolean animated, String decoder) {
+        return buildStickerCommand(input, output, scalePad, animated, decoder, true);
+    }
+
+    /**
+     * Анимация кодируется libwebp_anim (WebPAnimEncoder ставит blend/dispose; обычный libwebp
+     * не стирает прошлый кадр — «шлейф», #499). Статика — libwebp.
+     */
+    static List<String> buildStickerCommand(Path input, Path output, String scalePad, boolean animated,
+                                            String decoder, boolean useAnimEncoder) {
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-y"));
         if (decoder != null) {
             cmd.add("-c:v");
             cmd.add(decoder);
         }
+        String encoder = animated && useAnimEncoder ? "libwebp_anim" : "libwebp";
         cmd.addAll(List.of("-i", input.toString(), "-vf", scalePad,
-                "-c:v", "libwebp", "-lossless", "0", "-q:v", "90"));
+                "-c:v", encoder, "-lossless", "0", "-q:v", "90"));
         if (animated) {
             cmd.addAll(List.of("-loop", "0", "-t", String.valueOf(MAX_ANIM_SECONDS), "-r", String.valueOf(MAX_ANIM_FPS)));
         } else {

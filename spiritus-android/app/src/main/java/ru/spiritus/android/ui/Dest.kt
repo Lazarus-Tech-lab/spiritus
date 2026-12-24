@@ -14,6 +14,8 @@ sealed interface Dest {
     data class ChannelComments(val chatId: String) : Dest
     data class UserProfile(val userId: String) : Dest
     data object NewChat : Dest
+    /** #466: список контактов. */
+    data object Contacts : Dest
     data object CreateGroup : Dest
     data object CreateChannel : Dest
     data object Folders : Dest
@@ -54,6 +56,8 @@ sealed interface Dest {
     data class SecretKeyVerify(val chatId: String) : Dest
     /** #30: ссылки-приглашения группы/канала (владелец). */
     data class InviteLinks(val chatId: String) : Dest
+    /** #467: экран текущего голосового звонка (состояние живёт в CallManager, не в Dest). */
+    data object Call : Dest
 }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
@@ -68,6 +72,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
     is Dest.UserProfile -> "UserProfile$FIELD_SEP$userId"
     Dest.NewChat -> "NewChat"
+    Dest.Contacts -> "Contacts"
     Dest.CreateGroup -> "CreateGroup"
     Dest.CreateChannel -> "CreateChannel"
     Dest.Folders -> "Folders"
@@ -98,6 +103,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
     is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
     is Dest.InviteLinks -> "InviteLinks$FIELD_SEP$chatId"
+    Dest.Call -> "Call"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
@@ -111,6 +117,7 @@ fun destFromKey(s: String): Dest? {
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
         "UserProfile" -> if (parts.size == 2) Dest.UserProfile(parts[1]) else null
         "NewChat" -> Dest.NewChat
+        "Contacts" -> Dest.Contacts
         "CreateGroup" -> Dest.CreateGroup
         "CreateChannel" -> Dest.CreateChannel
         "Folders" -> Dest.Folders
@@ -142,6 +149,7 @@ fun destFromKey(s: String): Dest? {
         "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
+        "Call" -> Dest.Call
         "CreatePoll" -> if (parts.size == 2) Dest.CreatePoll(parts[1]) else null
         "SecretKeyVerify" -> if (parts.size == 2) Dest.SecretKeyVerify(parts[1]) else null
         "InviteLinks" -> if (parts.size == 2) Dest.InviteLinks(parts[1]) else null

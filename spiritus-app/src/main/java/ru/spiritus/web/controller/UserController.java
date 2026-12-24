@@ -44,6 +44,8 @@ public class UserController {
     private ru.spiritus.application.service.AvatarPrivacyService avatarPrivacy;
     @org.springframework.beans.factory.annotation.Autowired
     private ru.spiritus.application.service.ContactOverrideService contactOverrides;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.UserContactService userContacts;
 
     public UserController(UserService userService, PushService pushService, ApiMapper mapper,
                           ru.spiritus.application.service.ChatBackgroundService chatBackgroundService) {
@@ -177,6 +179,33 @@ public class UserController {
         return mapper.toUserResponse(userService.getProfileView(userId));
     }
 
+    // ---------- #504: контакты ----------
+
+    @GetMapping("/me/contacts")
+    @Operation(summary = "Мои контакты по отображаемому имени (cursor, limit)")
+    public UserWebDtos.ContactPageResponse contacts(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                    @RequestParam(value = "cursor", required = false) String cursor,
+                                                    @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        var page = userContacts.list(principal.userId(), cursor, limit);
+        return new UserWebDtos.ContactPageResponse(
+                page.items().stream().map(mapper::toUserResponse).toList(), page.nextCursor());
+    }
+
+    @PutMapping("/{userId}/contact")
+    @Operation(summary = "Добавить в контакты (идемпотентно; name необязательно — также своё имя)")
+    public ResponseEntity<Void> addContact(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId,
+                                           @Valid @RequestBody(required = false) UserWebDtos.AddContactRequest r) {
+        userContacts.add(principal.userId(), userId, r == null ? null : r.name());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{userId}/contact")
+    @Operation(summary = "Убрать из контактов (идемпотентно; своё имя не трогает)")
+    public ResponseEntity<Void> removeContact(@AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID userId) {
+        userContacts.remove(principal.userId(), userId);
+        return ResponseEntity.noContent().build();
+    }
+
     private static UserWebDtos.ContactOverrideResponse toOverride(ru.spiritus.domain.ContactOverride o) {
         return new UserWebDtos.ContactOverrideResponse(o.targetId(), o.displayName(),
                 o.avatarStorageKey() == null ? null : ru.spiritus.application.service.ContactOverrideService.urlOf(o), o.updatedAt());
@@ -196,6 +225,24 @@ public class UserController {
                                                               @Valid @RequestBody UserWebDtos.AvatarPrivacyRequest r) {
         var s = avatarPrivacy.update(principal.userId(), r.visibility(), r.allowUserIds(), r.denyUserIds(), r.allowChatIds(), r.denyChatIds());
         return toPrivacyResponse(principal.userId(), s);
+    }
+
+    // ---------- #465: кто может мне звонить ----------
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.CallService callService;
+
+    @GetMapping("/me/privacy/calls")
+    @Operation(summary = "Кто может мне звонить: EVERYONE | CONTACTS (по умолчанию) | NOBODY")
+    public ru.spiritus.web.dto.CallWebDtos.CallsPrivacy callsPrivacy(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return new ru.spiritus.web.dto.CallWebDtos.CallsPrivacy(callService.privacyMode(principal.userId()));
+    }
+
+    @PutMapping("/me/privacy/calls")
+    @Operation(summary = "Задать, кто может мне звонить (EVERYONE | CONTACTS | NOBODY)")
+    public ru.spiritus.web.dto.CallWebDtos.CallsPrivacy setCallsPrivacy(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                         @Valid @RequestBody ru.spiritus.web.dto.CallWebDtos.CallsPrivacy r) {
+        return new ru.spiritus.web.dto.CallWebDtos.CallsPrivacy(callService.setPrivacyMode(principal.userId(), r.mode()));
     }
 
     private UserWebDtos.AvatarPrivacyResponse toPrivacyResponse(UUID userId, ru.spiritus.application.service.AvatarPrivacyService.Settings s) {

@@ -17,6 +17,9 @@ public final class StickerWebDtos {
             /** #319: STICKER (по умолчанию) | EMOJI — свои смайлики. */
             String kind) {}
 
+    /** #482: новый порядок установленных паков одного kind (первый — в начале списка). */
+    public record ReorderPacksRequest(@jakarta.validation.constraints.NotNull List<UUID> packIds) {}
+
     public record UpdateStickerPackRequest(
             @Size(max = 64) String title,
             @Size(max = 512) String description,

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contacts_title">Contacts</string>
+    <string name="contacts_empty">No contacts yet</string>
+    <string name="contacts_add">Add to contacts</string>
+    <string name="contacts_remove">Remove from contacts</string>
+</resources>

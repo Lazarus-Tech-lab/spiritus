@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.4",
+    "version": "1.36.9",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -2648,6 +2648,45 @@
       }
     },
     {
+      "name": "Reorder sticker packs",
+      "request": {
+        "name": "Reorder sticker packs",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/sticker-packs/order?kind=STICKER"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"packIds\":[\"{{packId}}\"]}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "Delete sticker pack (soft)",
       "request": {
         "name": "Delete sticker pack (soft)",
@@ -3298,6 +3337,50 @@
       }
     },
     {
+      "name": "Contacts — list (#504)",
+      "request": {
+        "name": "Contacts — list (#504)",
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/contacts?limit=50",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "me", "contacts"],
+          "query": [{ "key": "limit", "value": "50" }, { "key": "cursor", "value": "", "disabled": true }]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
+      }
+    },
+    {
+      "name": "Contacts — add (#504)",
+      "request": {
+        "name": "Contacts — add (#504)",
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"name\": \"Опционально: своё имя\"}", "options": { "raw": { "language": "json" } } },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/{{userId}}/contact",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "{{userId}}", "contact"]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
+      }
+    },
+    {
+      "name": "Contacts — remove (#504)",
+      "request": {
+        "name": "Contacts — remove (#504)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/{{userId}}/contact",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "users", "{{userId}}", "contact"]
+        },
+        "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] }
+      }
+    },
+    {
       "name": "Contact — rename (#333)",
       "request": {
         "name": "List chat folders",
@@ -3595,6 +3678,175 @@
           ]
         }
       }
+    },
+    {
+      "name": "Calls — ice-servers (#464)",
+      "request": {
+        "name": "ICE servers",
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/calls/ice-servers",
+          "host": [
+            "{{baseUrlApp}}"
+          ],
+          "path": [
+            "api",
+            "calls",
+            "ice-servers"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Calls — 1:1 (#465)",
+      "item": [
+        {
+          "name": "Start call",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"chatId\": \"{{chatId}}\",\n  \"video\": false\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/calls", "host": ["{{baseUrlApp}}"], "path": ["api", "calls"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "201 RINGING (или сразу ENDED/BUSY). 400 err_call_not_direct, 403 err_call_privacy, 404 не участник."
+          }
+        },
+        {
+          "name": "Accept",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/accept", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "accept"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "Получатель. 200 ACTIVE; 409 err_call_answered_elsewhere / err_call_state."
+          }
+        },
+        {
+          "name": "Decline",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/decline", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "decline"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "Hangup",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"reason\": \"FAILED\"\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/hangup", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "hangup"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "Любой участник, идемпотентно. Тело необязательно; reason=FAILED — технический сбой."
+          }
+        },
+        {
+          "name": "Offer",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"sdp\": \"v=0...\"\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/offer", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "offer"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "Звонящий, только в ACTIVE; 204."
+          }
+        },
+        {
+          "name": "Answer",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"sdp\": \"v=0...\"\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/answer", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "answer"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "Получатель, только в ACTIVE; 204."
+          }
+        },
+        {
+          "name": "ICE",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"candidate\": \"candidate:...\",\n  \"sdpMid\": \"0\",\n  \"sdpMLineIndex\": 0\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/ice", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "ice"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "Video used",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}/video", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}", "video"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "History",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls?limit=30", "host": ["{{baseUrlApp}}"], "path": ["api", "calls"], "query": [{"key": "limit", "value": "30"}, {"key": "cursor", "value": "", "disabled": true}]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "Active",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls/active", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "active"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "200 CallResponse или 204."
+          }
+        },
+        {
+          "name": "Get call",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/calls/{{callId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "calls", "{{callId}}"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "Calls privacy - get",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{baseUrlApp}}/api/users/me/privacy/calls", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "privacy", "calls"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+          }
+        },
+        {
+          "name": "Calls privacy - set",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"mode\": \"CONTACTS\"\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrlApp}}/api/users/me/privacy/calls", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "privacy", "calls"]},
+            "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+            "description": "mode: EVERYONE | CONTACTS (по умолчанию) | NOBODY."
+          }
+        }
+      ]
     }
   ]
 }

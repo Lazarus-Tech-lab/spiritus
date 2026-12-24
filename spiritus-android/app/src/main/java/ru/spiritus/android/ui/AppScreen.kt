@@ -68,6 +68,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.AutoDownload -> ru.spiritus.android.ui.settings.AutoDownloadScreen()
     Dest.LanguagePicker -> ru.spiritus.android.ui.settings.LanguagePickerScreen()
     Dest.NewChat -> ru.spiritus.android.ui.newchat.NewChatScreen()
+    Dest.Contacts -> ru.spiritus.android.ui.newchat.ContactsScreen()
     Dest.GlobalSearch -> ru.spiritus.android.ui.search.GlobalSearchScreen()
     is Dest.SearchInChat -> ru.spiritus.android.ui.search.SearchInChatScreen(dest.chatId, dest.query)
     is Dest.UserProfile -> ru.spiritus.android.ui.profile.UserProfileScreen(dest.userId)
@@ -83,4 +84,5 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.StickerPack -> ru.spiritus.android.ui.stickers.StickerPackScreen(dest.packId)
     is Dest.ChannelComments -> ru.spiritus.android.ui.chat.ChannelCommentsScreen(dest.chatId)
     is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
+    Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
 }

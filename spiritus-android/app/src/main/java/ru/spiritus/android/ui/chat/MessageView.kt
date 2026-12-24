@@ -126,6 +126,10 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val reactions = FlowLayout(context, 6.dp)
     /** #408: капсулы реакций внутри пузыря, под текстом (снаружи — только у стикеров и кружков). */
     private val reactionsIn = FlowLayout(context, 6.dp)
+    /** #508: у сообщения с превью ссылки реакции и время идут под карточкой (как в Telegram). */
+    private val reactionsAfter = FlowLayout(context, 6.dp)
+    private val previewFooter = BubbleTextLayout(context).apply { body.visibility = View.GONE }
+    private var metaInFooter = false
     private val comments = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val commentsLabel: TextView = context.textView(null, Type.Tab)
     private val commentsIcon = ImageView(context)
@@ -234,6 +238,10 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // #20: карточка превью ссылки под текстом.
         bubble.addView(linkPreview, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 4.dp })
         linkPreview.visibility = View.GONE
+        bubble.addView(previewFooter, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 3.dp })
+        previewFooter.visibility = View.GONE
+        previewFooter.reactions = reactionsAfter
+        bubble.stretchAlso += previewFooter
         // #427: капсулы реакций живут внутри текстового макета — время и галочки уходят под них с анимацией.
         text.reactions = reactionsIn
         bubble.stretch = text
@@ -272,6 +280,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
 
     fun bind(m: MessageResponse, s: MessageBindState) {
         text.resetMetaAnim(msg?.id == m.id)
+        previewFooter.resetMetaAnim(msg?.id == m.id)
         msg = m
         val p = Theme.palette
         own = m.senderId == s.selfId
@@ -377,6 +386,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             m.deleted -> context.getString(R.string.chat_deleted_message)
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
             m.poll != null -> null // #327: вопрос показывает PollView
+            m.call != null -> callBubbleText(m.call, own) // #467: итог звонка
             // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
@@ -397,7 +407,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
         text.body.setTextIsSelectable(s.textSelectable)
         if (s.textSelectable) installQuoteMenu(m)
-        if (bodyText != null && !m.deleted && !m.isUnsupported) {
+        if (bodyText != null && !m.deleted && !m.isUnsupported && m.call == null) {
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
             messageText.set(bodyText, mentionParticipants, p, fg, key = m.id)
         } else text.body.text = bodyText
@@ -406,8 +416,18 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         if (lp == null) linkPreview.reset()
         else {
             linkPreview.layoutParams = (linkPreview.layoutParams as LinearLayout.LayoutParams).apply { width = minOf(maxW - padH * 2, 300.dp) }
+            // #508: внутренний радиус карточки = радиус пузыря − боковой отступ (концентрические скругления)
+            linkPreview.cornerRadius = (r - padH).coerceAtLeast(4f.dp)
             linkPreview.bind(m, lp, if (own && !channelPost) fg else p.link, fg)
         }
+        // #508: время и реакции — под карточкой превью; без превью — как раньше, в тексте.
+        val footerOn = lp != null && !bare
+        previewFooter.visibility = if (footerOn) View.VISIBLE else View.GONE
+        if (footerOn != metaInFooter) {
+            metaInFooter = footerOn
+            if (footerOn) { text.meta = null; previewFooter.meta = meta } else { previewFooter.meta = null; text.meta = meta }
+        }
+        previewFooter.maxWidthPx = maxW - padH * 2
         if (bare) {
             text.visibility = View.GONE
             bareMeta.visibility = View.VISIBLE
@@ -456,11 +476,12 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // Реакции (#9, #408): капсулы внутри пузыря под текстом (у стикеров и кружков — под ними). Эмодзи и аватарки
         // поставивших, если их немного (сервер присылает userIds), иначе — число; в постах канала — всегда число.
         // Моя — заметнее. Тап — поставить/снять, долгое — кто поставил.
-        reactions.removeAllViews(); reactionsIn.removeAllViews()
+        reactions.removeAllViews(); reactionsIn.removeAllViews(); reactionsAfter.removeAllViews()
         val hasReactions = !m.deleted && m.reactions.isNotEmpty()
-        val box = if (bare) reactions else reactionsIn
+        val box = if (bare) reactions else if (footerOn) reactionsAfter else reactionsIn
         reactions.visibility = if (hasReactions && bare) View.VISIBLE else View.GONE
-        reactionsIn.visibility = if (hasReactions && !bare) View.VISIBLE else View.GONE
+        reactionsIn.visibility = if (hasReactions && !bare && !footerOn) View.VISIBLE else View.GONE
+        reactionsAfter.visibility = if (hasReactions && footerOn) View.VISIBLE else View.GONE
         val pillTone = if (bare) p.chip else if (own && !channelPost) fg else p.accent
         for (rc in m.reactions) {
             val users = if (channelPost) emptyList() else rc.userIds.mapNotNull { id -> chat?.participants?.firstOrNull { it.userId == id } }
@@ -486,6 +507,21 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         d.setTint(color)
         tv.setCompoundDrawables(null, null, d, null)
         tv.compoundDrawablePadding = 3.dp
+    }
+
+    /** #467: «Исходящий/Входящий/Пропущенный/Отменённый звонок · м:сс». */
+    private fun callBubbleText(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
+        val res = when (info.reason?.uppercase()) {
+            "MISSED" -> R.string.call_msg_missed
+            "CANCELLED" -> R.string.call_msg_cancelled
+            "DECLINED" -> R.string.call_msg_declined
+            "FAILED", "BUSY" -> R.string.call_msg_failed
+            else -> if (own) R.string.call_msg_outgoing else R.string.call_msg_incoming
+        }
+        val title = context.getString(res)
+        return if (info.durationSec > 0) {
+            context.getString(R.string.call_msg_with_duration, title, ru.spiritus.android.ui.call.callClock(info.durationSec * 1000))
+        } else title
     }
 
     private fun addAttachment(att: AttachmentResponse, width: Int) {

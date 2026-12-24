@@ -85,8 +85,14 @@ public class ApiMapper {
         return new UserWebDtos.UserResponse(
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
-                user.getLastSeenAt(), user.getUpdatedAt(), realName(user));
+                user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
+                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()));
     }
+
+    private ru.spiritus.application.service.UserContactService userContacts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setUserContacts(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.UserContactService s) { this.userContacts = s; }
 
     public UserWebDtos.UserResponse toUserResponse(User user, boolean online) {
         return toUserResponse(new UserService.ProfileView(user, online));
@@ -161,6 +167,7 @@ public class ApiMapper {
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(messages);
         // #327: опросы страницы — батчем (кэш запроса, дальше toMessageResponse берёт оттуда).
         if (polls != null) polls.forMessages(ids, viewer);
+        if (callService != null) callService.prefetch(ids); // #465: баблы звонков страницы — одним запросом
         java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previewsByMessage = linkPreviews == null ? java.util.Map.of() : linkPreviews.findAll(ids);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
@@ -208,7 +215,22 @@ public class ApiMapper {
                         ? preloadedReplies.get(message.getId()) : toReplyPreview(message)),
                 deleted ? List.of() : reactions,
                 deleted ? null : poll(message),
-                deleted ? null : linkPreview(message, previews));
+                deleted ? null : linkPreview(message, previews),
+                deleted ? null : callInfo(message));
+    }
+
+    private ru.spiritus.application.service.CallService callService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCallService(@org.springframework.context.annotation.Lazy ru.spiritus.application.service.CallService s) { this.callService = s; }
+
+    /** #465: итог звонка для бабла (из батча страницы или одним запросом). */
+    private MessageWebDtos.CallInfo callInfo(Message message) {
+        if (callService == null || message.getNonce() != null) return null;
+        ru.spiritus.domain.Call c = callService.findByMessage(message.getId());
+        if (c == null) return null;
+        return new MessageWebDtos.CallInfo(c.getId(), c.getState().name(), c.getReason() == null ? null : c.getReason().name(),
+                c.isVideo() || c.isVideoUsed(), c.durationSec());
     }
 
     private ru.spiritus.application.service.LinkPreviewService linkPreviews;
@@ -366,7 +388,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview());
+                r.reactions(), null, r.linkPreview(), r.call());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -419,6 +441,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         java.util.Map<UUID, List<ru.spiritus.application.service.ReactionService.ReactionSummary>> reactionsByMessage =
                 (viewer == null || lastIds.isEmpty()) ? java.util.Map.of() : reactionService.summaries(lastIds, viewer);
+        if (callService != null && !lastIds.isEmpty()) callService.prefetch(lastIds); // #465
         if (polls != null && !lastIds.isEmpty()) polls.forMessages(lastIds, viewer); // #327: опросы последних сообщений — батчем
         // #204: превью ответов последних сообщений и профили всех участников — пачкой на весь список.
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(views.stream().map(ChatService.ChatView::lastMessage)

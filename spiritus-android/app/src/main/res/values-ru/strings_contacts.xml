@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contacts_title">Контакты</string>
+    <string name="contacts_empty">Контактов пока нет</string>
+    <string name="contacts_add">Добавить в контакты</string>
+    <string name="contacts_remove">Удалить из контактов</string>
+</resources>

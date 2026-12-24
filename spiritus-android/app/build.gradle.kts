@@ -25,12 +25,14 @@ android {
         minSdk = 26
         // targetSdk 35 — только вместе с #11: на Android 15 сервис dataSync (SSE-демон) живёт не больше 6 ч в сутки.
         targetSdk = 34
-        versionCode = 72
-        versionName = "1.38.9"
+        versionCode = 83
+        versionName = "1.38.20"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // GitHub-репозиторий, из релизов которого приложение проверяет обновления (owner/name).
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("SPIRITUS_UPDATE_REPO") ?: "Lazarus-Tech-lab/spiritus"}\"")
+        // #467: libwebrtc тяжёлая — только ARM (x86-эмулятор APK не поставит).
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -126,6 +128,8 @@ dependencies {
     // #253: UI на View — ленты на RecyclerView.
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.swiperefreshlayout)
+    // #467: голосовые звонки 1:1 (libwebrtc, пакет org.webrtc).
+    implementation(libs.stream.webrtc)
     testImplementation(libs.junit)
     // #253: снимки экранов UI на View в JVM (запуск: ./gradlew testDebugUnitTest -Psnapshots=1).
     testImplementation(libs.robolectric)

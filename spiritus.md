@@ -194,6 +194,9 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | PATCH | /api/users/me/chat-folders/{folderId} | Переименовать / перекрасить / пересортировать папку |
 | UserController | DELETE | /api/users/me/chat-folders/{folderId} | Удалить папку (чаты не удаляются, остаются без папки) |
 | UserController | GET | /api/users/me/contact-overrides | #333: мои имена и фото для контактов `[{userId, displayName, avatarUrl, updatedAt}]` |
+| UserController | GET | /api/users/me/contacts?cursor=&limit= | #504: мои контакты (отдельная сущность `user_contacts`), сортировка по отображаемому имени (с учётом своего имени), limit 1..200 (50) → `{items: UserResponse[], nextCursor}` |
+| UserController | PUT | /api/users/{userId}/contact | #504: добавить в контакты, тело необязательно `{name?}` (также ставит своё имя, как `contact/name`); идемпотентно → 204; себя — 400, нет пользователя — 404 |
+| UserController | DELETE | /api/users/{userId}/contact | #504: убрать из контактов (своё имя/фото не трогает), идемпотентно → 204. `UserResponse.inContacts` — пользователь в моих контактах |
 | UserController | PUT | /api/users/{userId}/contact/name | #333: своё имя для пользователя `{displayName}` (≤128; пусто — настоящее), видно только мне → UserResponse |
 | UserController | POST | /api/users/{userId}/contact/avatar | #333: своё фото для пользователя (multipart `file`) → UserResponse |
 | UserController | DELETE | /api/users/{userId}/contact/avatar | #333: убрать своё фото → UserResponse |
@@ -274,6 +277,7 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |
 | StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля (?kind=STICKER\|EMOJI) |
+| StickerPackController | PUT | /api/sticker-packs/order | Порядок установленных паков одного kind: ?kind=STICKER\|EMOJI (обязателен), тело {packIds:[uuid,...]} (без дублей, только установленные паки этого kind, иначе 400) → 204; не вошедшие в список идут после, в прежнем порядке. Новый/установленный пак встаёт в начало (#482) |
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
@@ -992,6 +996,34 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 неизвестный вид — 400; `StickerPackResponse.kind`). Смайлики — обычные стикеры пака `EMOJI` (загрузка и отдача те же).
 В тексте сообщения смайлик — токен `<:😀:packId:stickerId>`: клиент показывает картинку размером с эмодзи, а не умеющий —
 запасной эмодзи из токена (его же — в превью, уведомлениях и цитатах).
+
+### ICE-серверы для звонков (#464, эпик #425)
+
+`GET /api/calls/ice-servers` (Bearer) → `{iceServers: [{urls[], username?, credential?}], ttlSeconds}`. Первый элемент — STUN
+(`stun:IP:3478`), второй — TURN (`turn:…:3478?transport=udp|tcp`, `turns:…:5349?transport=tcp`) с временной учёткой coturn
+(`use-auth-secret`): `username = "<unix-время-истечения>:<userId>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`,
+срок `TURN_TTL_SECONDS` (3600). Без `TURN_SECRET`/`TURN_EXTERNAL_IP` → пустой `iceServers`. Порты coturn: 3478 UDP+TCP, 5349 TCP,
+relay 49160–49200 UDP; relay в приватные сети и multicast запрещены.
+
+### Звонки 1:1 (#465, эпик #425)
+
+Только DIRECT-чат (иначе 400 `err_call_not_direct`; не участник — 404). Сервер хранит состояние (`calls`), ретранслирует SDP/ICE
+(REST → RabbitMQ `spiritus.call-events`, ключ `call.#`, TTL 30 с → SSE) и пишет итог в чат; медиа идёт напрямую по WebRTC (ICE — #464).
+- `POST /api/calls {chatId, video}` → 201 `CallResponse{id, chatId, peerUserId, direction IN|OUT, state RINGING|ACTIVE|ENDED, reason, video,
+  createdAt, answeredAt, endedAt, durationSec, peer?}`. Если любой из двоих уже в RINGING/ACTIVE — сразу `ENDED/BUSY`.
+- `POST /api/calls/{id}/accept` (получатель; второе устройство → 409 `err_call_answered_elsewhere`), `/decline` (получатель),
+  `/hangup {reason?: "FAILED"}` (любой; RINGING → `CANCELLED`/`DECLINED`, ACTIVE → `COMPLETED`; повтор идемпотентен). Состояние закончилось — 409 `err_call_state`.
+- `POST /api/calls/{id}/offer|answer {sdp}` (звонящий|получатель), `/ice {candidate, sdpMid, sdpMLineIndex}`, `/video` — 204; сигналинг только в ACTIVE.
+- `GET /api/calls?cursor&limit` (история, новые сверху, `nextCursor`), `GET /api/calls/active` (200 или 204 — догон после рестарта/потери SSE), `GET /api/calls/{id}`.
+- RINGING старше 45 с → `ENDED/MISSED` (фоновая задача, `spiritus.calls.timeout-check-ms`); ACTIVE старше 4 ч → `FAILED`.
+- Приватность: `GET/PUT /api/users/me/privacy/calls {mode: EVERYONE|CONTACTS|NOBODY}`, `NULL` = CONTACTS (звонящий должен быть в контактах получателя,
+  `user_contacts`); отказ (и блокировка — порт `UserBlockPolicy`, пока заглушка) — 403 `err_call_privacy`, звонок не создаётся. Колонка `users.calls_privacy`.
+- SSE (имя события = `type`; поля `callId, chatId, actorId, fromUserId, state, reason, video, acceptedSessionId, kind, sdp, candidate, sdpMid, sdpMLineIndex, at`):
+  `call.incoming` → получатель, все устройства; `call.accepted` → оба, все устройства (`acceptedSessionId` — остальные устройства получателя гасят звонок);
+  `call.ended` → оба; `call.signal` (`kind` OFFER|ANSWER|ICE) → только сессия собеседника.
+- Бабл итога: сообщение от звонящего, `MessageResponse.call = {callId, state, reason, video, durationSec}`, `body` — запасной текст
+  («📞 Звонок · 12:34», «📹 Видеозвонок · 12:34», «📞 Пропущенный звонок», «📞 Звонок отклонён», «📞 Звонок отменён», «📞 Звонок не удался»); правка — 409.
+- `PUT /api/users/{id}/contact` безопасен при параллельных запросах (оба 204).
 
 ### Расшифровка голосовых (#371)
 

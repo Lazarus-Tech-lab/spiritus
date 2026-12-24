@@ -20,4 +20,15 @@ class StickerSectionsTest {
         assertEquals(2, stickerSectionAt(9, starts))
         assertEquals(-1, stickerSectionAt(0, emptyList()))
     }
+
+    @Test fun headerIndicesMatchStarts() {
+        val cells = listOf(true, false, false, true, false, true)
+        assertEquals(listOf(0, 3, 5), headerIndices(cells))
+        assertEquals(stickerSectionStarts(listOf(2, 1, 0)), headerIndices(cells))
+    }
+
+    @Test fun categoryIconIsFirstEmoji() {
+        assertEquals("😀", categoryIcon(listOf("😀", "😁")))
+        assertEquals("🙂", categoryIcon(emptyList()))
+    }
 }

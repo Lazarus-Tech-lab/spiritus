@@ -131,6 +131,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var selectionForward: View
     private lateinit var selectionDelete: View
     private lateinit var avatar: AvatarView
+    private lateinit var callButton: ImageView
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
     private lateinit var loadingBar: ProgressBar
@@ -141,6 +142,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private lateinit var scrollDown: ImageView
     private lateinit var panel: FrameLayout
     private lateinit var mentions: LinearLayout
+    private lateinit var hintOverlay: LinearLayout // #510
+    private val hintDebounce = ru.spiritus.android.core.HintDebounce()
     private lateinit var stickerHints: android.widget.HorizontalScrollView
     private lateinit var stickerPanel: android.widget.ScrollView // #462
     private var stickerPanelFor: String? = null
@@ -258,6 +261,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 clickable(10f.dp) { openHeader() }
             }
             if (app.isTablet) iconButton(R.drawable.ic_panel, context.getString(R.string.redesign_attachments), { it.text }) { toggleSidePanel() }
+            // #467: голосовой звонок — только в личном чате (DIRECT); кнопка показывается в renderHeader.
+            callButton = iconButton(R.drawable.ic_call, context.getString(R.string.call_button), { it.text }) { startCall() }
+            callButton.visibility = View.GONE
             iconButton(R.drawable.ic_search, context.getString(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
             iconButton(R.drawable.ic_more, context.getString(R.string.redesign_chat_menu), { it.text }) { showChatMenu() }
         }
@@ -388,9 +394,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         mentions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerPanel = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; visibility = View.GONE }
-        composer.extras.addView(stickerPanel, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
-        composer.extras.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #510: подсказки — оверлей поверх ленты, привязан к верху Composer; высота ленты не меняется,
+        // пустые области не перехватывают касания (контейнер WRAP_CONTENT у нижнего края).
+        hintOverlay = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        hintOverlay.addView(stickerPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        hintOverlay.addView(stickerHints, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(hintOverlay, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        composer.addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ ->
+            val lp = hintOverlay.layoutParams as FrameLayout.LayoutParams
+            val m = (root.height - top).coerceAtLeast(0)
+            if (lp.bottomMargin != m) { lp.bottomMargin = m; hintOverlay.layoutParams = lp }
+        }
         column.addView(composer, LinearLayout.LayoutParams(MATCH, WRAP))
         panel = FrameLayout(context).apply { visibility = View.GONE }
         column.addView(panel, LinearLayout.LayoutParams(MATCH, 300.dp))
@@ -497,22 +512,27 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         vm.setOpenChat(null)
     }
 
-    override fun onBack(): Boolean = when {
-        videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview") -> { video.discard(); true }
-        voice.state == "locked" || voice.state == "preview" -> { voice.discard(); true }
-        selectedIds.isNotEmpty() -> { setSelection(emptySet()); true }
-        panelOpen -> { setPanel(false); true }
-        stickerPanel.visible -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
-            stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
-            if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
-            true
+    /** Порядок «Назад» задан в [ru.spiritus.android.core.ChatBack] (подсказки → панель → клавиатура/правка/ответ → экран). */
+    override fun onBack(): Boolean {
+        val videoActive = videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview")
+        val voiceActive = voice.state == "locked" || voice.state == "preview"
+        return when (ru.spiritus.android.core.ChatBack.next(videoActive, voiceActive, selectedIds.isNotEmpty(), panelOpen, stickerPanel.visible, suggestVisible, editing != null)) {
+            ru.spiritus.android.core.BackStep.VIDEO -> { video.discard(); true }
+            ru.spiritus.android.core.BackStep.VOICE -> { voice.discard(); true }
+            ru.spiritus.android.core.BackStep.SELECTION -> { setSelection(emptySet()); true }
+            ru.spiritus.android.core.BackStep.PANEL -> { setPanel(false); true }
+            ru.spiritus.android.core.BackStep.STICKER_PANEL -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
+                stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
+                if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
+                true
+            }
+            ru.spiritus.android.core.BackStep.EMOJI_SUGGEST -> { // #461: Back скрывает строку подсказок эмодзи
+                suggestDismissed = stickerHintsFor; suggestVisible = false
+                stickerHints.visible = false; true
+            }
+            ru.spiritus.android.core.BackStep.EDITING -> { cancelEditing(); true }
+            ru.spiritus.android.core.BackStep.NONE -> false
         }
-        suggestVisible -> { // #461: Back скрывает строку подсказок эмодзи
-            suggestDismissed = stickerHintsFor; suggestVisible = false
-            stickerHints.visible = false; true
-        }
-        editing != null -> { cancelEditing(); true }
-        else -> false
     }
 
     override val swipeBack: Boolean get() = voice.state == "idle" && video.state == "idle"
@@ -592,10 +612,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
             else -> "" to false
         }
+        callButton.visible = c?.type == "DIRECT" && other != null
         subtitle.text = text
         subtitle.visible = text.isNotEmpty()
         subtitle.setTextColor(if (accent) p.link else p.muted)
         loadingBar.visibility = if (timeline.loading || timeline.loadingOlder || conn == SseConnectionState.CONNECTING) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** #467: RECORD_AUDIO — в момент нажатия; идёт другой звонок — просто вернуться к нему. */
+    private fun startCall() {
+        val c = chat ?: return
+        val other = c.otherParticipant(selfId) ?: return
+        val calls = (context.applicationContext as ru.spiritus.android.SpiritusApp).container.calls
+        if (calls.isBusy()) { open(Dest.Call); return }
+        val mic = android.Manifest.permission.RECORD_AUDIO
+        app.requestPermissions(arrayOf(mic), R.string.perm_mic_denied, { AppPermissions.has(context, mic) }) { ok ->
+            if (!ok) return@requestPermissions
+            val photo = Images.versioned(other.avatarUrl?.let { vm.api.absoluteUrl(it) }, other.updatedAt)
+            calls.startOutgoing(c.id, other.userId, other.displayName, photo)
+            open(Dest.Call)
+        }
     }
 
     private fun presence(online: Boolean, lastSeen: String?): String =
@@ -639,7 +675,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             else items += ChatItem.Outbox(row, outboxBody(row), null)
         }
         val wasAtBottom = !list.canScrollVertically(1)
-        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom) }
+        adapter.submitList(items) { afterListChanged(msgs, wasAtBottom); openMenu?.let { mn -> list.post { mn.refresh() } } }
         placeholder.removeAllViews()
         when {
             timeline.loading && msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.progress(), FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
@@ -818,6 +854,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun onInputChanged() {
+        hintDebounce.onText(input.text.toString(), android.os.SystemClock.uptimeMillis())
         autoReplaceOnSpace()
         scheduleDraftSave()
         renderComposer()
@@ -827,15 +864,19 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     /** #461: автозамена точной текстовки / `:name:` на эмодзи — после пробела (токен перед ним) и при отправке. */
     private fun autoReplaceOnSpace() {
-        if (!emojiAutoOn || autoReplacing) return
         val t = input.text.toString()
+        val prev = prevInputText
+        prevInputText = t
+        if (!emojiAutoOn || autoReplacing) return
         val c = input.selectionStart
-        if (c < 1 || c > t.length || t[c - 1] != ' ') return
+        if (!ru.spiritus.android.core.EmojiSuggest.isSpaceTyped(prev, t, c)) return // #498: только ввод пробела
         val ranges = ru.spiritus.android.core.EmojiSuggest.autoReplaceRanges(t, ru.spiritus.android.ui.EmojiDict.get(context), c - 1)
         if (ranges.isEmpty()) return
         autoReplacing = true
-        try { input.replaceRanges(ranges) } finally { autoReplacing = false }
+        try { input.replaceRanges(ranges) } finally { autoReplacing = false; prevInputText = input.text.toString() }
     }
+
+    private var prevInputText = ""
 
     private fun autoReplaceOnSend() {
         if (!emojiAutoOn) return
@@ -858,6 +899,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         stickerHints.visible = false
         if (key == suggestDismissed) return true
         launch {
+            awaitHintDelay()
+            if (stickerHintsFor != key) return@launch
             val customs = if (secret) emptyList() else ru.spiritus.android.ui.StickerEmojiIndex.allCustoms(vm)
             val items: List<ru.spiritus.android.core.EmojiSuggestion> = if (trig != null) {
                 val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
@@ -894,12 +937,29 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                     }
                 }
             }
+            stickerHints.removeAllViews() // #510: две корутины с одним ключом — HorizontalScrollView держит одного ребёнка
             stickerHints.addView(row)
             stickerHints.themed { p -> setBackgroundColor(p.surf) }
             stickerHints.visible = true
+            fadeIn(stickerHints)
             suggestVisible = true
         }
         return true
+    }
+
+    /** #510: ждём, пока с последнего изменения текста пройдёт [ru.spiritus.android.core.HintDebounce.DELAY_MS]. */
+    private suspend fun awaitHintDelay() {
+        while (true) {
+            val r = hintDebounce.remaining(android.os.SystemClock.uptimeMillis())
+            if (r <= 0) return
+            kotlinx.coroutines.delay(r)
+        }
+    }
+
+    /** #510: короткое появление (fade + сдвиг), раскладку не затрагивает — оверлей. */
+    private fun fadeIn(v: View) {
+        v.alpha = 0f; v.translationY = 8.dp.toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(120).start()
     }
 
     /**
@@ -931,6 +991,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         stickerPanel.visible = false
         if (q == null || key == stickerPanelDismissed) return
         launch {
+            awaitHintDelay()
+            if (stickerPanelFor != key) return@launch
             val dict = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ru.spiritus.android.ui.EmojiDict.get(context) }
             val emojis = ru.spiritus.android.core.StickerHints.emojisFor(q, dict)
             if (emojis.isEmpty()) return@launch
@@ -968,6 +1030,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             stickerPanel.themed { p -> setBackgroundColor(p.surf) }
             stickerPanel.scrollTo(0, 0)
             stickerPanel.visible = true
+            fadeIn(stickerPanel)
         }
     }
 
@@ -1149,6 +1212,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         return (lm.findViewByPosition(idx) as? MessageView)?.bubble?.takeIf { it.isAttachedToWindow }
     }
 
+    /** #509: открытое меню сообщения — его выделенная копия обновляется вместе с лентой. */
+    private var openMenu: MessageMenu? = null
+
     private fun showMessageMenu(m: MessageResponse, anchor: View) {
         val c = chat
         val ctx = MessageActionContext(isOwn = m.senderId == selfId, chatType = c?.type, canPost = c?.canPost ?: true,
@@ -1212,7 +1278,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 launch { runCatching { vm.api.deleteMessage(chatId, m.id) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
-        app.overlays.show(MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items) { e -> react(m, e) })
+        val menu = MessageMenu(context, anchor, ru.spiritus.android.ui.quickReactions(reactionSet, reactionRecents), m.myReaction, canReact = true, items = items,
+            liveAnchor = { messageBubble(m.id) }) { e -> react(m, e) }
+        openMenu = menu
+        menu.onDismiss = { if (openMenu === menu) openMenu = null }
+        app.overlays.show(menu)
     }
 
     /** Реакция (#9): тот же эмодзи — снять, другой — поставить; оптимистично с откатом. */
@@ -1255,8 +1325,44 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     /** Нижний лист «⋮» (макет §2.2 B): профиль, закрепить, уведомления, очистить, удалить/покинуть. */
     private fun showChatMenu() {
         val c = chat ?: return
+        val peer = if (c.type == "DIRECT") c.otherParticipant(selfId)?.userId else null
+        if (peer == null) { buildChatMenu(c, null, false); return }
+        launch {
+            // Кэш — сразу (меню не ждёт сеть); свежие данные подтягиваем в фоне для следующего открытия.
+            val cached = vm.repo.cachedUser(peer)
+            if (cached != null) {
+                buildChatMenu(c, peer, cached.inContacts)
+                runCatching { vm.repo.refreshUser(peer) }
+            } else {
+                val u = runCatching { vm.repo.refreshUser(peer) }.getOrNull()
+                buildChatMenu(c, peer, u?.inContacts == true)
+            }
+        }
+    }
+
+    /** #466: добавить собеседника в контакты и сразу предложить имя «для себя»; или удалить из контактов. */
+    private fun toggleContact(peer: String, inContacts: Boolean) {
+        launch {
+            if (inContacts) {
+                runCatching { vm.api.removeContact(peer) }.onFailure { app.toast(apiErrorText(context, it)) }
+            } else {
+                val ok = runCatching { vm.api.addContact(peer) }.onFailure { app.toast(apiErrorText(context, it)) }.isSuccess
+                if (ok) {
+                    val cur = runCatching { vm.repo.refreshUser(peer) }.getOrNull() ?: vm.repo.cachedUser(peer)
+                    app.overlays.prompt(context, string(R.string.contact_rename), cur?.displayName.orEmpty(), confirm = string(R.string.common_save)) { name ->
+                        launch { runCatching { vm.api.setContactName(peer, name) }.onFailure { app.toast(apiErrorText(context, it)) }; runCatching { vm.repo.refreshUser(peer) } }
+                        true
+                    }
+                }
+            }
+            runCatching { vm.repo.refreshUser(peer) }
+        }
+    }
+
+    private fun buildChatMenu(c: ru.spiritus.android.data.ChatResponse, peer: String?, inContacts: Boolean) {
         val items = ArrayList<MenuItem>()
         if (c.type != "SELF") items += MenuItem(string(if (c.type == "DIRECT" || c.type == "SECRET") R.string.redesign_profile else R.string.chat_info), R.drawable.ic_person) { openHeader() }
+        if (peer != null) items += MenuItem(string(if (inContacts) R.string.contacts_remove else R.string.contacts_add), R.drawable.ic_person) { toggleContact(peer, inContacts) }
         if (c.type == "SECRET") items += MenuItem(string(R.string.secret_verify_title), R.drawable.ic_lock) { open(Dest.SecretKeyVerify(chatId)) }
         items += MenuItem(string(if (c.isPinned) R.string.chat_unpin else R.string.chat_pin), if (c.isPinned) R.drawable.ic_unpin else R.drawable.ic_pin) {
             launch {

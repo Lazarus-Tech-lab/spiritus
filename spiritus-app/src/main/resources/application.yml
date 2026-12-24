@@ -53,6 +53,11 @@ spiritus:
     api-key: ${TRANSCRIBE_API_KEY:}
     model: ${TRANSCRIBE_MODEL:whisper-1}
     language: ${TRANSCRIBE_LANGUAGE:}
+  # #464: coturn (use-auth-secret). Пусто — GET /api/calls/ice-servers отдаёт пустой список.
+  turn:
+    secret: ${TURN_SECRET:}
+    host: ${TURN_EXTERNAL_IP:}
+    ttl-seconds: ${TURN_TTL_SECONDS:3600}
 management:
   endpoints:
     web:

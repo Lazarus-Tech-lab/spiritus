@@ -50,6 +50,8 @@ import ru.spiritus.android.ui.kit.textField
 import ru.spiritus.android.ui.kit.textView
 import ru.spiritus.android.ui.normalizePanelTab
 import ru.spiritus.android.ui.stickerSectionAt
+import ru.spiritus.android.ui.categoryIcon
+import ru.spiritus.android.ui.headerIndices
 import ru.spiritus.android.ui.stickerSectionStarts
 import ru.spiritus.android.ui.stickers.bindSticker
 
@@ -151,6 +153,13 @@ class MessagePanel(
                 if (!recentsLoaded) { recentsLoaded = true; renderPage(0) }
             }
         }
+        scope.launch {
+            var first = true
+            vm.stickerPacksChanged.collect {
+                if (first) { first = false; return@collect }
+                loadPacks(force = true)
+            }
+        }
         renderTabs()
     }
 
@@ -210,8 +219,8 @@ class MessagePanel(
     private var loadingPacks = false
 
     /** Паки грузим один раз; после загрузки перерисовываем страницы, которым они нужны. */
-    private fun loadPacks() {
-        if (packs != null || loadingPacks) return
+    private fun loadPacks(force: Boolean = false) {
+        if ((packs != null && !force) || loadingPacks) return
         loadingPacks = true
         scope.launch {
             try {
@@ -241,18 +250,27 @@ class MessagePanel(
         val customPacks = packs?.filter { it.kind == "EMOJI" }.orEmpty()
         val cells = ArrayList<ECell>()
         var sectionStarts: List<Int> = emptyList()
-        val labels = ArrayList<String>()
+        val stripItems = ArrayList<PackStrip.Item>()
         if (q.isEmpty()) {
             // секции: недавние, стандартные категории, затем свои паки
             val sections = ArrayList<Pair<String, List<ECell>>>()
-            if (recentsEmoji.isNotEmpty()) sections += "🕑" to recentsEmoji.map { ECell.Emoji(it) }
+            if (recentsEmoji.isNotEmpty()) {
+                sections += "🕑" to recentsEmoji.map { ECell.Emoji(it) }
+                stripItems += PackStrip.Item(context.getString(R.string.stickers_recent), "🕑")
+            }
             val standard = EmojiCategories.map { context.getString(it.first) to it.second.map<String, ECell> { e -> ECell.Emoji(e) } }
+            EmojiCategories.forEach { stripItems += PackStrip.Item(context.getString(it.first), categoryIcon(it.second)) }
             val custom = customPacks.mapNotNull { p ->
                 details[p.id].orEmpty().takeIf { it.isNotEmpty() }?.let { list -> p.title to list.map<StickerResponse, ECell> { ECell.Custom(p.id, it) } }
             }
             sections += emojiSectionOrder(standard, custom)
+            // #497: обложка своего пака — его первый смайлик (порядок = порядок секций)
+            customPacks.forEach { p ->
+                val cover = details[p.id].orEmpty().firstOrNull() ?: return@forEach
+                stripItems += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id) })
+            }
             sectionStarts = stickerSectionStarts(sections.map { it.second.size })
-            for ((title, items) in sections) { labels += title; cells += ECell.Header(title); cells += items }
+            for ((title, items) in sections) { cells += ECell.Header(title); cells += items }
         } else {
             val hasEmoji = ru.spiritus.android.core.EmojiMatch.hasEmoji(q)
             val dict = EmojiDict.search(context, q, 200).map { it.emoji }
@@ -268,31 +286,17 @@ class MessagePanel(
         val glm = GridLayoutManager(context, span)
         glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (cells[position] is ECell.Header) span else 1 }
         val rv = RecyclerView(context)
-        if (labels.isNotEmpty()) {
-            val chips = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(8.dp, 0, 8.dp, 0) }
-            chips.addView(row)
-            val p = Theme.palette
-            val chipViews = labels.mapIndexed { i, label ->
-                context.textView(label, Type.CaptionBold).apply {
-                    setPadding(12.dp, 6.dp, 12.dp, 6.dp)
-                    setOnClickListener { glm.scrollToPositionWithOffset(sectionStarts[i], 0) }
-                }.also { row.addView(it) }
-            }
-            fun mark(cur: Int) = chipViews.forEachIndexed { i, v ->
-                val on = i == cur
-                v.background = rippleBg(if (on) roundRect(p.soft, 14f.dp) else null, 14f.dp)
-                v.setTextColor(if (on) p.link else p.muted)
-            }
-            mark(0)
+        if (stripItems.isNotEmpty() && stripItems.size == sectionStarts.size) {
+            val strip = PackStrip(context)
+            strip.setItems(stripItems) { i -> glm.scrollToPositionWithOffset(sectionStarts[i], 0) }
             var lastMark = 0
             rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
                     val cur = stickerSectionAt(glm.findFirstVisibleItemPosition(), sectionStarts)
-                    if (cur >= 0 && cur != lastMark) { lastMark = cur; mark(cur); chipViews.getOrNull(cur)?.let { chips.smoothScrollTo((it.left - 24.dp).coerceAtLeast(0), 0) } }
+                    if (cur >= 0 && cur != lastMark) { lastMark = cur; strip.mark(cur) }
                 }
             })
-            col.addView(chips, LayoutParams(MATCH, WRAP))
+            col.addView(strip, LayoutParams(MATCH, WRAP))
         }
         rv.apply {
             layoutManager = glm
@@ -388,12 +392,38 @@ class MessagePanel(
             val span = 4
             val glm = GridLayoutManager(context, span)
             glm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (cells[position] is Cell.Header) span else 1 }
-            box.addView(RecyclerView(context).apply {
+            val rv = RecyclerView(context).apply {
                 layoutManager = glm
                 setPadding(8.dp, 0, 8.dp, 8.dp)
                 clipToPadding = false
                 adapter = StickerAdapter(cells)
-            }, FrameLayout.LayoutParams(MATCH, MATCH))
+            }
+            // #497: полоса иконок паков (🕑 + обложка каждого пака) в порядке секций; при поиске скрыта
+            val starts = headerIndices(cells.map { it is Cell.Header })
+            val items = ArrayList<PackStrip.Item>()
+            if (q.isEmpty()) {
+                val first = cells.firstOrNull()
+                if (first is Cell.Header && first.title == context.getString(R.string.stickers_recent)) items += PackStrip.Item(first.title, "🕑")
+                for (p in loaded) {
+                    val cover = details[p.id].orEmpty().firstOrNull() ?: continue
+                    items += PackStrip.Item(p.title, bindCover = { iv -> bindSticker(iv, p.id, cover.id) })
+                }
+            }
+            if (items.isNotEmpty() && items.size == starts.size) {
+                val strip = PackStrip(context)
+                strip.setItems(items) { i -> glm.scrollToPositionWithOffset(starts[i], 0) }
+                var lastMark = 0
+                rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
+                        val cur = stickerSectionAt(glm.findFirstVisibleItemPosition(), starts)
+                        if (cur >= 0 && cur != lastMark) { lastMark = cur; strip.mark(cur) }
+                    }
+                })
+                val colv = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                colv.addView(strip, LinearLayout.LayoutParams(MATCH, WRAP))
+                colv.addView(rv, LinearLayout.LayoutParams(MATCH, 0, 1f))
+                box.addView(colv, FrameLayout.LayoutParams(MATCH, MATCH))
+            } else box.addView(rv, FrameLayout.LayoutParams(MATCH, MATCH))
             Theme.apply(box)
         }
         return box

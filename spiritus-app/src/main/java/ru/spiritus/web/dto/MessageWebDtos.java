@@ -86,7 +86,12 @@ public final class MessageWebDtos {
             /** #327: опрос или список задач (null — обычное сообщение). */
             PollResponse poll,
             /** #19: превью первой ссылки текста (null — нет/не построено; приходит позже через message.updated). */
-            LinkPreviewResponse linkPreview) {}
+            LinkPreviewResponse linkPreview,
+            /** #465: итог звонка 1:1 для служебного бабла (null — обычное сообщение); body при этом — запасной текст. */
+            CallInfo call) {}
+
+    /** #465: состояние звонка в бабле чата. state — RINGING | ACTIVE | ENDED; reason — DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
+    public record CallInfo(UUID callId, String state, String reason, boolean video, long durationSec) {}
 
     /** #19: OpenGraph-превью; imageUrl — относительный путь (нужен токен), null — без картинки. */
     public record LinkPreviewResponse(String url, String title, String description, String siteName, String imageUrl) {}

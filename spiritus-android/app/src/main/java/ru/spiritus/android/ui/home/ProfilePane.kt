@@ -78,6 +78,7 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
                 val cardWidth = if (tablet) 520.dp else MATCH
                 val card = settingsGroup(null) {
                     settingsRow(ctx.getString(R.string.redesign_profile_edit)) { owner.open(Dest.EditProfile) }
+                    settingsRow(ctx.getString(R.string.contacts_title)) { owner.open(Dest.Contacts) }
                     settingsRow(ctx.getString(R.string.chat_saved_messages)) { openSaved() }
                     // #492: аккаунты на устройстве.
                     settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }

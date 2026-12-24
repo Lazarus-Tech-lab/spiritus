@@ -57,6 +57,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     override val overlays = ru.spiritus.android.ui.kit.OverlayHost(overlayLayer)
     private val certBanner = CertBanner(activity, vm) { showCertDetails() }
     private val updates = AppUpdates(this)
+    /** #467: звонок и полоска «Вернуться к звонку» поверх Shell/TabletShell. */
+    private val calls = (activity.application as ru.spiritus.android.SpiritusApp).container.calls
+    private val callBar = ru.spiritus.android.ui.call.CallReturnBar(activity, calls, activity.lifecycleScope) { openCallScreen() }
     /** Корутины уровня Activity (диалоги приложения). */
     val scope get() = activity.lifecycleScope
 
@@ -78,6 +81,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     init {
         val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         column.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(callBar.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -89,6 +93,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         observePhase()
         observeIntents()
         observeLanguage()
+        observeCalls()
 
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -312,6 +317,25 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         activity.pendingShare.value = null
         PendingShare.pending = share
         openDest(Dest.SharePicker, null)
+    }
+
+    /** #467: входящий звонок и нажатие на уведомление открывают экран звонка (только в главной фазе). */
+    private fun observeCalls() {
+        activity.lifecycleScope.launch {
+            var prev = ru.spiritus.android.core.call.CallPhase.IDLE
+            calls.ui.collect { st ->
+                if (st.phase == ru.spiritus.android.core.call.CallPhase.INCOMING && prev != st.phase) openCallScreen()
+                prev = st.phase
+            }
+        }
+        activity.lifecycleScope.launch {
+            calls.openScreenRequested.collect { if (it) { calls.openScreenRequested.value = false; openCallScreen() } }
+        }
+    }
+
+    private fun openCallScreen() {
+        if (phase != Phase.MAIN || !calls.ui.value.isLive || calls.screenOpen) return
+        openDest(Dest.Call, null)
     }
 
     private fun observeLanguage() {

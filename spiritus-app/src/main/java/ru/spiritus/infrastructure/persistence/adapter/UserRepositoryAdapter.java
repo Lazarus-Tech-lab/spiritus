@@ -47,6 +47,9 @@ public class UserRepositoryAdapter implements UserRepository {
     @Override public Optional<User> findByUsernameIgnoreCase(String username) {
         return jpa.findByUsernameIgnoreCase(username).map(UserRepositoryAdapter::toDomain);
     }
+    @Override public void lockForUpdate(java.util.Collection<UUID> userIds) {
+        userIds.stream().distinct().sorted().forEach(jpa::lockById); // по возрастанию id — без взаимных блокировок
+    }
     @Override public boolean existsByUsername(String username) {
         return jpa.existsByUsername(username);
     }
@@ -104,12 +107,14 @@ public class UserRepositoryAdapter implements UserRepository {
     static UserJpaEntity toEntity(User u) {
         return new UserJpaEntity(u.getId(), u.getUsername(), u.getDisplayName(), u.getPasswordHash(), u.getRole(),
                 u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt())
-                .withPrivacy(u.getAvatarPrivacy(), u.getAvatarPrivacyExceptions(), u.getPublicAvatarStorageKey());
+                .withPrivacy(u.getAvatarPrivacy(), u.getAvatarPrivacyExceptions(), u.getPublicAvatarStorageKey())
+                .withCallsPrivacy(u.getCallsPrivacy());
     }
     static User toDomain(UserJpaEntity e) {
         return new User(e.getId(), e.getUsername(), e.getDisplayName(), e.getPasswordHash(), e.getRole(),
                 e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt())
-                .withPrivacy(e.getAvatarPrivacy(), e.getAvatarPrivacyExceptions(), e.getPublicAvatarStorageKey());
+                .withPrivacy(e.getAvatarPrivacy(), e.getAvatarPrivacyExceptions(), e.getPublicAvatarStorageKey())
+                .withCallsPrivacy(e.getCallsPrivacy());
     }
     static ChatFolderJpaEntity toFolderEntity(ChatFolder f) {
         return new ChatFolderJpaEntity(f.getId(), f.getUserId(), f.getTitle(), f.getColor(), f.getSortOrder(), f.getCreatedAt(), f.getUpdatedAt());
