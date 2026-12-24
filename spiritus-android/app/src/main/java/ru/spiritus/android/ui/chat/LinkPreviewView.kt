@@ -33,10 +33,15 @@ import ru.spiritus.android.ui.linkPreviewImagePath
 /** #20: карточка превью ссылки под текстом пузыря: картинка, сайт, заголовок, описание. */
 @SuppressLint("ViewConstructor")
 class LinkPreviewView(context: Context, private val env: BubbleEnv) : LinearLayout(context) {
+    /** #508: радиус карточки; картинка внутри скруглена на радиус минус отступ. */
+    var cornerRadius: Float = 6f.dp
+
     private val image = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, 6f.dp) }
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, (cornerRadius - 4f.dp).coerceAtLeast(2f.dp))
+            }
         }
         clipToOutline = true
     }
@@ -66,7 +71,8 @@ class LinkPreviewView(context: Context, private val env: BubbleEnv) : LinearLayo
     fun bind(m: MessageResponse, p: LinkPreviewResponse, accent: Int, fg: Int) {
         url = p.url
         setPadding(10.dp, 6.dp, 10.dp, 8.dp)
-        background = roundRect(withAlpha(accent, 0.12f), 8f.dp)
+        background = roundRect(withAlpha(accent, 0.12f), cornerRadius)
+        image.invalidateOutline()
         fun set(tv: TextView, s: String?, color: Int) {
             tv.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
             tv.text = s?.trim()
