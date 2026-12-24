@@ -48,6 +48,10 @@ object SseHub {
 
     @Volatile
     var appInForeground: Boolean = false
+
+    /** #428: чат открыт на экране при приложении на переднем плане — уведомления о нём не показываем. */
+    fun isChatOnScreen(chatId: String?): Boolean =
+        chatId != null && appInForeground && openChatId == chatId
 }
 
 /**
