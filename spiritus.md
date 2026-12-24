@@ -957,6 +957,18 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 `MessageResponse.poll` — `{id, kind, question, multiple, anonymous, closed, voters, options: [{id, text, votes, chosen, doneBy, doneAt}]}`;
 сводка грузится батчем на страницу ленты. Голос и отметка рассылают `message.updated`.
+
+### Отложенные сообщения (#26, B13)
+
+Таблица `scheduled_messages` (id, chat_id, author_id, body, reply_to_message_id, send_at, status PENDING/SENDING/SENT/CANCELLED/FAILED, message_id, error, created_at, updated_at).
+Планировщик раз в 30 с (`spiritus.scheduled.check-ms`) отправляет созданные записи от имени автора через `MessageService.sendMessage` (clientNonce `sched:<id>`), публикуя обычные `message.created` / `chat-events`. Только текст и ответ; SECRET-чаты запрещены; срок — до 365 дней.
+
+| Контроллер | Метод | Путь | Описание |
+|---|---|---|---|
+| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
+| ScheduledMessageController | GET | /api/chats/{chatId}/scheduled-messages | мои PENDING в чате по `sendAt` |
+| ScheduledMessageController | PATCH | /api/chats/{chatId}/scheduled-messages/{id} | `{body?, sendAt?}`; чужое — 404, не PENDING — 409 |
+| ScheduledMessageController | DELETE | /api/chats/{chatId}/scheduled-messages/{id} | отмена → 204; чужое — 404, не PENDING — 409 |
 ### Прослушивание голосовых (#351)
 
 `POST /api/attachments/{attachmentId}/listened` — отметить, что я прослушал голосовое (`VOICE`) или кружок (`VIDEO_MESSAGE`):
