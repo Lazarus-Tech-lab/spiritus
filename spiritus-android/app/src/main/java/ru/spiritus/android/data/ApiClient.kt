@@ -646,6 +646,27 @@ class ApiClient(
             "/api/chats/$chatId/pinned-messages/$messageId"
         )
 
+    // #28: отложенные сообщения
+    suspend fun scheduledMessages(chatId: String): List<ScheduledMessageResponse> {
+        val path = "/api/chats/$chatId/scheduled-messages"
+        return requestJson(builder(path).get().build(), path)
+    }
+
+    suspend fun scheduleMessage(chatId: String, body: String, sendAt: String, replyToMessageId: String?): ScheduledMessageResponse {
+        val path = "/api/chats/$chatId/scheduled-messages"
+        return requestJson(builder(path).post(jsonBody(ScheduledMessageRequest(body, sendAt, replyToMessageId))).build(), path)
+    }
+
+    suspend fun updateScheduledMessage(chatId: String, id: String, body: String?, sendAt: String?): ScheduledMessageResponse {
+        val path = "/api/chats/$chatId/scheduled-messages/$id"
+        return requestJson(builder(path).patch(jsonBody(ScheduledMessagePatch(body, sendAt))).build(), path)
+    }
+
+    suspend fun cancelScheduledMessage(chatId: String, id: String) {
+        val path = "/api/chats/$chatId/scheduled-messages/$id"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
     suspend fun unpinMessage(chatId: String) {
         runCatching {
             execute(builder("/api/chats/$chatId/pinned-messages").delete().build()).close()
