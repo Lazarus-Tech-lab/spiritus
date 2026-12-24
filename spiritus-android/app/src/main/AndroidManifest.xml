@@ -28,6 +28,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- #468: входящий звонок поверх экрана блокировки -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -116,6 +119,11 @@
             android:name=".service.SseDaemonService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- #468: «Сбросить» во входящем уведомлении, без открытия UI -->
+        <receiver
+            android:name=".service.CallActionReceiver"
+            android:exported="false" />
 
         <!-- #467: держит процесс и микрофон во время звонка -->
         <service

@@ -152,6 +152,7 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
 
     private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_data), tablet) {
         settingsRow(ctx.getString(R.string.settings_data)) { owner.open(Dest.DataStorage) }
+        settingsRow(ctx.getString(R.string.call_settings_title)) { owner.open(Dest.CallSettings) }
         settingsRow(ctx.getString(R.string.autodl_title)) { owner.open(Dest.AutoDownload) }
         val sw = switchRow(ctx.getString(R.string.settings_notifications_daemon), checked = vm.daemonEnabled.value) { v ->
             if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)

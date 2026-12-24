@@ -229,6 +229,11 @@ class SseDaemonService : Service() {
                 found.firstOrNull { it.id == mid }
             }.getOrNull()
         }
+        // #468: бабл звонка — не сообщение: об этом уже сообщили звонок/«пропущенный».
+        if (ru.spiritus.android.core.call.CallNotifyLogic.skipMessageNotification(message?.call != null && app.container.calls.sawIncoming(message.call.callId))) {
+            payload.id?.let { markShown(it) }
+            return
+        }
         val sender = message?.senderId?.let { sid ->
             chat?.participants?.firstOrNull { it.userId == sid }
         }

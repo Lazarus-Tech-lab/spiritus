@@ -84,4 +84,5 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.ChannelComments -> ru.spiritus.android.ui.chat.ChannelCommentsScreen(dest.chatId)
     is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
     Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
+    Dest.CallSettings -> ru.spiritus.android.ui.settings.CallSettingsScreen()
 }

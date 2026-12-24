@@ -67,6 +67,9 @@ class SettingsStore(context: Context) {
     // UnifiedPush (#11)
     private val pushEnabledKey = androidx.datastore.preferences.core.booleanPreferencesKey("push_enabled")
     /** #211: прокручивать ленту к последнему сообщению при открытии клавиатуры. */
+    /** #468: рингтон входящего звонка (нет значения — системный, "" — без звука) и вибрация. */
+    private val callRingtoneKey = stringPreferencesKey("call_ringtone")
+    private val callVibrateKey = booleanPreferencesKey("call_vibrate")
     private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
     /** #318: кэш фонов чатов (JSON списка с сервера) — фон виден сразу при старте. */
     private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
@@ -100,6 +103,10 @@ class SettingsStore(context: Context) {
     val onboardingDone: Flow<Boolean> = ds.data.map { it[onboardingDoneKey] ?: false }
     /** Keep the background SSE daemon running (default on). */
     val daemonEnabled: Flow<Boolean> = ds.data.map { it[daemonEnabledKey] ?: true }
+    val callRingtone: Flow<String?> = ds.data.map { it[callRingtoneKey] }
+    val callVibrate: Flow<Boolean> = ds.data.map { it[callVibrateKey] ?: true }
+    suspend fun setCallRingtone(uri: String?) = ds.edit { if (uri == null) it.remove(callRingtoneKey) else it[callRingtoneKey] = uri }
+    suspend fun setCallVibrate(enabled: Boolean) = ds.edit { it[callVibrateKey] = enabled }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     /** #462: подсказки стикеров только из моих паков (выкл. — предлагаем и публичные неустановленные). */
