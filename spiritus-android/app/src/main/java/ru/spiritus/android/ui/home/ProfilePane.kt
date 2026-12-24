@@ -80,6 +80,8 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
                     settingsRow(ctx.getString(R.string.redesign_profile_edit)) { owner.open(Dest.EditProfile) }
                     settingsRow(ctx.getString(R.string.contacts_title)) { owner.open(Dest.Contacts) }
                     settingsRow(ctx.getString(R.string.chat_saved_messages)) { openSaved() }
+                    // #492: аккаунты на устройстве.
+                    settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
                     settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
                     settingsRow(ctx.getString(R.string.profile_logout), danger = true) { confirmLogout() }
                 }
