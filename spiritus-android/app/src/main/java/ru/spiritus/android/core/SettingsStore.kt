@@ -72,6 +72,8 @@ class SettingsStore(context: Context) {
     private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
     /** #317: подсказки стикеров при вводе одного эмодзи (#169). */
     private val stickerHintsKey = androidx.datastore.preferences.core.booleanPreferencesKey("sticker_hints")
+    private val emojiSuggestKey = androidx.datastore.preferences.core.booleanPreferencesKey("emoji_suggest")
+    private val emojiAutoReplaceKey = androidx.datastore.preferences.core.booleanPreferencesKey("emoji_auto_replace")
     // #253: папки на планшете — «side» (в полосе разделов) или «top» (вкладками, как на телефоне).
     private val tabletFoldersKey = androidx.datastore.preferences.core.stringPreferencesKey("tablet_folders")
     private val pushEndpointIdKey = stringPreferencesKey("push_endpoint_id")
@@ -100,6 +102,11 @@ class SettingsStore(context: Context) {
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     val tabletFolders: Flow<String> = ds.data.map { it[tabletFoldersKey] ?: "side" }
+    /** #461: строка подсказок эмодзи над полем ввода (вкл.) и автозамена текстовок/:name: (выкл.). */
+    val emojiSuggest: Flow<Boolean> = ds.data.map { it[emojiSuggestKey] ?: true }
+    suspend fun setEmojiSuggest(enabled: Boolean) = ds.edit { it[emojiSuggestKey] = enabled }
+    val emojiAutoReplace: Flow<Boolean> = ds.data.map { it[emojiAutoReplaceKey] ?: false }
+    suspend fun setEmojiAutoReplace(enabled: Boolean) = ds.edit { it[emojiAutoReplaceKey] = enabled }
 
     suspend fun serversOnce(): List<ServerConfig> = servers.first()
     suspend fun currentServerOnce(): ServerConfig? {

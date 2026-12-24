@@ -388,6 +388,37 @@ class RichInput(context: Context) : Reactive() {
         insertCustomEmoji(emoji, packId, stickerId)
     }
 
+    /** #461: заменить диапазон [start, end) текстом (эмодзи из подсказки); курсор — после вставки. */
+    fun replaceRangeWithText(start: Int, end: Int, s: String) {
+        val e = editable()
+        val a = start.coerceIn(0, e.length); val b = end.coerceIn(a, e.length)
+        e.replace(a, b, s)
+        view.setSelection((a + s.length).coerceAtMost(e.length))
+        sync()
+    }
+
+    /** #461: заменить диапазон своим смайликом (токен #319). */
+    fun replaceRangeWithCustomEmoji(start: Int, end: Int, emoji: String, packId: String, stickerId: String) {
+        val e = editable()
+        val a = start.coerceIn(0, e.length); val b = end.coerceIn(a, e.length)
+        view.setSelection(a, b)
+        insertCustomEmoji(emoji, packId, stickerId)
+    }
+
+    /** #461: автозамена — диапазоны применяются с конца, чтобы не сбить смещения. */
+    fun replaceRanges(ranges: List<Triple<Int, Int, String>>) {
+        if (ranges.isEmpty()) return
+        val e = editable()
+        val cursor = view.selectionStart
+        var shift = 0
+        for ((a, b, s) in ranges.sortedByDescending { it.first }) {
+            e.replace(a, b, s)
+            if (cursor >= b) shift += s.length - (b - a)
+        }
+        view.setSelection((cursor + shift).coerceIn(0, e.length))
+        sync()
+    }
+
     /** #319: вставить свой смайлик в позицию курсора. */
     fun insertCustomEmoji(emoji: String, packId: String, stickerId: String) {
         val e = editable()
