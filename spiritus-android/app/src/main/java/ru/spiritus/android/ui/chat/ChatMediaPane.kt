@@ -101,7 +101,10 @@ class ChatMediaPane(
     /** Соседняя вкладка: +1 — следующая, -1 — предыдущая; null — край. */
     private fun neighbour(dir: Int): Tab? = Tab.entries.getOrNull(tab.ordinal + dir)
 
-    private inner class SwipeFrame(context: Context) : FrameLayout(context) {
+    private inner class SwipeFrame(context: Context) : FrameLayout(context), ru.spiritus.android.ui.kit.HorizontalSwipeOwner {
+        /** #488: на 2-й/3-й вкладке жест вправо листает назад; на первой его берёт Navigator. */
+        override fun ownsSwipeRight(): Boolean = tab.ordinal > 0
+
         private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private var downX = 0f
         private var downY = 0f
@@ -117,6 +120,8 @@ class ChatMediaPane(
                 android.view.MotionEvent.ACTION_MOVE -> {
                     velocity?.addMovement(e)
                     val dx = e.rawX - downX; val dy = e.rawY - downY
+                    // #488: на первой вкладке вправо не перехватываем — свайп назад берёт Navigator
+                    if (dx > 0 && tab.ordinal == 0) return false
                     if (kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
                         dragging = true; downX = e.rawX
                         parent?.requestDisallowInterceptTouchEvent(true)
