@@ -954,6 +954,7 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 | Контроллер | Метод | Путь | Описание |
 |---|---|---|---|
+| MessageController | GET | /api/chats/{chatId}/messages/{messageId}/link-preview/image | (#19) картинка превью ссылки (png/jpeg/gif/webp, нужен токен участника); 404 — нет. Сама карточка — `MessageResponse.linkPreview {url, title, description, siteName, imageUrl}` (null — нет). Сервер строит превью асинхронно после коммита send/edit (первая http(s)-ссылка, OpenGraph; SSRF-защита: только публичные адреса, ≤3 редиректа, HTML ≤512 КБ, картинка ≤2 МБ, таймауты; SECRET — не строится) и после готовности шлёт `message.updated` — клиент перечитывает сообщение. Таблица `message_link_previews` (V20261224_6). |
 | PollController | POST | /api/chats/{chatId}/polls | `{kind: POLL\|CHECKLIST, question ≤300, options[] (POLL 2..12, CHECKLIST 1..12, ≤100), multiple, anonymous, clientNonce}` → 201 MessageResponse; текст сообщения = вопрос; в SECRET — 400 |
 | PollController | PUT | /api/chats/{chatId}/messages/{messageId}/poll/votes | `{optionIds}` — заменить мои голоса (пусто — отозвать); один ответ — ≤1; закрытый — 409 |
 | PollController | POST | /api/chats/{chatId}/messages/{messageId}/poll/options/{optionId}/toggle | отметить/снять пункт списка (в канале — авторы постов) |
@@ -962,6 +963,18 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 `MessageResponse.poll` — `{id, kind, question, multiple, anonymous, closed, voters, options: [{id, text, votes, chosen, doneBy, doneAt}]}`;
 сводка грузится батчем на страницу ленты. Голос и отметка рассылают `message.updated`.
+
+### Отложенные сообщения (#26, B13)
+
+Таблица `scheduled_messages` (id, chat_id, author_id, body, reply_to_message_id, send_at, status PENDING/SENDING/SENT/CANCELLED/FAILED, message_id, error, created_at, updated_at).
+Планировщик раз в 30 с (`spiritus.scheduled.check-ms`) отправляет созданные записи от имени автора через `MessageService.sendMessage` (clientNonce `sched:<id>`), публикуя обычные `message.created` / `chat-events`. Только текст и ответ; SECRET-чаты запрещены; срок — до 365 дней.
+
+| Контроллер | Метод | Путь | Описание |
+|---|---|---|---|
+| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
+| ScheduledMessageController | GET | /api/chats/{chatId}/scheduled-messages | мои PENDING в чате по `sendAt` |
+| ScheduledMessageController | PATCH | /api/chats/{chatId}/scheduled-messages/{id} | `{body?, sendAt?}`; чужое — 404, не PENDING — 409 |
+| ScheduledMessageController | DELETE | /api/chats/{chatId}/scheduled-messages/{id} | отмена → 204; чужое — 404, не PENDING — 409 |
 ### Прослушивание голосовых (#351)
 
 `POST /api/attachments/{attachmentId}/listened` — отметить, что я прослушал голосовое (`VOICE`) или кружок (`VIDEO_MESSAGE`):

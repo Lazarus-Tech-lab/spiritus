@@ -83,6 +83,7 @@
 | Длинные сообщения делятся на части | 🤖 `MessageSplitTest` |
 | Неподдерживаемые типы — заглушка | 🤖 `UnsupportedMessageTest` |
 | Опросы и списки задач (#327) | 🤖 `PollFlowIntegrationTest`, `PollPercentsTest`, 📸 `ChatSnapshotTest.polls` |
+| Отложенные сообщения, бэкенд (#26): планировщик 30 с, CRUD | 🤖 `ScheduledMessageIntegrationTest` (срабатывание по таймеру — только руками) |
 | Свои смайлики (наборы эмодзи) в тексте (#319) | 🤖 `CustomEmojiTest`, `EmojiPackIntegrationTest` |
 
 ## 6. Медиа

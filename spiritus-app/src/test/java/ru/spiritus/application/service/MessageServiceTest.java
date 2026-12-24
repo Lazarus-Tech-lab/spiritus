@@ -182,6 +182,38 @@ class MessageServiceTest {
     }
 
     @Test
+    void secretSendDoesNotScheduleLinkPreview() {
+        LinkPreviewService previews = mock(LinkPreviewService.class);
+        service.setLinkPreviews(previews);
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+
+        service.sendMessage(alice, chatId, "https://example.com", List.of(), null, null, "nonce1");
+
+        verify(previews, never()).submit(any(), any(), any(), any());
+    }
+
+    @Test
+    void plainSendSchedulesLinkPreviewWithoutBlocking() {
+        LinkPreviewService previews = mock(LinkPreviewService.class);
+        service.setLinkPreviews(previews);
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+
+        Message sent = service.sendMessage(alice, chatId, "see https://example.com/a", List.of(), null, null, null);
+
+        verify(previews).submit(eq(chatId), eq(sent.getId()), eq(alice), eq("see https://example.com/a"));
+    }
+
+    @Test
     void editResyncsMentions() {
         Message message = new Message(UUID.randomUUID(), chatId, alice, "было без упоминаний", null, null, null, null, null, null, Instant.now(), null, null);
         when(messageRepository.findById(message.getId())).thenReturn(Optional.of(message));

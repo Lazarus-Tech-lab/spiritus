@@ -39,8 +39,12 @@ public class MessageController {
 
     private final ru.spiritus.application.service.ReactionService reactionService;
 
+    private final ru.spiritus.application.service.LinkPreviewService linkPreviewService;
+
     public MessageController(MessageService messageService, ApiMapper mapper,
-                             ru.spiritus.application.service.ReactionService reactionService) {
+                             ru.spiritus.application.service.ReactionService reactionService,
+                             ru.spiritus.application.service.LinkPreviewService linkPreviewService) {
+        this.linkPreviewService = linkPreviewService;
         this.messageService = messageService;
         this.mapper = mapper;
         this.reactionService = reactionService;
@@ -128,6 +132,21 @@ public class MessageController {
                                               @PathVariable UUID chatId,
                                               @PathVariable UUID messageId) {
         return mapper.toMessageResponse(messageService.getMessage(principal.userId(), chatId, messageId));
+    }
+
+    @GetMapping("/{messageId}/link-preview/image")
+    @Operation(summary = "Картинка превью ссылки сообщения (#19); 404 — нет")
+    public ResponseEntity<byte[]> linkPreviewImage(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                   @PathVariable UUID chatId,
+                                                   @PathVariable UUID messageId) {
+        var message = messageService.getMessage(principal.userId(), chatId, messageId); // доступ: участник чата
+        if (message.isDeleted()) throw ApiException.notFound("link preview image not found");
+        var image = linkPreviewService.image(messageId);
+        if (image == null) throw ApiException.notFound("link preview image not found");
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(image.contentType()))
+                .header("Cache-Control", "private, max-age=86400")
+                .body(image.bytes());
     }
 
     @PatchMapping("/{messageId}")

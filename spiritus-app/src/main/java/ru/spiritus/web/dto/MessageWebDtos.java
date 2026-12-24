@@ -84,7 +84,12 @@ public final class MessageWebDtos {
             ReplyPreview replyTo,
             List<ReactionResponse> reactions,
             /** #327: опрос или список задач (null — обычное сообщение). */
-            PollResponse poll) {}
+            PollResponse poll,
+            /** #19: превью первой ссылки текста (null — нет/не построено; приходит позже через message.updated). */
+            LinkPreviewResponse linkPreview) {}
+
+    /** #19: OpenGraph-превью; imageUrl — относительный путь (нужен токен), null — без картинки. */
+    public record LinkPreviewResponse(String url, String title, String description, String siteName, String imageUrl) {}
 
     /** #327: вариант опроса / пункт списка: голоса, мой ли выбор, кто и когда отметил пункт. */
     public record PollOptionResponse(UUID id, String text, long votes, boolean chosen, UUID doneBy, Instant doneAt) {}
@@ -92,6 +97,19 @@ public final class MessageWebDtos {
     /** #327: kind — POLL | CHECKLIST; voters — сколько человек проголосовало. */
     public record PollResponse(UUID id, String kind, String question, boolean multiple, boolean anonymous, boolean closed,
                                long voters, List<PollOptionResponse> options) {}
+
+    /** #26: POST /api/chats/{chatId}/scheduled-messages. */
+    public record ScheduledMessageRequest(@jakarta.validation.constraints.NotBlank String body,
+                                          @jakarta.validation.constraints.NotNull java.time.Instant sendAt,
+                                          UUID replyToMessageId) {}
+
+    /** #26: PATCH …/scheduled-messages/{id} — любое из полей. */
+    public record ScheduledMessageUpdateRequest(String body, java.time.Instant sendAt) {}
+
+    /** #26: отложенное сообщение. status: PENDING/SENDING/SENT/CANCELLED/FAILED. */
+    public record ScheduledMessageResponse(UUID id, UUID chatId, String body, UUID replyToMessageId,
+                                           java.time.Instant sendAt, String status, UUID messageId,
+                                           java.time.Instant createdAt) {}
 
     /** #327: POST /api/chats/{chatId}/polls. */
     public record CreatePollRequest(String kind, @jakarta.validation.constraints.NotBlank String question, List<String> options,

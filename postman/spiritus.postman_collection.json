@@ -3324,6 +3324,60 @@
       }
     },
     {
+      "name": "Message — link preview image (#19)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/link-preview/image",
+          "host": ["{{baseUrlApp}}"],
+          "path": ["api", "chats", "{{chatId}}", "messages", "{{messageId}}", "link-preview", "image"]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]
+        }
+      }
+    },
+    {
+      "name": "Scheduled — create (#26)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"body\": \"Позже\", \"sendAt\": \"2027-01-01T09:00:00Z\", \"replyToMessageId\": null}"}
+      }
+    },
+    {
+      "name": "Scheduled — list (#26)",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
+      "name": "Scheduled — update (#26)",
+      "request": {
+        "method": "PATCH",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages/{{scheduledId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages", "{{scheduledId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"body\": \"Новый текст\", \"sendAt\": \"2027-01-01T10:00:00Z\"}"}
+      }
+    },
+    {
+      "name": "Scheduled — cancel (#26)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages/{{scheduledId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages", "{{scheduledId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
       "name": "Poll — create (#327)",
       "request": {
         "name": "List chat folders",
