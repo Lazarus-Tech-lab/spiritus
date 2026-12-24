@@ -132,8 +132,14 @@ public class FfmpegCliAdapter implements FfmpegPort {
         try {
             WebpFrame prev = null;
             long totalMs = 0;
+            // Общий бюджет на сборку кадров — таймаут одного вызова; не уложились — прямой ffmpeg
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
             for (int i = 0; i < anim.frames().size() && i < MAX_ANIM_FRAMES
                     && totalMs < MAX_ANIM_SECONDS * 1000L; i++) {
+                if (System.nanoTime() > deadline) {
+                    log.warn("webpmux/dwebp: сборка кадров не уложилась в {} с", timeoutSeconds);
+                    return false;
+                }
                 WebpFrame f = anim.frames().get(i);
                 Path fw = dir.resolve(String.format("raw_%04d.webp", i));
                 Path fp = dir.resolve(String.format("raw_%04d.png", i));

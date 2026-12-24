@@ -77,6 +77,18 @@ class FfmpegCliAdapterTest {
                     "-f", "rawvideo", "-pix_fmt", "rgba", "-"), null);
             int frameSize = 64 * 64 * 4;
             int frames = raw.length / frameSize;
+            // Собранные на Java кадры (dispose/blend) проверяются напрямую — работает и на ffmpeg < 7
+            List<Path> composed;
+            try (var s = Files.list(work)) {
+                composed = s.filter(p -> p.getFileName().toString().matches("f_\\d+\\.png")).sorted().toList();
+            }
+            assertTrue(composed.size() > 1, "ожидались кадры");
+            int firstComposed = opaque(javax.imageio.ImageIO.read(composed.get(0).toFile()));
+            assertTrue(firstComposed > 0, "пустой первый кадр");
+            for (int f = 1; f < composed.size(); f++) {
+                assertTrue(opaque(javax.imageio.ImageIO.read(composed.get(f).toFile())) <= firstComposed + 8,
+                        "собранный кадр " + f + " шлейфит");
+            }
             Path info = work.resolve("res-info.txt");
             new ProcessBuilder("webpmux", "-info", out.toString()).redirectErrorStream(true)
                     .redirectOutput(info.toFile()).start().waitFor(60, TimeUnit.SECONDS);
@@ -165,6 +177,16 @@ class FfmpegCliAdapterTest {
                 s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
             }
         }
+    }
+
+    private static int opaque(java.awt.image.BufferedImage img) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if ((img.getRGB(x, y) >>> 24) > 127) n++;
+            }
+        }
+        return n;
     }
 
     private static int opaque(byte[] raw, int off) {
