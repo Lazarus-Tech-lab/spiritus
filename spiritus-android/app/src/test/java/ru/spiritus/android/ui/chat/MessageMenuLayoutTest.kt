@@ -117,4 +117,24 @@ class MessageMenuLayoutTest {
         host.dismissAll()
         assertEquals(0, host.blurredCount)
     }
+
+    /** #509: refresh() перерисовывает копию по актуальному View и меняет её размер, не двигая левый верх. */
+    @Test fun refresh_resizesBubbleCopy() {
+        val (activity, host, views) = scene()
+        val anchor = views.first.getChildAt(0)
+        anchor.measure(View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(50, View.MeasureSpec.EXACTLY))
+        anchor.layout(0, 0, 100, 50)
+        val m = MessageMenu(activity, anchor, listOf("👍"), null, true, listOf(MenuItem("x") {}), liveAnchor = { anchor }) {}
+        host.show(m)
+        val copy = m.view.getChildAt(0).let { (it as FrameLayout).getChildAt(0) }
+        val lp0 = copy.layoutParams as FrameLayout.LayoutParams
+        val (l, t) = lp0.leftMargin to lp0.topMargin
+        anchor.measure(View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(90, View.MeasureSpec.EXACTLY))
+        anchor.layout(0, 0, 100, 90)
+        m.refresh()
+        val lp = copy.layoutParams as FrameLayout.LayoutParams
+        assertEquals(90, lp.height)
+        assertEquals(l, lp.leftMargin)
+        assertEquals(t, lp.topMargin)
+    }
 }
