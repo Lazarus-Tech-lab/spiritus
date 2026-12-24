@@ -42,7 +42,8 @@ class MessageMenu(
     private val items: List<MenuItem>,
     private val onReact: (String) -> Unit,
 ) : Overlay(context) {
-    override val scrimStrong: Boolean get() = true
+    override val scrimStrong: Boolean get() = android.os.Build.VERSION.SDK_INT < 31
+    override val blurBehind: Boolean get() = true
     private var expanded = false
     private lateinit var strip: LinearLayout
     private lateinit var grid: FlowLayout
@@ -59,8 +60,14 @@ class MessageMenu(
 
     override fun buildContent(): View {
         val p = Theme.palette
-        val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
+        // #260: координаты — относительно корня оверлея, высота — корня, а не экрана.
         val dm = context.resources.displayMetrics
+        val hostRoot = host.rootView
+        val rl = IntArray(2).also { hostRoot.getLocationInWindow(it) }
+        val al = IntArray(2).also { anchor.getLocationInWindow(it) }
+        val loc = intArrayOf(al[0] - rl[0], al[1] - rl[1])
+        val viewportW = hostRoot.width.takeIf { it > 0 } ?: dm.widthPixels
+        val viewportH = hostRoot.height.takeIf { it > 0 } ?: dm.heightPixels
         // #295: тап по свободному месту закрывает меню (раньше корень забирал тап себе).
         val root = FrameLayout(context).apply { setOnClickListener { dismiss() } }
 
@@ -75,9 +82,12 @@ class MessageMenu(
 
         val reactionsH = 50.dp
         val cardH = items.size * 46.dp + 12.dp
-        val spaceAbove = loc[1] - 24.dp
-        val spaceBelow = dm.heightPixels - (loc[1] + anchor.height) - 24.dp
-        val isRtlSide = loc[0] + anchor.width / 2 > dm.widthPixels / 2
+        val place = menuLayout(loc[1], loc[1] + anchor.height, viewportH, reactionsH, cardH, canReact, 8.dp, 24.dp, 24.dp)
+        // Снимок обрезан видимой областью.
+        if (place.clipTop > loc[1] || place.clipBottom < loc[1] + anchor.height) {
+            bubble.clipBounds = android.graphics.Rect(0, place.clipTop - loc[1], anchor.width, place.clipBottom - loc[1])
+        }
+        val isRtlSide = loc[0] + anchor.width / 2 > viewportW / 2
         rightSide = isRtlSide
 
         if (canReact) {
@@ -110,12 +120,12 @@ class MessageMenu(
                 addView(gridScroll, LinearLayout.LayoutParams(MATCH, WRAP))
             }
             fill()
-            val w = 356.dp.coerceAtMost(dm.widthPixels - 28.dp)
-            val top = if (spaceAbove >= reactionsH) loc[1] - reactionsH - 8.dp else (loc[1] + anchor.height + 8.dp)
-            val left = if (isRtlSide) (loc[0] + anchor.width - w).coerceAtLeast(14.dp) else loc[0].coerceAtMost(dm.widthPixels - w - 14.dp).coerceAtLeast(14.dp)
-            root.addView(stripBox, FrameLayout.LayoutParams(w, WRAP).apply { leftMargin = left; topMargin = top.coerceAtLeast(24.dp) })
+            val w = 356.dp.coerceAtMost(viewportW - 28.dp)
+            val top = place.stripTop ?: 24.dp
+            val left = if (isRtlSide) (loc[0] + anchor.width - w).coerceAtLeast(14.dp) else loc[0].coerceAtMost(viewportW - w - 14.dp).coerceAtLeast(14.dp)
+            root.addView(stripBox, FrameLayout.LayoutParams(w, WRAP).apply { leftMargin = left; topMargin = top })
             stripView = stripBox
-            stripAbove = top < loc[1]
+            stripAbove = top < loc[1] + anchor.height / 2
         }
 
         val card = LinearLayout(context).apply {
@@ -126,22 +136,18 @@ class MessageMenu(
             isClickable = true
             for (item in items) addView(menuRow(context, item, 46.dp, 21.dp, Type.Menu) { dismiss(); item.action() }, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        val cardTop = when {
-            spaceBelow >= cardH + 8.dp -> loc[1] + anchor.height + 8.dp
-            spaceAbove >= cardH + reactionsH + 16.dp -> loc[1] - cardH - (if (canReact) reactionsH + 16.dp else 8.dp)
-            else -> (dm.heightPixels - cardH - 24.dp).coerceAtLeast(24.dp)
-        }
-        val cardLeft = if (isRtlSide) (loc[0] + anchor.width - 250.dp).coerceAtLeast(14.dp) else loc[0].coerceAtMost(dm.widthPixels - 250.dp - 14.dp).coerceAtLeast(14.dp)
+        val cardTop = place.cardTop
+        val cardLeft = if (isRtlSide) (loc[0] + anchor.width - 250.dp).coerceAtLeast(14.dp) else loc[0].coerceAtMost(viewportW - 250.dp - 14.dp).coerceAtLeast(14.dp)
         root.addView(card, FrameLayout.LayoutParams(250.dp, WRAP).apply { leftMargin = cardLeft; topMargin = cardTop })
         cardView = card
-        cardBelow = cardTop >= loc[1]
+        cardBelow = cardTop >= loc[1] + anchor.height / 2
         return root
     }
 
     // ---------- #295: анимация ----------
 
     /** Сообщение чуть крупнее поверх чата — лента под меню не сдвигается. */
-    private val liftScale = 1.04f
+    private val liftScale = 1.02f
 
     /** Точка роста панели — со стороны сообщения: реакции над ним растут вверх, карточка под ним — вниз. */
     private fun View.pivotTowardsMessage(grows: Boolean, fromBottom: Boolean) {
@@ -155,7 +161,7 @@ class MessageMenu(
         view.animate().alpha(1f).setDuration(180).setListener(null).start()
         bubbleView.post {
             bubbleView.animate().scaleX(liftScale).scaleY(liftScale).setDuration(220)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
         for ((v, fromBottom) in listOfNotNull(stripView?.let { it to stripAbove }, cardView to !cardBelow)) {
             v.alpha = 0f
