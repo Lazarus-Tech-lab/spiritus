@@ -333,6 +333,11 @@ class ApiClient {
     return Array.isArray(result) ? result : [];
   }
 
+  /** GET /api/sticker-packs/{packId} -> { pack, stickers[] } (#463: содержимое пака для панели). */
+  stickerPackDetail(packId) {
+    return this.get(`/api/sticker-packs/${packId}`);
+  }
+
   /** PATCH /api/sticker-packs/{packId}/stickers/{stickerId} { name?, emojis?, keywords? } -> StickerResponse. */
   updateSticker(packId, stickerId, { name, emojis, keywords } = {}) {
     const body = {};

@@ -17,7 +17,7 @@ function load(packId, stickerId, rev) {
   return cache.get(key);
 }
 
-function CustomEmoji({ emoji, packId, stickerId, rev }) {
+export function CustomEmoji({ emoji, packId, stickerId, rev }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let alive = true;
