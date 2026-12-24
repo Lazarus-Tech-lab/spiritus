@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MessageBody from './MessageBody.jsx';
 import Poll from './Poll.jsx';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText, isUuid } from './lib/api.js';
+import EmojiPanel, { useEmojiData } from './EmojiPanel.jsx';
+import { withTone } from './lib/emojiSearch.js';
+import { autoReplaceRanges, customEmojiToken, isSpaceTyped, rank as rankEmoji, triggerBeforeCursor } from './lib/emojiSuggest.js';
+import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref } from './lib/emojiPrefs.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -714,6 +718,14 @@ export default function App() {
 
   const [usersById, setUsersById] = useState({});
   const [draft, setDraft] = useState('');
+  // #463: панель эмодзи/стикеров, подсказки и автозамена
+  const draftRef = useRef(null);
+  const caretToRef = useRef(null);
+  const [caret, setCaret] = useState(0);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiPrefs, setEmojiPrefs] = useState(loadEmojiPrefs);
+  const [emojiRecents, setEmojiRecents] = useState(loadRecents);
+  const emojiData = useEmojiData(emojiOpen || (!!draft && (emojiPrefs.suggest || emojiPrefs.autoReplace)));
   const [pendingFiles, setPendingFiles] = useState([]);
   const [sending, setSending] = useState(false);
   const [composerError, setComposerError] = useState(null);
@@ -1231,6 +1243,92 @@ export default function App() {
     }
   };
 
+  // --- #463: эмодзи ---
+  useLayoutEffect(() => {
+    if (caretToRef.current != null && draftRef.current) {
+      const c = caretToRef.current;
+      caretToRef.current = null;
+      draftRef.current.setSelectionRange(c, c);
+      setCaret(c);
+    }
+  }, [draft]);
+
+  const setEmojiPref = (name, value) => {
+    saveEmojiPref(name, value);
+    setEmojiPrefs((p) => ({ ...p, [name]: value }));
+  };
+
+  const emojiSuggestions = useMemo(() => {
+    if (!emojiPrefs.suggest || !emojiData.dict) return null;
+    const t = triggerBeforeCursor(draft, caret);
+    return t ? { t, items: rankEmoji(emojiData.dict, t, emojiRecents, emojiData.customs, 20) } : null;
+  }, [draft, caret, emojiPrefs.suggest, emojiData.dict, emojiData.customs, emojiRecents]);
+
+  /** Заменяет диапазон draft[from, to) текстом и ставит курсор после него. */
+  const replaceDraftRange = (from, to, text) => {
+    caretToRef.current = from + text.length;
+    setDraft((d) => d.slice(0, from) + text + d.slice(to));
+    draftRef.current?.focus();
+  };
+
+  const insertAtCursor = (text, emoji) => {
+    const el = draftRef.current;
+    const from = el ? el.selectionStart : draft.length;
+    const to = el ? el.selectionEnd : draft.length;
+    replaceDraftRange(from, to, text);
+    if (emoji) setEmojiRecents((r) => pushRecent(r, emoji));
+  };
+
+  const pickSuggestion = (s) => {
+    const { t } = emojiSuggestions;
+    if (s.type === 'standard') {
+      const entry = emojiData.dict.find((e) => e.emoji === s.emoji);
+      const ch = entry ? withTone(entry, emojiPrefs.tone) : s.emoji;
+      replaceDraftRange(t.start, t.end, ch);
+      setEmojiRecents((r) => pushRecent(r, s.emoji));
+    } else {
+      replaceDraftRange(t.start, t.end, customEmojiToken({ id: s.item.stickerId, emojis: s.item.emojis }, s.item.packId));
+    }
+  };
+
+  const onDraftChange = (e) => {
+    const value = e.target.value;
+    const cursor = e.target.selectionStart;
+    // #498: автозамена только при вводе пробела — не на Backspace и не при смене курсора
+    if (emojiPrefs.autoReplace && emojiData.dict && isSpaceTyped(draft, value, cursor)) {
+      const r = autoReplaceRanges(value, emojiData.dict, cursor - 1).at(-1);
+      if (r) {
+        caretToRef.current = cursor - (r[1] - r[0]) + r[2].length;
+        setDraft(value.slice(0, r[0]) + r[2] + value.slice(r[1]));
+        return;
+      }
+    }
+    setDraft(value);
+    setCaret(cursor);
+  };
+
+  // Стикер уходит отдельным сообщением: POST messages { stickerId } (как Android ApiClient.sendMessage).
+  const sendSticker = async (packId, sticker) => {
+    const chatId = selectedChatId;
+    if (!chatId || sending) return;
+    setSending(true);
+    setComposerError(null);
+    try {
+      const message = await api.post(`/api/chats/${chatId}/messages`, { stickerId: sticker.id });
+      setEmojiOpen(false);
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      markRead(chatId);
+    } catch (err) {
+      const text = errorText(err);
+      setComposerError(text);
+      showToast(text);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const sendMessage = async () => {
     const body = draft.trim();
     const chatId = selectedChatId;
@@ -1256,6 +1354,7 @@ export default function App() {
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       });
       setDraft('');
+      setEmojiOpen(false);
       setPendingFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
       applyMessages((prev) => mergeMessages(prev, [message]));
@@ -1831,6 +1930,25 @@ export default function App() {
 
               {composerError && <div className="alert alert-error">{composerError}</div>}
 
+              {emojiOpen && (
+                <EmojiPanel
+                  data={emojiData}
+                  recents={emojiRecents}
+                  prefs={emojiPrefs}
+                  onPref={setEmojiPref}
+                  onInsert={insertAtCursor}
+                  onSendSticker={sendSticker}
+                  disabled={sending}
+                />
+              )}
+              {!!emojiSuggestions?.items.length && (
+                <div className="emoji-suggest" role="listbox" aria-label="Подсказки эмодзи">
+                  {emojiSuggestions.items.map((s) => (s.type === 'standard'
+                    ? <button type="button" key={s.emoji} className="emoji-cell" onClick={() => pickSuggestion(s)}>{s.emoji}</button>
+                    : <button type="button" key={s.item.stickerId} className="emoji-cell" title={s.item.name} onClick={() => pickSuggestion(s)}>{s.item.emojis[0] || '🙂'}</button>))}
+                </div>
+              )}
+
               <div className="composer-row">
                 <input
                   ref={fileInputRef}
@@ -1842,11 +1960,17 @@ export default function App() {
                 <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
                   Файл
                 </button>
+                <button type="button" className="secondary-button" onClick={() => setEmojiOpen((v) => !v)} aria-label="Эмодзи и стикеры" aria-expanded={emojiOpen}>
+                  🙂
+                </button>
                 <textarea
+                  ref={draftRef}
                   aria-label="Сообщение"
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={onDraftChange}
+                  onSelect={(e) => setCaret(e.target.selectionStart)}
                   onKeyDown={(e) => {
+                    if (e.key === 'Escape' && emojiOpen) { setEmojiOpen(false); return; }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       sendMessage();
