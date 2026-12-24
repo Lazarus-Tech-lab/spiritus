@@ -23,7 +23,7 @@ mvn -B -ntp -pl spiritus-app -am test
 mvn -pl spiritus-app -am test -Dtest=MessageServiceTest
 
 # Android (нужен ANDROID_HOME, по умолчанию ~/Android/Sdk)
-cd spiritus-android && ./gradlew testDebugUnitTest assembleDebug
+bash scripts/harness/gradle.sh testDebugUnitTest assembleDebug   # агентам — только так: общая очередь Gradle на все worktree (#474)
 
 # Web
 cd spiritus-web && npm ci && npm test && npm run build && npm run dev

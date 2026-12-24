@@ -36,7 +36,7 @@ cmd_for() {
     backend)      echo "mvn -B -ntp -q -pl spiritus-app -am test" ;;
     notification) echo "mvn -B -ntp -q -pl spiritus-notification -am test" ;;
     media)        echo "mvn -B -ntp -q -pl spiritus-media -am test" ;;
-    android)      echo "cd spiritus-android && ./gradlew --no-daemon -q testDebugUnitTest assembleDebug" ;;
+    android)      echo "bash scripts/harness/gradle.sh --no-daemon -q testDebugUnitTest assembleDebug" ;;  # очередь Gradle (#474)
     web)          echo "cd spiritus-web && { [ -d node_modules ] || npm ci --silent; } && npm test --silent && npm run build --silent" ;;
     llmflow)      echo "python3 scripts/harness/llmflow.py check" ;;
     *) return 1 ;;

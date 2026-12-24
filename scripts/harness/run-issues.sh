@@ -3,15 +3,16 @@
 # Сессия стартует внутри worktree, поэтому rules/hooks/CLAUDE.md берутся оттуда (харнесс должен быть в master).
 #
 #   run-issues.sh [опции] <issue> [<issue>…]
-#     --parallel N     сколько задач одновременно (по умолчанию 1; параллелить только задачи в разных слоях/файлах)
+#     --parallel N     сколько задач одновременно (по умолчанию 3; Gradle сам встаёт в общую очередь — scripts/harness/gradle.sh;
+#                      параллелить только задачи в разных файлах/горячих точках)
 #     --budget USD     потолок расходов на задачу (по умолчанию 8)
 #     --turns N        потолок ходов на задачу (по умолчанию 80)
 #     --model M        модель лидера: sonnet|opus|haiku|fable (по умолчанию sonnet); субагенты — по своим frontmatter
 #     --dry-run        показать команды, ничего не запускать
-# Результат: .harness/logs/run-<issue>.json (итог сессии), PR создаёт сама сессия. Мёрж — только владелец.
+# Результат: .harness/logs/run-<issue>.json (итог сессии), PR создаёт сама сессия. Мёрж — агент merger (run-merger.sh) или владелец.
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
-PAR=1; BUDGET=8; TURNS=80; MODEL=sonnet; DRY=0; ISSUES=()
+PAR=3; BUDGET=8; TURNS=80; MODEL=sonnet; DRY=0; ISSUES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --parallel) PAR="$2"; shift 2 ;;
@@ -26,7 +27,7 @@ done
 [ ${#ISSUES[@]} -gt 0 ] || { sed -n '2,13p' "$0"; exit 1; }
 mkdir -p .harness/logs
 
-ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(./gradlew *) Bash(cd * && ./gradlew *) Bash(grep *) Bash(ls *) Bash(git switch*) Bash(git show*) Bash(git ls-files*) Bash(git merge-base*) Bash(git rev-parse*) Bash(git branch*) Bash(git stash*) Bash(gh pr list*) Bash(gh pr checks*) Bash(jq *) Bash(cat *) Bash(head *) Bash(tail *) Bash(wc *) Bash(find *) Bash(sed -n*) Bash(mkdir -p .harness*) Bash(python3 *)'
+ALLOWED='Bash(git add*) Bash(git commit*) Bash(git push*) Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git fetch*) Bash(git rebase origin/master) Bash(gh pr create*) Bash(gh pr view*) Bash(gh issue view*) Bash(gh issue comment*) Bash(bash scripts/harness/*) Bash(python3 scripts/harness/*) Bash(mvn *) Bash(npm *) Bash(grep *) Bash(ls *) Bash(git switch*) Bash(git show*) Bash(git ls-files*) Bash(git merge-base*) Bash(git rev-parse*) Bash(git branch*) Bash(git stash*) Bash(gh pr list*) Bash(gh pr checks*) Bash(jq *) Bash(cat *) Bash(head *) Bash(tail *) Bash(wc *) Bash(find *) Bash(sed -n*) Bash(mkdir -p .harness*) Bash(python3 *)'
 
 run_one() {
   local n="$1" kind="feature" wt

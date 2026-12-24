@@ -9,6 +9,14 @@ cmd=$(echo "$inp" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("
 
 deny() { echo "ЗАБЛОКИРОВАНО хуком guard-bash: $1" >&2; exit 2; }
 
+# #474: Gradle — только через общую очередь (одна сборка на все worktree, иначе не хватает памяти).
+echo "$cmd" | grep -Eq '(^|[;&|( ]|/)\./gradlew( |$)|(^|[;&|( ])gradle +' && \
+  deny "Gradle напрямую запрещён: bash scripts/harness/gradle.sh <задачи> (общая очередь сборок, #474)."
+# #474: мёрж и релиз — только в сессии агента merger (её запускает scripts/harness/run-merger.sh).
+if echo "$cmd" | grep -Eq '(merge-pr|release)\.sh'; then
+  [ "${SPIRITUS_MERGER:-}" = "1" ] || deny "merge-pr.sh/release.sh — только агент merger (bash scripts/harness/run-merger.sh <PR…>)."
+fi
+
 # Только git/gh-команды нас интересуют
 case "$cmd" in *git\ *|*gh\ *) ;; *) exit 0 ;; esac
 
