@@ -26,6 +26,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Response
 import okhttp3.Route
+import ru.spiritus.android.core.AccountStore
 import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.core.SessionStore
 import ru.spiritus.android.core.SettingsStore
@@ -52,6 +53,8 @@ class ApiClient(
     private val context: Context,
     val settings: SettingsStore,
     val sessions: SessionStore,
+    /** #492: аккаунты на устройстве; вход создаёт/обновляет запись и делает её активной. */
+    private val accounts: AccountStore,
     val certMonitor: CertMonitor = CertMonitor()
 ) {
     val json = Json {
@@ -64,19 +67,33 @@ class ApiClient(
     var server: ServerConfig? = null
         private set
 
+    /**
+     * #492: активный аккаунт `(serverId, userId)`; ключи сессии — по этой паре.
+     * Инвариант: принадлежит [server]; меняется только вместе с ним и при остановленных
+     * SSE/демоне (потоки OkHttp читают server+accountId).
+     */
+    @Volatile
+    var accountId: String? = null
+        private set
+
     /** Called when refresh fails and the local session is dropped. */
     var onAuthExpired: (() -> Unit)? = null
 
-    private val cookieJar = PersistentCookieJar(sessions) { server }
+    private val cookieJar = PersistentCookieJar(sessions, { server }, { accountId })
 
     private val authInterceptor = okhttp3.Interceptor { chain ->
-        val token = server?.let { sessions.accessToken(it.id) }
+        val sid = server
+        val acc = accountId
+        val token = sid?.let { sessions.accessToken(it.id, acc) }
         val request = chain.request()
         val out = if (!token.isNullOrBlank() && request.header("Authorization") == null) {
             request.newBuilder().header("Authorization", "Bearer $token").build()
         } else request
         chain.proceed(out)
     }
+
+    /** #492: токен активного аккаунта (провайдер для SSE-клиентов). */
+    fun currentAccessToken(): String? = server?.let { sessions.accessToken(it.id, accountId) }
 
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .sslSocketFactory(certMonitor.socketFactory, certMonitor.trustManager)
@@ -108,9 +125,25 @@ class ApiClient(
     private val refreshMutex = Mutex()
     private val refreshLock = Any()
 
-    suspend fun switchServer(server: ServerConfig?) {
+    /** #492: [accountId] — активный аккаунт этого сервера (null — нет аккаунта/старый формат). */
+    suspend fun switchServer(server: ServerConfig?, accountId: String? = null) {
         this.server = server
+        this.accountId = accountId
         cookieJar.load()
+    }
+
+    /**
+     * #492: восстановить контекст «сервер + активный аккаунт» в свежем процессе
+     * (SSE-демон после перезапуска процесса, воркер очереди, BootReceiver).
+     */
+    suspend fun restoreActiveContext(): ServerConfig? {
+        val srv = server ?: settings.currentServerOnce() ?: return null
+        if (server != null && accountId != null) return srv
+        val acc = runCatching {
+            accounts.activeOnce()?.takeIf { it.serverId == srv.id } ?: accounts.forServer(srv.id).firstOrNull()
+        }.getOrNull()
+        if (server?.id != srv.id || accountId != acc?.id) switchServer(srv, acc?.id)
+        return srv
     }
 
     fun apiBase(): String = server?.apiUrl?.trimEnd('/') ?: error("No server selected")
@@ -197,22 +230,42 @@ class ApiClient(
         return auth
     }
 
-    private fun saveAuth(auth: AuthResponse) {
+    /**
+     * Сохранить результат входа. [activate] false — путь refresh (поток OkHttp): обновляем
+     * только токен/профиль текущего активного аккаунта, активный контекст не трогаем,
+     * иначе гонка с [switchServer] откатила бы его на старый аккаунт (#492, ревью).
+     */
+    private fun saveAuth(auth: AuthResponse, activate: Boolean = true) {
         val sid = server?.id ?: return
-        sessions.saveAccessToken(sid, auth.accessToken)
         val userJson = json.encodeToString(UserResponse(auth.id, auth.username, auth.displayName, null, null, false, null, null))
-        sessions.saveCachedUser(sid, userJson)
+        if (!activate) {
+            val accId = accountId ?: return
+            // Токен пишем только если refresh вернул того же пользователя, что и активный аккаунт.
+            if (accId.substringAfterLast(':') != auth.id) return
+            sessions.saveAccessToken(sid, auth.accessToken, accId)
+            sessions.saveCachedUser(sid, userJson, accId)
+            return
+        }
+        // #492: аккаунт = (server, userId); вход создаёт/обновляет запись и делает её активной.
+        val acc = kotlinx.coroutines.runBlocking {
+            val a = accounts.upsertBy(sid, auth.id, auth.displayName, auth.username, touch = false)
+            accounts.setActive(a.id)
+            a
+        }
+        accountId = acc.id
+        sessions.saveAccessToken(sid, auth.accessToken, acc.id)
+        sessions.saveCachedUser(sid, userJson, acc.id)
     }
 
     fun cachedUser(): UserResponse? {
         val sid = server?.id ?: return null
-        val raw = sessions.cachedUser(sid) ?: return null
+        val raw = sessions.cachedUser(sid, accountId) ?: return null
         return runCatching { json.decodeFromString<UserResponse>(raw) }.getOrNull()
     }
 
     fun storeProfile(user: UserResponse) {
         val sid = server?.id ?: return
-        sessions.saveCachedUser(sid, json.encodeToString(user))
+        sessions.saveCachedUser(sid, json.encodeToString(user), accountId)
     }
 
     /** Single-flight refresh used by the SSE client and the authenticator path. */
@@ -227,12 +280,12 @@ class ApiClient(
         return try {
             refreshClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    sessions.clear(sid)
+                    sessions.clear(sid, accountId)
                     onAuthExpired?.invoke()
                     false
                 } else {
                     val auth = json.decodeFromString<AuthResponse>(resp.body!!.string())
-                    saveAuth(auth)
+                    saveAuth(auth, activate = false) // refresh не трогает активный контекст (#492)
                     true
                 }
             }
@@ -249,14 +302,15 @@ class ApiClient(
             val ok = synchronized(refreshLock) {
                 // Another thread may already have refreshed while we waited.
                 val sid = server?.id ?: return null
-                val current = sessions.accessToken(sid)
+                val acc = accountId
+                val current = sessions.accessToken(sid, acc)
                 val used = response.request.header("Authorization")?.removePrefix("Bearer ")?.trim()
                 if (current != null && used != null && current != used) true
                 else refreshBlocking()
             }
             if (!ok) return null
             val sid = server?.id ?: return null
-            val token = sessions.accessToken(sid) ?: return null
+            val token = sessions.accessToken(sid, accountId) ?: return null
             return response.request.newBuilder()
                 .header("Authorization", "Bearer $token")
                 .header("X-Auth-Retry", "1")
@@ -279,7 +333,7 @@ class ApiClient(
         } catch (e: ApiException) {
             if (e.status != 401) throw e
         } finally {
-            sessions.clear(sid)
+            sessions.clear(sid, accountId)
         }
     }
 
@@ -291,7 +345,7 @@ class ApiClient(
         } catch (e: ApiException) {
             if (e.status != 401) throw e
         } finally {
-            sessions.clear(sid)
+            sessions.clear(sid, accountId)
         }
     }
 
@@ -1363,14 +1417,15 @@ class ApiClient(
      */
     private class PersistentCookieJar(
         private val sessions: SessionStore,
-        private val serverProvider: () -> ServerConfig?
+        private val serverProvider: () -> ServerConfig?,
+        private val accountProvider: () -> String?
     ) : CookieJar {
         private val lock = Any()
         private var cookies: List<Cookie> = emptyList()
 
         fun load() {
             val server = serverProvider() ?: synchronized(lock) { cookies = emptyList(); return }
-            val raw = sessions.cookies(server.id)
+            val raw = sessions.cookies(server.id, accountProvider())
             val url = (server.apiUrl.trimEnd('/') + "/").toHttpUrlOrNull()
             synchronized(lock) {
                 cookies = if (raw.isNullOrBlank() || url == null) {
@@ -1391,7 +1446,7 @@ class ApiClient(
                     cookies.none { it.name == old.name }
                 } + cookies).filter { it.expiresAt > System.currentTimeMillis() }
                 this.cookies = merged
-                sessions.saveCookies(server.id, merged.joinToString("\n") { it.toString() })
+                sessions.saveCookies(server.id, merged.joinToString("\n") { it.toString() }, accountProvider())
             }
         }
 

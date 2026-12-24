@@ -157,6 +157,8 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)
         }
         owner.launch { vm.daemonEnabled.collect { sw.isChecked = it } }
+        // #492: аккаунты на устройстве — рядом с сервером.
+        settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
         serverRow = settingsRow(ctx.getString(R.string.settings_server), "") { owner.open(Dest.ServerManage) }
     }
 
