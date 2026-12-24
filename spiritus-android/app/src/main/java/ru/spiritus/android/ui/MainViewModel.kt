@@ -279,55 +279,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Фоновое соединение выключено: поток событий (новые сообщения, «печатает…», прочтения,
     // синхронизация между устройствами) держим в процессе, пока экран впереди, и гасим через
     // 30 с после ухода в фон. В фоне уведомления — через UnifiedPush (если есть дистрибьютор).
-    private var inAppSseJob: Job? = null
-    private var inAppSseStopJob: Job? = null
+    // #533: сам поток — в `AppContainer.inAppSse` (процесс-скоуп); здесь только держатель UI с грейсом.
+    private val inAppSse get() = (getApplication<Application>() as ru.spiritus.android.SpiritusApp).container.inAppSse
 
     private fun syncInAppSse() {
-        viewModelScope.launch {
-            val server = api.server
-            val shouldRun = appInForeground && _loggedIn.value && server != null &&
-                !settings.daemonEnabled.first() && settings.onboardingDone.first()
-            if (shouldRun) {
-                inAppSseStopJob?.cancel(); inAppSseStopJob = null
-                if (inAppSseJob == null) {
-                    val sse = SseClient(
-                        api = api,
-                        accessTokenProvider = { api.currentAccessToken() },
-                        onUnauthorized = { api.refreshSession() }
-                    )
-                    ru.spiritus.android.core.AppLog.i("sse", "in-app stream start (daemon off)")
-                    inAppSseJob = viewModelScope.launch {
-                        val calls = (getApplication<Application>() as ru.spiritus.android.SpiritusApp).container.calls
-                        sse.stream(server!!).collect { event ->
-                            when (event) {
-                                // #467: сигналинг звонка — напрямую (буфер SseHub теряет пачку ICE), как в SseDaemonService.
-                                is SseHub.SseEvent.Call -> calls.onSseCall(event.payload)
-                                is SseHub.SseEvent.Connected -> { calls.onSseConnected(); SseHub.events.tryEmit(event) }
-                                else -> SseHub.events.tryEmit(event)
-                            }
-                        }
-                    }
-                }
-            } else if (inAppSseJob != null && inAppSseStopJob == null) {
-                inAppSseStopJob = viewModelScope.launch {
-                    if (!appInForeground) delay(IN_APP_SSE_GRACE_MS)
-                    // #522: пока идёт звонок — держим SSE (сигналинг), гасим после его завершения.
-                    val calls = (getApplication<Application>() as ru.spiritus.android.SpiritusApp).container.calls
-                    if (!appInForeground) calls.ui.first { !ru.spiritus.android.core.call.CallNotifyLogic.holdSseForCall(it.phase) }
-                    stopInAppSse()
-                }
-            }
-        }
+        if (appInForeground && _loggedIn.value) inAppSse.acquire(ru.spiritus.android.data.InAppSse.Holder.UI)
+        else if (!appInForeground) inAppSse.releaseAfter(ru.spiritus.android.data.InAppSse.Holder.UI, IN_APP_SSE_GRACE_MS)
+        else inAppSse.release(ru.spiritus.android.data.InAppSse.Holder.UI)
     }
 
-    private fun stopInAppSse() {
-        inAppSseStopJob?.cancel(); inAppSseStopJob = null
-        inAppSseJob?.let {
-            it.cancel()
-            ru.spiritus.android.core.AppLog.i("sse", "in-app stream stop")
-        }
-        inAppSseJob = null
-    }
+    private fun stopInAppSse() = inAppSse.stopAll()
 
     // ---- presence (#93): online держим, только пока экран на переднем плане ----
     private var appInForeground = false
@@ -597,7 +558,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDaemonEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settings.setDaemonEnabled(enabled)
-            if (enabled) maybeStartDaemon() else stopDaemon()
+            // #533: выключили фон — гасим только демон; держателей (UI, CALL идущего звонка) не снимаем,
+            // in-app поток поднимается сразу. stopAll — только для выхода/смены сервера/аккаунта.
+            if (enabled) maybeStartDaemon() else {
+                SseDaemonService.stop(getApplication<Application>().applicationContext)
+                syncInAppSse()
+            }
         }
     }
 

@@ -1,5 +1,8 @@
 package ru.spiritus.android.core.call
 
+/** #533: отложенное «Ответить» для конкретного звонка. */
+data class PendingAnswer(val callId: String, val untilMs: Long)
+
 /** #468: решения об уведомлениях звонка (чистая логика). */
 object CallNotifyLogic {
     /**
@@ -30,9 +33,16 @@ object CallNotifyLogic {
     /** Бабл звонка в чате приходит как сообщение — обычное уведомление о сообщении не показываем. */
     fun skipMessageNotification(isCallBubble: Boolean): Boolean = isCallBubble
 
-    /** #522: «Ответить» из уведомления пришло раньше звонка — применить, если звонок появился до истечения [pendingUntilMs]. */
-    fun shouldApplyPendingAnswer(phase: CallPhase, pendingUntilMs: Long, nowMs: Long): Boolean =
-        phase == CallPhase.INCOMING && pendingUntilMs > nowMs
+    /**
+     * #533: «Ответить» применяем только к INCOMING с тем же [callId] и до дедлайна — иначе после
+     * отменённого A кнопка приняла бы следующий звонок B.
+     */
+    fun shouldApplyPendingAnswer(phase: CallPhase, callId: String?, pending: PendingAnswer?, nowMs: Long): Boolean =
+        pending != null && phase == CallPhase.INCOMING && callId != null && callId == pending.callId && pending.untilMs > nowMs
+
+    /** #533: сбросить намерение при ENDED его звонка (любая причина). */
+    fun clearPendingOnPhase(pending: PendingAnswer?, phase: CallPhase, callId: String?): PendingAnswer? =
+        if (pending != null && phase == CallPhase.ENDED && callId == pending.callId) null else pending
 
     /** #522: держать SSE без демона, пока звонок жив (иначе сигналинг оборвётся через 30 с в фоне). */
     fun holdSseForCall(phase: CallPhase): Boolean = phase != CallPhase.IDLE && phase != CallPhase.ENDED

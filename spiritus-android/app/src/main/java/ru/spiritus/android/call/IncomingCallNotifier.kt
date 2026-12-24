@@ -75,11 +75,12 @@ class IncomingCallNotifier(
         )
     }
 
-    private fun openCall(extra: String?, code: Int): PendingIntent = PendingIntent.getActivity(
+    private fun openCall(extra: String?, code: Int, callId: String? = null): PendingIntent = PendingIntent.getActivity(
         ctx, code,
         Intent(ctx, MainActivity::class.java).apply {
             putExtra(MainActivity.EXTRA_OPEN_CALL, true)
             if (extra != null) putExtra(extra, true)
+            if (callId != null) putExtra(MainActivity.EXTRA_CALL_ID, callId)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -102,7 +103,7 @@ class IncomingCallNotifier(
                 NotificationCompat.CallStyle.forIncomingCall(
                     Person.Builder().setName(name).setImportant(true).build(),
                     decline,
-                    openCall(MainActivity.EXTRA_CALL_ANSWER, 2),
+                    openCall(MainActivity.EXTRA_CALL_ANSWER, 2, st.callId),
                 ),
             )
             .setCategory(NotificationCompat.CATEGORY_CALL)
