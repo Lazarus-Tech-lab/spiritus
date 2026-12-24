@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 201,
+      "spec_version": 202,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -253,7 +253,7 @@
       "arch_worker_media": {
         "element_id": "arch_worker_media",
         "kind": "worker",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "dto_register_request": {

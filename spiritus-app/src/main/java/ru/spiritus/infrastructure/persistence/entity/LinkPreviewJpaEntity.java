@@ -8,7 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Превью ссылки сообщения (#19): таблица message_link_previews (V20261224_5). */
+/** Превью ссылки сообщения (#19): таблица message_link_previews (V20261224_6). */
 @Entity
 @Table(name = "message_link_previews")
 public class LinkPreviewJpaEntity {
