@@ -64,7 +64,12 @@ data class CallUiState(
  * [WebRtcSession], [CallAudio] и foreground-сервис. Всё состояние меняется на главном потоке.
  * Сигналы SSE приходят сюда напрямую из `SseDaemonService` (общий буфер `SseHub` теряет пачку ICE).
  */
-class CallManager(context: Context, private val api: ApiClient, private val sessions: SessionStore) {
+class CallManager(
+    context: Context,
+    private val api: ApiClient,
+    private val sessions: SessionStore,
+    settings: ru.spiritus.android.core.SettingsStore,
+) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val json = Json { ignoreUnknownKeys = true }
@@ -75,11 +80,17 @@ class CallManager(context: Context, private val api: ApiClient, private val sess
 
     /** Нажатие на уведомление звонка: App откроет экран и сбросит флаг. */
     val openScreenRequested = MutableStateFlow(false)
+    /** #468: «Ответить» из уведомления — экран звонка примет звонок (после запроса микрофона). */
+    val answerRequested = MutableStateFlow(false)
     /** Экран звонка сейчас открыт (App не открывает второй). */
     val screenOpenFlow = MutableStateFlow(false)
     var screenOpen: Boolean
         get() = screenOpenFlow.value
         set(v) { screenOpenFlow.value = v }
+
+    /** #468: callId входящих, которые этот процесс видел в фазе INCOMING (бабл такого звонка не дублируем уведомлением). */
+    private val seenIncoming = LinkedHashSet<String>()
+    fun sawIncoming(callId: String?): Boolean = callId != null && callId in seenIncoming
 
     private var starting = false
     private var cancelStarting = false
@@ -140,6 +151,11 @@ class CallManager(context: Context, private val api: ApiClient, private val sess
         dispatch(CallInput.LocalHangup)
     }
 
+    /** #468: «Сбросить» из уведомления — только входящий. */
+    fun decline() {
+        if (machine.phase == CallPhase.INCOMING) dispatch(CallInput.LocalHangup)
+    }
+
     fun toggleMute() {
         muted = !muted
         applyMute()
@@ -170,7 +186,8 @@ class CallManager(context: Context, private val api: ApiClient, private val sess
                 machine = CallState()
                 chatId = ev.chatId; peerUserId = ev.fromUserId
                 peerName = ""; peerPhoto = null; errorCode = null; muted = false; interrupted = false
-                dispatch(CallInput.Incoming(ev.callId))
+                answerRequested.value = false
+                dispatch(CallInput.Incoming(ev.callId, SystemClock.elapsedRealtime()))
                 loadPeer(ev.callId)
             }
             "call.accepted" -> {
@@ -210,7 +227,8 @@ class CallManager(context: Context, private val api: ApiClient, private val sess
                     peerName = act.peer?.displayName ?: ""; peerPhoto = null; errorCode = null
                     resetJob?.cancel()
                     machine = CallState()
-                    dispatch(CallInput.Incoming(act.id))
+                    answerRequested.value = false
+                    dispatch(CallInput.Incoming(act.id, SystemClock.elapsedRealtime()))
                     loadPeer(act.id)
                 }
             }
@@ -382,9 +400,15 @@ class CallManager(context: Context, private val api: ApiClient, private val sess
         CallForegroundService.start(appContext)
     }
 
+    /** #468: рингтон/уведомления входящего и «пропущенного»; подписан на [ui] всю жизнь процесса. */
+    @Suppress("unused")
+    private val notifier = IncomingCallNotifier(appContext, this, settings, scope)
+
     private fun publish() {
         val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
         val idle = phase == CallPhase.IDLE
+        if (phase == CallPhase.ENDED || phase == CallPhase.IDLE) answerRequested.value = false
+        if (phase == CallPhase.INCOMING) machine.callId?.let { if (seenIncoming.add(it) && seenIncoming.size > 30) seenIncoming.remove(seenIncoming.first()) }
         _ui.value = CallUiState(
             phase = phase,
             callId = machine.callId,

@@ -40,4 +40,15 @@
     <string name="call_msg_declined">Отклонённый звонок</string>
     <string name="call_msg_failed">Звонок не удался</string>
     <string name="call_msg_with_duration">%1$s · %2$s</string>
+    <!-- #468: входящий звонок -->
+    <string name="call_incoming_channel_name">Входящие звонки</string>
+    <string name="call_missed_notif">Пропущенный звонок · %1$s</string>
+    <string name="call_settings_title">Звонки</string>
+    <string name="call_ringtone">Рингтон</string>
+    <string name="call_ringtone_default">По умолчанию</string>
+    <string name="call_ringtone_silent">Без звука</string>
+    <string name="call_vibrate">Вибрация</string>
+    <string name="perm_fsi_title">Входящие на экране блокировки</string>
+    <string name="perm_fsi_desc">Показывать входящий звонок поверх экрана блокировки</string>
+    <string name="perm_fsi_ask">Чтобы входящий звонок показывался поверх экрана блокировки, разрешите Spiritus полноэкранные уведомления в настройках системы.</string>
 </resources>

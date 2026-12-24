@@ -40,4 +40,15 @@
     <string name="call_msg_declined">Declined call</string>
     <string name="call_msg_failed">Call failed</string>
     <string name="call_msg_with_duration">%1$s · %2$s</string>
+    <!-- #468: входящий звонок -->
+    <string name="call_incoming_channel_name">Incoming calls</string>
+    <string name="call_missed_notif">Missed call · %1$s</string>
+    <string name="call_settings_title">Calls</string>
+    <string name="call_ringtone">Ringtone</string>
+    <string name="call_ringtone_default">Default</string>
+    <string name="call_ringtone_silent">Silent</string>
+    <string name="call_vibrate">Vibration</string>
+    <string name="perm_fsi_title">Incoming calls on lock screen</string>
+    <string name="perm_fsi_desc">Show an incoming call over the lock screen</string>
+    <string name="perm_fsi_ask">To show an incoming call over the lock screen, allow full-screen notifications for Spiritus in system settings.</string>
 </resources>

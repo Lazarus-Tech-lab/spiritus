@@ -43,6 +43,12 @@ class PermissionsScreen : SettingsScreenBase() {
             perm(this, R.string.perm_media_title, R.string.perm_media_desc, R.string.perm_media_denied, AppPermissions.media()) {
                 AppPermissions.hasAnyMedia(context)
             }
+            if (Build.VERSION.SDK_INT >= 34) {
+                val fsi = AppPermissions.canUseFullScreenIntent(context)
+                settingsRow(string(R.string.perm_fsi_title), string(if (fsi) R.string.onboarding_granted else R.string.perm_battery_open), string(R.string.perm_fsi_desc)) {
+                    if (!fsi) AppPermissions.openFullScreenIntentSettings(context)
+                }
+            }
             val battery = isIgnoringBatteryOptimizations(context)
             settingsRow(string(R.string.perm_battery_title), string(if (battery) R.string.onboarding_granted else R.string.perm_battery_open), string(R.string.perm_battery_desc)) {
                 if (!battery) openBatteryOptimizationSettings(context)
