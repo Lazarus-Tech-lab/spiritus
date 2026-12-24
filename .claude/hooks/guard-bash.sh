@@ -10,11 +10,21 @@ cmd=$(echo "$inp" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("
 deny() { echo "ЗАБЛОКИРОВАНО хуком guard-bash: $1" >&2; exit 2; }
 
 # #474: Gradle — только через общую очередь (одна сборка на все worktree, иначе не хватает памяти).
-echo "$cmd" | grep -Eq '(^|[;&|( ]|/)\./gradlew( |$)|(^|[;&|( ])gradle +' && \
+# Ловим только запуск: gradlew/gradle в позиции команды (начало, после ; & | ( &&) или через sh/bash. Текст в -m "…" не трогаем.
+if echo "$cmd" | grep -Eq '(^|[;&|(])[[:space:]]*((sh|bash|exec)[[:space:]]+)?([^[:space:];&|]*/)?gradlew([[:space:]]|$)|(^|[;&|(])[[:space:]]*gradle[[:space:]]'; then
   deny "Gradle напрямую запрещён: bash scripts/harness/gradle.sh <задачи> (общая очередь сборок, #474)."
-# #474: мёрж и релиз — только в сессии агента merger (её запускает scripts/harness/run-merger.sh).
-if echo "$cmd" | grep -Eq '(merge-pr|release)\.sh'; then
-  [ "${SPIRITUS_MERGER:-}" = "1" ] || deny "merge-pr.sh/release.sh — только агент merger (bash scripts/harness/run-merger.sh <PR…>)."
+fi
+# #474: мёрж/релиз. merge-pr.sh и release.sh легитимно запускает только shell run-merger.sh (его хук не видит),
+# поэтому из ЛЮБОЙ сессии Claude их запуск запрещён; разрешено только чтение (git diff/log/show, cat, grep, sed -n…).
+readonly_cmd='^[[:space:]]*(git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(diff|log|show|blame)|cat|grep|rg|sed[[:space:]]+-n|head|tail|wc|less|ls)[[:space:]]'
+if echo "$cmd" | grep -Eq '(merge-pr|release)\.sh|SPIRITUS_MERGER|\.harness/merge/|spiritus-merger/'; then
+  echo "$cmd" | grep -Eq "$readonly_cmd" && ! echo "$cmd" | grep -Eq '[;&|]|SPIRITUS_MERGER=' \
+    || deny "merge-pr.sh/release.sh и их состояние — только через scripts/harness/run-merger.sh (#474)."
+fi
+# run-merger.sh — только сессия владельца/диспетчера, не дочерние сессии задач и ревью (SPIRITUS_HARNESS_CHILD=1).
+if [ "${SPIRITUS_HARNESS_CHILD:-}" = "1" ] && echo "$cmd" | grep -Eq 'run-merger\.sh|run-issues\.sh'; then
+  echo "$cmd" | grep -Eq "$readonly_cmd" && ! echo "$cmd" | grep -Eq '[;&|]' \
+    || deny "дочерней сессии запуск run-merger.sh/run-issues.sh запрещён (#474)."
 fi
 
 # Только git/gh-команды нас интересуют

@@ -25,8 +25,10 @@ kind_for() { # kind_for <from-commit> <пути…>
 }
 
 be_from=$(git log -1 --format=%H -G'<version>1\.' "$M" -- pom.xml)
+[ -n "$be_from" ] || { echo "ПРИЧИНА: не найден прошлый подъём версии бэка"; exit 1; }
 be_changed=$(git diff --name-only "$be_from" "$M" -- spiritus-app spiritus-notification spiritus-media pom.xml | grep -v '^pom.xml$' | head -1)
 an_from=$(git log -1 --format=%H -G'versionCode' "$M" -- spiritus-android/app/build.gradle.kts)
+[ -n "$an_from" ] || { echo "ПРИЧИНА: не найден прошлый подъём версии Android"; exit 1; }
 an_changed=$(git diff --name-only "$an_from" "$M" -- spiritus-android | head -1)
 
 be_old=$(git show "$M:pom.xml" | grep -m1 -oP '(?<=<artifactId>spiritus-parent</artifactId>)\s*<version>\K[0-9.]+' || true)
@@ -46,16 +48,18 @@ stamp=$(date +%Y%m%d-%H%M); br="chore/release-$stamp"; wt=".claude/worktrees/rel
 git worktree add -q -b "$br" "$wt" "$M" || { echo "ПРИЧИНА: worktree"; exit 1; }
 (
   cd "$wt" || exit 1
+  q() { printf '%s' "$1" | sed 's/\./\\./g'; }   # точки версии — буквально
   if [ -n "${be_new:-}" ]; then
-    sed -i "12s/<version>$be_old</<version>$be_new</" pom.xml
+    be_re=$(q "$be_old")
+    sed -i "12s/<version>$be_re</<version>$be_new</" pom.xml
     for f in spiritus-app/pom.xml spiritus-notification/pom.xml spiritus-media/pom.xml; do
-      sed -i "s#<artifactId>spiritus-parent</artifactId><version>$be_old</version>#<artifactId>spiritus-parent</artifactId><version>$be_new</version>#" "$f"
+      sed -i "s#<artifactId>spiritus-parent</artifactId><version>$be_re</version>#<artifactId>spiritus-parent</artifactId><version>$be_new</version>#" "$f"
     done
-    sed -i "0,/\"version\": \"$be_old\"/s//\"version\": \"$be_new\"/" postman/spiritus.postman_collection.json
+    sed -i "0,/\"version\": \"$be_re\"/s//\"version\": \"$be_new\"/" postman/spiritus.postman_collection.json
     grep -q "<version>$be_new</version>" pom.xml || { echo "ПРИЧИНА: не удалось поднять pom.xml"; exit 1; }
   fi
   if [ -n "${an_new:-}" ]; then
-    sed -i "s/versionCode = $an_code/versionCode = $((an_code+1))/; s/versionName = \"$an_old\"/versionName = \"$an_new\"/" spiritus-android/app/build.gradle.kts
+    sed -i "s/versionCode = $an_code/versionCode = $((an_code+1))/; s/versionName = \"$(q "$an_old")\"/versionName = \"$an_new\"/" spiritus-android/app/build.gradle.kts
   fi
   git add -A && git commit -q -m "$title
 

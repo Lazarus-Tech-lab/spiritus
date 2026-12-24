@@ -8,6 +8,8 @@
 # PR идут по порядку: каждый следующий проверяется уже поверх влитых предыдущих.
 # После хотя бы одного мёржа — release.sh (версии затронутых слоёв, правило 2).
 # Итог: stdout + .harness/logs/merger-<время>.log; ревью — .harness/logs/merger-review-<PR>.json.
+# Запуск — только из основного checkout на актуальном master (иначе отказ). MERGER_BOOTSTRAP=1 — разовый обход
+# для самого PR #476, пока мёржера ещё нет в master.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
 BUDGET=3; MODEL=opus; PRS=()
@@ -29,7 +31,15 @@ export SPIRITUS_MERGER=1   # только для скриптов этого she
 
 # Основной checkout на master — подтянуть, чтобы скрипты/хуки/агенты были свежими
 git fetch -q origin master
-[ "$(git rev-parse --abbrev-ref HEAD)" = master ] && git merge -q --ff-only origin/master 2>/dev/null || true
+# Доверенный код (этот скрипт, merge-pr.sh, хуки, агент merger) — только из основного checkout на актуальном master.
+# Иначе PR, запущенный из своего worktree, проверял бы сам себя своими же правилами.
+if [ "${MERGER_BOOTSTRAP:-}" != "1" ]; then
+  [ "$(git rev-parse --git-dir)" = "$(git rev-parse --git-common-dir)" ] || { echo "ПРИЧИНА: run-merger.sh — только из основного checkout, не из worktree"; exit 1; }
+  [ "$(git rev-parse --abbrev-ref HEAD)" = master ] || { echo "ПРИЧИНА: основной checkout не на master"; exit 1; }
+  git merge -q --ff-only origin/master 2>/dev/null
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || { echo "ПРИЧИНА: основной checkout не совпадает с origin/master (локальные коммиты?)"; exit 1; }
+  git diff --quiet HEAD -- scripts/harness .claude || { echo "ПРИЧИНА: в основном checkout правки харнесса — не доверяю"; exit 1; }
+fi
 
 RO=(
   'Bash(gh pr view*)'
@@ -41,7 +51,6 @@ RO=(
   'Bash(git diff*)'
   'Bash(git log*)'
   'Bash(git show*)'
-  'Bash(cd * && python3 scripts/harness/llmflow.py check*)'
   'Bash(grep *)'
   'Bash(cat *)'
   'Bash(head *)'
@@ -57,9 +66,14 @@ RO=(
 merged=0; report=()
 
 review() { # review <PR> <worktree> → stdout: результат агента
-  local pr="$1" wt="$2" out=".harness/logs/merger-review-$1.json"
-  env -u SPIRITUS_MERGER claude -p "Ты агент merger: прочитай .claude/agents/merger.md и выполняй его. PR #$pr, проверенная голова (уже обновлена с origin/master, CI зелёный) — в worktree $wt." \
-    --model "$MODEL" --permission-mode default --max-turns 60 --max-budget-usd "$BUDGET" --output-format json \
+  local pr="$1" wt="$2" out=".harness/logs/merger-review-$1.json" lf_master lf_pr
+  # llmflow проверяем ДОВЕРЕННЫМ скриптом с master (код из PR в сессии ревью не исполняется)
+  lf_master=$(python3 -I scripts/harness/llmflow.py check 2>&1 | tail -3)
+  lf_pr=$(LLMFLOW_ROOT="$ROOT/$wt" python3 -I scripts/harness/llmflow.py check 2>&1 | tail -3)
+  env -u SPIRITUS_MERGER SPIRITUS_HARNESS_CHILD=1 claude -p "Ты агент merger: прочитай .claude/agents/merger.md и выполняй его. PR #$pr, проверенная голова (уже обновлена с origin/master, CI зелёный) — в worktree $ROOT/$wt.
+llmflow check на master: $lf_master
+llmflow check на голове PR: $lf_pr" \
+    --add-dir "$ROOT/$wt" --model "$MODEL" --permission-mode default --max-turns 60 --max-budget-usd "$BUDGET" --output-format json \
     --allowedTools "${RO[@]}" --disallowedTools Edit Write NotebookEdit > "$out" 2> "${out%.json}.err"
   jq -r '.result // empty' "$out" 2>/dev/null
 }
@@ -76,9 +90,11 @@ for pr in "${PRS[@]}"; do
     fi
     wt=$(echo "$out" | sed -n 's/^worktree: //p')
     res=$(review "$pr" "$wt")
-    verdict=$(echo "$res" | grep -oE 'ВЕРДИКТ: *(PASS|FIX|BLOCK)' | head -1 | grep -oE 'PASS|FIX|BLOCK')
+    verdict=$(echo "$res" | grep -E '^ВЕРДИКТ: *(PASS|FIX|BLOCK) *$' | tail -1 | grep -oE 'PASS|FIX|BLOCK')
+    if [ -z "$verdict" ]; then   # сбой инфраструктуры ревью — PR не виноват: без метки и комментария
+      report+=("НЕ ПРОВЕРЕНО: #$pr — ревью не дало вердикта (.harness/logs/merger-review-$pr.err)"); break
+    fi
     if [ "$verdict" != "PASS" ]; then
-      [ -n "$res" ] || res="ревью не завершилось (см. .harness/logs/merger-review-$pr.err) — PR не влит"
       bash scripts/harness/merge-pr.sh reject "$pr" "$res" >/dev/null
       report+=("РАЗВЁРНУТО: #$pr — ${verdict:-нет вердикта}: $(echo "$res" | grep -m1 -iE '^Блокеры' | cut -c1-200)"); break
     fi

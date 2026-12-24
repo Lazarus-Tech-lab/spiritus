@@ -11,7 +11,9 @@
 set -uo pipefail
 [ "${SPIRITUS_MERGER:-}" = "1" ] || { echo "ПРИЧИНА: merge-pr.sh — только в сессии merger (run-merger.sh)"; exit 1; }
 ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
-mkdir -p .harness/merge .harness/logs
+# Состояние — вне всех worktree: сессии задач (acceptEdits в своём каталоге) не могут подделать .ok
+STATE="${XDG_CACHE_HOME:-$HOME/.cache}/spiritus-merger"
+mkdir -p "$STATE" .harness/logs
 act="${1:-}"; pr="${2:-}"
 [ -n "$act" ] && [ -n "$pr" ] || { sed -n '2,11p' "$0"; exit 1; }
 fail() { echo "ПРИЧИНА: $*"; exit 1; }
@@ -23,13 +25,13 @@ reject)
 
 $reason
 
-_После правок — повторно в мёржер: \`bash scripts/harness/run-merger.sh $pr\`._" >/dev/null || fail "не удалось оставить комментарий"
+_Мёржер мог обновить ветку с \`origin/master\` — перед правками: \`git pull\`. После правок PR повторно отправит в мёржер диспетчер или владелец (снять метку \`needs-work\`)._" >/dev/null || fail "не удалось оставить комментарий"
   gh pr edit "$pr" --add-label needs-work >/dev/null 2>&1 || true
-  rm -f ".harness/merge/$pr.ok"
+  rm -f "$STATE/$pr.ok"
   echo "развёрнут PR #$pr"; exit 0 ;;
 
 check)
-  j=$(gh pr view "$pr" --json state,isDraft,baseRefName,headRefName,body,labels,files) || fail "PR #$pr не найден"
+  j=$(gh pr view "$pr" --json state,isDraft,baseRefName,headRefName,body,labels) || fail "PR #$pr не найден"
   [ "$(jq -r .state <<<"$j")" = "OPEN" ] || fail "PR не открыт"
   [ "$(jq -r .isDraft <<<"$j")" = "false" ] || fail "PR в черновике"
   [ "$(jq -r .baseRefName <<<"$j")" = "master" ] || fail "база не master"
@@ -44,11 +46,6 @@ check)
     jq -r .body <<<"$j" | grep -Eiq '(closes|fixes|resolves) +#[0-9]+' || fail "в описании нет «Closes #N»"
   fi
   jq -r '.labels[].name' <<<"$j" | grep -qx needs-work && fail "метка needs-work — сначала снять после доработки"
-  files=$(jq -r '.files[].path' <<<"$j")
-  # Секреты
-  echo "$files" | grep -Eq '(^|/)(\.env(\..*)?|local\.properties|[^/]*\.(key|jks|keystore|p12|pem))$' && fail "в PR файл, похожий на секрет"
-  # Правило 4: TLS/пиннинг — только владелец
-  echo "$files" | grep -Eiq 'CertMonitor|nginx/.*(ssl|tls|cert)|(^|/)certs?/' && fail "затронут TLS/пиннинг (правило 4) — решает владелец"
 
   # Ветка во временном worktree; обновляем с origin/master (так делались прошлые мёржи)
   git fetch -q origin master "$head" || fail "fetch не удался"
@@ -58,6 +55,9 @@ check)
   git worktree add -q --detach "$wt" "origin/$head" || fail "worktree не создан"
   (
     cd "$wt" || exit 1
+    files=$(git diff --name-only origin/master...HEAD)
+    echo "$files" | grep -Eq '(^|/)(\.env(\..*)?|local\.properties|[^/]*\.(key|jks|keystore|p12|pem))$' && { echo "ПРИЧИНА: в PR файл, похожий на секрет"; exit 1; }
+    echo "$files" | grep -Eiq 'CertMonitor|nginx/.*(ssl|tls|cert)|(^|/)certs?/' && { echo "ПРИЧИНА: затронут TLS/пиннинг (правило 4) — решает владелец"; exit 1; }
     # Версии в фича-ветке не поднимают (правило 2)
     if [ $release -eq 0 ] && git diff origin/master...HEAD -- pom.xml '*/pom.xml' spiritus-android/app/build.gradle.kts postman/ \
          | grep -Eq '^[-+].*(versionCode|versionName|<version>1\.|"version": *"1\.)'; then
@@ -78,6 +78,11 @@ check)
   sha=$(git -C "$wt" rev-parse HEAD)
 
   # CI (build.yml) на актуальной голове. Ждём сами — это не тратит токены агента.
+  for i in $(seq 1 30); do
+    [ "$(gh pr view "$pr" --json headRefOid -q .headRefOid)" = "$sha" ] && break; sleep 5
+  done
+  [ "$(gh pr view "$pr" --json headRefOid -q .headRefOid)" = "$sha" ] || fail "GitHub не увидел обновлённую голову"
+  sleep 15   # дать CI зарегистрировать прогоны новой головы
   for i in $(seq 1 60); do
     n=$(gh pr checks "$pr" --json name 2>/dev/null | jq length 2>/dev/null || echo 0)
     [ "${n:-0}" -gt 0 ] && break; sleep 10
@@ -87,19 +92,19 @@ check)
   [ $rc -eq 0 ] || { grep -Ei 'fail|cancel' ".harness/logs/merge-$pr-ci.log" | head -5; fail "CI не зелёный (лог: .harness/logs/merge-$pr-ci.log)"; }
   cur=$(gh pr view "$pr" --json headRefOid -q .headRefOid)
   [ "$cur" = "$sha" ] || fail "голова PR изменилась во время проверки — повторить check"
-  echo "$sha" > ".harness/merge/$pr.ok"
+  echo "$sha" > "$STATE/$pr.ok"
   echo "worktree: $wt"
   echo "✔ PR #$pr: формальные проверки и CI зелёные (голова $sha). Дальше — ревью диффа, затем merge/reject." ;;
 
 merge)
-  [ -f ".harness/merge/$pr.ok" ] || fail "сначала merge-pr.sh check $pr"
-  ok=$(cat ".harness/merge/$pr.ok")
+  [ -f "$STATE/$pr.ok" ] || fail "сначала merge-pr.sh check $pr"
+  ok=$(cat "$STATE/$pr.ok")
   cur=$(gh pr view "$pr" --json headRefOid -q .headRefOid) || fail "PR не найден"
   [ "$cur" = "$ok" ] || fail "голова PR изменилась после check — повторить check"
   git fetch -q origin master
   git merge-base --is-ancestor origin/master "$ok" 2>/dev/null || fail "master ушёл вперёд после check — повторить check"
   gh pr merge "$pr" --merge --match-head-commit "$ok" >/dev/null || fail "gh отказал в мёрже"
-  rm -f ".harness/merge/$pr.ok"
+  rm -f "$STATE/$pr.ok"
   git worktree remove --force ".claude/worktrees/merge-$pr" >/dev/null 2>&1 || true
   echo "✔ PR #$pr влит в master" ;;
 

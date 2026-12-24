@@ -22,7 +22,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+import os
+# #474: LLMFLOW_ROOT — проверить чужой checkout (worktree PR) доверенным скриптом с master
+ROOT = Path(os.environ["LLMFLOW_ROOT"]).resolve() if os.environ.get("LLMFLOW_ROOT") else Path(__file__).resolve().parents[2]
 LF_PATH = ROOT / "spiritus.llmflow"
 MF_PATH = ROOT / "sync.manifest.json"
 
