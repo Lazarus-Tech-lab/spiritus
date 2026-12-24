@@ -40,4 +40,10 @@ class CallReconcileTest {
         assertFalse(CallReconcile.ignoreAccepted(local(CallPhase.INCOMING, false), null, "sid1"))
         assertFalse(CallReconcile.ignoreAccepted(local(CallPhase.OUTGOING, true), "sid1", "sid1"))
     }
+
+    @Test fun staleResponseIsIgnoredWhenCallStartedAfterRequest() {
+        assertTrue(CallReconcile.isStale(requestedAtMs = 100, callCreatedAtMs = 150))
+        assertFalse(CallReconcile.isStale(requestedAtMs = 100, callCreatedAtMs = 50))
+        assertFalse(CallReconcile.isStale(requestedAtMs = 100, callCreatedAtMs = null))
+    }
 }

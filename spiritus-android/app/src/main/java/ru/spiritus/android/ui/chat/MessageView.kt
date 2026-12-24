@@ -513,7 +513,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private fun callBubbleText(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
         val res = when (info.reason?.uppercase()) {
             "MISSED" -> R.string.call_msg_missed
-            "CANCELLED" -> R.string.call_msg_cancelled
+            "CANCELLED" -> if (own) R.string.call_msg_cancelled else R.string.call_msg_missed // #522: получателю — пропущенный
             "DECLINED" -> R.string.call_msg_declined
             "FAILED", "BUSY" -> R.string.call_msg_failed
             else -> if (own) R.string.call_msg_outgoing else R.string.call_msg_incoming
