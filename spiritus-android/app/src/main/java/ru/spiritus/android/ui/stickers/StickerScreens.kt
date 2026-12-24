@@ -229,7 +229,7 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
                         .onSuccess { vm.notifyStickerPacksChanged(); dialog.dismiss() }
                         .onFailure { e ->
                             val msg = apiErrorText(context, e)
-                            if (msg.contains("name", ignoreCase = true)) form.setNameError(msg) else app.toast(msg)
+                            if (msg.startsWith("name") || msg.contains("sticker name")) form.setNameError(msg) else app.toast(msg)
                         }
                 }
                 false

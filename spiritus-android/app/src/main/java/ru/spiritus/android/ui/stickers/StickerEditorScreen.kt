@@ -162,14 +162,19 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
     override fun onShown() {
         if (kindLoaded) return
         launch {
-            val kind = runCatching { vm.api.stickerPackDetail(packId).pack.kind }.getOrNull() ?: return@launch
+            val kind = runCatching { vm.api.stickerPackDetail(packId).pack.kind }.getOrNull()
+            if (kind == null) {
+                // повторим при следующем показе экрана
+                app.toast(context.getString(R.string.common_server_error))
+                return@launch
+            }
             kindLoaded = true
             if (kind == "EMOJI" && meta == null) {
                 meta = EmojiMetaForm(context, app.overlays).also { metaBox.addView(it.view) }
                 emoji.visibility = View.GONE
                 Theme.apply(metaBox)
-                render()
             }
+            render()
         }
     }
 
@@ -381,7 +386,7 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
             } catch (e: Exception) {
                 val msg = apiErrorText(context, e)
                 // «name already used» — у поля имени, остальное — общей строкой
-                if (form != null && msg.contains("name", ignoreCase = true)) form.setNameError(msg) else showError(msg)
+                if (form != null && (msg.startsWith("name") || msg.contains("sticker name"))) form.setNameError(msg) else showError(msg)
             } finally {
                 busy = false
                 if (!isDestroyed) render()
