@@ -66,6 +66,10 @@ services:
       TRANSCRIBE_API_KEY: ${TRANSCRIBE_API_KEY:-}
       TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-whisper-1}
       TRANSCRIBE_LANGUAGE: ${TRANSCRIBE_LANGUAGE:-}
+      # #464: TURN-учётки для звонков (тот же секрет, что у coturn)
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+      TURN_TTL_SECONDS: ${TURN_TTL_SECONDS:-3600}
     volumes:
       - files:/data/spiritus-files
     depends_on:
@@ -135,6 +139,48 @@ services:
       # Миграции Flyway применяет spiritus-app.
       spiritus-app:
         condition: service_started
+
+  # #464: STUN/TURN для WebRTC-звонков. Без TURN_SECRET/TURN_EXTERNAL_IP в .env контейнер
+  # простаивает, TURN не работает — остальной стек не страдает.
+  # Порты хоста (открывает владелец): 3478 UDP+TCP, 5349 TCP (TURNS), 49160–49200 UDP (relay).
+  coturn:
+    image: coturn/coturn:4.6
+    # unless-stopped: поднимается после перезагрузки; при пустой настройке контейнер просто простаивает (sleep).
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+    volumes:
+      # TURNS — тот же самоподписанный сертификат, что у nginx (правило 4 не трогаем).
+      - ./nginx/certs:/certs:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$TURN_SECRET" ] || [ -z "$$TURN_EXTERNAL_IP" ]; then
+          echo "coturn выключен: задайте TURN_SECRET и TURN_EXTERNAL_IP в .env"; exec sleep infinity
+        fi
+        TLS=""
+        if [ -f /certs/server.crt ] && [ -f /certs/server.key ]; then
+          TLS="--tls-listening-port=5349 --cert=/certs/server.crt --pkey=/certs/server.key --no-tlsv1 --no-tlsv1_1"
+        else
+          TLS="--no-tls"
+        fi
+        exec turnserver --log-file=stdout --no-cli --fingerprint \
+          --use-auth-secret --static-auth-secret="$$TURN_SECRET" --realm=spiritus \
+          --listening-port=3478 --external-ip="$$TURN_EXTERNAL_IP" \
+          --min-port=49160 --max-port=49200 \
+          --no-multicast-peers --no-software-attribute \
+          --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 \
+          --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255 \
+          --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 \
+          --denied-peer-ip=192.0.0.0-192.0.0.255 --denied-peer-ip=192.168.0.0-192.168.255.255 \
+          --denied-peer-ip=198.18.0.0-198.19.255.255 --denied-peer-ip=240.0.0.0-255.255.255.255 \
+          --denied-peer-ip="$$TURN_EXTERNAL_IP" \
+          --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff \
+          --denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255 \
+          $$TLS
 
   nginx:
     image: nginx:1.27-alpine
