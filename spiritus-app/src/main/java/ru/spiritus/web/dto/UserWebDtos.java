@@ -26,7 +26,15 @@ public final class UserWebDtos {
             Instant lastSeenAt,
             Instant updatedAt,
             /** #333: настоящее имя, если я переименовал этого пользователя (иначе null). */
-            String realDisplayName) {}
+            String realDisplayName,
+            /** #504: этот пользователь в моих контактах (для себя и без зрителя — false). */
+            boolean inContacts) {}
+
+    /** #504: PUT /api/users/{id}/contact; тело необязательно, name → также своё имя (ContactOverride). */
+    public record AddContactRequest(@Size(max = 128) String name) {}
+
+    /** #504: страница контактов. */
+    public record ContactPageResponse(java.util.List<UserResponse> items, String nextCursor) {}
 
     /** #333: моё имя/фото для пользователя (видно только мне). */
     public record ContactOverrideResponse(java.util.UUID userId, String displayName, String avatarUrl, Instant updatedAt) {}
