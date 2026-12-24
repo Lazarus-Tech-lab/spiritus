@@ -28,4 +28,5 @@ public class UserStickerPack {
     public UUID getPackId() { return packId; }
     public Integer getSortOrder() { return sortOrder; }
     public Instant getAddedAt() { return addedAt; }
+    public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
 }

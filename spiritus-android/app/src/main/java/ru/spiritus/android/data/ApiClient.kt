@@ -1131,6 +1131,12 @@ class ApiClient(
         return json.decodeFromString(resp.body?.string() ?: "[]")
     }
 
+    /** Порядок установленных паков вида [kind] (STICKER|EMOJI): 204, 400 при неверном наборе. */
+    suspend fun reorderStickerPacks(kind: String, packIds: List<String>) {
+        val path = "/api/sticker-packs/order?kind=${java.net.URLEncoder.encode(kind, "UTF-8")}"
+        execute(builder(path).put(jsonBody(ReorderPacksRequest(packIds))).build()).requireSuccess(path).close()
+    }
+
     suspend fun stickerPackDetail(packId: String): StickerPackDetailResponse =
         requestJson(builder("/api/sticker-packs/$packId").get().build(), "/api/sticker-packs/$packId")
 

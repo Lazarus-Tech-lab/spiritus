@@ -11,4 +11,5 @@
     <string name="emoji_configure">Настроить</string>
     <string name="emoji_catalog_empty">Публичных наборов смайликов пока нет</string>
     <string name="emoji_search_hint">Поиск наборов смайликов…</string>
+    <string name="packs_reorder_hint">Удерживайте набор и перетащите, чтобы изменить порядок</string>
 </resources>

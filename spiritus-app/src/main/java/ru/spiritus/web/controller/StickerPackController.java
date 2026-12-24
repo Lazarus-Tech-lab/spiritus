@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -137,6 +138,15 @@ public class StickerPackController {
                                                           @RequestParam(required = false) String kind) {
         return stickerPackService.listMine(principal.userId(), kind).stream()
                 .map(mapper::toStickerPackResponse).toList();
+    }
+
+    @PutMapping("/api/sticker-packs/order")
+    @Operation(summary = "Порядок установленных паков одного kind (?kind=STICKER|EMOJI, тело {packIds:[...]})")
+    public ResponseEntity<Void> reorder(@AuthenticationPrincipal AuthenticatedUser principal,
+                                        @RequestParam(required = false) String kind,
+                                        @Valid @RequestBody StickerWebDtos.ReorderPacksRequest request) {
+        stickerPackService.reorderPacks(principal.userId(), kind, request.packIds());
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/api/users/me/sticker-packs/{packId}")

@@ -324,6 +324,11 @@ class ApiClient {
     return this.patch(`/api/sticker-packs/${packId}/stickers/${stickerId}`, body);
   }
 
+  /** PUT /api/sticker-packs/order?kind=STICKER|EMOJI { packIds } -> 204. */
+  reorderStickerPacks(kind, packIds) {
+    return this.put(`/api/sticker-packs/order?kind=${encodeURIComponent(kind)}`, { packIds });
+  }
+
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
     const res = await this._fetch(path, () => ({

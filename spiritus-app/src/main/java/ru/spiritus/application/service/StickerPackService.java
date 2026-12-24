@@ -374,8 +374,48 @@ public class StickerPackService {
         return kind == null || kind.isBlank() || kind.equals(pack.getKind());
     }
 
+    /** #482: новый пак — в начало списка: min(sort_order) - 1 (0, если паков нет). */
     private int nextInstallSortOrder(UUID userId) {
-        return (int) repository.countUserPacks(userId);
+        return repository.findUserPacks(userId).stream().mapToInt(UserStickerPack::getSortOrder).min().orElse(1) - 1;
+    }
+
+    /** #482: порядок установленных паков одного kind; не вошедшие в список — после, в прежнем порядке. */
+    @Transactional
+    public void reorderPacks(UUID userId, String kind, List<UUID> packIds) {
+        if (kind == null || kind.isBlank()) {
+            throw ApiException.validation("kind is required");
+        }
+        checkKind(kind);
+        if (packIds == null || packIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw ApiException.validation("packIds is required");
+        }
+        if (new java.util.HashSet<>(packIds).size() != packIds.size()) {
+            throw ApiException.validation("packIds must not contain duplicates");
+        }
+        List<UserStickerPack> mine = repository.findUserPacks(userId);
+        Map<UUID, StickerPack> byId = new java.util.HashMap<>();
+        for (StickerPack p : repository.findPacksByIds(mine.stream().map(UserStickerPack::getPackId).toList())) {
+            byId.put(p.getId(), p);
+        }
+        List<UserStickerPack> ofKind = mine.stream().filter(u -> {
+            StickerPack p = byId.get(u.getPackId());
+            return p != null && !p.isDeleted() && kind.equals(p.getKind());
+        }).toList();
+        Map<UUID, UserStickerPack> ofKindById = new LinkedHashMap<>();
+        for (UserStickerPack u : ofKind) ofKindById.put(u.getPackId(), u);
+        for (UUID id : packIds) {
+            if (!ofKindById.containsKey(id)) {
+                throw ApiException.validation("pack " + id + " is not installed or has another kind");
+            }
+        }
+        List<UserStickerPack> ordered = new ArrayList<>();
+        for (UUID id : packIds) ordered.add(ofKindById.get(id));
+        for (UserStickerPack u : ofKind) if (!packIds.contains(u.getPackId())) ordered.add(u);
+        for (int i = 0; i < ordered.size(); i++) {
+            UserStickerPack u = ordered.get(i);
+            u.setSortOrder(i);
+            repository.saveUserPack(u);
+        }
     }
 
     private StickerPack ownPackOr404(UUID currentUserId, UUID packId) {
