@@ -50,6 +50,7 @@ class MainNavTest {
             Dest.ChatBackground("c1"),
             Dest.ChatBackground("c1", forAll = true),
             Dest.AvatarPrivacy,
+            Dest.CallsPrivacy,
             Dest.CreatePoll("c1"),
             Dest.InviteLinks("c1"),
             Dest.Call

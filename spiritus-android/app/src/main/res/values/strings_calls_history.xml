@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #471: история звонков и приватность -->
+    <string name="nav_calls">Calls</string>
+    <string name="calls_title">Calls</string>
+    <string name="calls_empty">No calls yet</string>
+    <string name="calls_retry">Retry</string>
+    <string name="calls_incoming">Incoming</string>
+    <string name="calls_outgoing">Outgoing</string>
+    <string name="calls_missed">Missed</string>
+    <string name="calls_video">Video</string>
+    <string name="calls_redial">Call back</string>
+    <string name="privacy_calls_title">Who can call me</string>
+    <string name="privacy_calls_who">Who can call me</string>
+    <string name="privacy_calls_contacts">My contacts</string>
+    <string name="privacy_calls_hint">Everyone else will not be able to reach you by call.</string>
+</resources>

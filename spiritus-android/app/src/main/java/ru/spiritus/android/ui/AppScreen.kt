@@ -52,6 +52,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
     is Dest.ChatBackground -> ru.spiritus.android.ui.settings.ChatBackgroundScreen(dest.chatId, dest.forAll)
     Dest.AvatarPrivacy -> ru.spiritus.android.ui.settings.AvatarPrivacyScreen()
+    Dest.CallsPrivacy -> ru.spiritus.android.ui.settings.CallsPrivacyScreen()
     is Dest.CreatePoll -> ru.spiritus.android.ui.chat.CreatePollScreen(dest.chatId)
     is Dest.SecretKeyVerify -> ru.spiritus.android.ui.chat.SecretKeyVerifyScreen(dest.chatId)
     is Dest.InviteLinks -> ru.spiritus.android.ui.profile.InviteLinksScreen(dest.chatId)
