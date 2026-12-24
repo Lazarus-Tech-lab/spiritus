@@ -115,6 +115,17 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         // #350: микрофон для голосовых — авто / телефон / гарнитура.
         micRow = settingsRow(ctx.getString(R.string.mic_title), micLabel()) { pickMic() }
         settingsRow(ctx.getString(R.string.drawer_invite)) { inviteFriends(ctx, vm.currentServer.value) }
+        // #461: подсказки эмодзи над полем ввода и автозамена.
+        var sugInitial = true
+        val sug = switchRow(ctx.getString(R.string.emojisuggest_setting), checked = true) { v ->
+            if (!sugInitial) owner.launch { vm.settings.setEmojiSuggest(v) }
+        }
+        owner.launch { vm.settings.emojiSuggest.collect { sug.isChecked = it; sugInitial = false } }
+        var autoInitial = true
+        val auto = switchRow(ctx.getString(R.string.emojisuggest_auto), checked = false) { v ->
+            if (!autoInitial) owner.launch { vm.settings.setEmojiAutoReplace(v) }
+        }
+        owner.launch { vm.settings.emojiAutoReplace.collect { auto.isChecked = it; autoInitial = false } }
     }
 
     private fun groupLook(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_look), tablet) {
