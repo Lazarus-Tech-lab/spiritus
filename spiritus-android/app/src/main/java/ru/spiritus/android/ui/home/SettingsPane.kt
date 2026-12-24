@@ -109,6 +109,7 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         settingsRow(ctx.getString(R.string.settings_notifications)) { owner.open(Dest.Notifications) }
         settingsRow(ctx.getString(R.string.settings_folders)) { owner.open(Dest.Folders) }
         settingsRow(ctx.getString(R.string.settings_stickers)) { owner.open(Dest.Stickers) }
+        settingsRow(ctx.getString(R.string.emoji_title)) { owner.open(Dest.Emojis) }
         settingsRow(ctx.getString(R.string.redesign_reactions_title)) { owner.open(Dest.ReactionSettings) }
         settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
         // #350: микрофон для голосовых — авто / телефон / гарнитура.

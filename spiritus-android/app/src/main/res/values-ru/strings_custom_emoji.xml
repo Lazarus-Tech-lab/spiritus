@@ -2,7 +2,13 @@
 <resources>
     <!-- #319: свои смайлики -->
     <string name="emoji_custom">Мои</string>
-    <string name="emoji_custom_empty">Своих смайликов пока нет — создайте набор эмодзи в «Стикерах»</string>
-    <string name="emoji_pack_switch">Набор эмодзи</string>
-    <string name="emoji_pack_hint">Свои смайлики в тексте размером с эмодзи</string>
+    <string name="emoji_custom_empty">Своих смайликов пока нет — создайте набор в разделе «Смайлики»</string>
+    <string name="emoji_title">Смайлики</string>
+    <string name="emoji_pack_title">Наборы смайликов</string>
+    <string name="emoji_create">Новый набор смайликов</string>
+    <string name="emoji_my_empty">Наборов смайликов пока нет. Создайте свой или установите публичный.</string>
+    <string name="emoji_catalog_open">Публичные смайлики</string>
+    <string name="emoji_configure">Настроить</string>
+    <string name="emoji_catalog_empty">Публичных наборов смайликов пока нет</string>
+    <string name="emoji_search_hint">Поиск наборов смайликов…</string>
 </resources>
