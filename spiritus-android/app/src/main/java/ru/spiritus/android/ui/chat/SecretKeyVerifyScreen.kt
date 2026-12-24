@@ -29,8 +29,8 @@ class SecretKeyVerifyScreen(private val chatId: String) : AppScreen() {
 
     private lateinit var col: LinearLayout
 
-    private fun session(): SecretSession? =
-        vm.currentServer.value?.id?.let { SecretSession(vm.sessions, it) }
+    // #492: E2EE-ключи активного аккаунта (сервер+аккаунт).
+    private fun session(): SecretSession? = vm.secretSession()
 
     override fun build(): View = context.vbox {
         bg { it.surf }
