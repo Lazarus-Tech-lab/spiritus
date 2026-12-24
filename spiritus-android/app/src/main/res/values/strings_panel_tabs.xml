@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #459: вкладки панели -->
+    <string name="panel_tab_emoji">Emoji</string>
+</resources>
