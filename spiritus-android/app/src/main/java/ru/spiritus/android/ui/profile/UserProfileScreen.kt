@@ -65,7 +65,7 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
             if (userId != vm.selfUser.value?.id) iconButton(R.drawable.ic_edit, string(R.string.contact_edit), { it.text }) { editContact() }
             iconButton(R.drawable.ic_share, string(R.string.redesign_share_profile), { it.text }) { share() }
         }
-        val scroll = ScrollView(context)
+        val scroll = ScrollView(context).apply { isFillViewport = true } // #582: вкладки вложений тянутся до низа
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         scroll.addView(context.vbox {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -88,7 +88,7 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
             media = ChatMediaPane(context, vm, scope,
                 onOpenImage = { a, all -> showMediaViewer(all, a, null) },
                 onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, null), a.contentType) } } })
-            addView(media, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 16.dp })
+            addView(media, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = 16.dp })
             media.themed { p -> background = roundRect(p.bg, 20f.dp) }
         })
     }
