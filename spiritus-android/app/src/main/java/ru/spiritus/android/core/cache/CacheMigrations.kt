@@ -35,3 +35,11 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/** 3 → 4 (#160): цитата фрагмента в очереди исходящих. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `outbox` ADD COLUMN `quoteText` TEXT")
+        db.execSQL("ALTER TABLE `outbox` ADD COLUMN `quoteOffset` INTEGER")
+    }
+}

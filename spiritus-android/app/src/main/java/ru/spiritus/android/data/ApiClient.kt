@@ -827,11 +827,13 @@ class ApiClient(
         nonce: String? = null,
         replyToMessageId: String? = null,
         /** #31: ключ идемпотентности — повтор из очереди не создаёт дубль на сервере. */
-        clientNonce: String? = null
+        clientNonce: String? = null,
+        quoteText: String? = null,
+        quoteOffset: Int? = null
     ): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages")
-                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce))).build(),
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset))).build(),
             "/api/chats/$chatId/messages"
         )
 

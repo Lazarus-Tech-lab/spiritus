@@ -76,6 +76,9 @@ data class OutboxEntry(
     /** JSON `List<PendingAttachment>`: локальные URI/файлы + какие вложения уже загружены. */
     val attachments: String,
     val replyToMessageId: String?,
+    /** #160: цитата фрагмента (миграция 3→4). */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null,
     val stickerId: String?,
     /** pending — ждёт/идёт отправка; error — ответ сервера (UI: «Не отправлено» + ретрай). */
     val status: String,
@@ -177,7 +180,7 @@ interface CacheDao {
         CachedUser::class, OutboxEntry::class],
     // 2: таблица chat_folders для кэша папок пользователя.
     // 3 (#31): users — офлайн-профили, outbox — очередь исходящих (миграция 2→3, не destructive).
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class CacheDatabase : RoomDatabase() {
@@ -195,7 +198,7 @@ abstract class CacheDatabase : RoomDatabase() {
                     "spiritus_cache.db"
                 )
                     // #31: таблицы 2→3 мигрируем по-настоящему — ожидающие отправки не теряем.
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     // Дальше кэш не критичен для работы: при несовместимости проще начать заново.
                     .fallbackToDestructiveMigration()
                     .build()

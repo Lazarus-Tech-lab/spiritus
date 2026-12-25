@@ -205,6 +205,9 @@ data class MessageResponse(
     /** Ответ на сообщение (#8): id и цитата (null — сообщение, на которое ответили, исчезло). */
     val replyToMessageId: String? = null,
     val replyTo: ReplyPreview? = null,
+    /** #160: цитируемый фрагмент оригинала и его смещение в plain-тексте оригинала. */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null,
     /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
     val reactions: List<ReactionCount> = emptyList(),
     /** #327: опрос или список задач. */
@@ -442,7 +445,10 @@ data class SendMessageRequest(
     val nonce: String? = null,
     val replyToMessageId: String? = null,
     /** #31: ключ идемпотентности очереди исходящих — повтор возвращает уже созданное сообщение. */
-    val clientNonce: String? = null
+    val clientNonce: String? = null,
+    /** #160: цитируемый фрагмент чужого сообщения (нужен replyToMessageId; в SECRET не отправляется). */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null
 )
 
 @Serializable

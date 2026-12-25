@@ -14,6 +14,12 @@ class QuoteCollapseTest {
         assertTrue(r.longQuotes.isEmpty())
     }
 
+    @Test fun defaultThresholdIsFourLines() {
+        assertEquals(4, QUOTE_COLLAPSE_LINES)
+        assertTrue(collapseQuotes(TextStyles.parse(longQuote(4)), emptySet()).longQuotes.isEmpty())
+        assertTrue(collapseQuotes(TextStyles.parse(longQuote(5)), emptySet()).longQuotes.single().collapsed)
+    }
+
     @Test fun longQuoteIsCollapsedToFirstLines() {
         val p = TextStyles.parse(longQuote(10))
         val r = collapseQuotes(p, emptySet(), maxLines = 3)

@@ -588,6 +588,35 @@
       }
     },
     {
+      "name": "Reply with quote (#160)",
+      "request": {
+        "name": "Reply with quote (#160)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"body\":\"ответ\",\"replyToMessageId\":\"{{messageId}}\",\"quoteText\":\"фрагмент\",\"quoteOffset\":0}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "Set reaction (#9)",
       "request": {
         "name": "Set reaction (#9)",
