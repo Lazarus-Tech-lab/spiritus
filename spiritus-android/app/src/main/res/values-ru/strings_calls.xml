@@ -65,4 +65,5 @@
     <string name="perm_fsi_title">Входящие на экране блокировки</string>
     <string name="perm_fsi_desc">Показывать входящий звонок поверх экрана блокировки</string>
     <string name="perm_fsi_ask">Чтобы входящий звонок показывался поверх экрана блокировки, разрешите Spiritus полноэкранные уведомления в настройках системы.</string>
+    <string name="call_camera_unavailable">Камера недоступна — звонок продолжается голосом</string>
 </resources>
