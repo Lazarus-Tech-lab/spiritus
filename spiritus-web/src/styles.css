@@ -1310,13 +1310,25 @@ button.settings-row:hover { background: var(--accent-soft); }
 
 /* Воспроизведение голосового сообщения */
 .voice-message {
+  /* #545: вертикально — ряд плеера сверху, расшифровка под ним на всю ширину
+     (паритет с VoiceView на Android, #402); цвет текста свой — в своём пузыре
+     наследовался бы --on-accent (белый) на светлом --panel-alt */
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   padding: 8px 12px;
   background: var(--panel-alt);
   border-radius: var(--radius);
   min-width: 200px;
+  color: var(--text);
+}
+
+/* #545: ряд плеера — кнопка, прогресс с метаданными и волновая форма */
+.voice-player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .voice-message.error {
@@ -1428,6 +1440,49 @@ button.settings-row:hover { background: var(--accent-soft); }
 
 .voice-message.compact .voice-waveform {
   display: none;
+}
+
+/* #545: расшифровка под плеером — кнопка и текст во всю ширину пузыря */
+.voice-transcript-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.voice-transcript-button {
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 3px 10px;
+  transition: background 0.2s, color 0.2s;
+}
+
+.voice-transcript-button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.voice-transcript-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.voice-transcript {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* #543: видеосообщения-«кружки» — запись и воспроизведение */

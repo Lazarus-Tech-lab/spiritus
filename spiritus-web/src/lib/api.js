@@ -647,6 +647,33 @@ class ApiClient {
     if (!res.ok) throw await parseError(res, path);
     return res.blob();
   }
+
+  // --- Расшифровка голосовых (#545; эндпоинты — #371) ---
+
+  /**
+   * POST /api/attachments/{id}/transcription — поставить голосовое в очередь расшифровки.
+   * Возвращает { status, text } (PENDING|DONE|FAILED); готовность приходит по SSE
+   * message.updated — App.jsx перечитывает сообщение, transcription приедет в AttachmentResponse.
+   * Ошибки: 400 — сервис не настроен на сервере или SECRET-чат.
+   */
+  requestTranscription(attachmentId) {
+    return this.post(`/api/attachments/${attachmentId}/transcription`);
+  }
+
+  /**
+   * GET /api/features — возможности сервера: { transcription } (расшифровка настроена,
+   * TRANSCRIBE_API_URL). Кэшируется один раз на загрузку страницы; при недоступности
+   * сервера/старом бэкенде — { transcription: false } (функция выключена, без ошибок в UI).
+   */
+  features() {
+    if (!this._featuresPromise) {
+      this._featuresPromise = this.get('/api/features').then(
+        (f) => ({ transcription: !!f?.transcription }),
+        () => ({ transcription: false }),
+      );
+    }
+    return this._featuresPromise;
+  }
 }
 
 export const api = new ApiClient();
