@@ -65,4 +65,5 @@
     <string name="perm_fsi_title">Incoming calls on lock screen</string>
     <string name="perm_fsi_desc">Show an incoming call over the lock screen</string>
     <string name="perm_fsi_ask">To show an incoming call over the lock screen, allow full-screen notifications for Spiritus in system settings.</string>
+    <string name="call_camera_unavailable">Camera is unavailable — the call continues by voice</string>
 </resources>
