@@ -14058,6 +14058,12 @@
       "at": "2026-12-25 18:00:35",
       "kind": "feat",
       "text": "Веб-редизайн: тёмная тема (localStorage spiritus-theme, анти-FOUC в index.html), нижняя навигация (моб.), pill-композер с иконками, панель настроек, поиск по чатам и FAB в сайдбаре, dev-прокси /api в vite.config.js (адрес через WEB_DEV_API)"
+    },
+    {
+      "id": "changelog_602_sync",
+      "at": "2026-12-25 18:11:26",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 235→234"
     }
   ],
   "saved_services": [
