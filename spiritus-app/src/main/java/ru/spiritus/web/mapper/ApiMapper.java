@@ -86,7 +86,10 @@ public class ApiMapper {
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
                 user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
-                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()));
+                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()),
+                // #334: «слушаю» — по правилам фото профиля (#332)
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     private ru.spiritus.application.service.UserContactService userContacts;
@@ -352,7 +355,9 @@ public class ApiMapper {
                 participant.getUserId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
                 participant.getLastReadAt(),
-                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user));
+                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user),
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {

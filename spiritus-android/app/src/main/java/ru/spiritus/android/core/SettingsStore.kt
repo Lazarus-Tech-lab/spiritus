@@ -116,6 +116,9 @@ class SettingsStore(context: Context) {
     /** #469: угол миниатюры своего видео в звонке (имя [ru.spiritus.android.core.call.Corner]). */
     val callThumbCorner: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_thumb_corner")] }
     suspend fun setCallThumbCorner(corner: String) = ds.edit { it[stringPreferencesKey("call_thumb_corner")] = corner }
+    /** #334: показывать собеседникам, что я слушаю (по умолчанию выкл.). */
+    val nowPlayingEnabled: Flow<Boolean> = ds.data.map { it[booleanPreferencesKey("now_playing")] ?: false }
+    suspend fun setNowPlayingEnabled(enabled: Boolean) = ds.edit { it[booleanPreferencesKey("now_playing")] = enabled }
     /** #472: режим разделения экрана на планшете (имя [ru.spiritus.android.core.call.SplitSide]). */
     val callSplitSide: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_split_side")] }
     suspend fun setCallSplitSide(side: String) = ds.edit { it[stringPreferencesKey("call_split_side")] = side }
