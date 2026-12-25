@@ -35,13 +35,18 @@ class ChatServiceTest {
     @Mock ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
     @Mock ru.spiritus.application.port.out.FileStorage fileStorage;
 
+    @Mock ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
+    @Mock ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository;
+    @Mock MessageService messageService;
+
     ChatService service;
     UUID alice = UUID.randomUUID();
     UUID bob = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(chatRepository, userRepository, messageRepository, eventPublisher, mentionRepository, attachmentRepository, fileStorage);
+        service = new ChatService(chatRepository, userRepository, messageRepository, eventPublisher, mentionRepository, attachmentRepository, fileStorage,
+                chatInviteRepository, inviteLinkRepository, messageService);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }
@@ -258,7 +263,84 @@ class ChatServiceTest {
         assertEquals("err_forbidden", forbidden.getCode());
 
         service.deleteChat(alice, chatId);
-        verify(chatRepository).deleteChat(chatId);
+        // #53: приглашения удаляются раньше чата (FK chat_invites.chat_id)
+        var order = inOrder(chatInviteRepository, chatRepository);
+        order.verify(chatInviteRepository).deleteByChatId(chatId);
+        order.verify(chatRepository).deleteChat(chatId);
+    }
+
+    private Chat channelOwnedByAlice(UUID chatId) {
+        Chat ch = new Chat(chatId, ru.spiritus.domain.ChatType.CHANNEL, "news", false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(ch));
+        lenient().when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
+        return ch;
+    }
+
+    @Test
+    void addParticipantWithPosterRoleIs400() {
+        UUID chatId = UUID.randomUUID();
+        channelOwnedByAlice(chatId);
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.addParticipant(alice, chatId, bob, ParticipantRole.POSTER));
+        assertEquals(400, ex.getHttpStatus());
+        verify(chatInviteRepository, never()).save(any());
+    }
+
+    @Test
+    void setRolePosterIs400() {
+        UUID chatId = UUID.randomUUID();
+        channelOwnedByAlice(chatId);
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.SUBSCRIBER, null, Instant.now(), null)));
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.setParticipantRole(alice, chatId, bob, ParticipantRole.POSTER));
+        assertEquals(400, ex.getHttpStatus());
+    }
+
+    @Test
+    void addParticipantExistingMemberIs409() {
+        UUID chatId = UUID.randomUUID();
+        channelOwnedByAlice(chatId);
+        when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), chatId, bob, ParticipantRole.SUBSCRIBER, null, Instant.now(), null)));
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.addParticipant(alice, chatId, bob, null));
+        assertEquals(409, ex.getHttpStatus());
+    }
+
+    @Test
+    void addParticipantCreatesInviteAndSendsDirectMessageWithoutParticipant() {
+        UUID chatId = UUID.randomUUID();
+        UUID dmId = UUID.randomUUID();
+        channelOwnedByAlice(chatId);
+        when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
+        when(chatInviteRepository.findByChatIdAndUserId(chatId, bob)).thenReturn(Optional.empty());
+        when(inviteLinkRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(chatRepository.findDirectChatIdByPair(alice, bob)).thenReturn(Optional.of(dmId));
+        when(chatRepository.findChatById(dmId)).thenReturn(Optional.of(existingChat(dmId)));
+        when(chatRepository.findParticipant(dmId, alice)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), dmId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
+        when(chatRepository.findParticipants(any())).thenReturn(List.of());
+
+        service.addParticipant(alice, chatId, bob, ParticipantRole.ADMIN);
+
+        verify(chatInviteRepository).save(argThat(i -> i.getRole() == ParticipantRole.ADMIN && i.getUserId().equals(bob)));
+        verify(chatRepository, never()).saveParticipant(any());
+        verify(messageService).sendMessage(eq(alice), eq(dmId),
+                argThat(b -> b.contains("«news»") && b.contains("spiritus://join/")), any(), any(), any(), any());
+    }
+
+    @Test
+    void posterIdsInCreateChannelBecomeAdmin() {
+        when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
+        UUID chatId = UUID.randomUUID();
+        when(chatRepository.saveChat(any())).thenReturn(new Chat(chatId, ru.spiritus.domain.ChatType.CHANNEL, "c", true, alice, Instant.now(), Instant.now()));
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.empty());
+        try { service.createChannel(alice, "c", true, null, List.of(bob), null); } catch (RuntimeException ignored) { }
+        verify(chatRepository).saveParticipant(argThat(p -> p.getUserId().equals(bob) && p.getRole() == ParticipantRole.ADMIN));
     }
 
     // ---- #82: описание и аватарка GROUP/CHANNEL ----

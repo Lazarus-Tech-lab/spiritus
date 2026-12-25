@@ -139,10 +139,13 @@ class MessageText(
             parsed.plain,
             parsed.spans.filter { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE || it.kind == StyleKind.LINK }.map { it.start until it.end },
         )
+        // #53: ссылка-приглашение spiritus://join/<токен> в тексте кликабельна (вне code/pre/уже ссылок).
+        val skip = parsed.spans.filter { it.kind == StyleKind.CODE || it.kind == StyleKind.PRE || it.kind == StyleKind.LINK }.map { it.start until it.end }
+        val joins = JOIN_RE.findAll(parsed.plain).filter { m -> skip.none { m.range.first in it } }.toList()
         taps.clear()
         val emojiSize = (view.textSize * 1.2f).toInt() // #319: свои смайлики — размером с эмодзи
         shimmer?.cancel(); shimmer = null
-        if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty() && hl == null) {
+        if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty() && joins.isEmpty() && hl == null) {
             if (ru.spiritus.android.ui.CustomEmoji.has(parsed.plain)) {
                 val sb = SpannableStringBuilder(parsed.plain)
                 ru.spiritus.android.ui.CustomEmoji.apply(view, sb, emojiSize)
@@ -195,6 +198,12 @@ class MessageText(
                     CodeTokenKind.NUMBER -> span(ForegroundColorSpan(blend(0xFFB86B1F.toInt(), onBubble, 0.3f)), s, e)
                 }
             }
+        }
+        for (j in joins) {
+            span(ForegroundColorSpan(accent), j.range.first, j.range.last + 1)
+            span(UnderlineSpan(), j.range.first, j.range.last + 1)
+            val url = j.value
+            taps += Triple(j.range.first, j.range.last + 1) { openUrl(url) }
         }
         for (h in hashtags) {
             span(ForegroundColorSpan(accent), h.start, h.end)
@@ -294,4 +303,6 @@ class SpoilerSpan(private val base: Int) : android.text.style.CharacterStyle(), 
         tp.bgColor = withAlpha(base, (1f - reveal) * (0.22f + 0.2f * phase))
     }
 }
+
+private val JOIN_RE = Regex("spiritus://join/[A-Za-z0-9_-]{8,128}")
 

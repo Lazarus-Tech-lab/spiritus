@@ -140,10 +140,10 @@ class CreateChatScreen(private val channel: Boolean) : AppScreen() {
         }
         if (roles) hbox {
             pad(52.dp, 0, 0, 8.dp)
-            for (r in listOf("SUBSCRIBER", "POSTER", "ADMIN")) {
+            for (r in listOf("SUBSCRIBER", "ADMIN")) {
                 val on = this@CreateChatScreen.roles[u.id] == r
                 text(string(roleLabel(r)), Type.CaptionBold) {
-                    pad(12.dp, 6.dp)
+                    pad(12.dp, 6.dp); singleLine()
                     setTextColor(if (on) Theme.palette.link else Theme.palette.muted)
                     background = roundRect(if (on) Theme.palette.soft else 0, 14f.dp, Theme.palette.line, 1.dp)
                     margins(end = 6.dp)
@@ -164,7 +164,6 @@ class CreateChatScreen(private val channel: Boolean) : AppScreen() {
                 val req = if (channel) CreateChatRequest(
                     type = "CHANNEL", title = title.text.toString().trim(), allowComments = true,
                     participantIds = selected.filter { roles[it.id] == "ADMIN" }.map { it.id },
-                    posterIds = selected.filter { roles[it.id] == "POSTER" }.map { it.id },
                     subscriberIds = selected.filter { roles[it.id] == "SUBSCRIBER" }.map { it.id },
                 ) else CreateChatRequest(type = "GROUP", title = title.text.toString().trim(), participantIds = selected.map { it.id })
                 val chat = vm.api.createChat(req)

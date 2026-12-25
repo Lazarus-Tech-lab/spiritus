@@ -200,7 +200,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
     }
 
     private fun participantMenu(p: ParticipantResponse) {
-        val roles = if (chat?.type == "CHANNEL") listOf("OWNER", "ADMIN", "POSTER", "SUBSCRIBER") else listOf("OWNER", "MEMBER")
+        val roles = if (chat?.type == "CHANNEL") listOf("OWNER", "ADMIN", "SUBSCRIBER") else listOf("OWNER", "MEMBER")
         val items = roles.map { r -> MenuItem(string(roleLabel(r)), checked = p.role == r) {
             launch { runCatching { vm.api.setParticipantRole(chatId, p.userId, r) }.onSuccess { chat = it; render() }.onFailure { app.toast(apiErrorText(context, it)) } }
         } } + MenuItem(string(R.string.chat_remove_participant), R.drawable.ic_person_remove, danger = true) {
@@ -226,7 +226,28 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
         lateinit var dialog: Dialog
         lateinit var results: LinearLayout
         var job: Job? = null
+        val isChannel = chat?.type == "CHANNEL"
+        var role = "SUBSCRIBER"
         dialog = Dialog(context, string(R.string.chat_add_participant), body = {
+            if (isChannel) {
+                // #53: роль — сегмент на всю ширину (Подписчик / Админ)
+                val seg = hbox { margins(bottom = 8.dp) }
+                val tabs = mutableListOf<Pair<String, android.widget.TextView>>()
+                fun paint() { for ((r, t) in tabs) {
+                    val on = r == role
+                    t.setTextColor(if (on) Theme.palette.link else Theme.palette.muted)
+                    t.background = roundRect(if (on) Theme.palette.soft else 0, 10f.dp, Theme.palette.line, 1.dp)
+                } }
+                for (r in listOf("SUBSCRIBER", "ADMIN")) seg.apply {
+                    val t = text(string(roleLabel(r)), Type.CaptionBold) {
+                        pad(12.dp, 10.dp); gravity = android.view.Gravity.CENTER; singleLine()
+                        clickable(10f.dp) { role = r; paint() }
+                    }
+                    (t.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = 0; it.weight = 1f; it.marginEnd = 6.dp; t.layoutParams = it }
+                    tabs += r to t
+                }
+                paint()
+            }
             val field = add(textField(context, string(R.string.search_users_hint)), MATCH, 48.dp)
             results = vbox { margins(top = 8.dp) }
             field.addTextChangedListener(object : TextWatcher {
@@ -250,8 +271,8 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                             clickable(10f.dp) {
                                 dialog.dismiss()
                                 launch {
-                                    runCatching { vm.api.addParticipant(chatId, u.id, if (chat?.type == "CHANNEL") "SUBSCRIBER" else null) }
-                                        .onSuccess { chat = it; render() }.onFailure { app.toast(apiErrorText(context, it)) }
+                                    runCatching { vm.api.addParticipant(chatId, u.id, if (isChannel) role else null) }
+                                        .onSuccess { app.toast(string(R.string.chat_invite_sent)) }.onFailure { app.toast(apiErrorText(context, it)) }
                                 }
                             }
                         }
@@ -259,7 +280,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                     }
                 }
             })
-        }, buttons = listOf(string(R.string.common_close) to { true }))
+        }, buttons = listOf(string(R.string.common_cancel) to { true }))
         app.overlays.show(dialog)
     }
 
