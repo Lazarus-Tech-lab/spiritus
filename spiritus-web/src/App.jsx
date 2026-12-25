@@ -347,9 +347,9 @@ function AttachmentChip({ attachment, onError, compact = false }) {
     }
   };
 
-  // #542: голосовое сообщение — отдельный компонент с плеером
+  // #542: голосовое сообщение — отдельный компонент с плеером (#545: onError — для расшифровки)
   if (isVoice) {
-    return <VoiceMessage attachment={attachment} compact={compact} />;
+    return <VoiceMessage attachment={attachment} compact={compact} onError={onError} />;
   }
 
   // #543: видеосообщение-«кружок» — круглый плеер
