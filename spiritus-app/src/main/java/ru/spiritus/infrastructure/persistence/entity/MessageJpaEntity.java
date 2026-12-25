@@ -60,13 +60,16 @@ public class MessageJpaEntity {
     @Column(name = "quote_offset")
     private Integer quoteOffset;
 
+    @Column(name = "topic_id")
+    private UUID topicId;
+
     protected MessageJpaEntity() {}
 
     public MessageJpaEntity(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                             UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
                             String nonce, Instant expiresAt,
                             Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
-                            String quoteText, Integer quoteOffset) {
+                            String quoteText, Integer quoteOffset, UUID topicId) {
         this.id = id; this.chatId = chatId; this.senderId = senderId; this.body = body;
         this.parentMessageId = parentMessageId;
         this.forwardedFromMessageId = forwardedFromMessageId;
@@ -77,6 +80,7 @@ public class MessageJpaEntity {
         this.createdAt = createdAt; this.editedAt = editedAt; this.deletedAt = deletedAt;
         this.replyToMessageId = replyToMessageId;
         this.quoteText = quoteText; this.quoteOffset = quoteOffset;
+        this.topicId = topicId;
     }
     public UUID getId() { return id; }
     public UUID getChatId() { return chatId; }
@@ -93,5 +97,6 @@ public class MessageJpaEntity {
     public UUID getReplyToMessageId() { return replyToMessageId; }
     public String getQuoteText() { return quoteText; }
     public Integer getQuoteOffset() { return quoteOffset; }
+    public UUID getTopicId() { return topicId; }
     public Instant getDeletedAt() { return deletedAt; }
 }

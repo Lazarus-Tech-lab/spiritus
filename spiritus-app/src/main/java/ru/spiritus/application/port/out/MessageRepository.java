@@ -13,6 +13,8 @@ import java.util.UUID;
 public interface MessageRepository {
     /** Фильтр истории: NONE — все; MEDIA/LINKS/DOCUMENTS — вкладки поиска. */
     enum Filter { NONE, MEDIA, LINKS, DOCUMENTS }
+    /** #424: область ленты по темам форума. */
+    enum TopicScope { ALL, GENERAL, TOPIC }
 
     Message save(Message message);
     Optional<Message> findById(UUID id);
@@ -20,7 +22,12 @@ public interface MessageRepository {
     /** #204: батч по id (порядок не гарантирован, отсутствующие пропускаются). */
     List<Message> findAllById(java.util.Collection<UUID> ids);
     /** История: after — возрастающе после момента; before/без курсора — последние N по возрастанию. */
-    List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter);
+    default List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter) {
+        return findHistory(chatId, before, after, limit, filter, TopicScope.ALL, null);
+    }
+    /** #424: то же с областью тем: ALL — вся лента; GENERAL — сообщения без темы; TOPIC — только тема topicId. */
+    List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter,
+                              TopicScope scope, UUID topicId);
     /** Подстрока по body без учёта регистра, новейшие первыми; курсор — (createdAt,id) последнего результата. */
     List<Message> searchByBody(UUID chatId, String normalizedLowerQuery, Instant cursorAt, UUID cursorId, int limit);
     /** Комментарии к посту (parentMessageId), хронологический порядок; курсор — после указанной позиции. */

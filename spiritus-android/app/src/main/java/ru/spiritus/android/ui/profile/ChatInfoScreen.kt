@@ -86,7 +86,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
         topBar(string(R.string.chat_info), onBack = { close() }) {
             iconButton(R.drawable.ic_search, string(R.string.redesign_search_in_chat), { it.text }) { open(Dest.SearchInChat(chatId)) }
         }
-        val scroll = ScrollView(context)
+        val scroll = ScrollView(context).apply { isFillViewport = true } // #582: вкладки вложений тянутся до низа
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         scroll.addView(context.vbox {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -100,7 +100,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                 onOpenImage = { a, all -> showMediaViewer(all, a, null) },
                 onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, null), a.contentType) } } })
             media.themed { p -> background = roundRect(p.bg, 20f.dp) }
-            addView(media, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 12.dp })
+            addView(media, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = 12.dp })
         })
     }
 
