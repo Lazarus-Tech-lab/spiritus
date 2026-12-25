@@ -68,6 +68,9 @@ data class SendSpec(
     val attachments: List<PendingAttachment> = emptyList(),
     val stickerId: String? = null,
     val replyToMessageId: String? = null,
+    /** #160: цитата фрагмента чужого сообщения (в SECRET игнорируется). */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null,
     /** Не-null = SECRET-чат: шифруем текст и файлы при постановке в очередь. */
     val secretKey: ByteArray? = null,
     /** Сжимать изображения перед постановкой (#73). */
@@ -241,6 +244,8 @@ class ChatRepository(
                         nonce = nonce,
                         attachments = OutboxCodec.encode(attachments),
                         replyToMessageId = spec.replyToMessageId,
+                        quoteText = if (spec.secretKey == null) spec.quoteText else null,
+                        quoteOffset = if (spec.secretKey == null && spec.quoteText != null) spec.quoteOffset else null,
                         stickerId = spec.stickerId,
                         status = OutboxEntry.STATUS_PENDING,
                         attempts = 0,
@@ -348,7 +353,9 @@ class ChatRepository(
                 stickerId = current.stickerId,
                 nonce = current.nonce,
                 replyToMessageId = current.replyToMessageId,
-                clientNonce = current.clientNonce
+                clientNonce = current.clientNonce,
+                quoteText = current.quoteText,
+                quoteOffset = current.quoteOffset
             )
             dao.deleteOutbox(current.id)
             deleteRowDir(current.id)

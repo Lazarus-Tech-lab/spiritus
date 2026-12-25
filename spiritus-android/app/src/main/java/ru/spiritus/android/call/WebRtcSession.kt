@@ -236,6 +236,16 @@ class WebRtcSession(
         offer.description
     }
 
+    /** #470: эмодзи защиты по DTLS-отпечаткам local/remote SDP; пусто, пока обмен SDP не завершён. */
+    fun securityEmoji(): List<String> {
+        if (closed) return emptyList()
+        return runCatching {
+            ru.spiritus.android.core.call.CallSecurity.emojiFromSdp(
+                pc.localDescription?.description, pc.remoteDescription?.description,
+            )
+        }.getOrDefault(emptyList())
+    }
+
     /** Звонящий: ответ получателя. */
     suspend fun onRemoteAnswer(sdp: String) = negotiation.withLock {
         // Answer не в have-local-offer (дубль или опоздавший) — игнорируем.

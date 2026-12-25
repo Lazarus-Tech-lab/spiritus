@@ -94,7 +94,13 @@ data class UserResponse(
     val realDisplayName: String? = null,
     /** #504: этот пользователь в моих контактах. */
     val inContacts: Boolean = false,
+    /** #334: «Исполнитель — Трек», если пользователь слушает музыку и мне видно. */
+    val nowPlaying: String? = null,
 )
+
+/** #334: тело PUT /api/users/me/presence/music. */
+@Serializable
+data class NowPlayingRequest(val artist: String, val title: String)
 
 /** #504: страница списка контактов. */
 @Serializable
@@ -142,6 +148,8 @@ data class ParticipantResponse(
     val realDisplayName: String? = null,
     /** #349: до какого момента участник прочитал чат (для меня — с чего открывать чат). */
     val lastReadAt: String? = null,
+    /** #334: «Исполнитель — Трек», если участник слушает музыку и мне видно. */
+    val nowPlaying: String? = null,
 )
 
 @Serializable
@@ -205,6 +213,9 @@ data class MessageResponse(
     /** Ответ на сообщение (#8): id и цитата (null — сообщение, на которое ответили, исчезло). */
     val replyToMessageId: String? = null,
     val replyTo: ReplyPreview? = null,
+    /** #160: цитируемый фрагмент оригинала и его смещение в plain-тексте оригинала. */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null,
     /** Реакции (#9): по эмодзи — сколько и есть ли моя. */
     val reactions: List<ReactionCount> = emptyList(),
     /** #327: опрос или список задач. */
@@ -442,7 +453,10 @@ data class SendMessageRequest(
     val nonce: String? = null,
     val replyToMessageId: String? = null,
     /** #31: ключ идемпотентности очереди исходящих — повтор возвращает уже созданное сообщение. */
-    val clientNonce: String? = null
+    val clientNonce: String? = null,
+    /** #160: цитируемый фрагмент чужого сообщения (нужен replyToMessageId; в SECRET не отправляется). */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null
 )
 
 @Serializable

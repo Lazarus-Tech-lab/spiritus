@@ -108,6 +108,21 @@ public class MessageService {
     public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
                                String clientNonce) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce,
+                replyToMessageId, clientNonce, null, null);
+    }
+
+    /** #160: максимум символов в quoteText. */
+    public static final int MAX_QUOTE_LENGTH = 1024;
+
+    /**
+     * То же, с цитатой фрагмента (#160): quoteText требует replyToMessageId, не допускается в SECRET
+     * (иначе утечёт открытым текстом), после trim не пуст и ≤ 1024; quoteOffset ≥ 0, без quoteText игнорируется.
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
+                               String clientNonce, String quoteText, Integer quoteOffset) {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
@@ -115,6 +130,17 @@ public class MessageService {
         validateReplyTo(chat, parentMessageId, replyToMessageId);
 
         boolean secret = chat.isSecret();
+        String quote = quoteText == null ? null : quoteText.trim();
+        if (quote != null) {
+            if (secret) throw ApiException.validation("quoteText is not allowed in secret chats");
+            if (replyToMessageId == null) throw ApiException.validation("quoteText requires replyToMessageId");
+            if (quote.isEmpty()) throw ApiException.validation("quoteText must not be blank");
+            if (quote.length() > MAX_QUOTE_LENGTH) {
+                throw ApiException.validation("quoteText is too long (max " + MAX_QUOTE_LENGTH + ")");
+            }
+            if (quoteOffset != null && quoteOffset < 0) throw ApiException.validation("quoteOffset must be >= 0");
+        }
+        Integer quoteOff = quote == null ? null : quoteOffset;
         if (secret && stickerId != null) {
             throw ApiException.forbidden("stickers are not allowed in secret chats");
         }
@@ -146,7 +172,7 @@ public class MessageService {
 
         Message message = secret
                 ? Message.createSecret(chatId, senderId, body, nonce.trim(), replyToMessageId)
-                : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId);
+                : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId, quote, quoteOff);
         message = messageRepository.save(message);
         if (idempotencyKey != null) {
             messageRepository.saveClientNonce(senderId, chatId, idempotencyKey, message.getId());
@@ -161,8 +187,7 @@ public class MessageService {
         if (!secret) {
             syncMentions(message.getId(), chat, senderId, message.getBody());
         }
-        chat.touch(message.getCreatedAt());
-        chatRepository.saveChat(chat);
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
         if (!secret) {
             scheduleLinkPreview(chatId, message.getId(), senderId, message.getBody());
         }
@@ -187,8 +212,7 @@ public class MessageService {
     public Message createCallMessage(UUID callerId, UUID chatId, String body) {
         Chat chat = requireChat(chatId);
         Message message = messageRepository.save(Message.create(chatId, callerId, body));
-        chat.touch(message.getCreatedAt());
-        chatRepository.saveChat(chat);
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(message);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, callerId, message.getId(), message.getCreatedAt()));
@@ -227,8 +251,7 @@ public class MessageService {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
         }
         syncMentions(copy.getId(), targetChat, senderId, copy.getBody());
-        targetChat.touch(copy.getCreatedAt());
-        chatRepository.saveChat(targetChat);
+        chatRepository.touchChatIfStale(targetChatId, copy.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(copy);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, targetChatId, senderId, copy.getId(), copy.getCreatedAt()));

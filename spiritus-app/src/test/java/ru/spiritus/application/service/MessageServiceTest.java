@@ -104,7 +104,7 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
         UUID attachmentId = UUID.randomUUID();
@@ -134,7 +134,7 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "team", false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
         when(userRepository.findByUsernameIgnoreCase("bob")).thenReturn(Optional.of(userById(bob, "bob")));
@@ -155,7 +155,7 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice), participant(bob)));
 
@@ -172,7 +172,7 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
 
@@ -188,7 +188,7 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
 
@@ -204,13 +204,16 @@ class MessageServiceTest {
         Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.DIRECT, null, false, alice, Instant.now(), Instant.now());
         when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
         when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
 
         Message sent = service.sendMessage(alice, chatId, "see https://example.com/a", List.of(), null, null, null);
 
         verify(previews).submit(eq(chatId), eq(sent.getId()), eq(alice), eq("see https://example.com/a"));
+        // #575: ленивый touch вместо saveChat на каждое сообщение
+        verify(chatRepository).touchChatIfStale(eq(chatId), any());
+        verify(chatRepository, never()).saveChat(any());
     }
 
     @Test
@@ -404,7 +407,7 @@ class MessageServiceTest {
     @Test
     void replyKeepsTargetId() {
         directChatWithAlice();
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
         Message target = Message.create(chatId, bob, "вопрос");
@@ -424,6 +427,56 @@ class MessageServiceTest {
         ApiException ex = assertThrows(ApiException.class,
                 () -> service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, foreign.getId()));
         assertEquals(404, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void replyStoresQuoteFragment() {
+        directChatWithAlice();
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+        Message target = Message.create(chatId, bob, "длинный вопрос");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        Message sent = service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, target.getId(),
+                null, "  вопрос ", 7);
+        assertEquals("вопрос", sent.getQuoteText());
+        assertEquals(7, sent.getQuoteOffset());
+    }
+
+    @Test
+    void quoteWithoutReplyIsRejected() {
+        directChatWithAlice();
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, "текст", List.of(), null, null, null, null, null, "цитата", 0));
+        assertEquals(400, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void quoteTooLongOrNegativeOffsetIsRejected() {
+        directChatWithAlice();
+        Message target = Message.create(chatId, bob, "вопрос");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        String tooLong = "а".repeat(MessageService.MAX_QUOTE_LENGTH + 1);
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "о", List.of(),
+                null, null, null, target.getId(), null, tooLong, 0)).getHttpStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "о", List.of(),
+                null, null, null, target.getId(), null, "в", -1)).getHttpStatus());
+    }
+
+    @Test
+    void quoteInSecretChatIsRejected() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        Message target = Message.create(chatId, bob, "cipher");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "cipher2",
+                List.of(), null, null, "nonce1", target.getId(), null, "фрагмент", 0));
+        assertEquals(400, ex.getHttpStatus());
         verify(messageRepository, never()).save(any());
     }
 
@@ -472,7 +525,7 @@ class MessageServiceTest {
     @Test
     void sendPersistsClientNonceForRetry() {
         directChatWithAlice();
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
         when(messageRepository.findByClientNonce(eq(alice), eq(chatId), any())).thenReturn(Optional.empty());
@@ -489,7 +542,7 @@ class MessageServiceTest {
     @Test
     void sendWithoutClientNonceDoesNotTouchDedup() {
         directChatWithAlice();
-        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
 

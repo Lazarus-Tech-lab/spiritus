@@ -16,6 +16,8 @@
     <string name="call_camera_off">Выключить камеру</string>
     <string name="call_camera_switch">Сменить камеру</string>
     <string name="call_peer_cam_paused">Камера на паузе</string>
+    <string name="call_security_title">Защита звонка</string>
+    <string name="call_security_info">Если эмодзи совпадают у вас и собеседника, звонок защищён сквозным шифрованием.</string>
     <string name="call_msg_video">Видеозвонок</string>
     <string name="perm_camera_call_denied">Доступ к камере выключен. Разрешите его в настройках приложения, чтобы включать видео в звонке.</string>
     <string name="call_swap_video">Поменять местами</string>
@@ -56,6 +58,7 @@
     <string name="call_ringtone_default">По умолчанию</string>
     <string name="call_ringtone_silent">Без звука</string>
     <string name="call_vibrate">Вибрация</string>
+    <string name="call_system_integration">Интеграция с системными звонками</string>
     <string name="perm_fsi_title">Входящие на экране блокировки</string>
     <string name="perm_fsi_desc">Показывать входящий звонок поверх экрана блокировки</string>
     <string name="perm_fsi_ask">Чтобы входящий звонок показывался поверх экрана блокировки, разрешите Spiritus полноэкранные уведомления в настройках системы.</string>

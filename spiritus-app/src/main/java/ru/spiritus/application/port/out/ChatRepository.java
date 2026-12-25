@@ -11,6 +11,12 @@ import java.util.UUID;
 /** Порт: ChatRepository (arch_repo_chat) — чаты, участники, lastReadAt. */
 public interface ChatRepository {
     Chat saveChat(Chat chat);
+    /**
+     * #575: ленивый touch updated_at при новом сообщении — условный UPDATE, только если
+     * updated_at старше {@code at − 5 с} (не берём блокировку горячей строки на каждое сообщение).
+     * Порядок списка чатов может отставать до 5 с.
+     */
+    void touchChatIfStale(UUID chatId, Instant at);
     Optional<Chat> findChatById(UUID chatId);
     List<Chat> findChatsByUserId(UUID userId, Instant cursorUpdatedAt, UUID cursorId, int limit);
     Optional<UUID> findDirectChatIdByPair(UUID userA, UUID userB);

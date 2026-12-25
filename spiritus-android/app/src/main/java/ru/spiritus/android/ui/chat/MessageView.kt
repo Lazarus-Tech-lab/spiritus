@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import ru.spiritus.android.R
+import ru.spiritus.android.core.QUOTE_COLLAPSE_LINES
 import ru.spiritus.android.core.TextStyles
 import ru.spiritus.android.data.AttachmentResponse
 import ru.spiritus.android.data.ChatResponse
@@ -76,6 +77,10 @@ interface MessageActions {
     fun canQuote(m: MessageResponse): Boolean = false
     /** #324: «Цитировать» выделенный фрагмент — ответ + цитата в поле ввода. */
     fun onQuoteFragment(m: MessageResponse, fragment: String) {}
+    /** #160: то же, но со смещением фрагмента в полном plain-тексте сообщения. */
+    fun onQuoteFragmentAt(m: MessageResponse, fragment: String, offset: Int?) = onQuoteFragment(m, fragment)
+    /** #160: нажатие на цитату фрагмента — к оригиналу с подсветкой. */
+    fun onQuoteClick(messageId: String, quoteText: String?, quoteOffset: Int?) = onReplyClick(messageId)
 }
 
 /** Что нужно строке из состояния экрана. */
@@ -89,6 +94,9 @@ class MessageBindState(
     /** Ширина ленты, px: пузырь — до 78% (макет), пост канала — до 480 dp. */
     val listWidth: Int,
     val hashtags: Boolean,
+    /** #160: часть сообщения, которую подсвечиваем при переходе по цитате (null — весь пузырь). */
+    val quoteText: String? = null,
+    val quoteOffset: Int? = null,
 )
 
 /**
@@ -137,6 +145,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val bareMeta: TextView = context.textView(null, Type.Time)
 
     private var msg: MessageResponse? = null
+    /** #160: id сообщений, у которых развёрнута длинная цитата над пузырём. */
+    private val expandedQuoteHeads = HashSet<String>()
 
     /** Удержание сообщения — меню и выделение (#286: и с медиа, цитаты, имени отправителя). */
     /** Удержание; [rawX]/[rawY] — точка на экране (NaN — не по тексту: цитата, имя, медиа). */
@@ -192,9 +202,13 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
                 if (item.itemId != QUOTE_ITEM) return false
                 val a = minOf(tv.selectionStart, tv.selectionEnd).coerceAtLeast(0)
                 val b = maxOf(tv.selectionStart, tv.selectionEnd).coerceAtMost(tv.text.length)
-                val fragment = if (b > a) tv.text.substring(a, b) else tv.text.toString()
+                val raw = if (b > a) tv.text.substring(a, b) else tv.text.toString()
+                val shownStart = if (b > a) a else 0
+                val fragment = raw.trim()
+                // #160: смещение считаем в полном (не свёрнутом) тексте — свёртка цитат сдвигает индексы.
+                val offset = messageText.fullOffset(fragment, shownStart + (raw.length - raw.trimStart().length))
                 mode.finish()
-                actions.onQuoteFragment(m, fragment.trim())
+                actions.onQuoteFragmentAt(m, fragment, offset)
                 return true
             }
             override fun onDestroyActionMode(mode: android.view.ActionMode) {}
@@ -272,7 +286,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         // по тексту пузыря ничего не делало. Текст не кликабелен: касания идут в детектор пузыря.
         text.body.isLongClickable = false
         text.body.isClickable = false
-        reply.setOnClickListener { msg?.replyTo?.let { actions.onReplyClick(it.id) } }
+        reply.setOnClickListener { msg?.let { m -> m.replyTo?.let { actions.onQuoteClick(it.id, m.quoteText, m.quoteOffset) } } }
         reply.setOnLongClickListener { longPress(); true }
         sender.setOnLongClickListener { longPress(); true }
         comments.setOnClickListener { msg?.let { actions.onComments(it) } }
@@ -348,7 +362,27 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             reply.background = roundRect(withAlpha(if (own && !channelPost) fg else p.brand, 0.12f), 8f.dp)
             replyAuthor.text = replyAuthor(context, rp, chat, s.selfId)
             replyAuthor.setTextColor(if (own && !channelPost) fg else p.link)
-            replyText.text = replySnippet(context, rp)
+            val qt = m.quoteText?.takeIf { it.isNotBlank() }
+            if (qt != null) {
+                // #160: цитата фрагмента — до 4 строк, длиннее сворачивается; нажатие на текст раскрывает/сворачивает.
+                val long = qt.lines().size > QUOTE_COLLAPSE_LINES
+                val open = long && m.id in expandedQuoteHeads
+                replyText.setSingleLine(false)
+                replyText.maxLines = if (open) Int.MAX_VALUE else QUOTE_COLLAPSE_LINES
+                replyText.ellipsize = android.text.TextUtils.TruncateAt.END
+                replyText.text = qt
+                replyText.setOnClickListener {
+                    if (long) {
+                        if (m.id in expandedQuoteHeads) expandedQuoteHeads.remove(m.id) else expandedQuoteHeads.add(m.id)
+                        bind(m, s)
+                    } else actions.onQuoteClick(rp.id, m.quoteText, m.quoteOffset)
+                }
+            } else {
+                replyText.singleLine()
+                replyText.text = replySnippet(context, rp)
+                replyText.setOnClickListener { actions.onReplyClick(rp.id) }
+            }
+            replyText.setOnLongClickListener { longPress(); true }
             replyText.setTextColor(fg)
             replyText.maxWidth = maxW - 40.dp
         }
@@ -409,7 +443,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         if (s.textSelectable) installQuoteMenu(m)
         if (bodyText != null && !m.deleted && !m.isUnsupported && m.call == null) {
             val mentionParticipants = if (chat?.type == "GROUP" || chat?.type == "CHANNEL") chat.participants else emptyList()
-            messageText.set(bodyText, mentionParticipants, p, fg, key = m.id)
+            messageText.set(bodyText, mentionParticipants, p, fg, key = m.id, quoteText = s.quoteText, quoteOffset = s.quoteOffset)
         } else text.body.text = bodyText
         val lp = m.linkPreview.takeIf { !m.deleted && !m.isUnsupported && !bare && ru.spiritus.android.ui.isOpenableWebUrl(it?.url) }
         linkPreview.visibility = if (lp != null) View.VISIBLE else View.GONE

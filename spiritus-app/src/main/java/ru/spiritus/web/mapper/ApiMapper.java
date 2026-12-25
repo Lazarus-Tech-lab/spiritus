@@ -86,7 +86,10 @@ public class ApiMapper {
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
                 user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
-                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()));
+                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()),
+                // #334: «слушаю» — по правилам фото профиля (#332)
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     private ru.spiritus.application.service.UserContactService userContacts;
@@ -216,7 +219,9 @@ public class ApiMapper {
                 deleted ? List.of() : reactions,
                 deleted ? null : poll(message),
                 deleted ? null : linkPreview(message, previews),
-                deleted ? null : callInfo(message));
+                deleted ? null : callInfo(message),
+                deleted ? null : message.getQuoteText(),
+                deleted ? null : message.getQuoteOffset());
     }
 
     private ru.spiritus.application.service.CallService callService;
@@ -350,7 +355,9 @@ public class ApiMapper {
                 participant.getUserId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
                 participant.getLastReadAt(),
-                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user));
+                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user),
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {
@@ -388,7 +395,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call());
+                r.reactions(), null, r.linkPreview(), r.call(), null, null);
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {

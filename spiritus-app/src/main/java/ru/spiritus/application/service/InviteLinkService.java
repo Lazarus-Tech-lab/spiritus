@@ -25,9 +25,12 @@ public class InviteLinkService {
     private final InviteLinkRepository linkRepository;
     private final MessageEventPublisher eventPublisher;
     private final ChatService chatService;
+    private final ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
 
     public InviteLinkService(ChatRepository chatRepository, InviteLinkRepository linkRepository,
-                             MessageEventPublisher eventPublisher, ChatService chatService) {
+                             MessageEventPublisher eventPublisher, ChatService chatService,
+                             ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository) {
+        this.chatInviteRepository = chatInviteRepository;
         this.chatRepository = chatRepository;
         this.linkRepository = linkRepository;
         this.eventPublisher = eventPublisher;
@@ -85,6 +88,11 @@ public class InviteLinkService {
             throw ApiException.gone("invite link is no longer valid");
         }
         ParticipantRole role = chat.isGroup() ? ParticipantRole.MEMBER : ParticipantRole.SUBSCRIBER;
+        // #53: приглашённый получает роль из PENDING-приглашения (канал: ADMIN/SUBSCRIBER)
+        var invite = chatInviteRepository.findByChatIdAndUserId(chatId, currentUserId)
+                .filter(i -> i.getStatus().isPending());
+        if (invite.isPresent() && chat.isChannel()) role = invite.get().getRole();
+        invite.ifPresent(i -> { i.accept(); chatInviteRepository.save(i); });
         chatRepository.saveParticipant(ChatParticipant.create(chatId, currentUserId, role));
         chat.touch(now);
         chatRepository.saveChat(chat);

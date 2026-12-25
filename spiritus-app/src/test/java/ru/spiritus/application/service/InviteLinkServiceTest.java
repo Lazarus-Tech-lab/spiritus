@@ -31,6 +31,7 @@ class InviteLinkServiceTest {
     @Mock InviteLinkRepository linkRepository;
     @Mock MessageEventPublisher publisher;
     @Mock ChatService chatService;
+    @Mock ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
 
     InviteLinkService service;
     UUID owner = UUID.randomUUID();
@@ -39,7 +40,7 @@ class InviteLinkServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InviteLinkService(chatRepository, linkRepository, publisher, chatService);
+        service = new InviteLinkService(chatRepository, linkRepository, publisher, chatService, chatInviteRepository);
     }
 
     private Chat chat(ChatType type) {
@@ -112,6 +113,20 @@ class InviteLinkServiceTest {
         service.join(user, l.getToken());
         verify(chatRepository).saveParticipant(argThat(p -> p.getRole() == ParticipantRole.SUBSCRIBER && p.getUserId().equals(user)));
         verify(publisher).publishChatEvent(any());
+    }
+
+    @Test
+    void joinTakesRoleFromPendingInviteAndAcceptsIt() {
+        InviteLink l = InviteLink.create(chatId, owner, null, 1, Instant.now());
+        when(linkRepository.findByToken(l.getToken())).thenReturn(Optional.of(l));
+        when(chatRepository.findParticipant(chatId, user)).thenReturn(Optional.empty());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(ChatType.CHANNEL)));
+        when(linkRepository.tryConsume(eq(l.getId()), any())).thenReturn(true);
+        var invite = ru.spiritus.domain.ChatInvite.create(chatId, user, owner, ParticipantRole.ADMIN);
+        when(chatInviteRepository.findByChatIdAndUserId(chatId, user)).thenReturn(Optional.of(invite));
+        service.join(user, l.getToken());
+        verify(chatRepository).saveParticipant(argThat(p -> p.getRole() == ParticipantRole.ADMIN));
+        verify(chatInviteRepository).save(argThat(i -> i.getStatus() == ru.spiritus.domain.InviteStatus.ACCEPTED));
     }
 
     @Test

@@ -183,6 +183,8 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | DELETE | /api/users/me/avatar | Удалить аватарку |
 | UserController | POST | /api/users/me/presence | Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93) |
 | UserController | DELETE | /api/users/me/presence | Я ушёл в фон: снять online и записать lastSeenAt (#93) |
+| UserController | PUT | /api/users/me/presence/music | «Сейчас слушаю» (#334): тело {artist ≤128, title ≤256} → 204; Redis music:{userId} = «Artist — Title», TTL 60 с (клиент продлевает ~раз в 30 с), без истории. UserResponse.nowPlaying (строка/null) видит только тот, кому доступно основное фото профиля (#332), и сам владелец |
+| UserController | DELETE | /api/users/me/presence/music | Снять «сейчас слушаю» (#334) → 204 |
 | UserController | GET | /api/users/me/push-registrations | Мои UnifiedPush-регистрации: endpoint'ы дистрибьюторов (#11) |
 | UserController | POST | /api/users/me/push-registrations | Зарегистрировать endpoint дистрибьютора (http/https, до 500 символов; максимум 10 на пользователя; идемпотентно по (user, endpoint)) (#11) |
 | UserController | DELETE | /api/users/me/push-registrations/{id} | Удалить свою регистрацию (204) (#11) |
@@ -224,8 +226,8 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
 | ChatController | GET | /api/chats/{chatId} | Чат и участники (аватарка, статус, online; для канала — роли и allowComments) |
-| ChatController | POST | /api/chats/{chatId}/participants | Добавить участника в беседу/канал (для канала — с ролью SUBSCRIBER/POSTER/ADMIN) |
-| ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/POSTER/SUBSCRIBER; группа: OWNER/MEMBER) |
+| ChatController | POST | /api/chats/{chatId}/participants | #53: пригласить в группу/канал — участник НЕ создаётся; в личку приглашённому уходит сообщение со ссылкой `spiritus://join/<token>` (одноразовая, 7 дней); роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/SUBSCRIBER; группа: OWNER/MEMBER; POSTER → 400) |
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
 | ChatController | PATCH | /api/chats/{chatId}/profile | Описание группы/канала (#82): {description} до 255 символов, пустая строка очищает; GROUP/CHANNEL, OWNER/ADMIN; ответ — ChatResponse |
@@ -240,7 +242,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
@@ -342,8 +344,8 @@ _Ошибок не описано._
 | ChatService | createDirectChat | текст | Найти DIRECT-чат по отсортированной паре userId; если нет — создать и добавить двух участников (OWNER/MEMBER). |
 | ChatService | createGroupChat | текст | Создать GROUP-чат: title, создатель + участники, все с ролью MEMBER, создатель — OWNER. |
 | ChatService | createSecretChat | текст | Создать SECRET-чат строго на двоих (E2EE): сообщения только шифротекстом, сервер хранит их 24 часа (expiresAt у каждого сообщения), дальше — только копии на устройствах; состав неизменяем, пересылка запрещена. |
-| ChatService | createChannel | текст | Создать CHANNEL: владелец OWNER; указанные пользователи — ADMIN/POSTER (могут писать), остальные — SUBSCRIBER (только чтение); allowComments по умолчанию true. |
-| ChatService | manageParticipants | текст | GROUP: только OWNER добавляет/удаляет. CHANNEL: только OWNER добавляет участников и меняет роли OWNER/ADMIN/POSTER/SUBSCRIBER (понизить последнего OWNER нельзя). В DIRECT, SELF и SECRET состав неизменяем. |
+| ChatService | createChannel | текст | Создать CHANNEL: владелец OWNER; указанные пользователи — ADMIN (могут писать; posterIds от старых клиентов тоже ADMIN), остальные — SUBSCRIBER (только чтение); allowComments по умолчанию true. |
+| ChatService | manageParticipants | текст | GROUP: только OWNER добавляет/удаляет. CHANNEL: только OWNER добавляет участников и приглашает (#53) и меняет роли OWNER/ADMIN/SUBSCRIBER (понизить последнего OWNER нельзя). В DIRECT, SELF и SECRET состав неизменяем. |
 | ChatService | updateChannelSettings | текст | Только OWNER канала: менять allowComments (разрешить/запретить комментарии подписчиков). |
 | ChatService | listMyChats | текст | Чаты текущего пользователя (включая SELF, CHANNEL и SECRET) с последним сообщением, счётчиком непрочитанных, своей ролью и своей папкой; участники обогащаются аватаркой, статусом и онлайном (online/lastSeenAt считаются при чтении); для SECRET последнее сообщение — без текста (шифротекст не отдаём как превью). Последнее сообщение — последнее **неудалённое** (#262): удалённые в превью не попадают; удалены все — `lastMessage` пустой. |
 | MessageService | sendMessage | блок-схема | 7 шаг(ов) — см. ниже |
@@ -724,6 +726,8 @@ _Сценариев нет._
 | editedAt | Instant |
 | deletedAt | Instant |
 | replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
+| quoteText | TEXT NULL (колонка quote_text, #160: цитата фрагмента чужого сообщения; не для SECRET) |
+| quoteOffset | INT NULL (колонка quote_offset: смещение фрагмента в plain-тексте оригинала) |
 
 ### Сущность: MessageReaction (#9)
 

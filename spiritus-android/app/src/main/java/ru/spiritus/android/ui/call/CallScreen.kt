@@ -28,6 +28,7 @@ import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
 import ru.spiritus.android.ui.kit.add
+import ru.spiritus.android.ui.kit.confirm
 import ru.spiritus.android.ui.kit.bg
 import ru.spiritus.android.ui.kit.choose
 import ru.spiritus.android.ui.kit.color
@@ -86,6 +87,7 @@ class CallScreen : AppScreen() {
     private val calls: CallManager get() = (context.applicationContext as SpiritusApp).container.calls
 
     private lateinit var avatar: AvatarView
+    private lateinit var secure: TextView
     private lateinit var name: TextView
     private lateinit var status: TextView
     private lateinit var muteBtn: FrameLayout
@@ -111,6 +113,15 @@ class CallScreen : AppScreen() {
             insetsPadding(top = true, bottom = true)
         }
         content = root
+        // #470: эмодзи защиты звонка вверху; нажатие — пояснение.
+        secure = root.text("", Type.Screen) {
+            color { it.text }; gravity = Gravity.CENTER; visibility = View.GONE; margins(top = 16.dp)
+            setShadowLayer(6f, 0f, 0f, 0xFF000000.toInt())
+            setOnClickListener {
+                app.overlays.confirm(context, context.getString(R.string.call_security_title),
+                    context.getString(R.string.call_security_info), context.getString(R.string.common_close)) {}
+            }
+        }
         root.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
         avatar = AvatarView(context, 128.dp)
         root.addView(avatar, LinearLayout.LayoutParams(128.dp, 128.dp))
@@ -138,7 +149,7 @@ class CallScreen : AppScreen() {
 
         // #469: видео под кнопками, миниатюра — над ними (касания проходят к ней).
         val frame = FrameLayout(context).apply { bg { it.bg } }
-        video = CallVideoLayer(context, calls, (context.applicationContext as SpiritusApp).container.settings, scope, 150.dp) { calls.swapVideo() }
+        video = CallVideoLayer(context, calls, (context.applicationContext as SpiritusApp).container.settings, scope, 150.dp, app.isTablet) { calls.swapVideo() }
         frame.addView(video.big, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(video.thumb)
@@ -213,6 +224,8 @@ class CallScreen : AppScreen() {
         if (st.phase == CallPhase.IDLE) { view.post { if (!isDestroyed) close() }; return }
         val p = Theme.palette
         name.text = st.peerName
+        secure.text = st.securityEmoji.joinToString(" ")
+        secure.visibility = if (st.securityEmoji.isEmpty()) View.GONE else View.VISIBLE
         status.text = callStatusText(context, st)
         val key = st.peerUserId + "|" + st.peerPhoto
         if (key != avatarKey) {

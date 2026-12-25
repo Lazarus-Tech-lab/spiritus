@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.10",
+    "version": "1.36.14",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -273,9 +273,10 @@
       }
     },
     {
-      "name": "Add participant (GROUP, owner only)",
+      "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
       "request": {
-        "name": "Add participant (GROUP, owner only)",
+        "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
+        "description": "Участник не создаётся: приглашённому в личку уходит сообщение со ссылкой spiritus://join/<token> (одноразовая, 7 дней). Роль канала: ADMIN или SUBSCRIBER (POSTER -> 400). Уже участник -> 409.",
         "method": "POST",
         "header": [
           {
@@ -579,6 +580,35 @@
         "body": {
           "mode": "raw",
           "raw": "{\"body\":\"ответ\",\"replyToMessageId\":\"{{messageId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Reply with quote (#160)",
+      "request": {
+        "name": "Reply with quote (#160)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"body\":\"ответ\",\"replyToMessageId\":\"{{messageId}}\",\"quoteText\":\"фрагмент\",\"quoteOffset\":0}",
           "options": {
             "raw": {
               "language": "json"
@@ -988,6 +1018,57 @@
       }
     },
     {
+      "name": "Now playing on (#334)",
+      "request": {
+        "name": "Now playing on (#334)",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"artist\":\"Muse\",\"title\":\"Uprising\"}"
+        },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing off (#334)",
+      "request": {
+        "name": "Now playing off (#334)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List push registrations (#11)",
       "request": {
         "name": "List push registrations (#11)",
@@ -1319,7 +1400,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\"role\":\"POSTER\"}",
+          "raw": "{\"role\":\"ADMIN\"}",
           "options": {
             "raw": {
               "language": "json"

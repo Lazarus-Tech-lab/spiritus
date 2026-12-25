@@ -43,6 +43,24 @@ d = [{"id": "x", "t": "a"}, {"id": "x", "t": "b"}]
 check("дубли id сохраняются", merge(d, d + [{"id": "y"}], d), d + [{"id": "y"}])
 # удаление одной стороной
 check("удаление ключа", merge({"a": 1, "b": 2}, {"a": 1}, {"a": 1, "b": 2, "c": 3}), {"a": 1, "c": 3})
+# #591: две ветки делают note по одному узлу — template_version (llmflow) и expected_version (manifest) совпадают
+def _lf(v, cl):
+    return {"diagrams": [{"id": "d", "nodes": [{"id": "arch_client", "template_version": v}]}], "changelog": [{"id": c} for c in cl]}
+
+
+def _mf(v, s):
+    return {"intent": {"elements": {"arch_client": {"expected_version": v}}, "project_info": {"spec_version": s}}}
+
+
+_l = merge(_lf(5, []), _lf(6, ["a"]), _lf(6, ["b"]))
+_m = merge(_mf(5, 1), _mf(6, 2), _mf(6, 2))
+check("llmflow: узел +2", _l["diagrams"][0]["nodes"][0]["template_version"], 7)
+check("manifest: элемент +2", _m["intent"]["elements"]["arch_client"]["expected_version"], 7)
+check("manifest: spec_version +2", _m["intent"]["project_info"]["spec_version"], 3)
+# одна ветка правит узел, другая — только spec_version/другой узел
+check("узел правила одна сторона",
+      merge(_mf(5, 1), _mf(6, 2), _mf(5, 2))["intent"]["elements"]["arch_client"]["expected_version"], 6)
+
 # настоящие конфликты
 conflict("разные правки строки", {"s": "A"}, {"s": "B"}, {"s": "C"})
 conflict("label с общим префиксом — не склеивать", {"label": "Chat"}, {"label": "ChatList"}, {"label": "ChatView"})
