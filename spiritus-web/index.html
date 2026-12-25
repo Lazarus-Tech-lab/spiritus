@@ -5,11 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f4f9" />
     <script>
+      // #541: тема и размер текста до первой отрисовки (без мигания).
+      // Режим: 'light'/'dark' из localStorage, absence/'system' → prefers-color-scheme.
+      // Логика синхронна с src/lib/theme.js.
       try {
-        if (localStorage.getItem('spiritus-theme') === 'dark') {
-          document.documentElement.dataset.theme = 'dark';
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#15161c');
-        }
+        var mode = localStorage.getItem('spiritus-theme');
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#15161c' : '#f4f4f9');
+        var fs = localStorage.getItem('spiritus-font-size');
+        document.documentElement.style.setProperty('--font-scale', fs === 'compact' ? '0.9' : fs === 'large' ? '1.1' : '1');
       } catch (e) { /* приватный режим */ }
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

@@ -20,6 +20,8 @@
   --saved: #f0f1f4;
   --sheet-handle: #c9ccd8;
   --radius: 18px;
+  /* #541: масштаб шрифта сообщений и списка чатов (0.9/1/1.1), задаётся из localStorage */
+  --font-scale: 1;
   font-family: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -315,12 +317,12 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
 
 .chat-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .chat-item-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.chat-item-top strong { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item-top strong { font-size: calc(16px * var(--font-scale)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-item-top small { color: var(--muted-2); font-size: 12px; flex: 0 0 auto; }
 .chat-item-preview {
   display: block;
   color: var(--muted-2);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -736,7 +738,7 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
   border: 0;
   border-radius: 18px 18px 18px 4px;
   padding: 8px 12px 7px;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale)); /* #541: размер текста сообщений */
   line-height: 1.35;
   box-shadow: 0 1px 3px rgba(23, 32, 51, 0.06);
 }
@@ -993,6 +995,32 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 }
 button.settings-row:hover { background: var(--accent-soft); }
 .settings-row .muted { font-size: 13px; }
+
+/* #541: выбор темы и размера текста — три варианта с подсветкой текущего */
+.settings-group-label {
+  display: block;
+  padding: 10px 18px 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.settings-choices { display: flex; gap: 8px; padding: 6px 18px 8px; }
+.settings-choice {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-alt);
+  color: var(--text);
+  padding: 9px 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-choice:hover { background: var(--accent-soft); }
+.settings-choice.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.settings-choice.active::after { content: ' ✓'; }
 
 .found-user {
   display: flex;
