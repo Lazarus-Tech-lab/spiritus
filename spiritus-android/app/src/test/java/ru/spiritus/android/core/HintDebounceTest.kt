@@ -28,5 +28,5 @@ class HintDebounceTest {
         assertEquals(100, d.remaining(200))
     }
 
-    @Test fun defaultIs300() = assertEquals(300L, HintDebounce.DELAY_MS)
+    @Test fun defaultIs600() = assertEquals(600L, HintDebounce.DELAY_MS)
 }

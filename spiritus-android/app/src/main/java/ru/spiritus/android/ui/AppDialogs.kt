@@ -91,7 +91,7 @@ class AppUpdates(private val app: App) {
                 }
                 false
             },
-        ), cancelable = true)
+        ), cancelable = true, scrollMessage = true)
         d.onDismiss = { showing = false }
         app.overlays.show(d)
     }
