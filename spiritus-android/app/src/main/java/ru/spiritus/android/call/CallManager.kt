@@ -202,9 +202,8 @@ class CallManager(
                 dispatch(CallInput.StartOutgoing("", "ENDED", "FAILED"))
                 scheduleReset(3_000)
             }.onSuccess { r ->
+                pendingVideo.bind(r.id)
                 dispatch(CallInput.StartOutgoing(r.id, r.state, r.reason, SystemClock.elapsedRealtime()))
-                if (machine.isLive && machine.callId == r.id) { pendingVideo.bind(r.id); armCamTimeout() }
-                else pendingVideo.clear()
                 if (r.state.equals("ENDED", true)) scheduleReset(3_000)
                 else if (cancelStarting) dispatch(CallInput.LocalHangup)
                 else startService()
@@ -423,11 +422,14 @@ class CallManager(
     private fun dispatch(input: CallInput) {
         if (input is CallInput.LocalHangup) { if (machine.isLive) endedLocally = true }
         else if (input is CallInput.Incoming) endedLocally = false
-        if (input is CallInput.Incoming) pendingVideo.clear()
         val step = CallStateMachine.reduce(machine, input)
         if (step.state.callId != machine.callId && step.state.callId != null) callCreatedMs = SystemClock.elapsedRealtime()
         machine = step.state
-        if (!machine.isLive) { pendingVideo.clear(); camTimeout?.cancel() }
+        when (pendingVideo.onTransition(machine.phase, machine.callId)) {
+            ru.spiritus.android.core.call.PendingVideoCall.Action.START_TIMER -> armCamTimeout()
+            ru.spiritus.android.core.call.PendingVideoCall.Action.CANCEL_TIMER -> camTimeout?.cancel()
+            else -> {}
+        }
         publish()
         for (e in step.effects) run(e)
     }
