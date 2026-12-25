@@ -65,7 +65,8 @@ class ChatMediaPane(
         orientation = VERTICAL
         addView(tabs, LayoutParams(MATCH, WRAP))
         addView(View(context).apply { setBackgroundColor(Theme.palette.line) }, LayoutParams(MATCH, 1))
-        addView(body, LayoutParams(MATCH, WRAP))
+        // #582: тело тянется до низа (в ScrollView с fillViewport), пустое состояние — по центру; свайп работает на всей высоте
+        addView(body, LayoutParams(MATCH, 0, 1f))
         renderTabs()
     }
 
@@ -134,7 +135,27 @@ class ChatMediaPane(
 
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-            if (!dragging) return super.onTouchEvent(e)
+            if (!dragging) {
+                // #582: пустая область (нет дочернего, взявшего касание) — жест начинается здесь, а не уходит в ScrollView
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = e.rawX; downY = e.rawY
+                        velocity?.recycle(); velocity = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                        return true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        velocity?.addMovement(e)
+                        val mx = e.rawX - downX; val my = e.rawY - downY
+                        if (mx > 0 && tab.ordinal == 0) return false
+                        if (kotlin.math.abs(mx) > slop && kotlin.math.abs(mx) > kotlin.math.abs(my) * 1.5f) {
+                            dragging = true; downX = e.rawX
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        return true
+                    }
+                    else -> return super.onTouchEvent(e)
+                }
+            }
             velocity?.addMovement(e)
             val dx = e.rawX - downX
             when (e.actionMasked) {
@@ -167,7 +188,7 @@ class ChatMediaPane(
         job?.cancel()
         body.removeAllViews()
         val id = chatId
-        if (id == null) { body.addView(context.emptyState(context.getString(R.string.profile_media_empty))); Theme.apply(body); return }
+        if (id == null) { empty(); Theme.apply(body); return }
         body.addView(context.progress(), FrameLayout.LayoutParams(36.dp, 36.dp, Gravity.CENTER).apply { topMargin = 24.dp; bottomMargin = 24.dp })
         job = scope.launch {
             val msgs = runCatching { vm.api.history(id, type = tab.type, limit = 100) }.getOrDefault(emptyList()).filter { !it.deleted }
@@ -181,7 +202,7 @@ class ChatMediaPane(
         }
     }
 
-    private fun empty() = body.addView(context.emptyState(context.getString(R.string.profile_media_empty)))
+    private fun empty() = body.addView(context.emptyState(context.getString(R.string.profile_media_empty)), FrameLayout.LayoutParams(MATCH, MATCH))
 
     private fun renderMedia(msgs: List<MessageResponse>) {
         val atts = msgs.asReversed().flatMap { m -> m.attachments.filter { (it.isImage || it.isVideo) && !it.isSticker && it.kind != "VIDEO_MESSAGE" } }
