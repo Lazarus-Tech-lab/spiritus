@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 //
 // Локальная разработка веба без стека: `npm run dev` на :9845,
 // /api проксируется на удалённый API (самоподписанный сертификат → secure: false).
-// Адрес API настраивается через WEB_DEV_API (по умолчанию — рабочий сервер).
+// Адрес API настраивается через WEB_DEV_API (env обязателен).
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -14,7 +14,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: process.env.WEB_DEV_API || 'https://185.34.155.83:7788',
+        target: process.env.WEB_DEV_API,
         changeOrigin: true,
         secure: false,
         credentials: 'include',
