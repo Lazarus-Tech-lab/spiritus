@@ -79,7 +79,7 @@ class SearchInChatScreen(private val chatId: String, private val initialQuery: S
             onOpenImage = { a, all -> showMediaViewer(all, a, key) },
             onOpenFile = { a -> launch { runCatching { openFile(context, downloadPossiblyDecrypted(context, vm, a.id, a.fileName.ifBlank { a.id }, key), a.contentType) } } })
         media.themed { p -> setBackgroundColor(p.bg) }
-        box.addView(ScrollView(context).apply { addView(media); insetsPadding(bottom = true) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        box.addView(ScrollView(context).apply { isFillViewport = true; addView(media); insetsPadding(bottom = true) }, FrameLayout.LayoutParams(MATCH, MATCH))
         field.setText(initialQuery)
         field.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
