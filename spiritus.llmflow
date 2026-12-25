@@ -14058,6 +14058,12 @@
       "at": "2026-12-25 15:38:49",
       "kind": "feat",
       "text": "#540 (веб): папки чатов. lib/folders.js (новый): NO_FOLDER, FOLDER_LIMIT=10, FOLDER_TITLE_MAX=64, sortFolders (sortOrder, затем заголовок), matchesFolder/filterChatsByFolder (null — «Все», NO_FOLDER — «Без папки»), ensureSelectionAlive (удалённая папка → «Все»), normalizeFolderTitle; тест folders.test.js. api.js: chatFolders/createChatFolder/updateChatFolder/deleteChatFolder (GET/POST/PATCH/DELETE /api/users/me/chat-folders), assignChatFolder (PATCH /api/chats/{chatId}/folder {folderId|null}), pinChat/unpinChat (PUT/DELETE /api/chats/{chatId}/pin). App.jsx: чипы-вкладки над списком («Все» + папки + «Без папки» + «+» управление), FolderManageModal (создание/переименование/удаление, лимит 10), FolderPickerModal («Без папки» + папки с галочкой), контекстное меню чата (⋮/правый клик: «Перенести в папку», «Закрепить/Открепить»); состояние папок только на сервере (переживает перезагрузку), перечитывание после действий и раз в 60 с. По образцу Android: закреплённые сверху (порядок сервера), иконка 📌 при закреплении без бейджа, бейдж «@N» для упоминаний в GROUP/CHANNEL, приглушённый бейдж у mute. Строка чата — div[role=button] (вложенная кнопка ⋮). styles.css: .folder-tabs/.folder-tab/.folder-pick/.folder-manage-*/.chat-item-more/.unread-badge.muted. Бэкенд и Android не менялись. Не проверено в браузере."
+    },
+    {
+      "id": "changelog_540_sync",
+      "at": "2026-12-25 18:03:08",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 235→234"
     }
   ],
   "saved_services": [
