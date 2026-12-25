@@ -12,6 +12,7 @@ import ru.spiritus.android.ui.chats.ChatListPane
 import ru.spiritus.android.ui.chats.ChatListState
 import ru.spiritus.android.ui.home.ProfilePane
 import ru.spiritus.android.ui.home.SettingsPane
+import ru.spiritus.android.ui.home.showAccountsSheet
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Theme
 import ru.spiritus.android.ui.kit.Type
@@ -225,7 +226,8 @@ class HomeScreen : AppScreen(), HomeHost {
             Triple(R.string.nav_settings, R.drawable.ic_sliders, R.drawable.ic_sliders),
         )
         defs.forEachIndexed { i, (label, icon, activeIcon) ->
-            val item = NavItem(nav, context.getString(label), icon, activeIcon) { section = i }
+            // #585: долгое нажатие на «Профиль» — лист переключения аккаунтов.
+            val item = NavItem(nav, context.getString(label), icon, activeIcon, onLongClick = if (i == 1) ({ showAccountsSheet() }) else null) { section = i }
             navItems += item
         }
     }
@@ -234,7 +236,7 @@ class HomeScreen : AppScreen(), HomeHost {
      * Пункт нижней панели (#267): «таблетка» охватывает иконку и подпись, у активного — заливка soft;
      * волна нажатия — внутри таблетки (без квадратной подложки на всю ширину пункта).
      */
-    private class NavItem(parent: LinearLayout, label: String, private val icon: Int, private val activeIcon: Int, onClick: () -> Unit) {
+    private class NavItem(parent: LinearLayout, label: String, private val icon: Int, private val activeIcon: Int, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
         lateinit var pill: LinearLayout
         private lateinit var image: ImageView
         private lateinit var text: TextView
@@ -254,6 +256,7 @@ class HomeScreen : AppScreen(), HomeHost {
                 isFocusable = true
                 contentDescription = label
                 setOnClickListener { onClick() }
+                if (onLongClick != null) setOnLongClickListener { onLongClick(); true }
             }
             themed { p -> render(p) }
         }

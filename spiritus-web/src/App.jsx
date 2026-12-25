@@ -12,6 +12,9 @@ import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
+import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
+import ForumTopics from './ForumTopics.jsx';
+import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -814,6 +817,123 @@ function ForwardModal({ chats, meId, usersById, message, onClose, onForward, bus
 
 // ---------------- Приложение ----------------
 
+/** #540: выбор папки для чата — «Без папки» + папки пользователя (текущая с галочкой). */
+function FolderPickerModal({ folders, currentFolderId, busy, onClose, onPick }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Перенести в папку</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+        <div className="folder-picker-list">
+          <button type="button" className="folder-pick" disabled={busy} onClick={() => onPick(null)}>
+            <span>Без папки</span>
+            {!currentFolderId && <span className="folder-pick-check">✓</span>}
+          </button>
+          {folders.map((folder) => (
+            <button type="button" key={folder.id} className="folder-pick" disabled={busy} onClick={() => onPick(folder.id)}>
+              <span>{folder.title}</span>
+              {currentFolderId === folder.id && <span className="folder-pick-check">✓</span>}
+            </button>
+          ))}
+        </div>
+        <p className="modal-note">Чат увидят только вы; у собеседников список чатов не меняется.</p>
+      </div>
+    </div>
+  );
+}
+
+/** #540: управление папками — создание, переименование, удаление (чаты остаются в «Все»). */
+function FolderManageModal({ folders, busy, onClose, onCreate, onRename, onDelete }) {
+  const [newTitle, setNewTitle] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const canCreate = folders.length < FOLDER_LIMIT;
+
+  const submitCreate = async (e) => {
+    e.preventDefault();
+    const ok = await onCreate(newTitle);
+    if (ok) setNewTitle('');
+  };
+
+  const startRename = (folder) => {
+    setEditingId(folder.id);
+    setEditTitle(folder.title);
+  };
+
+  const submitRename = async (e) => {
+    e.preventDefault();
+    const ok = await onRename(editingId, editTitle);
+    if (ok) {
+      setEditingId(null);
+      setEditTitle('');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Папки чатов</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+        <form className="folder-create-row" onSubmit={submitCreate}>
+          <input
+            aria-label="Название новой папки"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder={`Новая папка (до ${FOLDER_TITLE_MAX} символов)`}
+            maxLength={FOLDER_TITLE_MAX}
+            autoComplete="off"
+          />
+          <button type="submit" className="primary-button compact" disabled={busy || !canCreate || !newTitle.trim()}>
+            Создать
+          </button>
+        </form>
+        {!canCreate && <p className="modal-note">Достигнут лимит — максимум {FOLDER_LIMIT} папок.</p>}
+        <div className="folder-manage-list">
+          {!folders.length && <p className="muted small-text pad">Папок пока нет. Создайте первую выше.</p>}
+          {folders.map((folder) => (
+            <div key={folder.id} className="folder-manage-row">
+              {editingId === folder.id ? (
+                <form className="folder-create-row" onSubmit={submitRename}>
+                  <input
+                    aria-label="Новое название папки"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    maxLength={FOLDER_TITLE_MAX}
+                    autoFocus
+                    autoComplete="off"
+                  />
+                  <button type="submit" className="primary-button compact" disabled={busy || !editTitle.trim()}>Сохранить</button>
+                  <button type="button" className="secondary-button compact" disabled={busy} onClick={() => setEditingId(null)}>Отмена</button>
+                </form>
+              ) : (
+                <>
+                  <span className="folder-manage-title" title={folder.title}>
+                    {folder.title}
+                    {folder.chatCount > 0 ? <small className="muted"> · чатов: {folder.chatCount}</small> : null}
+                  </span>
+                  <span className="folder-manage-actions">
+                    <button type="button" className="link-button" disabled={busy} onClick={() => startRename(folder)}>
+                      Переименовать
+                    </button>
+                    <button type="button" className="link-button danger" disabled={busy} onClick={() => onDelete(folder)}>
+                      Удалить
+                    </button>
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <p className="modal-note">Удаление папки не удаляет чаты — они остаются в списке «Все».</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [user, setUser] = useState(() => api.storedUser());
@@ -825,6 +945,14 @@ export default function App() {
   const [chatsLoadingMore, setChatsLoadingMore] = useState(false);
   const [chatsError, setChatsError] = useState(null);
   const [chatQuery, setChatQuery] = useState('');
+  // #540: папки чатов — вкладки над списком, выбранная папка, меню чата, модалки папок.
+  // selectedFolder: null — «Все», NO_FOLDER — «Без папки», иначе id папки (как ChatListState на Android).
+  const [folders, setFolders] = useState([]);
+  const [selectedFolder, setSelectedFolder] = useState(null);
+  const [folderManageOpen, setFolderManageOpen] = useState(false);
+  const [folderPickerChatId, setFolderPickerChatId] = useState(null);
+  const [chatMenu, setChatMenu] = useState(null); // { chatId, x, y } — контекстное меню чата
+  const [folderBusy, setFolderBusy] = useState(false);
 
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [chatDetail, setChatDetail] = useState(null);
@@ -882,6 +1010,28 @@ export default function App() {
 
   const [sseConnected, setSseConnected] = useState(false);
   const [toast, setToast] = useState(null);
+
+  // #578: темы форума-группы; activeTopic == null в форуме — показываем список тем.
+  const [topics, setTopics] = useState([]);
+  const [topicsLoading, setTopicsLoading] = useState(false);
+  const [topicsError, setTopicsError] = useState(null);
+  const [activeTopic, setActiveTopic] = useState(null);
+  const activeTopicRef = useRef(null);
+  const topicsRef = useRef([]);
+  const forumRef = useRef(false);
+  const chatForum = Boolean(chatDetail?.forum);
+  useEffect(() => {
+    forumRef.current = chatForum;
+    if (!chatForum) {
+      // Форум выключили (или чат не форум): лента снова общая.
+      topicsRef.current = [];
+      setTopics([]);
+      if (activeTopicRef.current) {
+        activeTopicRef.current = null;
+        setActiveTopic(null);
+      }
+    }
+  }, [chatForum]);
 
   const userRef = useRef(null);
   const selectedChatIdRef = useRef(null);
@@ -1129,6 +1279,126 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  // #540: папки чатов. Состояние живёт на сервере — переживает перезагрузку; при входе
+  // грузим список, после своих действий перечитываем (chatCount/сортировка всегда свежие).
+  const refreshFolders = useCallback(async () => {
+    try {
+      const list = await api.chatFolders();
+      setFolders(sortFolders(Array.isArray(list) ? list : []));
+    } catch {
+      // Папки — не критично: без них список просто без вкладок (как при ошибке сети на Android).
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) refreshFolders();
+    else {
+      setFolders([]);
+      setSelectedFolder(null);
+    }
+  }, [user?.id, refreshFolders]);
+
+  /** Выбранная вкладка живуча: если папку удалили (на другом устройстве) — возвращаемся в «Все». */
+  useEffect(() => {
+    setSelectedFolder((prev) => ensureSelectionAlive(folders, prev));
+  }, [folders]);
+
+  const createFolder = async (title) => {
+    const clean = normalizeFolderTitle(title);
+    if (!clean) {
+      showToast('Введите название папки');
+      return;
+    }
+    if (folders.length >= FOLDER_LIMIT) {
+      showToast(`Можно создать не больше ${FOLDER_LIMIT} папок`);
+      return;
+    }
+    setFolderBusy(true);
+    try {
+      await api.createChatFolder({ title: clean });
+      await refreshFolders();
+      showToast(`Папка «${clean}» создана`);
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const renameFolder = async (folderId, title) => {
+    const clean = normalizeFolderTitle(title);
+    if (!clean) {
+      showToast('Введите название папки');
+      return false;
+    }
+    setFolderBusy(true);
+    try {
+      await api.updateChatFolder(folderId, { title: clean });
+      await refreshFolders();
+      showToast('Папка переименована');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const deleteFolder = async (folder) => {
+    setFolderBusy(true);
+    try {
+      await api.deleteChatFolder(folder.id);
+      const rest = folders.filter((f) => f.id !== folder.id);
+      setFolders(rest);
+      setSelectedFolder((prev) => ensureSelectionAlive(rest, prev));
+      // Бэк обнулил chatFolderId у чатов — перечитываем список, чтобы они попали в «Без папки» (#600 ревью)
+      loadChats().catch(() => {});
+      showToast(`Папка «${folder.title}» удалена — чаты остались в «Все»`);
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  /** Перенос чата в папку (folderId) или «Без папки» (null) — PATCH /api/chats/{chatId}/folder. */
+  const assignChatFolderAction = async (chatId, folderId) => {
+    setFolderPickerChatId(null);
+    setFolderBusy(true);
+    try {
+      const updated = await api.assignChatFolder(chatId, folderId);
+      if (updated?.id) setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      refreshFolders().catch(() => {}); // chatCount на вкладках
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  /** Закрепить/открепить чат (PUT/DELETE /api/chats/{chatId}/pin; лимит — err_pin_limit из api.js). */
+  const togglePinChatAction = async (chat) => {
+    setChatMenu(null);
+    try {
+      const updated = chat.pinnedAt ? await api.unpinChat(chat.id) : await api.pinChat(chat.id);
+      if (updated?.id) setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      // Перечитываем список: закреплённые сервер держит сверху (порядок вкладок зависит от этого).
+      loadChats().catch(() => {});
+      showToast(chat.pinnedAt ? 'Чат откреплён' : 'Чат закреплён');
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const openChatMenu = (e, chat) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setChatMenu({ chatId: chat.id, x: e.clientX, y: e.clientY });
+  };
+
   const markRead = useCallback(async (chatId) => {
     try {
       await api.post(`/api/chats/${chatId}/read`, {});
@@ -1161,12 +1431,35 @@ export default function App() {
     delete typingSentAtRef.current[chatId];
   }, []);
 
+  // #578: список тем форума (General первой); тихо обновляет, если чат всё ещё открыт.
+  const loadTopics = useCallback(async (chatId) => {
+    setTopicsLoading(true);
+    setTopicsError(null);
+    try {
+      const list = await api.listTopics(chatId);
+      if (selectedChatIdRef.current !== chatId) return;
+      topicsRef.current = list || [];
+      setTopics(list || []);
+      // Актуализируем открытую тему (закрыта/переименована); удалённая — назад к списку.
+      const open = activeTopicRef.current;
+      if (open) {
+        const fresh = (list || []).find((t) => t.id === open.id);
+        activeTopicRef.current = fresh || null;
+        setActiveTopic(fresh || null);
+      }
+    } catch (err) {
+      if (selectedChatIdRef.current === chatId) setTopicsError(errorText(err));
+    } finally {
+      if (selectedChatIdRef.current === chatId) setTopicsLoading(false);
+    }
+  }, []);
+
   const fetchAfter = useCallback(async (chatId) => {
     const current = messagesRef.current;
     const last = current[current.length - 1];
     const qs = new URLSearchParams({ limit: '100' });
     if (last?.createdAt) qs.set('after', last.createdAt);
-    const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+    const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}${topicQuery(activeTopicRef.current)}`);
     const incoming = page.items || [];
     if (incoming.length) {
       const nearBottom = (() => {
@@ -1199,16 +1492,26 @@ export default function App() {
       setMessagesError(null);
       applyMessages([]);
       setChatDetail(null);
+      activeTopicRef.current = null;
+      topicsRef.current = [];
+      setActiveTopic(null);
+      setTopics([]);
+      setTopicsError(null);
       setHasMoreOlder(false);
       setMessagesLoading(true);
       try {
-        const [detail, history] = await Promise.all([
-          api.get(`/api/chats/${chatId}`),
-          api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`),
-        ]);
+        const detail = await api.get(`/api/chats/${chatId}`);
         if (selectedChatIdRef.current !== chatId) return;
         setChatDetail(detail);
         seedFromParticipants(detail.participants || []);
+        if (detail.forum) {
+          // #578: форум — сначала список тем, лента грузится при открытии темы.
+          setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, forum: detail.forum, pinnedMessage: detail.pinnedMessage } : c)));
+          loadTopics(chatId);
+          return;
+        }
+        const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`);
+        if (selectedChatIdRef.current !== chatId) return;
         const items = history.items || [];
         applyMessages(items);
         setHasMoreOlder(items.length >= PAGE_LIMIT);
@@ -1222,11 +1525,56 @@ export default function App() {
         if (selectedChatIdRef.current === chatId) setMessagesLoading(false);
       }
     },
-    [applyMessages, markRead, rememberChatId, resolveUsers, scrollMessagesToBottom, seedFromParticipants],
+    [applyMessages, loadTopics, markRead, rememberChatId, resolveUsers, scrollMessagesToBottom, seedFromParticipants],
   );
+
+  // #578: открыть тему — GET messages?topicId=, POST topics/{id}/read.
+  const openTopic = useCallback(
+    async (topic) => {
+      const chatId = selectedChatIdRef.current;
+      if (!chatId) return;
+      activeTopicRef.current = topic;
+      setActiveTopic(topic);
+      setReplyTo(null);
+      setEditingId(null);
+      setMessagesError(null);
+      applyMessages([]);
+      setHasMoreOlder(false);
+      setMessagesLoading(true);
+      try {
+        const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}${topicQuery(topic)}`);
+        if (selectedChatIdRef.current !== chatId || activeTopicRef.current?.id !== topic.id) return;
+        const items = history.items || [];
+        applyMessages(items);
+        setHasMoreOlder(items.length >= PAGE_LIMIT);
+        resolveUsers(items.map((m) => m.senderId));
+        scrollMessagesToBottom();
+        api.readTopic(chatId, topic.id).then(() => loadTopics(chatId)).catch(() => {});
+      } catch (err) {
+        if (selectedChatIdRef.current === chatId) setMessagesError(errorText(err));
+      } finally {
+        if (selectedChatIdRef.current === chatId) setMessagesLoading(false);
+      }
+    },
+    [applyMessages, loadTopics, resolveUsers, scrollMessagesToBottom],
+  );
+
+  const backToTopics = useCallback(() => {
+    const chatId = selectedChatIdRef.current;
+    activeTopicRef.current = null;
+    setActiveTopic(null);
+    applyMessages([]);
+    setReplyTo(null);
+    setEditingId(null);
+    setMessagesError(null);
+    if (chatId) loadTopics(chatId);
+  }, [applyMessages, loadTopics]);
 
   const closeChat = useCallback(() => {
     clearChatTyping(selectedChatIdRef.current); // #539: при закрытии чата индикатор гаснет
+    activeTopicRef.current = null;
+    setActiveTopic(null);
+    setTopics([]);
     selectedChatIdRef.current = null;
     setSelectedChatId(null);
     setChatDetail(null);
@@ -1302,9 +1650,20 @@ export default function App() {
       const chatId = data?.chatId;
       if (chatId) rememberChatId(chatId);
       if (chatId && chatId === selectedChatIdRef.current) {
-        fetchAfter(chatId)
-          .then(() => markRead(chatId))
-          .catch(() => {});
+        if (forumRef.current) {
+          // #578: форум — сообщения темы тянем с фильтром topicId, прочтение — по теме; список тем обновляем.
+          const open = activeTopicRef.current;
+          if (open) {
+            fetchAfter(chatId)
+              .then(() => api.readTopic(chatId, open.id))
+              .catch(() => {});
+          }
+          loadTopics(chatId);
+        } else {
+          fetchAfter(chatId)
+            .then(() => markRead(chatId))
+            .catch(() => {});
+        }
       }
       refreshChatsSoon();
     };
@@ -1343,6 +1702,40 @@ export default function App() {
       refreshChatDetail(chatId);
     };
 
+    // #578: chat.topics — темы изменились (создание/правка/удаление/вкл-выкл форума): перечитываем.
+    const handleChatTopics = async (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        data = null;
+      }
+      const chatId = data?.chatId;
+      if (!chatId || chatId !== selectedChatIdRef.current) return;
+      const detail = await refreshChatDetail(chatId);
+      if (!detail || selectedChatIdRef.current !== chatId) return;
+      if (detail.forum) {
+        loadTopics(chatId);
+      } else if (activeTopicRef.current || forumRef.current) {
+        // Форум выключили: сбрасываем тему и перечитываем общую ленту.
+        activeTopicRef.current = null;
+        forumRef.current = false;
+        setActiveTopic(null);
+        setTopics([]);
+        try {
+          const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`);
+          if (selectedChatIdRef.current !== chatId) return;
+          const items = history.items || [];
+          applyMessages(items);
+          setHasMoreOlder(items.length >= PAGE_LIMIT);
+          resolveUsers(items.map((m) => m.senderId));
+          scrollMessagesToBottom();
+        } catch {
+          // Лента подтянется при повторном открытии чата.
+        }
+      }
+    };
+
     // #539: chat.typing — «печатает…»: запоминаем автора до момента. Своё не показываем себе
     // (бэк автору не шлёт, но страхуемся на случай дубля события с наших других устройств).
     const handleTyping = (event) => {
@@ -1370,6 +1763,7 @@ export default function App() {
     source.addEventListener('message.updated', handleMessageUpdated);
     source.addEventListener('message.deleted', handleMessageUpdated);
     source.addEventListener('chat.updated', handleChatUpdated);
+    source.addEventListener('chat.topics', handleChatTopics);
     source.addEventListener('chat.typing', handleTyping);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
@@ -1378,7 +1772,7 @@ export default function App() {
       source.close();
       setSseConnected(false);
     };
-  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers]);
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers, loadTopics, scrollMessagesToBottom]);
 
   // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
   // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
@@ -1387,6 +1781,7 @@ export default function App() {
     if (!user?.id) return undefined;
     const timer = setInterval(async () => {
       loadChats().catch(() => {});
+      refreshFolders().catch(() => {}); // #540: папки с других устройств подтягиваются вместе со списком
       const chatId = selectedChatIdRef.current;
       if (!chatId) return;
       try {
@@ -1402,7 +1797,7 @@ export default function App() {
       }
     }, 60000);
     return () => clearInterval(timer);
-  }, [user?.id, loadChats, seedFromParticipants]);
+  }, [user?.id, loadChats, refreshFolders, seedFromParticipants]);
 
   // Fallback-поллинг, пока SSE недоступен (например, прокси оборвал поток).
   useEffect(() => {
@@ -1460,7 +1855,7 @@ export default function App() {
     setLoadingOlder(true);
     try {
       const qs = new URLSearchParams({ limit: String(PAGE_LIMIT), before: first.createdAt });
-      const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+      const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}${topicQuery(activeTopicRef.current)}`);
       const items = page.items || [];
       applyMessages((prev) => mergeMessages(items, prev));
       setHasMoreOlder(items.length >= PAGE_LIMIT);
@@ -1582,17 +1977,27 @@ export default function App() {
   const sendSticker = async (packId, sticker) => {
     const chatId = selectedChatId;
     if (!chatId || sending) return;
+    if (chatDetail?.forum) {
+      const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
+      if (!activeTopic || !canPostInTopic(activeTopic, role, meId)) {
+        setComposerError('Тема закрыта: писать могут только автор темы и администраторы');
+        return;
+      }
+    }
     setSending(true);
     setComposerError(null);
     try {
-      const message = await api.post(`/api/chats/${chatId}/messages`, { stickerId: sticker.id });
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        stickerId: sticker.id,
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined,
+      });
       setStickerRecents((r) => pushStickerRecent(r, pairOf(packId, sticker.id)));
       setEmojiOpen(false);
       clearChatTyping(chatId); // #539: стикер отправлен — индикатор гаснет
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
       loadChats().catch(() => {});
-      markRead(chatId);
+      if (!chatDetail?.forum) markRead(chatId);
     } catch (err) {
       const text = errorText(err);
       setComposerError(text);
@@ -1606,6 +2011,14 @@ export default function App() {
     const body = draft.trim();
     const chatId = selectedChatId;
     if (!chatId || !body || sending) return;
+    // #578: в форуме писать можно только в открытую тему; закрытая — автору и OWNER/ADMIN.
+    if (chatDetail?.forum) {
+      const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
+      if (!activeTopic || !canPostInTopic(activeTopic, role, meId)) {
+        setComposerError('Тема закрыта: писать могут только автор темы и администраторы');
+        return;
+      }
+    }
     setSending(true);
     setComposerError(null);
     try {
@@ -1626,6 +2039,7 @@ export default function App() {
         body,
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
         replyToMessageId: replyTo?.id, // #538: ответ на сообщение
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined, // #578: для General не шлём
       });
       setDraft('');
       setReplyTo(null);
@@ -1636,7 +2050,7 @@ export default function App() {
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
       loadChats().catch(() => {});
-      markRead(chatId);
+      if (!chatDetail?.forum) markRead(chatId);
     } catch (err) {
       const text = errorText(err);
       setComposerError(text);
@@ -1645,6 +2059,49 @@ export default function App() {
     } finally {
       setSending(false);
     }
+  };
+
+  // --- #578: темы форума ---
+
+  const toggleForum = async () => {
+    if (!chatDetail) return;
+    try {
+      const updated = await api.setForum(chatDetail.id, !chatDetail.forum);
+      setChatDetail(updated);
+      setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, forum: updated.forum } : c)));
+      if (updated.forum) {
+        loadTopics(updated.id);
+      } else {
+        // Выключение сохраняет темы; лента снова общая.
+        activeTopicRef.current = null;
+        setActiveTopic(null);
+        setTopics([]);
+        openChat(updated.id);
+      }
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const topicAction = async (fn) => {
+    try {
+      await fn();
+      if (selectedChatIdRef.current) loadTopics(selectedChatIdRef.current);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+  const createTopic = (title) => topicAction(() => api.createTopic(selectedChatId, { title }));
+  const renameTopic = (topic) => {
+    const title = window.prompt('Название темы', topic.title || '')?.trim();
+    if (!title || title === topic.title) return;
+    topicAction(() => api.updateTopic(selectedChatId, topic.id, { title }));
+  };
+  const toggleTopicClosed = (topic) =>
+    topicAction(() => api.updateTopic(selectedChatId, topic.id, { closed: !topic.closed }));
+  const deleteTopic = (topic) => {
+    if (!window.confirm(`Удалить тему «${topic.title}»? Сообщения темы будут удалены.`)) return;
+    topicAction(() => api.deleteTopic(selectedChatId, topic.id));
   };
 
   const saveEdit = async (message) => {
@@ -1925,7 +2382,10 @@ export default function App() {
       : true
     : false;
   const pinnedMessageId = chatDetail?.pinnedMessage?.id || null;
-  const filteredChats = chats.filter((chat) => {
+  // #540: вкладки папок — сначала фильтр по папке, потом поиск (порядок сервера сохраняется:
+  // закреплённые сверху, как в Android).
+  const folderChats = filterChatsByFolder(chats, selectedFolder);
+  const filteredChats = folderChats.filter((chat) => {
     if (!chatQuery.trim()) return true;
     const q = chatQuery.trim().toLowerCase();
     const haystack = [
@@ -1991,6 +2451,52 @@ export default function App() {
           <input value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="Поиск по чатам…" />
         </div>
 
+        {/* #540: вкладки папок — «Все» + папки + «Без папки» (порядок вкладок как на Android). */}
+        <div className="folder-tabs" role="tablist" aria-label="Папки чатов">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedFolder == null}
+            className={`folder-tab ${selectedFolder == null ? 'active' : ''}`}
+            onClick={() => setSelectedFolder(null)}
+          >
+            Все
+          </button>
+          {folders.map((folder) => (
+            <button
+              type="button"
+              role="tab"
+              key={folder.id}
+              aria-selected={selectedFolder === folder.id}
+              className={`folder-tab ${selectedFolder === folder.id ? 'active' : ''}`}
+              title={folder.title}
+              onClick={() => setSelectedFolder(folder.id)}
+            >
+              {folder.title}
+            </button>
+          ))}
+          {folders.length > 0 && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedFolder === NO_FOLDER}
+              className={`folder-tab ${selectedFolder === NO_FOLDER ? 'active' : ''}`}
+              onClick={() => setSelectedFolder(NO_FOLDER)}
+            >
+              Без папки
+            </button>
+          )}
+          <button
+            type="button"
+            className="folder-tab folder-tab-manage"
+            title={folders.length >= FOLDER_LIMIT ? `Максимум ${FOLDER_LIMIT} папок` : 'Создать и настроить папки'}
+            aria-label="Управление папками"
+            onClick={() => setFolderManageOpen(true)}
+          >
+            +
+          </button>
+        </div>
+
         <div className="chat-list">
           {chatsLoading && !chats.length && <p className="muted pad">Загружаем чаты…</p>}
           {chatsError && (
@@ -2005,6 +2511,13 @@ export default function App() {
               <button type="button" className="primary-button" onClick={() => setNewChatOpen(true)}>Создать первый чат</button>
             </div>
           )}
+          {/* #540: пустая выбранная папка (поиск не в счёт — при поиске список и так фильтруется). */}
+          {!chatsLoading && !chatsError && chats.length > 0 && !folderChats.length && !chatQuery.trim() && (
+            <div className="empty-state">
+              <p>{selectedFolder === NO_FOLDER ? 'Нет чатов вне папок' : 'В этой папке пока нет чатов'}</p>
+              <p className="muted">Перенести чат сюда: меню чата (⋮) → «Перенести в папку».</p>
+            </div>
+          )}
           {filteredChats.map((chat) => {
             const title = chatTitle(chat, meId, usersById);
             // #539: «печатает…» заменяет превью последнего сообщения (как в Android-списке).
@@ -2015,12 +2528,34 @@ export default function App() {
                   !(chat.type === 'GROUP' || chat.type === 'CHANNEL'),
                 )
               : null;
+            // #540: бейдж по образцу Android — упоминания в группах/каналах важнее непрочитанных,
+            // у заглушённого чата бейдж приглушённый; иконка закрепления — только когда бейджа нет.
+            const mentions = chat.mentionUnreadCount || 0;
+            const unread = chat.unreadCount || 0;
+            const badgeText =
+              mentions > 0 && (chat.type === 'GROUP' || chat.type === 'CHANNEL')
+                ? `@${mentions}`
+                : unread > 0
+                  ? unread > 99
+                    ? '99+'
+                    : String(unread)
+                  : null;
+            const isMuted = Boolean(chat.mutedUntil);
+            const isPinned = Boolean(chat.pinnedAt);
             return (
-              <button
-                type="button"
+              <div
                 key={chat.id}
+                role="button"
+                tabIndex={0}
                 className={`chat-item ${chat.id === selectedChatId ? 'active' : ''}`}
                 onClick={() => openChat(chat.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openChat(chat.id);
+                  }
+                }}
+                onContextMenu={(e) => openChatMenu(e, chat)}
               >
                 <Avatar
                   profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
@@ -2040,10 +2575,22 @@ export default function App() {
                         : lastMessagePreview(chat)}
                   </span>
                 </span>
-                {chat.unreadCount > 0 && (
-                  <span className="unread-badge">{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</span>
+                {isPinned && !badgeText && (
+                  <span className="chat-pin-icon" title="Закреплён чат">📌</span>
                 )}
-              </button>
+                {badgeText && (
+                  <span className={`unread-badge ${isMuted ? 'muted' : ''}`}>{badgeText}</span>
+                )}
+                <button
+                  type="button"
+                  className="chat-item-more"
+                  aria-label={`Меню чата «${title}»`}
+                  onClick={(e) => openChatMenu(e, chat)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  ⋮
+                </button>
+              </div>
             );
           })}
 
@@ -2160,10 +2707,40 @@ export default function App() {
                 {chatDetail.type === 'GROUP' && !isGroupOwner && (
                   <p className="muted small-text">Состав беседы меняет только OWNER.</p>
                 )}
+                {chatDetail.type === 'GROUP' && (myParticipant?.role === 'OWNER' || myParticipant?.role === 'ADMIN') && (
+                  <label className="forum-toggle">
+                    <input type="checkbox" checked={Boolean(chatDetail.forum)} onChange={toggleForum} />
+                    {' '}Режим тем (форум)
+                  </label>
+                )}
               </section>
             )}
 
-            <section className="messages-scroll" ref={messagesScrollRef}>
+            {chatDetail?.forum && !activeTopic && (
+              <ForumTopics
+                topics={topics}
+                loading={topicsLoading}
+                error={topicsError}
+                role={myParticipant?.role}
+                meId={meId}
+                onOpen={openTopic}
+                onCreate={createTopic}
+                onRename={renameTopic}
+                onToggleClosed={toggleTopicClosed}
+                onDelete={deleteTopic}
+              />
+            )}
+            {chatDetail?.forum && activeTopic && (
+              <div className="pinned-bar">
+                <button type="button" className="link-button" onClick={backToTopics}>‹ Темы</button>
+                <strong>
+                  {activeTopic.iconEmoji ? `${activeTopic.iconEmoji} ` : ''}
+                  {activeTopic.general ? 'General' : activeTopic.title}
+                  {activeTopic.closed ? ' 🔒' : ''}
+                </strong>
+              </div>
+            )}
+            <section className="messages-scroll" ref={messagesScrollRef} hidden={Boolean(chatDetail?.forum && !activeTopic)}>
               {/* #538: закреплённое сообщение — полоса вверху чата, клик прокручивает к сообщению */}
               {chatDetail?.pinnedMessage && !chatDetail.pinnedMessage.deleted && (
                 <button
@@ -2330,6 +2907,7 @@ export default function App() {
 
             <form
               className="composer"
+              hidden={Boolean(chatDetail?.forum && !activeTopic)}
               onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
             >
               {!!pendingFiles.length && (
@@ -2588,6 +3166,63 @@ export default function App() {
             )}
           </div>
         </>
+      )}
+
+      {/* #540: контекстное меню чата (кнопка ⋮ / правый клик): папка, закрепление. */}
+      {chatMenu &&
+        (() => {
+          const menuChat = chats.find((c) => c.id === chatMenu.chatId);
+          if (!menuChat) return null;
+          return (
+            <>
+              <div
+                className="menu-backdrop"
+                onClick={() => setChatMenu(null)}
+                onContextMenu={(e) => { e.preventDefault(); setChatMenu(null); }}
+              />
+              <div
+                className="context-menu"
+                style={{
+                  left: Math.max(8, Math.min(chatMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 230)),
+                  top: Math.max(8, Math.min(chatMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 768) - 140)),
+                }}
+              >
+                <button type="button" onClick={() => { setFolderPickerChatId(menuChat.id); setChatMenu(null); }}>
+                  Перенести в папку
+                </button>
+                {menuChat.pinnedAt ? (
+                  <button type="button" onClick={() => togglePinChatAction(menuChat)}>
+                    Открепить
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => togglePinChatAction(menuChat)}>
+                    Закрепить
+                  </button>
+                )}
+              </div>
+            </>
+          );
+        })()}
+
+      {folderManageOpen && (
+        <FolderManageModal
+          folders={folders}
+          busy={folderBusy}
+          onClose={() => setFolderManageOpen(false)}
+          onCreate={createFolder}
+          onRename={renameFolder}
+          onDelete={deleteFolder}
+        />
+      )}
+
+      {folderPickerChatId && (
+        <FolderPickerModal
+          folders={folders}
+          currentFolderId={chats.find((c) => c.id === folderPickerChatId)?.chatFolderId ?? null}
+          busy={folderBusy}
+          onClose={() => setFolderPickerChatId(null)}
+          onPick={(folderId) => assignChatFolderAction(folderPickerChatId, folderId)}
+        />
       )}
 
       {forwardMsg && (

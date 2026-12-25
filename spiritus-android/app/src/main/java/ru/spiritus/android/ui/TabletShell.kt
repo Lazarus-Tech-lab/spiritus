@@ -20,6 +20,7 @@ import ru.spiritus.android.ui.chats.ChatListPane
 import ru.spiritus.android.ui.chats.ChatListState
 import ru.spiritus.android.ui.home.ProfilePane
 import ru.spiritus.android.ui.home.SettingsPane
+import ru.spiritus.android.ui.home.showAccountsSheet
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Navigator
 import ru.spiritus.android.ui.kit.Overlay
@@ -134,7 +135,10 @@ class TabletShell(private val app: App) : Shell {
             pad(0, 4.dp, 0, 8.dp)
             margins(top = 4.dp)
         }
-        railItems += RailItem(rail, ctx.getString(R.string.nav_profile), R.drawable.ic_person) { section = 1 }
+        railItems += RailItem(rail, ctx.getString(R.string.nav_profile), R.drawable.ic_person, onLongClick = {
+            // #585: долгое нажатие на «Профиль» — лист переключения аккаунтов.
+            (profileNav.top as? AppScreen)?.showAccountsSheet()
+        }) { section = 1 }
         railItems += RailItem(rail, ctx.getString(R.string.nav_settings), R.drawable.ic_sliders) { section = 2 }
         for (i in railItems.indices) (railItems[i].view.layoutParams as LinearLayout.LayoutParams).topMargin = 8.dp
     }
@@ -305,7 +309,7 @@ class TabletShell(private val app: App) : Shell {
     }
 
     /** Пункт полосы разделов: 80×64, «таблетка» 52×30 (активный — soft), подпись 12 sp. */
-    private class RailItem(parent: LinearLayout, label: String, icon: Int, onClick: () -> Unit) {
+    private class RailItem(parent: LinearLayout, label: String, icon: Int, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
         private lateinit var pill: FrameLayout
         private lateinit var text: TextView
         private var active = false
@@ -321,6 +325,7 @@ class TabletShell(private val app: App) : Shell {
             text = text(label, Type.Caption) { margins(top = 4.dp); color { it.text } }
             contentDescription = label
             clickable(16f.dp) { onClick() }
+            if (onLongClick != null) setOnLongClickListener { onLongClick(); true }
             themed { p -> render(p) }
         }
 
