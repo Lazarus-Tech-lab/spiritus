@@ -907,7 +907,8 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 }
 .composer-pill textarea:focus { box-shadow: none; }
 .composer-send,
-.composer .voice-record-button {
+.composer .voice-record-button,
+.composer .video-record-button {
   flex: 0 0 auto;
   width: 48px;
   height: 48px;
@@ -924,9 +925,13 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .composer-send { padding: 0; }
 .composer-send::before { content: '➤'; font-size: 20px; }
 .composer-row.has-draft > .voice-recorder:not(.recording) { display: none; }
+/* #543: кнопка камеры ведёт себя как голосовая — скрывается при наличии черновика */
+.composer-row.has-draft > .video-recorder:not(.recording) { display: none; }
 .composer-row:not(.has-draft) .composer-send { display: none; }
 .composer .voice-recorder:not(.recording) .voice-recorder-error { flex: 1 1 100%; }
-.composer .voice-recorder.recording {
+.composer .video-recorder:not(.recording) .video-recorder-error { flex: 1 1 100%; }
+.composer .voice-recorder.recording,
+.composer .video-recorder.recording {
   flex: 1 1 100%;
   order: -1;
   background: var(--panel);
@@ -1226,7 +1231,10 @@ button.settings-row:hover { background: var(--accent-soft); }
 }
 
 .voice-cancel-button,
-.voice-send-button {
+.voice-send-button,
+.video-cancel-button,
+.video-pause-button,
+.video-send-button {
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -1240,13 +1248,16 @@ button.settings-row:hover { background: var(--accent-soft); }
   transition: all 0.2s;
 }
 
-.voice-cancel-button:hover {
+.voice-cancel-button:hover,
+.video-cancel-button:hover {
   background: var(--danger-soft);
   border-color: var(--danger);
   color: var(--danger);
 }
 
-.voice-send-button:hover {
+.voice-send-button:hover,
+.video-pause-button:hover,
+.video-send-button:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
@@ -1374,6 +1385,150 @@ button.settings-row:hover { background: var(--accent-soft); }
   display: none;
 }
 
+/* #543: видеосообщения-«кружки» — запись и воспроизведение */
+
+.video-recorder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-record-button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  transition: all 0.2s;
+}
+
+.video-record-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.video-record-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.video-camera-icon,
+.video-preparing {
+  font-size: 20px;
+}
+
+.video-preparing {
+  animation: pulse 1.5s infinite;
+}
+
+.video-recorder-error {
+  color: var(--danger);
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--danger-soft);
+  border-radius: 6px;
+  margin-bottom: 4px;
+}
+
+/* Панель записи: круглый предпросмотр, таймер до 180с, пауза/отмена/отправка */
+.video-recorder.recording {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.video-preview {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #0a0c18;
+  flex: 0 0 auto;
+}
+
+/* Воспроизведение видеосообщения: круглый плеер в пузыре
+   (Android: maxWidth 280.dp — MessageView.kt; 1 CSS px ≈ 1 dp) */
+.video-message {
+  position: relative;
+  width: 280px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #0a0c18;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.video-message.compact {
+  width: 200px;
+}
+
+.video-message.loading {
+  cursor: wait;
+}
+
+.video-message video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.video-message-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 24, 0.28);
+  pointer-events: none;
+}
+
+.video-message-play {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #172033;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.video-message-duration {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 12, 24, 0.6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.video-message.error {
+  width: auto;
+  aspect-ratio: auto;
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger);
+  cursor: default;
+  padding: 10px 14px;
+}
+
 /* ---------- Mobile (по редизайну Spiritus; в конце — перекрывает базовые правила) ---------- */
 
 @media (max-width: 820px) {
@@ -1478,6 +1633,7 @@ button.settings-row:hover { background: var(--accent-soft); }
   .attachment-chip { max-width: 100%; }
   .attachment-name { max-width: none; }
   .voice-message, .voice-message.compact { min-width: 0; max-width: 100%; }
+  .video-message, .video-message.compact { width: min(280px, 100%); }
   .voice-waveform { max-width: 100%; overflow: hidden; }
   .pending-file { max-width: 100%; }
   .poll { min-width: 0; width: 100%; }

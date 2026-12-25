@@ -16,6 +16,9 @@ import { THEME_MODES, THEME_MODE_LABELS, FONT_SIZES, FONT_SIZE_LABELS, resolveTh
 import VoiceMessage from './VoiceMessage.jsx';
 import VoiceRecorderUI from './VoiceRecorderUI.jsx';
 import { encodeWaveform } from './lib/voiceRecorder.js';
+import VideoMessage from './VideoMessage.jsx';
+import VideoRecorderUI from './VideoRecorderUI.jsx';
+import { clampDurationSec, videoMessageFileName } from './lib/videoRecorder.js';
 import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
 import ForumTopics from './ForumTopics.jsx';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
@@ -304,6 +307,8 @@ function AttachmentChip({ attachment, onError, compact = false }) {
   // #167: отправлено «как файл» (kind DOCUMENT) — чип файла, без миниатюры.
   const isImage = attachment.kind !== 'DOCUMENT' && (attachment.contentType || '').startsWith('image/');
   const isVoice = attachment.kind === 'VOICE' || attachment.kind === 'AUDIO';
+  // #543: видеосообщение-«кружок» — круглый плеер (паритет с MediaViews.kt)
+  const isVideoMessage = attachment.kind === 'VIDEO_MESSAGE';
 
   useEffect(() => {
     if (!isImage || isVoice) return undefined;
@@ -345,6 +350,11 @@ function AttachmentChip({ attachment, onError, compact = false }) {
   // #542: голосовое сообщение — отдельный компонент с плеером
   if (isVoice) {
     return <VoiceMessage attachment={attachment} compact={compact} />;
+  }
+
+  // #543: видеосообщение-«кружок» — круглый плеер
+  if (isVideoMessage) {
+    return <VideoMessage attachment={attachment} compact={compact} />;
   }
 
   return (
@@ -2159,6 +2169,58 @@ export default function App() {
     // Можно добавить очистку состояния, если нужно
   };
 
+  // --- #543: видеосообщения-«кружки» ---
+
+  /**
+   * Обработчик записи видеосообщения.
+   * Загружает видео на бэкенд (kind=VIDEO_MESSAGE, durationSec 1-180)
+   * и отправляет сообщение. waveform не кодируем — только для VOICE.
+   */
+  const handleVideoRecorded = async ({ blob, durationSec, mimeType }) => {
+    const chatId = selectedChatId;
+    if (!chatId || sending) return;
+
+    setSending(true);
+    setComposerError(null);
+
+    try {
+      const type = blob.type || mimeType || 'video/webm';
+      const file = new File([blob], videoMessageFileName(type), { type });
+
+      // Длительность в диапазоне бэкенда 1-180с (Attachment.java)
+      const attachment = await api.uploadVideoAttachment(file, {
+        durationSec: clampDurationSec(durationSec),
+      });
+
+      // Отправляем сообщение с вложением
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        body: '', // Пустой текст разрешён, если есть вложения
+        attachmentIds: [attachment.id],
+      });
+
+      clearChatTyping(chatId);
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      markRead(chatId);
+
+      showToast('Видеосообщение отправлено');
+    } catch (err) {
+      const text = errorText(err);
+      setComposerError(text);
+      showToast(`Ошибка отправки видеосообщения: ${text}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /**
+   * Обработчик отмены записи видеосообщения.
+   */
+  const handleVideoCancel = () => {
+    // Ничего не делаем - запись уже отменена в компоненте
+  };
+
   // --- #578: темы форума ---
 
   const toggleForum = async () => {
@@ -3117,6 +3179,12 @@ export default function App() {
                 <VoiceRecorderUI
                   onSend={handleVoiceRecorded}
                   onCancel={handleVoiceCancel}
+                  disabled={sending || !selectedChatId}
+                />
+                {/* #543: кнопка записи видеосообщения-«кружка» */}
+                <VideoRecorderUI
+                  onSend={handleVideoRecorded}
+                  onCancel={handleVideoCancel}
                   disabled={sending || !selectedChatId}
                 />
                 <button type="submit" className="composer-send" disabled={sending || !draft.trim()} aria-label="Отправить" title="Отправить" />

@@ -413,6 +413,21 @@ class ApiClient {
     return res.json();
   }
 
+  /**
+   * POST /api/attachments для видеосообщений-«кружков» (#543).
+   * Тот же multipart, что и у голосовых: file + kind + durationSec;
+   * waveform НЕ отправляем — бэкенд принимает его только для VOICE
+   * (Attachment.setWaveform). durationSec обязателен, диапазон 1-180
+   * (Attachment.java).
+   * @param {File} file - видео файл (webm/mp4)
+   * @param {Object} options
+   * @param {number} options.durationSec - длительность в секундах (1-180)
+   * @returns {Promise<Object>} AttachmentResponse
+   */
+  uploadVideoAttachment(file, { durationSec } = {}) {
+    return this.uploadVoiceAttachment(file, { kind: 'VIDEO_MESSAGE', durationSec });
+  }
+
   /** POST /api/users/me/avatar multipart "file" (JPEG/PNG/WebP ≤10 МБ). Возвращает UserResponse. */
   uploadAvatar(file) {
     return this._uploadFile('/api/users/me/avatar', file);
