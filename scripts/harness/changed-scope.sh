@@ -21,7 +21,7 @@ while IFS= read -r f; do
   case "$f" in
     */src/test/*|*/src/androidTest/*|*/node_modules/*|*.md) ;;
     spiritus-android/*) req=1; H["arch_client"]=1 ;;
-    spiritus-web/*) req=1; H["узел веба (llmflow.py list --grep web)"]=1 ;;
+    spiritus-web/*) req=1; H["arch_client"]=1 ;;
     spiritus-app/*|spiritus-notification/*|spiritus-media/*) req=1; H["узел по пакету (llmflow.py list --grep <слово>)"]=1 ;;
   esac
   case "$f" in
