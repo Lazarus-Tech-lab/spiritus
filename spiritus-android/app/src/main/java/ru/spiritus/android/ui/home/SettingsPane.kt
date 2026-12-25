@@ -1,6 +1,8 @@
 package ru.spiritus.android.ui.home
 
 import android.view.Gravity
+import ru.spiritus.android.nowplaying.nowPlayingFlag
+import ru.spiritus.android.nowplaying.setNowPlayingFlag
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -182,6 +184,7 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
         // #334: «Сейчас слушаю» — выкл. по умолчанию; без доступа к уведомлениям не включается.
         var npSync = false
+        val npc = (ctx.applicationContext as ru.spiritus.android.SpiritusApp).container
         var npSwitchOff: (() -> Unit)? = null
         val npSwitch = switchRow(ctx.getString(R.string.now_playing_title), ctx.getString(R.string.now_playing_desc), checked = false) { v ->
             if (npSync) return@switchRow
@@ -195,10 +198,17 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
                             true
                         },
                         ctx.getString(R.string.common_close) to { true })))
-            } else owner.launch { vm.settings.setNowPlayingEnabled(v) }
+            } else owner.launch { npc.setNowPlayingFlag(v) }
         }
         npSwitchOff = { npSwitch.isChecked = false }
-        owner.launch { vm.settings.nowPlayingEnabled.collect { npSync = true; npSwitch.isChecked = it && ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx); npSync = false } }
+        owner.launch {
+            npc.nowPlayingFlag().collect {
+                val access = ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)
+                npSync = true; npSwitch.isChecked = it && access; npSync = false
+                // #573: доступ отозван, флаг остался — сбросить, чтобы переключатель и поведение совпадали.
+                if (it && !access) npc.setNowPlayingFlag(false)
+            }
+        }
         settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
     }
 
