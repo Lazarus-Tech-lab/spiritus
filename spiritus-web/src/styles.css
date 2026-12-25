@@ -277,6 +277,9 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
   margin-top: 2px;
 }
 
+/* #539: «печатает…» — шапка открытого чата и строка списка чатов. */
+.typing-indicator { color: var(--accent); font-style: italic; }
+
 .avatar {
   width: 44px;
   height: 44px;
