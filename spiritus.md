@@ -226,8 +226,8 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
 | ChatController | GET | /api/chats/{chatId} | Чат и участники (аватарка, статус, online; для канала — роли и allowComments) |
-| ChatController | POST | /api/chats/{chatId}/participants | Добавить участника в беседу/канал (для канала — с ролью SUBSCRIBER/POSTER/ADMIN) |
-| ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/POSTER/SUBSCRIBER; группа: OWNER/MEMBER) |
+| ChatController | POST | /api/chats/{chatId}/participants | #53: пригласить в группу/канал — участник НЕ создаётся; в личку приглашённому уходит сообщение со ссылкой `spiritus://join/<token>` (одноразовая, 7 дней); роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/SUBSCRIBER; группа: OWNER/MEMBER; POSTER → 400) |
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
 | ChatController | PATCH | /api/chats/{chatId}/profile | Описание группы/канала (#82): {description} до 255 символов, пустая строка очищает; GROUP/CHANNEL, OWNER/ADMIN; ответ — ChatResponse |
@@ -344,8 +344,8 @@ _Ошибок не описано._
 | ChatService | createDirectChat | текст | Найти DIRECT-чат по отсортированной паре userId; если нет — создать и добавить двух участников (OWNER/MEMBER). |
 | ChatService | createGroupChat | текст | Создать GROUP-чат: title, создатель + участники, все с ролью MEMBER, создатель — OWNER. |
 | ChatService | createSecretChat | текст | Создать SECRET-чат строго на двоих (E2EE): сообщения только шифротекстом, сервер хранит их 24 часа (expiresAt у каждого сообщения), дальше — только копии на устройствах; состав неизменяем, пересылка запрещена. |
-| ChatService | createChannel | текст | Создать CHANNEL: владелец OWNER; указанные пользователи — ADMIN/POSTER (могут писать), остальные — SUBSCRIBER (только чтение); allowComments по умолчанию true. |
-| ChatService | manageParticipants | текст | GROUP: только OWNER добавляет/удаляет. CHANNEL: только OWNER добавляет участников и меняет роли OWNER/ADMIN/POSTER/SUBSCRIBER (понизить последнего OWNER нельзя). В DIRECT, SELF и SECRET состав неизменяем. |
+| ChatService | createChannel | текст | Создать CHANNEL: владелец OWNER; указанные пользователи — ADMIN (могут писать; posterIds от старых клиентов тоже ADMIN), остальные — SUBSCRIBER (только чтение); allowComments по умолчанию true. |
+| ChatService | manageParticipants | текст | GROUP: только OWNER добавляет/удаляет. CHANNEL: только OWNER добавляет участников и приглашает (#53) и меняет роли OWNER/ADMIN/SUBSCRIBER (понизить последнего OWNER нельзя). В DIRECT, SELF и SECRET состав неизменяем. |
 | ChatService | updateChannelSettings | текст | Только OWNER канала: менять allowComments (разрешить/запретить комментарии подписчиков). |
 | ChatService | listMyChats | текст | Чаты текущего пользователя (включая SELF, CHANNEL и SECRET) с последним сообщением, счётчиком непрочитанных, своей ролью и своей папкой; участники обогащаются аватаркой, статусом и онлайном (online/lastSeenAt считаются при чтении); для SECRET последнее сообщение — без текста (шифротекст не отдаём как превью). Последнее сообщение — последнее **неудалённое** (#262): удалённые в превью не попадают; удалены все — `lastMessage` пустой. |
 | MessageService | sendMessage | блок-схема | 7 шаг(ов) — см. ниже |

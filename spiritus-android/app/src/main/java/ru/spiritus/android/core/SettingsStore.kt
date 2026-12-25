@@ -72,6 +72,7 @@ class SettingsStore(context: Context) {
     /** #468: рингтон входящего звонка (нет значения — системный, "" — без звука) и вибрация. */
     private val callRingtoneKey = stringPreferencesKey("call_ringtone")
     private val callVibrateKey = booleanPreferencesKey("call_vibrate")
+    private val callSystemKey = booleanPreferencesKey("call_system_integration")
     private val scrollOnKeyboardKey = androidx.datastore.preferences.core.booleanPreferencesKey("scroll_on_keyboard")
     /** #318: кэш фонов чатов (JSON списка с сервера) — фон виден сразу при старте. */
     private val backgroundsCacheKey = stringPreferencesKey("chat_backgrounds_cache")
@@ -109,6 +110,9 @@ class SettingsStore(context: Context) {
     val callVibrate: Flow<Boolean> = ds.data.map { it[callVibrateKey] ?: true }
     suspend fun setCallRingtone(uri: String?) = ds.edit { if (uri == null) it.remove(callRingtoneKey) else it[callRingtoneKey] = uri }
     suspend fun setCallVibrate(enabled: Boolean) = ds.edit { it[callVibrateKey] = enabled }
+    /** #473: регистрировать звонки в системном Telecom (self-managed). По умолчанию выключено. */
+    val callSystemIntegration: Flow<Boolean> = ds.data.map { it[callSystemKey] ?: false }
+    suspend fun setCallSystemIntegration(enabled: Boolean) = ds.edit { it[callSystemKey] = enabled }
     /** #469: угол миниатюры своего видео в звонке (имя [ru.spiritus.android.core.call.Corner]). */
     val callThumbCorner: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_thumb_corner")] }
     suspend fun setCallThumbCorner(corner: String) = ds.edit { it[stringPreferencesKey("call_thumb_corner")] = corner }

@@ -47,12 +47,24 @@ public class ChatService {
     private final MessageMentionRepository mentionRepository;
     private final ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
     private final ru.spiritus.application.port.out.FileStorage fileStorage;
+    private final ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
+    private final ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository;
+    private final MessageService messageService;
+
+    /** #53: срок действия одноразовой ссылки из приглашения. */
+    public static final java.time.Duration INVITE_LINK_TTL = java.time.Duration.ofDays(7);
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
                        MessageRepository messageRepository,
                        MessageEventPublisher eventPublisher, MessageMentionRepository mentionRepository,
                        ru.spiritus.application.port.out.AttachmentRepository attachmentRepository,
-                       ru.spiritus.application.port.out.FileStorage fileStorage) {
+                       ru.spiritus.application.port.out.FileStorage fileStorage,
+                       ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository,
+                       ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository,
+                       MessageService messageService) {
+        this.chatInviteRepository = chatInviteRepository;
+        this.inviteLinkRepository = inviteLinkRepository;
+        this.messageService = messageService;
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
@@ -155,7 +167,8 @@ public class ChatService {
         Map<UUID, ParticipantRole> others = new LinkedHashMap<>();
         // приоритет роли: ADMIN > POSTER > SUBSCRIBER при пересечении списков
         addWithRole(others, subscriberIds, ParticipantRole.SUBSCRIBER, creatorId, false);
-        addWithRole(others, posterIds, ParticipantRole.POSTER, creatorId, true);
+        // #53: POSTER упразднён; posterIds от старых клиентов трактуем как ADMIN
+        addWithRole(others, posterIds, ParticipantRole.ADMIN, creatorId, true);
         addWithRole(others, adminIds, ParticipantRole.ADMIN, creatorId, true);
         for (UUID id : others.keySet()) {
             userRepository.findById(id).orElseThrow(() -> ApiException.notFound("user"));
@@ -218,13 +231,22 @@ public class ChatService {
         requireOwner(currentUserId, chatId);
         ParticipantRole role = resolveAddRole(chat, requestedRole);
         userRepository.findById(userId).orElseThrow(() -> ApiException.notFound("user"));
-        if (chatRepository.findParticipant(chatId, userId).isPresent()) {
-            throw ApiException.validation("user is already a participant");
+        if (userId.equals(currentUserId) || chatRepository.findParticipant(chatId, userId).isPresent()) {
+            throw ApiException.conflict("user is already a participant");
         }
-        chatRepository.saveParticipant(ChatParticipant.create(chatId, userId, role));
-        chat.touch(Instant.now());
-        chatRepository.saveChat(chat);
-        publishChatUpdated(chatId, currentUserId);
+        // #53: участник не создаётся — приглашённому уходит личное сообщение со ссылкой; вступает он сам
+        Instant now = Instant.now();
+        var invite = chatInviteRepository.findByChatIdAndUserId(chatId, userId)
+                .map(existing -> { existing.refresh(role); return existing; })
+                .orElseGet(() -> ru.spiritus.domain.ChatInvite.create(chatId, userId, currentUserId, role));
+        chatInviteRepository.save(invite);
+        ru.spiritus.domain.InviteLink link = inviteLinkRepository.save(
+                ru.spiritus.domain.InviteLink.create(chatId, currentUserId, now.plus(INVITE_LINK_TTL), 1, now));
+        ChatView dm = createDirectChat(currentUserId, userId);
+        String title = chat.getTitle() == null ? "" : chat.getTitle();
+        messageService.sendMessage(currentUserId, dm.chat().getId(),
+                "Приглашение в «" + title + "»\nspiritus://join/" + link.getToken(),
+                null, null, null, null);
         return getChatView(currentUserId, chatId);
     }
 
@@ -265,8 +287,8 @@ public class ChatService {
             }
         } else if (chat.isChannel()) {
             if (newRole != ParticipantRole.OWNER && newRole != ParticipantRole.ADMIN
-                    && newRole != ParticipantRole.POSTER && newRole != ParticipantRole.SUBSCRIBER) {
-                throw ApiException.validation("channel roles are OWNER, ADMIN, POSTER and SUBSCRIBER");
+                    && newRole != ParticipantRole.SUBSCRIBER) {
+                throw ApiException.validation("channel roles are OWNER, ADMIN and SUBSCRIBER");
             }
         }
         if (target.isOwner() && newRole != ParticipantRole.OWNER && countOwners(chatId) <= 1) {
@@ -607,6 +629,7 @@ public class ChatService {
         for (UUID memberId : memberIds) {
             chatRepository.deleteParticipant(chatId, memberId);
         }
+        chatInviteRepository.deleteByChatId(chatId);
         chatRepository.deleteChat(chatId);
         if (!files.isEmpty()) {
             Runnable removeFiles = () -> files.forEach(this::deleteFileQuietly);
@@ -649,16 +672,15 @@ public class ChatService {
     private ParticipantRole resolveAddRole(Chat chat, ParticipantRole requestedRole) {
         if (chat.isGroup()) {
             if (requestedRole == null) return ParticipantRole.MEMBER;
-            if (requestedRole == ParticipantRole.MEMBER || requestedRole == ParticipantRole.OWNER) return requestedRole;
-            throw ApiException.validation("group roles are OWNER and MEMBER");
+            if (requestedRole == ParticipantRole.MEMBER) return requestedRole;
+            throw ApiException.validation("group members are invited as MEMBER");
         }
         // CHANNEL
         if (requestedRole == null) return ParticipantRole.SUBSCRIBER;
-        if (requestedRole == ParticipantRole.ADMIN || requestedRole == ParticipantRole.POSTER
-                || requestedRole == ParticipantRole.SUBSCRIBER) {
+        if (requestedRole == ParticipantRole.ADMIN || requestedRole == ParticipantRole.SUBSCRIBER) {
             return requestedRole;
         }
-        throw ApiException.validation("channel participants can be added as ADMIN, POSTER or SUBSCRIBER");
+        throw ApiException.validation("channel participants can be invited as ADMIN or SUBSCRIBER");
     }
 
     private Chat requireChat(UUID chatId) {

@@ -58,6 +58,7 @@
     <string name="call_ringtone_default">Default</string>
     <string name="call_ringtone_silent">Silent</string>
     <string name="call_vibrate">Vibration</string>
+    <string name="call_system_integration">System call integration</string>
     <string name="perm_fsi_title">Incoming calls on lock screen</string>
     <string name="perm_fsi_desc">Show an incoming call over the lock screen</string>
     <string name="perm_fsi_ask">To show an incoming call over the lock screen, allow full-screen notifications for Spiritus in system settings.</string>

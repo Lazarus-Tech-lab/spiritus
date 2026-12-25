@@ -58,6 +58,7 @@
     <string name="call_ringtone_default">По умолчанию</string>
     <string name="call_ringtone_silent">Без звука</string>
     <string name="call_vibrate">Вибрация</string>
+    <string name="call_system_integration">Интеграция с системными звонками</string>
     <string name="perm_fsi_title">Входящие на экране блокировки</string>
     <string name="perm_fsi_desc">Показывать входящий звонок поверх экрана блокировки</string>
     <string name="perm_fsi_ask">Чтобы входящий звонок показывался поверх экрана блокировки, разрешите Spiritus полноэкранные уведомления в настройках системы.</string>
