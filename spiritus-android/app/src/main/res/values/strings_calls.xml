@@ -11,6 +11,14 @@
     <string name="call_unmute">Unmute</string>
     <string name="call_sound">Sound</string>
     <string name="call_camera_soon">Camera</string>
+    <!-- #469: видео в звонке -->
+    <string name="call_camera_on">Turn camera on</string>
+    <string name="call_camera_off">Turn camera off</string>
+    <string name="call_camera_switch">Switch camera</string>
+    <string name="call_peer_cam_paused">Camera paused</string>
+    <string name="call_msg_video">Video call</string>
+    <string name="perm_camera_call_denied">Camera access is off. Allow it in app settings to use video in calls.</string>
+    <string name="call_swap_video">Swap videos</string>
     <string name="call_status_calling">Calling…</string>
     <string name="call_status_incoming">Incoming call</string>
     <string name="call_status_connecting">Connecting…</string>

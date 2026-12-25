@@ -19,6 +19,7 @@ import ru.spiritus.android.call.CallUiState
 import ru.spiritus.android.core.call.AudioRoute
 import ru.spiritus.android.core.call.CallEndReason
 import ru.spiritus.android.core.call.CallPhase
+import ru.spiritus.android.core.call.PeerCam
 import ru.spiritus.android.ui.AppPermissions
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
@@ -93,6 +94,13 @@ class CallScreen : AppScreen() {
     private lateinit var hangupBtn: FrameLayout
     private lateinit var acceptBtn: FrameLayout
     private lateinit var declineBtn: FrameLayout
+    private lateinit var camBtn: FrameLayout
+    private lateinit var switchBtn: FrameLayout
+    private lateinit var camIcon: ImageView
+    private lateinit var content: LinearLayout
+    private lateinit var video: CallVideoLayer
+    private lateinit var peerPaused: TextView
+    private var pip = false
     private var last = CallUiState()
     private var avatarKey: String? = null
 
@@ -100,9 +108,9 @@ class CallScreen : AppScreen() {
         calls.screenOpen = true
         val root = context.vbox {
             gravity = Gravity.CENTER_HORIZONTAL
-            bg { it.bg }
             insetsPadding(top = true, bottom = true)
         }
+        content = root
         root.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
         avatar = AvatarView(context, 128.dp)
         root.addView(avatar, LinearLayout.LayoutParams(128.dp, 128.dp))
@@ -113,11 +121,31 @@ class CallScreen : AppScreen() {
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         muteBtn = roundButton(row, R.drawable.ic_mic, context.getString(R.string.call_mute)) { calls.toggleMute() }
         muteIcon = muteBtn.getChildAt(0) as ImageView
+        camBtn = roundButton(row, R.drawable.ic_videocam, context.getString(R.string.call_camera_on)) { toggleCamera() }
+        camIcon = camBtn.getChildAt(0) as ImageView
+        switchBtn = roundButton(row, R.drawable.ic_cameraswitch, context.getString(R.string.call_camera_switch)) { calls.switchCamera() }
         hangupBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_hangup)) { calls.hangup() }
         soundBtn = roundButton(row, R.drawable.ic_volume, context.getString(R.string.call_sound)) { chooseRoute() }
         declineBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_decline)) { calls.hangup() }
         acceptBtn = roundButton(row, R.drawable.ic_call, context.getString(R.string.call_accept)) { accept() }
         root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 40.dp })
+        peerPaused = TextView(context).apply {
+            text = context.getString(R.string.call_peer_cam_paused)
+            setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER; visibility = View.GONE
+            setShadowLayer(6f, 0f, 0f, 0xFF000000.toInt())
+        }
+        root.addView(peerPaused, 4, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = 8.dp })
+
+        // #469: видео под кнопками, миниатюра — над ними (касания проходят к ней).
+        val frame = FrameLayout(context).apply { bg { it.bg } }
+        video = CallVideoLayer(context, calls, (context.applicationContext as SpiritusApp).container.settings, scope, 150.dp) { calls.swapVideo() }
+        frame.addView(video.big, FrameLayout.LayoutParams(MATCH, MATCH))
+        frame.addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
+        frame.addView(video.thumb)
+        frame.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob -> if (r - l != orr - ol || b - t != ob - ot) video.relayout() }
+        val pipFlow = (context as? ru.spiritus.android.MainActivity)?.inPip
+        if (pipFlow != null) pipFlow.watch { p -> pip = p; refresh() }
+        calls.videoTracks.watch { refresh() }
 
         calls.ui.watch { render(it) }
         calls.answerRequested.watch { req ->
@@ -129,10 +157,33 @@ class CallScreen : AppScreen() {
         launch {
             while (true) { delay(1000); if (last.phase == CallPhase.ACTIVE) status.text = callStatusText(context, last) }
         }
-        return root
+        return frame
     }
 
-    override fun onDestroy() { calls.screenOpen = false }
+    override fun onShown() {
+        // Экран звонка на вершине (только телефон: на планшете звонок в панели — PiP не нужен).
+        calls.screenOnTop = !app.isTablet
+        // Признак «экран звонка на виду» — на обоих устройствах, для возобновления камеры в onStart.
+        calls.screenVisible = true
+        if (!pip) calls.resumeCamera()
+    }
+
+    override fun onHidden() {
+        calls.screenOnTop = false
+        calls.screenVisible = false
+        // Ушли с экрана (не в PiP): камеру отпускаем, иначе CameraX кружков получит «камера занята».
+        if (!pip) calls.pauseCamera()
+    }
+
+    override fun onDestroy() { calls.screenOpen = false; calls.screenOnTop = false; calls.screenVisible = false; video.release() }
+
+    private fun toggleCamera() {
+        if (last.camOn) { calls.toggleCamera(); return }
+        val cam = Manifest.permission.CAMERA
+        app.requestPermissions(arrayOf(cam), R.string.perm_camera_call_denied, { AppPermissions.has(context, cam) }) { ok ->
+            if (ok) calls.toggleCamera()
+        }
+    }
 
     private fun roundButton(row: LinearLayout, icon: Int, description: String, onClick: () -> Unit): FrameLayout {
         val b = FrameLayout(context)
@@ -146,7 +197,7 @@ class CallScreen : AppScreen() {
         b.isFocusable = true
         b.contentDescription = description
         b.setOnClickListener { onClick() }
-        row.addView(b, LinearLayout.LayoutParams(68.dp, 68.dp).apply { marginStart = 16.dp; marginEnd = 16.dp })
+        row.addView(b, LinearLayout.LayoutParams(56.dp, 56.dp).apply { marginStart = 6.dp; marginEnd = 6.dp })
         return b
     }
 
@@ -154,6 +205,8 @@ class CallScreen : AppScreen() {
         b.background = oval(fill)
         (b.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(tint)
     }
+
+    private fun refresh() { if (last.phase != CallPhase.IDLE) render(last) }
 
     private fun render(st: CallUiState) {
         last = st
@@ -168,6 +221,21 @@ class CallScreen : AppScreen() {
         }
         val incoming = st.phase == CallPhase.INCOMING
         val ended = st.phase == CallPhase.ENDED
+        // #469: видео
+        video.bind(calls.videoTracks.value, st, pip)
+        content.visibility = if (pip) View.INVISIBLE else View.VISIBLE
+        val bigVideo = video.bigShown
+        avatar.visibility = if (bigVideo) View.INVISIBLE else View.VISIBLE
+        name.setShadowLayer(if (bigVideo) 6f else 0f, 0f, 0f, 0xFF000000.toInt())
+        status.setShadowLayer(if (bigVideo) 6f else 0f, 0f, 0f, 0xFF000000.toInt())
+        peerPaused.visibility = if (!bigVideo && st.peerCam == PeerCam.PAUSED && !st.localBig) View.VISIBLE else View.GONE
+        val live = st.phase == CallPhase.CONNECTING || st.phase == CallPhase.ACTIVE || st.phase == CallPhase.RECONNECTING
+        camBtn.visibility = if (live && (st.peerVideoCapable || st.camOn)) View.VISIBLE else View.GONE
+        switchBtn.visibility = if (live && st.camOn && !st.camPaused) View.VISIBLE else View.GONE
+        camIcon.setImageResource(if (st.camOn) R.drawable.ic_videocam_off else R.drawable.ic_videocam)
+        camBtn.contentDescription = context.getString(if (st.camOn) R.string.call_camera_off else R.string.call_camera_on)
+        paint(camBtn, if (st.camOn) p.text else p.soft, if (st.camOn) p.bg else p.text)
+        paint(switchBtn, p.soft, p.text)
         muteBtn.visibility = if (incoming || ended) View.GONE else View.VISIBLE
         soundBtn.visibility = if (incoming || ended) View.GONE else View.VISIBLE
         hangupBtn.visibility = if (incoming || ended) View.GONE else View.VISIBLE

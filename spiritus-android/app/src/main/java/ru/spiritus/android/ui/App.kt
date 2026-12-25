@@ -59,6 +59,8 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     private val updates = AppUpdates(this)
     /** #467: звонок и полоска «Вернуться к звонку» поверх Shell/TabletShell. */
     private val calls = (activity.application as ru.spiritus.android.SpiritusApp).container.calls
+    /** #469: баннер сертификата и полоска звонка — прячутся разом в PiP. */
+    private val headers = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val callBar = ru.spiritus.android.ui.call.CallReturnBar(activity, calls, activity.lifecycleScope) { openCallScreen() }
     /** Корутины уровня Activity (диалоги приложения). */
     val scope get() = activity.lifecycleScope
@@ -80,8 +82,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
 
     init {
         val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
-        column.addView(callBar.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+        headers.addView(certBanner.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+        headers.addView(callBar.view, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(headers, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -94,10 +97,12 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         observeIntents()
         observeLanguage()
         observeCalls()
+        observePip()
 
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (overlays.handleBack()) return
+                if (activity.enterPip()) return // #469: «Назад» из видеозвонка — в PiP
                 val handled = when (phase) {
                     Phase.MAIN -> shell?.handleBack() == true
                     Phase.AUTH_ADD -> { vm.finishAddAccount(); true } // #492: отмена «добавить аккаунт»
@@ -332,6 +337,16 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         }
         activity.lifecycleScope.launch {
             calls.openScreenRequested.collect { if (it) { calls.openScreenRequested.value = false; openCallScreen() } }
+        }
+    }
+
+    /** #469: в PiP видно только видео — полоски и баннеры прячем. */
+    private fun observePip() {
+        activity.lifecycleScope.launch {
+            activity.inPip.collect { pip ->
+                headers.visibility = if (pip) View.GONE else View.VISIBLE
+                overlayLayer.visibility = if (pip) View.GONE else View.VISIBLE
+            }
         }
     }
 

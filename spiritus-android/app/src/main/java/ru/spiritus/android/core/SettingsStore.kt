@@ -109,6 +109,9 @@ class SettingsStore(context: Context) {
     val callVibrate: Flow<Boolean> = ds.data.map { it[callVibrateKey] ?: true }
     suspend fun setCallRingtone(uri: String?) = ds.edit { if (uri == null) it.remove(callRingtoneKey) else it[callRingtoneKey] = uri }
     suspend fun setCallVibrate(enabled: Boolean) = ds.edit { it[callVibrateKey] = enabled }
+    /** #469: угол миниатюры своего видео в звонке (имя [ru.spiritus.android.core.call.Corner]). */
+    val callThumbCorner: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_thumb_corner")] }
+    suspend fun setCallThumbCorner(corner: String) = ds.edit { it[stringPreferencesKey("call_thumb_corner")] = corner }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     /** #462: подсказки стикеров только из моих паков (выкл. — предлагаем и публичные неустановленные). */

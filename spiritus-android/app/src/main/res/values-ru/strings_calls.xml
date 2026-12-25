@@ -11,6 +11,14 @@
     <string name="call_unmute">Включить микрофон</string>
     <string name="call_sound">Звук</string>
     <string name="call_camera_soon">Камера</string>
+    <!-- #469: видео в звонке -->
+    <string name="call_camera_on">Включить камеру</string>
+    <string name="call_camera_off">Выключить камеру</string>
+    <string name="call_camera_switch">Сменить камеру</string>
+    <string name="call_peer_cam_paused">Камера на паузе</string>
+    <string name="call_msg_video">Видеозвонок</string>
+    <string name="perm_camera_call_denied">Доступ к камере выключен. Разрешите его в настройках приложения, чтобы включать видео в звонке.</string>
+    <string name="call_swap_video">Поменять местами</string>
     <string name="call_status_calling">Вызов…</string>
     <string name="call_status_incoming">Входящий звонок</string>
     <string name="call_status_connecting">Соединение…</string>
