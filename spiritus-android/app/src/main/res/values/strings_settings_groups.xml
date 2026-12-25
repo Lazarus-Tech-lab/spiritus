@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_group_account">Account</string>
+    <string name="settings_group_notifications">Notifications and sounds</string>
+    <string name="settings_group_privacy">Privacy and security</string>
+    <string name="settings_group_data">Data and storage</string>
+    <string name="settings_group_chats">Chats</string>
+    <string name="settings_group_calls">Calls</string>
+    <string name="settings_group_devices">Devices</string>
+    <string name="settings_group_language">Language</string>
+</resources>

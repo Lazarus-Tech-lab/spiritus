@@ -16,6 +16,7 @@ import ru.spiritus.android.ui.kit.Dialog
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Type
 import ru.spiritus.android.ui.kit.WRAP
+import ru.spiritus.android.ui.kit.add
 import ru.spiritus.android.ui.kit.bg
 import ru.spiritus.android.ui.kit.choose
 import ru.spiritus.android.ui.kit.color
@@ -57,23 +58,21 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
             insetsPadding(top = true)
             if (tablet) pad(24.dp, 0, 24.dp, 0)
             text(ctx.getString(R.string.settings_title), Type.Screen) { pad(if (tablet) 4.dp else 20.dp, 14.dp, 20.dp, 14.dp) }
-            if (tablet) {
-                hbox {
-                    gravity = Gravity.TOP
-                    val left = vbox(0, WRAP) { weight = 1f }
-                    val right = vbox(0, WRAP) { weight = 1f; margins(start = 12.dp) }
-                    groupChat(left); groupLook(right)
-                    groupData(left); groupSecurity(right)
-                    groupAbout(left)
-                    spaceChildren(left); spaceChildren(right)
+            // #581: одна колонка карточек-секций; на планшете — фиксированной ширины (~520dp) по центру.
+            val maxW = 520.dp
+            val column = add(object : LinearLayout(ctx) {
+                // не шире 520dp, но и не шире доступного места (планшет в портрете)
+                override fun onMeasure(w: Int, h: Int) {
+                    val cap = if (tablet) minOf(View.MeasureSpec.getSize(w), maxW) else View.MeasureSpec.getSize(w)
+                    super.onMeasure(View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.EXACTLY), h)
                 }
-            } else {
-                vbox {
-                    pad(12.dp, 0, 12.dp, 0)
-                    groupChat(this); groupLook(this); groupData(this); groupSecurity(this); groupAbout(this)
-                    spaceChildren(this)
-                }
+            }.apply { orientation = LinearLayout.VERTICAL }, MATCH, WRAP).apply {
+                if (!tablet) pad(12.dp, 0, 12.dp, 0)
+                groupAccount(this); groupNotifications(this); groupPrivacy(this); groupData(this)
+                groupChats(this); groupCalls(this); groupDevices(this); groupLanguage(this); groupAbout(this)
+                spaceChildren(this)
             }
+            if (tablet) (column.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
             text(ctx.getString(R.string.settings_version, appVersion(ctx)), Type.Subtitle, MATCH) {
                 gravity = Gravity.CENTER
                 color { it.muted }
@@ -105,16 +104,50 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         }
     }
 
-    private fun groupChat(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_chat), tablet) {
+    private fun groupAccount(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_account), tablet) {
+        // #492: аккаунты на устройстве — рядом с сервером.
+        settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
+        serverRow = settingsRow(ctx.getString(R.string.settings_server), "") { owner.open(Dest.ServerManage) }
+        settingsRow(ctx.getString(R.string.drawer_invite)) { inviteFriends(ctx, vm.currentServer.value) }
+        adminRow = settingsRow(ctx.getString(R.string.settings_admin), ctx.getString(R.string.redesign_admin_tag)) { owner.open(Dest.Admin) }
+        adminRow?.view?.visibility = View.GONE
+    }
+
+    private fun groupNotifications(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_notifications), tablet) {
         settingsRow(ctx.getString(R.string.settings_notifications)) { owner.open(Dest.Notifications) }
+        val sw = switchRow(ctx.getString(R.string.settings_notifications_daemon), checked = vm.daemonEnabled.value) { v ->
+            if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)
+        }
+        owner.launch { vm.daemonEnabled.collect { sw.isChecked = it } }
+    }
+
+    private fun groupCalls(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_calls), tablet) {
+        settingsRow(ctx.getString(R.string.call_settings_title)) { owner.open(Dest.CallSettings) }
+    }
+
+    private fun groupDevices(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_devices), tablet) {
+        settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
+        // #350: микрофон для голосовых — авто / телефон / гарнитура.
+        micRow = settingsRow(ctx.getString(R.string.mic_title), micLabel()) { pickMic() }
+    }
+
+    private fun groupLanguage(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_language), tablet) {
+        languageRow = settingsRow(ctx.getString(R.string.settings_language), "") { owner.open(Dest.LanguagePicker) }
+    }
+
+    private fun groupChats(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_chats), tablet) {
+        themeRow = settingsRow(ctx.getString(R.string.settings_theme), "") { owner.open(Dest.ThemePicker) }
+        if (tablet) tabletFoldersRow = settingsRow(ctx.getString(R.string.redesign_tablet_folders), "") { pickTabletFolders() }
+        settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
         settingsRow(ctx.getString(R.string.settings_folders)) { owner.open(Dest.Folders) }
         settingsRow(ctx.getString(R.string.settings_stickers)) { owner.open(Dest.Stickers) }
         settingsRow(ctx.getString(R.string.emoji_title)) { owner.open(Dest.Emojis) }
         settingsRow(ctx.getString(R.string.redesign_reactions_title)) { owner.open(Dest.ReactionSettings) }
-        settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
-        // #350: микрофон для голосовых — авто / телефон / гарнитура.
-        micRow = settingsRow(ctx.getString(R.string.mic_title), micLabel()) { pickMic() }
-        settingsRow(ctx.getString(R.string.drawer_invite)) { inviteFriends(ctx, vm.currentServer.value) }
+        var scrollInitial = true
+        val scrollSw = switchRow(ctx.getString(R.string.redesign_scroll_on_keyboard), checked = true) { v ->
+            if (!scrollInitial) owner.launch { vm.settings.setScrollOnKeyboard(v) }
+        }
+        owner.launch { vm.settings.scrollOnKeyboard.collect { scrollSw.isChecked = it; scrollInitial = false } }
         // #461: подсказки эмодзи над полем ввода и автозамена.
         var sugInitial = true
         val sug = switchRow(ctx.getString(R.string.emojisuggest_setting), checked = true) { v ->
@@ -139,31 +172,12 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         owner.launch { vm.settings.stickerHintsMineOnly.collect { mine.isChecked = it; mineInitial = false } }
     }
 
-    private fun groupLook(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_look), tablet) {
-        themeRow = settingsRow(ctx.getString(R.string.settings_theme), "") { owner.open(Dest.ThemePicker) }
-        if (tablet) tabletFoldersRow = settingsRow(ctx.getString(R.string.redesign_tablet_folders), "") { pickTabletFolders() }
-        languageRow = settingsRow(ctx.getString(R.string.settings_language), "") { owner.open(Dest.LanguagePicker) }
-        var initial = true
-        val sw = switchRow(ctx.getString(R.string.redesign_scroll_on_keyboard), checked = true) { v ->
-            if (!initial) owner.launch { vm.settings.setScrollOnKeyboard(v) }
-        }
-        owner.launch { vm.settings.scrollOnKeyboard.collect { sw.isChecked = it; initial = false } }
-    }
-
-    private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_data), tablet) {
+    private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_data), tablet) {
         settingsRow(ctx.getString(R.string.settings_data)) { owner.open(Dest.DataStorage) }
-        settingsRow(ctx.getString(R.string.call_settings_title)) { owner.open(Dest.CallSettings) }
         settingsRow(ctx.getString(R.string.autodl_title)) { owner.open(Dest.AutoDownload) }
-        val sw = switchRow(ctx.getString(R.string.settings_notifications_daemon), checked = vm.daemonEnabled.value) { v ->
-            if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)
-        }
-        owner.launch { vm.daemonEnabled.collect { sw.isChecked = it } }
-        // #492: аккаунты на устройстве — рядом с сервером.
-        settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
-        serverRow = settingsRow(ctx.getString(R.string.settings_server), "") { owner.open(Dest.ServerManage) }
     }
 
-    private fun groupSecurity(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_security), tablet) {
+    private fun groupPrivacy(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_privacy), tablet) {
         settingsRow(ctx.getString(R.string.privacy_avatar_title)) { owner.open(Dest.AvatarPrivacy) }
         settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
         // #334: «Сейчас слушаю» — выкл. по умолчанию; без доступа к уведомлениям не включается.
@@ -186,9 +200,6 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         npSwitchOff = { npSwitch.isChecked = false }
         owner.launch { vm.settings.nowPlayingEnabled.collect { npSync = true; npSwitch.isChecked = it && ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx); npSync = false } }
         settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
-        settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
-        adminRow = settingsRow(ctx.getString(R.string.settings_admin), ctx.getString(R.string.redesign_admin_tag)) { owner.open(Dest.Admin) }
-        adminRow?.view?.visibility = View.GONE
     }
 
     private fun groupAbout(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_about), tablet) {
