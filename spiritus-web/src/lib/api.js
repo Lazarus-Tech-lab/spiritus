@@ -285,6 +285,38 @@ class ApiClient {
     return this.patch(`/api/chats/${chatId}/folder`, { folderId: folderId ?? null });
   }
 
+  // --- Темы (форум) в группах (#424/#578) ---
+
+  /** PATCH /api/chats/{chatId}/forum { enabled } — OWNER/ADMIN; возвращает ChatResponse (forum). */
+  setForum(chatId, enabled) {
+    return this.patch(`/api/chats/${chatId}/forum`, { enabled });
+  }
+
+  /** GET /api/chats/{chatId}/topics — [TopicResponse], General первой. */
+  listTopics(chatId) {
+    return this.get(`/api/chats/${chatId}/topics`);
+  }
+
+  /** POST /api/chats/{chatId}/topics { title, iconColor?, iconEmoji? } → 201 TopicResponse. */
+  createTopic(chatId, { title, iconColor, iconEmoji } = {}) {
+    return this.post(`/api/chats/${chatId}/topics`, { title, iconColor, iconEmoji });
+  }
+
+  /** PATCH /api/chats/{chatId}/topics/{topicId} { title?, iconColor?, iconEmoji?, closed? }. */
+  updateTopic(chatId, topicId, fields = {}) {
+    return this.patch(`/api/chats/${chatId}/topics/${topicId}`, fields);
+  }
+
+  /** DELETE /api/chats/{chatId}/topics/{topicId} → 204 (General нельзя). */
+  deleteTopic(chatId, topicId) {
+    return this.del(`/api/chats/${chatId}/topics/${topicId}`);
+  }
+
+  /** POST /api/chats/{chatId}/topics/{topicId}/read → 204 (граница прочтения темы). */
+  readTopic(chatId, topicId) {
+    return this.post(`/api/chats/${chatId}/topics/${topicId}/read`, {});
+  }
+
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
 
   async register({ username, displayName, password }) {

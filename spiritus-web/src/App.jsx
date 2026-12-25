@@ -13,6 +13,8 @@ import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
 import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
+import ForumTopics from './ForumTopics.jsx';
+import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -1009,6 +1011,28 @@ export default function App() {
   const [sseConnected, setSseConnected] = useState(false);
   const [toast, setToast] = useState(null);
 
+  // #578: темы форума-группы; activeTopic == null в форуме — показываем список тем.
+  const [topics, setTopics] = useState([]);
+  const [topicsLoading, setTopicsLoading] = useState(false);
+  const [topicsError, setTopicsError] = useState(null);
+  const [activeTopic, setActiveTopic] = useState(null);
+  const activeTopicRef = useRef(null);
+  const topicsRef = useRef([]);
+  const forumRef = useRef(false);
+  const chatForum = Boolean(chatDetail?.forum);
+  useEffect(() => {
+    forumRef.current = chatForum;
+    if (!chatForum) {
+      // Форум выключили (или чат не форум): лента снова общая.
+      topicsRef.current = [];
+      setTopics([]);
+      if (activeTopicRef.current) {
+        activeTopicRef.current = null;
+        setActiveTopic(null);
+      }
+    }
+  }, [chatForum]);
+
   const userRef = useRef(null);
   const selectedChatIdRef = useRef(null);
   const messagesRef = useRef([]);
@@ -1407,12 +1431,35 @@ export default function App() {
     delete typingSentAtRef.current[chatId];
   }, []);
 
+  // #578: список тем форума (General первой); тихо обновляет, если чат всё ещё открыт.
+  const loadTopics = useCallback(async (chatId) => {
+    setTopicsLoading(true);
+    setTopicsError(null);
+    try {
+      const list = await api.listTopics(chatId);
+      if (selectedChatIdRef.current !== chatId) return;
+      topicsRef.current = list || [];
+      setTopics(list || []);
+      // Актуализируем открытую тему (закрыта/переименована); удалённая — назад к списку.
+      const open = activeTopicRef.current;
+      if (open) {
+        const fresh = (list || []).find((t) => t.id === open.id);
+        activeTopicRef.current = fresh || null;
+        setActiveTopic(fresh || null);
+      }
+    } catch (err) {
+      if (selectedChatIdRef.current === chatId) setTopicsError(errorText(err));
+    } finally {
+      if (selectedChatIdRef.current === chatId) setTopicsLoading(false);
+    }
+  }, []);
+
   const fetchAfter = useCallback(async (chatId) => {
     const current = messagesRef.current;
     const last = current[current.length - 1];
     const qs = new URLSearchParams({ limit: '100' });
     if (last?.createdAt) qs.set('after', last.createdAt);
-    const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+    const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}${topicQuery(activeTopicRef.current)}`);
     const incoming = page.items || [];
     if (incoming.length) {
       const nearBottom = (() => {
@@ -1445,16 +1492,26 @@ export default function App() {
       setMessagesError(null);
       applyMessages([]);
       setChatDetail(null);
+      activeTopicRef.current = null;
+      topicsRef.current = [];
+      setActiveTopic(null);
+      setTopics([]);
+      setTopicsError(null);
       setHasMoreOlder(false);
       setMessagesLoading(true);
       try {
-        const [detail, history] = await Promise.all([
-          api.get(`/api/chats/${chatId}`),
-          api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`),
-        ]);
+        const detail = await api.get(`/api/chats/${chatId}`);
         if (selectedChatIdRef.current !== chatId) return;
         setChatDetail(detail);
         seedFromParticipants(detail.participants || []);
+        if (detail.forum) {
+          // #578: форум — сначала список тем, лента грузится при открытии темы.
+          setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, forum: detail.forum, pinnedMessage: detail.pinnedMessage } : c)));
+          loadTopics(chatId);
+          return;
+        }
+        const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`);
+        if (selectedChatIdRef.current !== chatId) return;
         const items = history.items || [];
         applyMessages(items);
         setHasMoreOlder(items.length >= PAGE_LIMIT);
@@ -1468,11 +1525,56 @@ export default function App() {
         if (selectedChatIdRef.current === chatId) setMessagesLoading(false);
       }
     },
-    [applyMessages, markRead, rememberChatId, resolveUsers, scrollMessagesToBottom, seedFromParticipants],
+    [applyMessages, loadTopics, markRead, rememberChatId, resolveUsers, scrollMessagesToBottom, seedFromParticipants],
   );
+
+  // #578: открыть тему — GET messages?topicId=, POST topics/{id}/read.
+  const openTopic = useCallback(
+    async (topic) => {
+      const chatId = selectedChatIdRef.current;
+      if (!chatId) return;
+      activeTopicRef.current = topic;
+      setActiveTopic(topic);
+      setReplyTo(null);
+      setEditingId(null);
+      setMessagesError(null);
+      applyMessages([]);
+      setHasMoreOlder(false);
+      setMessagesLoading(true);
+      try {
+        const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}${topicQuery(topic)}`);
+        if (selectedChatIdRef.current !== chatId || activeTopicRef.current?.id !== topic.id) return;
+        const items = history.items || [];
+        applyMessages(items);
+        setHasMoreOlder(items.length >= PAGE_LIMIT);
+        resolveUsers(items.map((m) => m.senderId));
+        scrollMessagesToBottom();
+        api.readTopic(chatId, topic.id).then(() => loadTopics(chatId)).catch(() => {});
+      } catch (err) {
+        if (selectedChatIdRef.current === chatId) setMessagesError(errorText(err));
+      } finally {
+        if (selectedChatIdRef.current === chatId) setMessagesLoading(false);
+      }
+    },
+    [applyMessages, loadTopics, resolveUsers, scrollMessagesToBottom],
+  );
+
+  const backToTopics = useCallback(() => {
+    const chatId = selectedChatIdRef.current;
+    activeTopicRef.current = null;
+    setActiveTopic(null);
+    applyMessages([]);
+    setReplyTo(null);
+    setEditingId(null);
+    setMessagesError(null);
+    if (chatId) loadTopics(chatId);
+  }, [applyMessages, loadTopics]);
 
   const closeChat = useCallback(() => {
     clearChatTyping(selectedChatIdRef.current); // #539: при закрытии чата индикатор гаснет
+    activeTopicRef.current = null;
+    setActiveTopic(null);
+    setTopics([]);
     selectedChatIdRef.current = null;
     setSelectedChatId(null);
     setChatDetail(null);
@@ -1548,9 +1650,20 @@ export default function App() {
       const chatId = data?.chatId;
       if (chatId) rememberChatId(chatId);
       if (chatId && chatId === selectedChatIdRef.current) {
-        fetchAfter(chatId)
-          .then(() => markRead(chatId))
-          .catch(() => {});
+        if (forumRef.current) {
+          // #578: форум — сообщения темы тянем с фильтром topicId, прочтение — по теме; список тем обновляем.
+          const open = activeTopicRef.current;
+          if (open) {
+            fetchAfter(chatId)
+              .then(() => api.readTopic(chatId, open.id))
+              .catch(() => {});
+          }
+          loadTopics(chatId);
+        } else {
+          fetchAfter(chatId)
+            .then(() => markRead(chatId))
+            .catch(() => {});
+        }
       }
       refreshChatsSoon();
     };
@@ -1589,6 +1702,40 @@ export default function App() {
       refreshChatDetail(chatId);
     };
 
+    // #578: chat.topics — темы изменились (создание/правка/удаление/вкл-выкл форума): перечитываем.
+    const handleChatTopics = async (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        data = null;
+      }
+      const chatId = data?.chatId;
+      if (!chatId || chatId !== selectedChatIdRef.current) return;
+      const detail = await refreshChatDetail(chatId);
+      if (!detail || selectedChatIdRef.current !== chatId) return;
+      if (detail.forum) {
+        loadTopics(chatId);
+      } else if (activeTopicRef.current || forumRef.current) {
+        // Форум выключили: сбрасываем тему и перечитываем общую ленту.
+        activeTopicRef.current = null;
+        forumRef.current = false;
+        setActiveTopic(null);
+        setTopics([]);
+        try {
+          const history = await api.get(`/api/chats/${chatId}/messages?limit=${PAGE_LIMIT}`);
+          if (selectedChatIdRef.current !== chatId) return;
+          const items = history.items || [];
+          applyMessages(items);
+          setHasMoreOlder(items.length >= PAGE_LIMIT);
+          resolveUsers(items.map((m) => m.senderId));
+          scrollMessagesToBottom();
+        } catch {
+          // Лента подтянется при повторном открытии чата.
+        }
+      }
+    };
+
     // #539: chat.typing — «печатает…»: запоминаем автора до момента. Своё не показываем себе
     // (бэк автору не шлёт, но страхуемся на случай дубля события с наших других устройств).
     const handleTyping = (event) => {
@@ -1616,6 +1763,7 @@ export default function App() {
     source.addEventListener('message.updated', handleMessageUpdated);
     source.addEventListener('message.deleted', handleMessageUpdated);
     source.addEventListener('chat.updated', handleChatUpdated);
+    source.addEventListener('chat.topics', handleChatTopics);
     source.addEventListener('chat.typing', handleTyping);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
@@ -1624,7 +1772,7 @@ export default function App() {
       source.close();
       setSseConnected(false);
     };
-  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers]);
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers, loadTopics, scrollMessagesToBottom]);
 
   // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
   // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
@@ -1707,7 +1855,7 @@ export default function App() {
     setLoadingOlder(true);
     try {
       const qs = new URLSearchParams({ limit: String(PAGE_LIMIT), before: first.createdAt });
-      const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}`);
+      const page = await api.get(`/api/chats/${chatId}/messages?${qs.toString()}${topicQuery(activeTopicRef.current)}`);
       const items = page.items || [];
       applyMessages((prev) => mergeMessages(items, prev));
       setHasMoreOlder(items.length >= PAGE_LIMIT);
@@ -1829,17 +1977,27 @@ export default function App() {
   const sendSticker = async (packId, sticker) => {
     const chatId = selectedChatId;
     if (!chatId || sending) return;
+    if (chatDetail?.forum) {
+      const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
+      if (!activeTopic || !canPostInTopic(activeTopic, role, meId)) {
+        setComposerError('Тема закрыта: писать могут только автор темы и администраторы');
+        return;
+      }
+    }
     setSending(true);
     setComposerError(null);
     try {
-      const message = await api.post(`/api/chats/${chatId}/messages`, { stickerId: sticker.id });
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        stickerId: sticker.id,
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined,
+      });
       setStickerRecents((r) => pushStickerRecent(r, pairOf(packId, sticker.id)));
       setEmojiOpen(false);
       clearChatTyping(chatId); // #539: стикер отправлен — индикатор гаснет
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
       loadChats().catch(() => {});
-      markRead(chatId);
+      if (!chatDetail?.forum) markRead(chatId);
     } catch (err) {
       const text = errorText(err);
       setComposerError(text);
@@ -1853,6 +2011,14 @@ export default function App() {
     const body = draft.trim();
     const chatId = selectedChatId;
     if (!chatId || !body || sending) return;
+    // #578: в форуме писать можно только в открытую тему; закрытая — автору и OWNER/ADMIN.
+    if (chatDetail?.forum) {
+      const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
+      if (!activeTopic || !canPostInTopic(activeTopic, role, meId)) {
+        setComposerError('Тема закрыта: писать могут только автор темы и администраторы');
+        return;
+      }
+    }
     setSending(true);
     setComposerError(null);
     try {
@@ -1873,6 +2039,7 @@ export default function App() {
         body,
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
         replyToMessageId: replyTo?.id, // #538: ответ на сообщение
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined, // #578: для General не шлём
       });
       setDraft('');
       setReplyTo(null);
@@ -1883,7 +2050,7 @@ export default function App() {
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
       loadChats().catch(() => {});
-      markRead(chatId);
+      if (!chatDetail?.forum) markRead(chatId);
     } catch (err) {
       const text = errorText(err);
       setComposerError(text);
@@ -1892,6 +2059,49 @@ export default function App() {
     } finally {
       setSending(false);
     }
+  };
+
+  // --- #578: темы форума ---
+
+  const toggleForum = async () => {
+    if (!chatDetail) return;
+    try {
+      const updated = await api.setForum(chatDetail.id, !chatDetail.forum);
+      setChatDetail(updated);
+      setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, forum: updated.forum } : c)));
+      if (updated.forum) {
+        loadTopics(updated.id);
+      } else {
+        // Выключение сохраняет темы; лента снова общая.
+        activeTopicRef.current = null;
+        setActiveTopic(null);
+        setTopics([]);
+        openChat(updated.id);
+      }
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const topicAction = async (fn) => {
+    try {
+      await fn();
+      if (selectedChatIdRef.current) loadTopics(selectedChatIdRef.current);
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+  const createTopic = (title) => topicAction(() => api.createTopic(selectedChatId, { title }));
+  const renameTopic = (topic) => {
+    const title = window.prompt('Название темы', topic.title || '')?.trim();
+    if (!title || title === topic.title) return;
+    topicAction(() => api.updateTopic(selectedChatId, topic.id, { title }));
+  };
+  const toggleTopicClosed = (topic) =>
+    topicAction(() => api.updateTopic(selectedChatId, topic.id, { closed: !topic.closed }));
+  const deleteTopic = (topic) => {
+    if (!window.confirm(`Удалить тему «${topic.title}»? Сообщения темы будут удалены.`)) return;
+    topicAction(() => api.deleteTopic(selectedChatId, topic.id));
   };
 
   const saveEdit = async (message) => {
@@ -2497,10 +2707,40 @@ export default function App() {
                 {chatDetail.type === 'GROUP' && !isGroupOwner && (
                   <p className="muted small-text">Состав беседы меняет только OWNER.</p>
                 )}
+                {chatDetail.type === 'GROUP' && (myParticipant?.role === 'OWNER' || myParticipant?.role === 'ADMIN') && (
+                  <label className="forum-toggle">
+                    <input type="checkbox" checked={Boolean(chatDetail.forum)} onChange={toggleForum} />
+                    {' '}Режим тем (форум)
+                  </label>
+                )}
               </section>
             )}
 
-            <section className="messages-scroll" ref={messagesScrollRef}>
+            {chatDetail?.forum && !activeTopic && (
+              <ForumTopics
+                topics={topics}
+                loading={topicsLoading}
+                error={topicsError}
+                role={myParticipant?.role}
+                meId={meId}
+                onOpen={openTopic}
+                onCreate={createTopic}
+                onRename={renameTopic}
+                onToggleClosed={toggleTopicClosed}
+                onDelete={deleteTopic}
+              />
+            )}
+            {chatDetail?.forum && activeTopic && (
+              <div className="pinned-bar">
+                <button type="button" className="link-button" onClick={backToTopics}>‹ Темы</button>
+                <strong>
+                  {activeTopic.iconEmoji ? `${activeTopic.iconEmoji} ` : ''}
+                  {activeTopic.general ? 'General' : activeTopic.title}
+                  {activeTopic.closed ? ' 🔒' : ''}
+                </strong>
+              </div>
+            )}
+            <section className="messages-scroll" ref={messagesScrollRef} hidden={Boolean(chatDetail?.forum && !activeTopic)}>
               {/* #538: закреплённое сообщение — полоса вверху чата, клик прокручивает к сообщению */}
               {chatDetail?.pinnedMessage && !chatDetail.pinnedMessage.deleted && (
                 <button
@@ -2667,6 +2907,7 @@ export default function App() {
 
             <form
               className="composer"
+              hidden={Boolean(chatDetail?.forum && !activeTopic)}
               onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
             >
               {!!pendingFiles.length && (
