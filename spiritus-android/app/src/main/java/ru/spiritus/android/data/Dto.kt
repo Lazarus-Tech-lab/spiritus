@@ -223,7 +223,9 @@ data class MessageResponse(
     /** #19: превью первой ссылки (приходит позже, по message.updated). */
     val linkPreview: LinkPreviewResponse? = null,
     /** #465: итог звонка 1:1 (служебный бабл); body — запасной текст. */
-    val call: CallInfo? = null
+    val call: CallInfo? = null,
+    /** #424: тема форума-группы (null — General и обычные чаты). */
+    val topicId: String? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -354,7 +356,9 @@ data class ChatResponse(
     val notifySound: Boolean = true,
     val notifyVibrate: Boolean = true,
     /** #7: закреплённое сообщение в шапке (одно на чат). */
-    val pinnedMessage: MessageResponse? = null
+    val pinnedMessage: MessageResponse? = null,
+    /** #424: группа работает как форум (темы). */
+    val forum: Boolean = false
 ) {
     fun isMuted(now: java.time.Instant = java.time.Instant.now()): Boolean =
         mutedUntil?.let { runCatching { java.time.Instant.parse(it) }.getOrNull()?.isAfter(now) } == true
@@ -456,8 +460,39 @@ data class SendMessageRequest(
     val clientNonce: String? = null,
     /** #160: цитируемый фрагмент чужого сообщения (нужен replyToMessageId; в SECRET не отправляется). */
     val quoteText: String? = null,
-    val quoteOffset: Int? = null
+    val quoteOffset: Int? = null,
+    /** #424: тема форума (null — General / обычный чат). */
+    val topicId: String? = null
 )
+
+/** #424: тема форума-группы. */
+@Serializable
+data class TopicResponse(
+    val id: String,
+    val title: String,
+    val iconColor: String? = null,
+    val iconEmoji: String? = null,
+    val general: Boolean = false,
+    val closed: Boolean = false,
+    val createdBy: String? = null,
+    val lastMessage: MessageResponse? = null,
+    val unreadCount: Long = 0,
+    val lastMessageAt: String? = null
+)
+
+@Serializable
+data class CreateTopicRequest(val title: String, val iconColor: String? = null, val iconEmoji: String? = null)
+
+@Serializable
+data class UpdateTopicRequest(
+    val title: String? = null,
+    val iconColor: String? = null,
+    val iconEmoji: String? = null,
+    val closed: Boolean? = null
+)
+
+@Serializable
+data class ForumRequest(val enabled: Boolean)
 
 @Serializable
 data class ForwardMessageRequest(val sourceMessageId: String)
@@ -523,7 +558,9 @@ data class ChatEventPayload(
         const val CHAT_UPDATED = "chat.updated"
         /** Профиль изменён (#48): свой — перечитать /users/me; собеседника — перечитать чаты с ним. */
         const val USER_UPDATED = "user.updated"
-        val ALL = setOf(MESSAGE_CREATED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING, CHAT_UPDATED, USER_UPDATED)
+        /** #424: темы форума изменились — перечитать список тем. */
+        const val CHAT_TOPICS = "chat.topics"
+        val ALL = setOf(CHAT_TOPICS, MESSAGE_CREATED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING, CHAT_UPDATED, USER_UPDATED)
     }
 }
 

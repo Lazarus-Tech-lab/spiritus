@@ -1,0 +1,29 @@
+package ru.spiritus.android.ui
+
+import ru.spiritus.android.data.MessageResponse
+
+/**
+ * #424: чистая логика тем форума.
+ * Сообщение принадлежит ленте [selected]: null — вся лента; General ([general]) — сообщения без темы
+ * (`topicId == null`); обычная тема — только свой id.
+ */
+fun topicMatches(selected: String?, general: Boolean, messageTopicId: String?): Boolean = when {
+    selected == null -> true
+    // General: сообщения без темы; сервер мог бы вернуть и id General — принимаем оба.
+    general -> messageTopicId == null || messageTopicId == selected
+    else -> messageTopicId == selected
+}
+
+fun List<MessageResponse>.filterForTopic(selected: String?, general: Boolean): List<MessageResponse> =
+    if (selected == null) this else filter { topicMatches(selected, general, it.topicId) }
+
+/** Темой управляют (переименовать/закрыть/удалить) её автор и OWNER/ADMIN; General — никто. */
+fun canManageTopic(role: String?, createdBy: String?, self: String?, general: Boolean): Boolean {
+    if (general) return false
+    if (role == "OWNER" || role == "ADMIN") return true
+    return self != null && createdBy == self
+}
+
+/** Писать в тему: в открытой — любой участник, в закрытой — те, кто ей управляет (автор, OWNER/ADMIN). */
+fun canPostInTopic(role: String?, createdBy: String?, self: String?, general: Boolean, closed: Boolean): Boolean =
+    !closed || canManageTopic(role, createdBy, self, general)
