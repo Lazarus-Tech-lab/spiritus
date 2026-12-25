@@ -82,7 +82,9 @@ public final class ChatWebDtos {
             MessageWebDtos.MessageResponse pinnedMessage,
             /** #405: фон чата от администратора (JSON клиента) и отключил ли его я. */
             String wallpaper,
-            boolean wallpaperHidden) {}
+            boolean wallpaperHidden,
+            /** #424: группа в режиме тем (форум). */
+            boolean forum) {}
 
     /** #85: null-поля не меняются; muted=false снимает mute, muted=true ставит до mutedUntil (null — навсегда). */
     public record ChatNotificationSettingsRequest(Boolean muted, Instant mutedUntil,
