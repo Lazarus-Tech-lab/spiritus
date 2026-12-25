@@ -129,7 +129,13 @@ class CallManager(
     private var chatId: String? = null
     private var errorCode: String? = null
     private var muted = false
-    private var interrupted = false
+    /** Глушение от потери аудиофокуса и от системного hold (#473) — раздельно, чтобы одно не снимало другое. */
+    private var focusLost = false
+    private var heldBySystem = false
+    private val interrupted: Boolean get() = focusLost || heldBySystem
+    /** #473: звонок завершён нами (hangup/decline); нужен Telecom для LOCAL/REMOTE. */
+    @Volatile var endedLocally = false
+        private set
     private var camOn = false
     private var camPaused = false
     private var frontCam = true
@@ -172,8 +178,9 @@ class CallManager(
         if (isBusy()) return
         resetJob?.cancel()
         machine = CallState()
+        endedLocally = false
         this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
-        errorCode = null; muted = false; interrupted = false
+        errorCode = null; muted = false; focusLost = false; heldBySystem = false
         starting = true; cancelStarting = false
         publish()
         scope.launch {
@@ -308,7 +315,7 @@ class CallManager(
                 resetJob?.cancel()
                 machine = CallState()
                 chatId = ev.chatId; peerUserId = ev.fromUserId
-                peerName = ""; peerPhoto = null; errorCode = null; muted = false; interrupted = false
+                peerName = ""; peerPhoto = null; errorCode = null; muted = false; focusLost = false; heldBySystem = false
                 answerRequested.value = false
                 dispatch(CallInput.Incoming(ev.callId, SystemClock.elapsedRealtime()))
                 loadPeer(ev.callId)
@@ -383,6 +390,8 @@ class CallManager(
     // ---------- машина состояний ----------
 
     private fun dispatch(input: CallInput) {
+        if (input is CallInput.LocalHangup) { if (machine.isLive) endedLocally = true }
+        else if (input is CallInput.Incoming) endedLocally = false
         val step = CallStateMachine.reduce(machine, input)
         if (step.state.callId != machine.callId && step.state.callId != null) callCreatedMs = SystemClock.elapsedRealtime()
         machine = step.state
@@ -445,7 +454,7 @@ class CallManager(
         val id = machine.callId
         val queue = Channel<CallEvent>(Channel.UNLIMITED)
         signals = queue
-        val a = CallAudio(appContext, onRoute = { r -> routeState = r; publish() }, onInterrupted = { v -> interrupted = v; applyMute() })
+        val a = CallAudio(appContext, onRoute = { r -> routeState = r; publish() }, onInterrupted = { v -> focusLost = v; applyMute() })
         audio = a
         a.start()
         scope.launch {
@@ -529,6 +538,13 @@ class CallManager(
         session = null
     }
 
+    /** #473: система удержала/вернула звонок (входящий GSM) — глушим микрофон и звук так же, как при потере фокуса. */
+    fun onSystemHold(held: Boolean) {
+        if (heldBySystem == held) return
+        heldBySystem = held
+        applyMute()
+    }
+
     private fun applyMute() {
         webrtc?.setMuted(muted || interrupted)
     }
@@ -549,6 +565,10 @@ class CallManager(
     /** #468: рингтон/уведомления входящего и «пропущенного»; подписан на [ui] всю жизнь процесса. */
     @Suppress("unused")
     private val notifier = IncomingCallNotifier(appContext, this, settings, scope)
+
+    /** #473: self-managed Telecom поверх текущего пути; выключен в настройках по умолчанию. */
+    @Suppress("unused")
+    private val telecom = TelecomBridge(appContext, this, settings, scope)
 
     private fun publish() {
         val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
