@@ -303,6 +303,8 @@ class SseDaemonService : Service() {
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_OPEN_CHAT_ID, chatId)
+                // #579: сообщение из темы форума — тап открывает именно эту тему.
+                message?.topicId?.let { putExtra(MainActivity.EXTRA_OPEN_TOPIC_ID, it) }
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
