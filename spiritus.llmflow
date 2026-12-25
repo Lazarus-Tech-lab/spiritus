@@ -13968,6 +13968,12 @@
       "at": "2026-12-25 14:27:12",
       "kind": "feat",
       "text": "Пропущенный touch догоняется хвостовым обновлением через 5 с (коалесцирование по chatId, touchAtLeast), чтобы порядок списка чатов не застревал."
+    },
+    {
+      "id": "changelog_591_sync",
+      "at": "2026-12-25 14:37:48",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 229→230"
     }
   ],
   "saved_services": [
