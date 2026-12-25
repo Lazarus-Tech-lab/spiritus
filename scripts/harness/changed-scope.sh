@@ -13,9 +13,17 @@ files=$( { git diff --name-only "$BASE"...HEAD 2>/dev/null || true
            git ls-files --others --exclude-standard 2>/dev/null || true; } | sort -u)
 
 declare -A L=()
-code=0; llm=0
+code=0; llm=0; req=0
+declare -A H=()
 while IFS= read -r f; do
   [ -z "$f" ] && continue
+  # Код продукта вне тестов требует записи в spiritus.llmflow (правило 1, #560)
+  case "$f" in
+    */src/test/*|*/src/androidTest/*|*/node_modules/*|*.md) ;;
+    spiritus-android/*) req=1; H["arch_client"]=1 ;;
+    spiritus-web/*) req=1; H["узел веба (llmflow.py list --grep web)"]=1 ;;
+    spiritus-app/*|spiritus-notification/*|spiritus-media/*) req=1; H["узел по пакету (llmflow.py list --grep <слово>)"]=1 ;;
+  esac
   case "$f" in
     spiritus-android/*) L[android]=1; code=1 ;;
     spiritus-notification/*) L[notification]=1; L[backend]=1; code=1 ;;
@@ -35,3 +43,5 @@ done <<< "$files"
 for k in "${!L[@]}"; do echo "layer=$k"; done | sort
 echo "code_changed=$code"
 echo "llmflow_changed=$llm"
+echo "llmflow_required=$req"
+for k in "${!H[@]}"; do echo "llmflow_hint=$k"; done | sort
