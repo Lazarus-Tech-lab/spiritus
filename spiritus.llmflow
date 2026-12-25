@@ -13980,6 +13980,12 @@
       "at": "2026-12-25 14:29:20",
       "kind": "fix",
       "text": "Android планшет: TabletLayout.listMode — при открытой правой панели вложений колонка ленты сворачивается/скрывается (чат ≥ 360dp); insetsPadding/imeSmoothPadding учитывают tappableElement (док-бар Samsung)"
+    },
+    {
+      "id": "changelog_580_sync",
+      "at": "2026-12-25 14:42:34",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 232→231"
     }
   ],
   "saved_services": [
