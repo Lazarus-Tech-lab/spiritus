@@ -25,8 +25,8 @@ android {
         minSdk = 26
         // targetSdk 35 — только вместе с #11: на Android 15 сервис dataSync (SSE-демон) живёт не больше 6 ч в сутки.
         targetSdk = 34
-        versionCode = 96
-        versionName = "1.38.33"
+        versionCode = 97
+        versionName = "1.38.34"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // GitHub-репозиторий, из релизов которого приложение проверяет обновления (owner/name).
