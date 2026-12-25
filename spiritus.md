@@ -220,6 +220,12 @@ _Группы, помеченные как микросервисы, реали�
 | InviteLinkController | POST | /api/invite-links/{token}/join | #30: вступить → `ChatResponse` (группа — MEMBER, канал — SUBSCRIBER), рассылает `chat.updated`; уже участник — 200 без роста `usageCount`; 410 как у превью; лимит держит условный UPDATE |
 | ChatWallpaperController | DELETE | /api/chats/{chatId}/wallpaper | #405: убрать фон чата (OWNER/ADMIN) → 204 |
 | ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper/hidden | #405: `{hidden}` — участник отключает/возвращает фон чата у себя → 204; `ChatResponse.wallpaperHidden`; рассылает `user.updated` своим устройствам. Картинку фона (`GET /api/attachments/{id}/content`) отдаём участникам этого чата |
+| ChatTopicController | PATCH | /api/chats/{chatId}/forum | #424: `{enabled}` — включить/выключить режим тем в GROUP (OWNER/ADMIN; участник — 403, канал/личка/SECRET — 400); при включении создаётся «General» (`general=true`); возвращает `ChatResponse` (`forum`); рассылает `chat.topics` + `chat.updated`. Выключение сохраняет темы и `topicId` сообщений, лента снова общая |
+| ChatTopicController | GET | /api/chats/{chatId}/topics | #424: `[TopicResponse{id, title, iconColor, iconEmoji, general, closed, createdBy, lastMessage, unreadCount, lastMessageAt}]`, General первой, затем по давности; `unreadCount` — чужие живые сообщения после max(общий `lastReadAt`, граница темы `chat_topic_reads`); не форум — 400 |
+| ChatTopicController | POST | /api/chats/{chatId}/topics | #424: `{title 1..128, iconColor?, iconEmoji? ≤32}` → 201 `TopicResponse`; любой участник; рассылает `chat.topics` |
+| ChatTopicController | PATCH | /api/chats/{chatId}/topics/{topicId} | #424: `{title?, iconColor?, iconEmoji?, closed?}` (null — не менять, `iconEmoji=""` очищает); автор темы и OWNER/ADMIN, прочие — 403; «General» — 400; рассылает `chat.topics` |
+| ChatTopicController | DELETE | /api/chats/{chatId}/topics/{topicId} | #424: → 204; автор темы и OWNER/ADMIN; «General» — 400. Сообщения темы удаляются мягко (`deletedAt`, `topic_id` обнуляется — FK `ON DELETE SET NULL`), закреп из темы снимается; рассылает `chat.topics` |
+| ChatTopicController | POST | /api/chats/{chatId}/topics/{topicId}/read | #424: граница прочтения темы (до now) → 204; общий `lastReadAt` чата не меняется |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
@@ -240,9 +246,9 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156); topicId — тема форума-группы (#424): без него в форуме сообщение уходит в «General» (`MessageResponse.topicId=null`), чужая тема / не форум — 400, закрытая тема — только автор темы и OWNER/ADMIN (403)) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
-| MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
+| MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; `?topicId=` (#424) — лента одной темы форума (id General — сообщения без темы; не форум/чужая тема — 400), без параметра — вся лента группы (совместимость); в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
 | MessageController | POST | /api/chats/{chatId}/messages/{postId}/comments/read | Отметить тред комментариев прочитанным (#83): пишет серверный маркер (user, post) → read_at, виден со всех устройств; 204, нет тела |
@@ -688,6 +694,7 @@ _Сценариев нет._
 | type | ChatType (DIRECT\|GROUP\|SELF\|CHANNEL\|SECRET) |
 | title | String |
 | allowComments | Boolean |
+| forum | Boolean (колонка is_forum, #424: GROUP в режиме тем; по умолчанию false) |
 | createdBy | UUID |
 | createdAt | Instant |
 | updatedAt | Instant |
@@ -726,6 +733,7 @@ _Сценариев нет._
 | replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
 | quoteText | TEXT NULL (колонка quote_text, #160: цитата фрагмента чужого сообщения; не для SECRET) |
 | quoteOffset | INT NULL (колонка quote_offset: смещение фрагмента в plain-тексте оригинала) |
+| topicId | UUID NULL (колонка topic_id, #424: тема форума, FK `chat_topics` ON DELETE SET NULL; null — «General» и все сообщения обычных чатов) |
 
 ### Сущность: MessageReaction (#9)
 
@@ -1037,3 +1045,10 @@ LocalAI, OpenAI): сервер шлёт `POST {url}/audio/transcriptions` (multi
 готовое не пересчитывается, после сбоя — повтор) → `{status: PENDING|DONE|FAILED, text}`. Результат — в
 `AttachmentResponse.transcription` (одна расшифровка на вложение, общая для участников), готовность — `message.updated`.
 
+### Темы (форум) в группах (#424, часть A — бэкенд)
+
+Группа (`GROUP`) может работать как форум: `chats.is_forum`, таблицы `chat_topics(id, chat_id, title, icon_color, icon_emoji, created_by, created_at, closed_at, is_general, last_message_at)` и
+`chat_topic_reads(topic_id, user_id, last_read_at)`, колонка `messages.topic_id` (миграция `V20261225_2__forum_topics.sql`). Права: форум включают OWNER/ADMIN; темы создаёт любой участник;
+правят/закрывают/удаляют автор темы и OWNER/ADMIN; «General» (одна на чат, `general=true`) не удаляется и не правится; в неё попадают сообщения без темы и все старые. Совместимость: старые клиенты
+не передают `topicId` — видят всю ленту группы, отправка уходит в General. `MessageResponse.topicId` и `ChatResponse.forum` — аддитивные поля. Реалтайм: событие `chat.topics`
+(`ChatEvent.CHAT_TOPICS`, chatId, actorId) на create/update/delete/включение-выключение форума; `message.created` как прежде (клиент читает `topicId` из сообщения).

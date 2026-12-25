@@ -114,11 +114,11 @@ public class ChatRepositoryAdapter implements ChatRepository {
 
     static ChatJpaEntity toEntity(Chat c) {
         return new ChatJpaEntity(c.getId(), c.getType(), c.getTitle(), c.getDescription(), c.getAvatarStorageKey(),
-                c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
+                c.isAllowComments(), c.isForum(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
     }
     static Chat toDomain(ChatJpaEntity e) {
         return new Chat(e.getId(), e.getType(), e.getTitle(), e.getDescription(), e.getAvatarStorageKey(),
-                e.isAllowComments(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
+                e.isAllowComments(), e.isForum(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
     }
     static ChatParticipantJpaEntity toParticipantEntity(ChatParticipant p) {
         return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt(),
