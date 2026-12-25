@@ -130,7 +130,13 @@ class ServerScreen(private val showBack: Boolean, private val onReady: () -> Uni
             .also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = 8.dp }
     }
 
-    override fun onShown() { vm.servers.watch { render(it) } }
+    override fun onShown() {
+        vm.servers.watch { render(it) }
+        // #51: адрес из ссылки spiritus://connect — подставляем в поле, подключается пользователь сам.
+        // watch — и для ссылки, пришедшей, пока форма уже открыта (singleTask → onNewIntent).
+        val act = context as? ru.spiritus.android.MainActivity ?: return
+        act.pendingServerUrl.watch { u -> if (u != null) { url.setText(u); act.pendingServerUrl.value = null } }
+    }
 
     private fun render(list: List<ServerConfig>) {
         saved.removeAllViews()
