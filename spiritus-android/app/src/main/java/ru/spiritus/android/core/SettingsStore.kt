@@ -115,6 +115,9 @@ class SettingsStore(context: Context) {
     /** #334: показывать собеседникам, что я слушаю (по умолчанию выкл.). */
     val nowPlayingEnabled: Flow<Boolean> = ds.data.map { it[booleanPreferencesKey("now_playing")] ?: false }
     suspend fun setNowPlayingEnabled(enabled: Boolean) = ds.edit { it[booleanPreferencesKey("now_playing")] = enabled }
+    /** #472: режим разделения экрана на планшете (имя [ru.spiritus.android.core.call.SplitSide]). */
+    val callSplitSide: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_split_side")] }
+    suspend fun setCallSplitSide(side: String) = ds.edit { it[stringPreferencesKey("call_split_side")] = side }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     /** #462: подсказки стикеров только из моих паков (выкл. — предлагаем и публичные неустановленные). */
