@@ -222,6 +222,7 @@ class Dialog(
     private val buttons: List<Pair<CharSequence, () -> Boolean>> = emptyList(),
     private val dangerIndex: Int = -1,
     override val cancelable: Boolean = true,
+    private val scrollMessage: Boolean = false,
 ) : Overlay(context) {
     override val scrimStrong get() = true
 
@@ -231,7 +232,21 @@ class Dialog(
             pad(24.dp, 22.dp, 24.dp, 12.dp)
             themed { p -> background = roundRect(p.bg, 28f.dp) }
             if (title != null) text(title, Type.Dialog, MATCH) { margins(bottom = 12.dp) }
-            if (message != null) text(message, Type.Preview, MATCH) {
+            if (message != null && scrollMessage) {
+                // Длинный текст (список изменений) прокручивается сам, окно не растёт и кнопки остаются на виду (#535)
+                val maxH = (context.resources.displayMetrics.heightPixels * 0.45f).toInt()
+                val sv = object : ScrollView(context) {
+                    override fun onMeasure(w: Int, h: Int) =
+                        super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+                }
+                sv.addView(context.vbox {
+                    text(message, Type.Preview, MATCH) {
+                        color { it.muted }
+                        setLineSpacing(0f, 1.15f)
+                    }
+                })
+                addView(sv, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 8.dp })
+            } else if (message != null) text(message, Type.Preview, MATCH) {
                 color { it.muted }
                 setLineSpacing(0f, 1.15f)
                 margins(bottom = 8.dp)
