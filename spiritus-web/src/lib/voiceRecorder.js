@@ -129,43 +129,27 @@ export class VoiceRecorder {
         return;
       }
 
-      const duration = Math.round((Date.now() - this.startTime) / 1000);
+      // Бэкенд требует durationSec >= 1 (даже для Very коротких записей)
+      const duration = Math.max(1, Math.round((Date.now() - this.startTime) / 1000));
 
       this.mediaRecorder.onstop = () => {
-        // Останавливаем анализ волны
-        if (this.waveformInterval) {
-          clearInterval(this.waveformInterval);
-          this.waveformInterval = null;
-        }
-
-        // Закрываем AudioContext
-        if (this.audioContext) {
-          this.audioContext.close().catch(console.warn);
-          this.audioContext = null;
-        }
-
-        // Останавливаем все дорожки микрофона
-        if (this.stream) {
-          this.stream.getTracks().forEach(track => track.stop());
-          this.stream = null;
-        }
+        this.releaseResources();
 
         // Собираем blob
         const blob = new Blob(this.chunks, { 
           type: this.mediaRecorder.mimeType || 'audio/webm' 
         });
 
-        // Ограничиваем waveform до 100 значений (лимит бэкенда)
-        const limitedWaveform = this.waveform.slice(0, 100);
-
         resolve({
           blob,
           durationSec: duration,
-          waveform: limitedWaveform
+          waveform: this.waveform
         });
       };
 
       this.mediaRecorder.onerror = (event) => {
+        // Освобождаем микрофон и AudioContext, иначе индикатор записи останется гореть
+        this.releaseResources();
         reject(new Error(`MediaRecorder error: ${event.error}`));
       };
 
@@ -174,9 +158,9 @@ export class VoiceRecorder {
   }
 
   /**
-   * Отменяет запись без сохранения.
+   * Освобождает ресурсы записи: интервал анализа, AudioContext, дорожки микрофона.
    */
-  cancel() {
+  releaseResources() {
     if (this.waveformInterval) {
       clearInterval(this.waveformInterval);
       this.waveformInterval = null;
@@ -191,6 +175,13 @@ export class VoiceRecorder {
       this.stream.getTracks().forEach(track => track.stop());
       this.stream = null;
     }
+  }
+
+  /**
+   * Отменяет запись без сохранения.
+   */
+  cancel() {
+    this.releaseResources();
 
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
       this.mediaRecorder.stop();
@@ -209,24 +200,53 @@ export class VoiceRecorder {
   }
 }
 
+/** Лимит бэкенда: waveform — base64 от ≤100 байт (AttachmentService). */
+export const MAX_WAVEFORM_POINTS = 100;
+
 /**
- * Кодирует waveform массив в base64 строку для отправки на бэкенд.
+ * Сжимает ряд амплитуд (0-100) до ≤100 точек, беря максимум в каждом отрезке
+ * (пики не теряются) — как WaveformCodec.resample на Android.
+ * @param {number[]} levels
+ * @param {number} points
+ * @returns {number[]}
+ */
+function resamplePeaks(levels, points) {
+  if (levels.length <= points) return levels;
+  const out = new Array(points);
+  for (let i = 0; i < points; i++) {
+    const from = Math.floor((i * levels.length) / points);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / points));
+    let m = 0;
+    for (let j = from; j < to; j++) if (levels[j] > m) m = levels[j];
+    out[i] = m;
+  }
+  return out;
+}
+
+/**
+ * Кодирует waveform (амплитуды 0-100) в base64 СТРОГОГО формата бэкенда:
+ * ≤100 сырых байт, 1 байт = 1 точка (0-255) — как WaveformCodec.encode на Android
+ * (AttachmentService: «waveform — base64 от ≤100 байт громкости»).
  * @param {number[]} waveform - массив амплитуд (0-100)
- * @returns {string} base64 строка
+ * @returns {string|null} base64 строка
  */
 export function encodeWaveform(waveform) {
   if (!waveform || waveform.length === 0) {
     return null;
   }
-  
-  // Кодируем как JSON массив в base64
-  const json = JSON.stringify(waveform);
-  return btoa(json);
+
+  const points = resamplePeaks(waveform, MAX_WAVEFORM_POINTS);
+  let bin = '';
+  for (let i = 0; i < points.length; i++) {
+    const v = Math.max(0, Math.min(100, points[i]));
+    bin += String.fromCharCode(Math.round((v / 100) * 255));
+  }
+  return btoa(bin);
 }
 
 /**
- * Декодирует waveform из ответа API в массив амплитуд.
- * Бэкенд хранит waveform как строку: base64(JSON-массив чисел 0-100) (см. encodeWaveform).
+ * Декодирует waveform из ответа API в массив амплитуд 0-100.
+ * Формат бэкенда: base64 ≤100 сырых байт (байт/255*100) — совместимо с Android.
  * @param {string|number[]|null} value
  * @returns {number[]|null}
  */
@@ -235,9 +255,13 @@ export function decodeWaveform(value) {
   if (Array.isArray(value)) return value;
   if (typeof value !== 'string') return null;
   try {
-    const json = atob(value);
-    const arr = JSON.parse(json);
-    return Array.isArray(arr) ? arr : null;
+    const bin = atob(value.trim());
+    if (!bin.length) return null;
+    const out = new Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      out[i] = Math.round((bin.charCodeAt(i) / 255) * 100);
+    }
+    return out;
   } catch {
     try {
       // На случай если пришёл plain JSON-массив.
