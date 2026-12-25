@@ -239,6 +239,52 @@ class ApiClient {
     return this.del(`/api/chats/${chatId}/pinned-messages`);
   }
 
+  // --- Закрепление чатов (#540, по образцу Android: закреплённые сверху списка) ---
+
+  /** PUT /api/chats/{chatId}/pin — закрепить чат у себя -> ChatResponse. Лимит: err_pin_limit. */
+  pinChat(chatId) {
+    return this.put(`/api/chats/${chatId}/pin`);
+  }
+
+  /** DELETE /api/chats/{chatId}/pin — открепить чат -> ChatResponse. */
+  unpinChat(chatId) {
+    return this.del(`/api/chats/${chatId}/pin`);
+  }
+
+  // --- Папки чатов (#540; UserController + PATCH /api/chats/{chatId}/folder) ---
+
+  /** GET /api/users/me/chat-folders -> ChatFolderResponse[] { id, title, color, sortOrder, chatCount, … }. */
+  chatFolders() {
+    return this.get('/api/users/me/chat-folders');
+  }
+
+  /** POST /api/users/me/chat-folders { title, color?, sortOrder? } -> ChatFolderResponse (201). До 10 папок. */
+  createChatFolder({ title, color, sortOrder } = {}) {
+    const body = { title };
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.post('/api/users/me/chat-folders', body);
+  }
+
+  /** PATCH /api/users/me/chat-folders/{folderId} — переименовать/перекрасить/пересортировать -> ChatFolderResponse. */
+  updateChatFolder(folderId, { title, color, sortOrder } = {}) {
+    const body = {};
+    if (title !== undefined) body.title = title;
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.patch(`/api/users/me/chat-folders/${folderId}`, body);
+  }
+
+  /** DELETE /api/users/me/chat-folders/{folderId} — удалить папку, 204 (чаты остаются без папки). */
+  deleteChatFolder(folderId) {
+    return this.del(`/api/users/me/chat-folders/${folderId}`);
+  }
+
+  /** PATCH /api/chats/{chatId}/folder { folderId|null } — перенести чат в папку/«Без папки» -> ChatResponse. */
+  assignChatFolder(chatId, folderId) {
+    return this.patch(`/api/chats/${chatId}/folder`, { folderId: folderId ?? null });
+  }
+
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
 
   async register({ username, displayName, password }) {

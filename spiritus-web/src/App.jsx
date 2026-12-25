@@ -12,6 +12,7 @@ import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
+import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -812,6 +813,123 @@ function ForwardModal({ chats, meId, usersById, message, onClose, onForward, bus
 
 // ---------------- Приложение ----------------
 
+/** #540: выбор папки для чата — «Без папки» + папки пользователя (текущая с галочкой). */
+function FolderPickerModal({ folders, currentFolderId, busy, onClose, onPick }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Перенести в папку</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+        <div className="folder-picker-list">
+          <button type="button" className="folder-pick" disabled={busy} onClick={() => onPick(null)}>
+            <span>Без папки</span>
+            {!currentFolderId && <span className="folder-pick-check">✓</span>}
+          </button>
+          {folders.map((folder) => (
+            <button type="button" key={folder.id} className="folder-pick" disabled={busy} onClick={() => onPick(folder.id)}>
+              <span>{folder.title}</span>
+              {currentFolderId === folder.id && <span className="folder-pick-check">✓</span>}
+            </button>
+          ))}
+        </div>
+        <p className="modal-note">Чат увидят только вы; у собеседников список чатов не меняется.</p>
+      </div>
+    </div>
+  );
+}
+
+/** #540: управление папками — создание, переименование, удаление (чаты остаются в «Все»). */
+function FolderManageModal({ folders, busy, onClose, onCreate, onRename, onDelete }) {
+  const [newTitle, setNewTitle] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const canCreate = folders.length < FOLDER_LIMIT;
+
+  const submitCreate = async (e) => {
+    e.preventDefault();
+    const ok = await onCreate(newTitle);
+    if (ok) setNewTitle('');
+  };
+
+  const startRename = (folder) => {
+    setEditingId(folder.id);
+    setEditTitle(folder.title);
+  };
+
+  const submitRename = async (e) => {
+    e.preventDefault();
+    const ok = await onRename(editingId, editTitle);
+    if (ok) {
+      setEditingId(null);
+      setEditTitle('');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Папки чатов</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+        <form className="folder-create-row" onSubmit={submitCreate}>
+          <input
+            aria-label="Название новой папки"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder={`Новая папка (до ${FOLDER_TITLE_MAX} символов)`}
+            maxLength={FOLDER_TITLE_MAX}
+            autoComplete="off"
+          />
+          <button type="submit" className="primary-button compact" disabled={busy || !canCreate || !newTitle.trim()}>
+            Создать
+          </button>
+        </form>
+        {!canCreate && <p className="modal-note">Достигнут лимит — максимум {FOLDER_LIMIT} папок.</p>}
+        <div className="folder-manage-list">
+          {!folders.length && <p className="muted small-text pad">Папок пока нет. Создайте первую выше.</p>}
+          {folders.map((folder) => (
+            <div key={folder.id} className="folder-manage-row">
+              {editingId === folder.id ? (
+                <form className="folder-create-row" onSubmit={submitRename}>
+                  <input
+                    aria-label="Новое название папки"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    maxLength={FOLDER_TITLE_MAX}
+                    autoFocus
+                    autoComplete="off"
+                  />
+                  <button type="submit" className="primary-button compact" disabled={busy || !editTitle.trim()}>Сохранить</button>
+                  <button type="button" className="secondary-button compact" disabled={busy} onClick={() => setEditingId(null)}>Отмена</button>
+                </form>
+              ) : (
+                <>
+                  <span className="folder-manage-title" title={folder.title}>
+                    {folder.title}
+                    {folder.chatCount > 0 ? <small className="muted"> · чатов: {folder.chatCount}</small> : null}
+                  </span>
+                  <span className="folder-manage-actions">
+                    <button type="button" className="link-button" disabled={busy} onClick={() => startRename(folder)}>
+                      Переименовать
+                    </button>
+                    <button type="button" className="link-button danger" disabled={busy} onClick={() => onDelete(folder)}>
+                      Удалить
+                    </button>
+                  </span>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <p className="modal-note">Удаление папки не удаляет чаты — они остаются в списке «Все».</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [user, setUser] = useState(() => api.storedUser());
@@ -823,6 +941,14 @@ export default function App() {
   const [chatsLoadingMore, setChatsLoadingMore] = useState(false);
   const [chatsError, setChatsError] = useState(null);
   const [chatQuery, setChatQuery] = useState('');
+  // #540: папки чатов — вкладки над списком, выбранная папка, меню чата, модалки папок.
+  // selectedFolder: null — «Все», NO_FOLDER — «Без папки», иначе id папки (как ChatListState на Android).
+  const [folders, setFolders] = useState([]);
+  const [selectedFolder, setSelectedFolder] = useState(null);
+  const [folderManageOpen, setFolderManageOpen] = useState(false);
+  const [folderPickerChatId, setFolderPickerChatId] = useState(null);
+  const [chatMenu, setChatMenu] = useState(null); // { chatId, x, y } — контекстное меню чата
+  const [folderBusy, setFolderBusy] = useState(false);
 
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [chatDetail, setChatDetail] = useState(null);
@@ -1126,6 +1252,124 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  // #540: папки чатов. Состояние живёт на сервере — переживает перезагрузку; при входе
+  // грузим список, после своих действий перечитываем (chatCount/сортировка всегда свежие).
+  const refreshFolders = useCallback(async () => {
+    try {
+      const list = await api.chatFolders();
+      setFolders(sortFolders(Array.isArray(list) ? list : []));
+    } catch {
+      // Папки — не критично: без них список просто без вкладок (как при ошибке сети на Android).
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) refreshFolders();
+    else {
+      setFolders([]);
+      setSelectedFolder(null);
+    }
+  }, [user?.id, refreshFolders]);
+
+  /** Выбранная вкладка живуча: если папку удалили (на другом устройстве) — возвращаемся в «Все». */
+  useEffect(() => {
+    setSelectedFolder((prev) => ensureSelectionAlive(folders, prev));
+  }, [folders]);
+
+  const createFolder = async (title) => {
+    const clean = normalizeFolderTitle(title);
+    if (!clean) {
+      showToast('Введите название папки');
+      return;
+    }
+    if (folders.length >= FOLDER_LIMIT) {
+      showToast(`Можно создать не больше ${FOLDER_LIMIT} папок`);
+      return;
+    }
+    setFolderBusy(true);
+    try {
+      await api.createChatFolder({ title: clean });
+      await refreshFolders();
+      showToast(`Папка «${clean}» создана`);
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const renameFolder = async (folderId, title) => {
+    const clean = normalizeFolderTitle(title);
+    if (!clean) {
+      showToast('Введите название папки');
+      return false;
+    }
+    setFolderBusy(true);
+    try {
+      await api.updateChatFolder(folderId, { title: clean });
+      await refreshFolders();
+      showToast('Папка переименована');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const deleteFolder = async (folder) => {
+    setFolderBusy(true);
+    try {
+      await api.deleteChatFolder(folder.id);
+      const rest = folders.filter((f) => f.id !== folder.id);
+      setFolders(rest);
+      setSelectedFolder((prev) => ensureSelectionAlive(rest, prev));
+      showToast(`Папка «${folder.title}» удалена — чаты остались в «Все»`);
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  /** Перенос чата в папку (folderId) или «Без папки» (null) — PATCH /api/chats/{chatId}/folder. */
+  const assignChatFolderAction = async (chatId, folderId) => {
+    setFolderPickerChatId(null);
+    setFolderBusy(true);
+    try {
+      const updated = await api.assignChatFolder(chatId, folderId);
+      if (updated?.id) setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      refreshFolders().catch(() => {}); // chatCount на вкладках
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  /** Закрепить/открепить чат (PUT/DELETE /api/chats/{chatId}/pin; лимит — err_pin_limit из api.js). */
+  const togglePinChatAction = async (chat) => {
+    setChatMenu(null);
+    try {
+      const updated = chat.pinnedAt ? await api.unpinChat(chat.id) : await api.pinChat(chat.id);
+      if (updated?.id) setChats((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+      // Перечитываем список: закреплённые сервер держит сверху (порядок вкладок зависит от этого).
+      loadChats().catch(() => {});
+      showToast(chat.pinnedAt ? 'Чат откреплён' : 'Чат закреплён');
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const openChatMenu = (e, chat) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setChatMenu({ chatId: chat.id, x: e.clientX, y: e.clientY });
+  };
+
   const markRead = useCallback(async (chatId) => {
     try {
       await api.post(`/api/chats/${chatId}/read`, {});
@@ -1384,6 +1628,7 @@ export default function App() {
     if (!user?.id) return undefined;
     const timer = setInterval(async () => {
       loadChats().catch(() => {});
+      refreshFolders().catch(() => {}); // #540: папки с других устройств подтягиваются вместе со списком
       const chatId = selectedChatIdRef.current;
       if (!chatId) return;
       try {
@@ -1399,7 +1644,7 @@ export default function App() {
       }
     }, 60000);
     return () => clearInterval(timer);
-  }, [user?.id, loadChats, seedFromParticipants]);
+  }, [user?.id, loadChats, refreshFolders, seedFromParticipants]);
 
   // Fallback-поллинг, пока SSE недоступен (например, прокси оборвал поток).
   useEffect(() => {
@@ -1922,7 +2167,10 @@ export default function App() {
       : true
     : false;
   const pinnedMessageId = chatDetail?.pinnedMessage?.id || null;
-  const filteredChats = chats.filter((chat) => {
+  // #540: вкладки папок — сначала фильтр по папке, потом поиск (порядок сервера сохраняется:
+  // закреплённые сверху, как в Android).
+  const folderChats = filterChatsByFolder(chats, selectedFolder);
+  const filteredChats = folderChats.filter((chat) => {
     if (!chatQuery.trim()) return true;
     const q = chatQuery.trim().toLowerCase();
     const haystack = [
@@ -1988,6 +2236,52 @@ export default function App() {
           <input value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="Поиск по чатам…" />
         </div>
 
+        {/* #540: вкладки папок — «Все» + папки + «Без папки» (порядок вкладок как на Android). */}
+        <div className="folder-tabs" role="tablist" aria-label="Папки чатов">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={selectedFolder == null}
+            className={`folder-tab ${selectedFolder == null ? 'active' : ''}`}
+            onClick={() => setSelectedFolder(null)}
+          >
+            Все
+          </button>
+          {folders.map((folder) => (
+            <button
+              type="button"
+              role="tab"
+              key={folder.id}
+              aria-selected={selectedFolder === folder.id}
+              className={`folder-tab ${selectedFolder === folder.id ? 'active' : ''}`}
+              title={folder.title}
+              onClick={() => setSelectedFolder(folder.id)}
+            >
+              {folder.title}
+            </button>
+          ))}
+          {folders.length > 0 && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedFolder === NO_FOLDER}
+              className={`folder-tab ${selectedFolder === NO_FOLDER ? 'active' : ''}`}
+              onClick={() => setSelectedFolder(NO_FOLDER)}
+            >
+              Без папки
+            </button>
+          )}
+          <button
+            type="button"
+            className="folder-tab folder-tab-manage"
+            title={folders.length >= FOLDER_LIMIT ? `Максимум ${FOLDER_LIMIT} папок` : 'Создать и настроить папки'}
+            aria-label="Управление папками"
+            onClick={() => setFolderManageOpen(true)}
+          >
+            +
+          </button>
+        </div>
+
         <div className="chat-list">
           {chatsLoading && !chats.length && <p className="muted pad">Загружаем чаты…</p>}
           {chatsError && (
@@ -2002,6 +2296,13 @@ export default function App() {
               <button type="button" className="primary-button" onClick={() => setNewChatOpen(true)}>Создать первый чат</button>
             </div>
           )}
+          {/* #540: пустая выбранная папка (поиск не в счёт — при поиске список и так фильтруется). */}
+          {!chatsLoading && !chatsError && chats.length > 0 && !folderChats.length && !chatQuery.trim() && (
+            <div className="empty-state">
+              <p>{selectedFolder === NO_FOLDER ? 'Нет чатов вне папок' : 'В этой папке пока нет чатов'}</p>
+              <p className="muted">Перенести чат сюда: меню чата (⋮) → «Перенести в папку».</p>
+            </div>
+          )}
           {filteredChats.map((chat) => {
             const title = chatTitle(chat, meId, usersById);
             // #539: «печатает…» заменяет превью последнего сообщения (как в Android-списке).
@@ -2012,12 +2313,34 @@ export default function App() {
                   !(chat.type === 'GROUP' || chat.type === 'CHANNEL'),
                 )
               : null;
+            // #540: бейдж по образцу Android — упоминания в группах/каналах важнее непрочитанных,
+            // у заглушённого чата бейдж приглушённый; иконка закрепления — только когда бейджа нет.
+            const mentions = chat.mentionUnreadCount || 0;
+            const unread = chat.unreadCount || 0;
+            const badgeText =
+              mentions > 0 && (chat.type === 'GROUP' || chat.type === 'CHANNEL')
+                ? `@${mentions}`
+                : unread > 0
+                  ? unread > 99
+                    ? '99+'
+                    : String(unread)
+                  : null;
+            const isMuted = Boolean(chat.mutedUntil);
+            const isPinned = Boolean(chat.pinnedAt);
             return (
-              <button
-                type="button"
+              <div
                 key={chat.id}
+                role="button"
+                tabIndex={0}
                 className={`chat-item ${chat.id === selectedChatId ? 'active' : ''}`}
                 onClick={() => openChat(chat.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openChat(chat.id);
+                  }
+                }}
+                onContextMenu={(e) => openChatMenu(e, chat)}
               >
                 <Avatar
                   profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
@@ -2037,10 +2360,21 @@ export default function App() {
                         : lastMessagePreview(chat)}
                   </span>
                 </span>
-                {chat.unreadCount > 0 && (
-                  <span className="unread-badge">{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</span>
+                {isPinned && !badgeText && (
+                  <span className="chat-pin-icon" title="Закреплён чат">📌</span>
                 )}
-              </button>
+                {badgeText && (
+                  <span className={`unread-badge ${isMuted ? 'muted' : ''}`}>{badgeText}</span>
+                )}
+                <button
+                  type="button"
+                  className="chat-item-more"
+                  aria-label={`Меню чата «${title}»`}
+                  onClick={(e) => openChatMenu(e, chat)}
+                >
+                  ⋮
+                </button>
+              </div>
             );
           })}
 
@@ -2585,6 +2919,63 @@ export default function App() {
             )}
           </div>
         </>
+      )}
+
+      {/* #540: контекстное меню чата (кнопка ⋮ / правый клик): папка, закрепление. */}
+      {chatMenu &&
+        (() => {
+          const menuChat = chats.find((c) => c.id === chatMenu.chatId);
+          if (!menuChat) return null;
+          return (
+            <>
+              <div
+                className="menu-backdrop"
+                onClick={() => setChatMenu(null)}
+                onContextMenu={(e) => { e.preventDefault(); setChatMenu(null); }}
+              />
+              <div
+                className="context-menu"
+                style={{
+                  left: Math.max(8, Math.min(chatMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 230)),
+                  top: Math.max(8, Math.min(chatMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 768) - 140)),
+                }}
+              >
+                <button type="button" onClick={() => { setFolderPickerChatId(menuChat.id); setChatMenu(null); }}>
+                  Перенести в папку
+                </button>
+                {menuChat.pinnedAt ? (
+                  <button type="button" onClick={() => togglePinChatAction(menuChat)}>
+                    Открепить
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => togglePinChatAction(menuChat)}>
+                    Закрепить
+                  </button>
+                )}
+              </div>
+            </>
+          );
+        })()}
+
+      {folderManageOpen && (
+        <FolderManageModal
+          folders={folders}
+          busy={folderBusy}
+          onClose={() => setFolderManageOpen(false)}
+          onCreate={createFolder}
+          onRename={renameFolder}
+          onDelete={deleteFolder}
+        />
+      )}
+
+      {folderPickerChatId && (
+        <FolderPickerModal
+          folders={folders}
+          currentFolderId={chats.find((c) => c.id === folderPickerChatId)?.chatFolderId ?? null}
+          busy={folderBusy}
+          onClose={() => setFolderPickerChatId(null)}
+          onPick={(folderId) => assignChatFolderAction(folderPickerChatId, folderId)}
+        />
       )}
 
       {forwardMsg && (
