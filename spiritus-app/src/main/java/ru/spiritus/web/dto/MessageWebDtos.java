@@ -19,7 +19,10 @@ public final class MessageWebDtos {
             UUID stickerId,
             String nonce,
             UUID replyToMessageId,
-            String clientNonce) {}
+            String clientNonce,
+            /** #160: фрагмент цитируемого сообщения (нужен replyToMessageId; ≤ 1024; не для SECRET) и смещение в его plain-тексте. */
+            String quoteText,
+            Integer quoteOffset) {}
 
     /**
      * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),
@@ -88,7 +91,10 @@ public final class MessageWebDtos {
             /** #19: превью первой ссылки текста (null — нет/не построено; приходит позже через message.updated). */
             LinkPreviewResponse linkPreview,
             /** #465: итог звонка 1:1 для служебного бабла (null — обычное сообщение); body при этом — запасной текст. */
-            CallInfo call) {}
+            CallInfo call,
+            /** #160: цитата фрагмента ответа (null — цитаты нет; в SECRET всегда null). */
+            String quoteText,
+            Integer quoteOffset) {}
 
     /** #465: состояние звонка в бабле чата. state — RINGING | ACTIVE | ENDED; reason — DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
     public record CallInfo(UUID callId, String state, String reason, boolean video, long durationSec) {}

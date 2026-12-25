@@ -216,7 +216,9 @@ public class ApiMapper {
                 deleted ? List.of() : reactions,
                 deleted ? null : poll(message),
                 deleted ? null : linkPreview(message, previews),
-                deleted ? null : callInfo(message));
+                deleted ? null : callInfo(message),
+                deleted ? null : message.getQuoteText(),
+                deleted ? null : message.getQuoteOffset());
     }
 
     private ru.spiritus.application.service.CallService callService;
@@ -388,7 +390,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call());
+                r.reactions(), null, r.linkPreview(), r.call(), null, null);
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {

@@ -428,6 +428,56 @@ class MessageServiceTest {
     }
 
     @Test
+    void replyStoresQuoteFragment() {
+        directChatWithAlice();
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(chatRepository.findParticipants(chatId)).thenReturn(List.of(participant(alice)));
+        Message target = Message.create(chatId, bob, "длинный вопрос");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        Message sent = service.sendMessage(alice, chatId, "ответ", List.of(), null, null, null, target.getId(),
+                null, "  вопрос ", 7);
+        assertEquals("вопрос", sent.getQuoteText());
+        assertEquals(7, sent.getQuoteOffset());
+    }
+
+    @Test
+    void quoteWithoutReplyIsRejected() {
+        directChatWithAlice();
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.sendMessage(alice, chatId, "текст", List.of(), null, null, null, null, null, "цитата", 0));
+        assertEquals(400, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void quoteTooLongOrNegativeOffsetIsRejected() {
+        directChatWithAlice();
+        Message target = Message.create(chatId, bob, "вопрос");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        String tooLong = "а".repeat(MessageService.MAX_QUOTE_LENGTH + 1);
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "о", List.of(),
+                null, null, null, target.getId(), null, tooLong, 0)).getHttpStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "о", List.of(),
+                null, null, null, target.getId(), null, "в", -1)).getHttpStatus());
+    }
+
+    @Test
+    void quoteInSecretChatIsRejected() {
+        Chat chat = new Chat(chatId, ru.spiritus.domain.ChatType.SECRET, null, false, alice, Instant.now(), Instant.now());
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+        Message target = Message.create(chatId, bob, "cipher");
+        when(messageRepository.findById(target.getId())).thenReturn(Optional.of(target));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, "cipher2",
+                List.of(), null, null, "nonce1", target.getId(), null, "фрагмент", 0));
+        assertEquals(400, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
     void replyToDeletedMessageIsRejected() {
         directChatWithAlice();
         Message target = Message.create(chatId, bob, "было");
