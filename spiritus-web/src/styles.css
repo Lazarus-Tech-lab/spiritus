@@ -867,3 +867,245 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .emoji-manager-item img { width: 56px; height: 56px; object-fit: contain; }
 .emoji-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
 .field-error { color: var(--danger, #d33); }
+
+/* #542: голосовые сообщения — запись и воспроизведение */
+.voice-recorder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-recorder.recording {
+  flex: 1;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+
+.voice-record-button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  transition: all 0.2s;
+}
+
+.voice-record-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.voice-record-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.voice-mic-icon,
+.voice-preparing {
+  font-size: 20px;
+}
+
+.voice-preparing {
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.voice-recorder-error {
+  color: var(--danger);
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--danger-soft);
+  border-radius: 6px;
+  margin-bottom: 4px;
+}
+
+.recording-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.recording-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: blink 1s infinite;
+}
+
+@keyframes blink {
+  0%, 50%, 100% { opacity: 1; }
+  25%, 75% { opacity: 0.3; }
+}
+
+.recording-time {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.recording-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.voice-cancel-button,
+.voice-send-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  transition: all 0.2s;
+}
+
+.voice-cancel-button:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.voice-send-button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Воспроизведение голосового сообщения */
+.voice-message {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--panel-alt);
+  border-radius: var(--radius);
+  min-width: 200px;
+}
+
+.voice-message.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.voice-error {
+  font-size: 13px;
+}
+
+.voice-play-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+.voice-play-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.voice-play-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.voice-icon,
+.voice-loading {
+  font-size: 16px;
+}
+
+.voice-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.voice-progress-container {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.voice-progress-bar {
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.voice-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.1s linear;
+}
+
+.voice-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.voice-duration {
+  font-weight: 600;
+}
+
+.voice-size {
+  opacity: 0.7;
+}
+
+/* Волновая форма */
+.voice-waveform {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 30px;
+  padding: 4px 0;
+}
+
+.waveform-bar {
+  flex: 1;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+  min-width: 2px;
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+
+.voice-message:hover .waveform-bar {
+  opacity: 0.8;
+}
+
+/* Компактный режим для встраивания в пузыри сообщений */
+.voice-message.compact {
+  padding: 6px 10px;
+  min-width: 160px;
+}
+
+.voice-message.compact .voice-waveform {
+  display: none;
+}

@@ -12,6 +12,9 @@ import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
+import VoiceMessage from './VoiceMessage.jsx';
+import VoiceRecorderUI from './VoiceRecorderUI.jsx';
+import { encodeWaveform } from './lib/voiceRecorder.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -294,9 +297,10 @@ function AttachmentChip({ attachment, onError, compact = false }) {
   const [busy, setBusy] = useState(false);
   // #167: отправлено «как файл» (kind DOCUMENT) — чип файла, без миниатюры.
   const isImage = attachment.kind !== 'DOCUMENT' && (attachment.contentType || '').startsWith('image/');
+  const isVoice = attachment.kind === 'VOICE' || attachment.kind === 'AUDIO';
 
   useEffect(() => {
-    if (!isImage) return undefined;
+    if (!isImage || isVoice) return undefined;
     let cancelled = false;
     let createdUrl = null;
     api
@@ -311,7 +315,7 @@ function AttachmentChip({ attachment, onError, compact = false }) {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [attachment.id, isImage]);
+  }, [attachment.id, isImage, isVoice]);
 
   const download = async () => {
     setBusy(true);
@@ -331,6 +335,11 @@ function AttachmentChip({ attachment, onError, compact = false }) {
       setBusy(false);
     }
   };
+
+  // #542: голосовое сообщение — отдельный компонент с плеером
+  if (isVoice) {
+    return <VoiceMessage attachment={attachment} compact={compact} />;
+  }
 
   return (
     <button type="button" className={`attachment-chip ${compact && thumbUrl ? 'compact' : ''}`} onClick={download} disabled={busy} title="Скачать файл">
@@ -1644,6 +1653,64 @@ export default function App() {
     }
   };
 
+  // --- #542: голосовые сообщения ---
+
+  /**
+   * Обработчик записи голосового сообщения.
+   * Загружает аудио на бэкенд и отправляет сообщение.
+   */
+  const handleVoiceRecorded = async ({ blob, durationSec, waveform }) => {
+    const chatId = selectedChatId;
+    if (!chatId || sending) return;
+
+    setSending(true);
+    setComposerError(null);
+
+    try {
+      // Кодируем waveform в base64 (если есть)
+      const waveformBase64 = waveform && waveform.length > 0 ? encodeWaveform(waveform) : null;
+
+      // Создаём File из blob для отправки
+      const fileName = `voice_${Date.now()}.webm`;
+      const file = new File([blob], fileName, { type: blob.type || 'audio/webm' });
+
+      // Загружаем вложение с параметрами голосового
+      const attachment = await api.uploadVoiceAttachment(file, {
+        kind: 'VOICE',
+        durationSec,
+        waveform: waveformBase64,
+      });
+
+      // Отправляем сообщение с вложением
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        body: '', // Пустой текст разрешён, если есть вложения
+        attachmentIds: [attachment.id],
+      });
+
+      clearChatTyping(chatId);
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      markRead(chatId);
+
+      showToast('Голосовое сообщение отправлено');
+    } catch (err) {
+      const text = errorText(err);
+      setComposerError(text);
+      showToast(`Ошибка отправки голосового: ${text}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /**
+   * Обработчик отмены записи голосового.
+   */
+  const handleVoiceCancel = () => {
+    // Ничего не делаем - запись уже отменена в компоненте
+    // Можно добавить очистку состояния, если нужно
+  };
+
   const saveEdit = async (message) => {
     const body = editBody.trim();
     if (!body) return;
@@ -2412,6 +2479,12 @@ export default function App() {
                 <button type="button" className="secondary-button" onClick={() => setEmojiOpen((v) => !v)} aria-label="Эмодзи и стикеры" aria-expanded={emojiOpen}>
                   🙂
                 </button>
+                {/* #542: кнопка записи голосового сообщения */}
+                <VoiceRecorderUI
+                  onSend={handleVoiceRecorded}
+                  onCancel={handleVoiceCancel}
+                  disabled={sending || !selectedChatId}
+                />
                 <textarea
                   ref={draftRef}
                   aria-label="Сообщение"

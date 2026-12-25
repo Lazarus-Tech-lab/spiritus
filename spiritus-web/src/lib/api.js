@@ -286,6 +286,34 @@ class ApiClient {
     return this._uploadFile('/api/attachments', file);
   }
 
+  /**
+   * POST /api/attachments с поддержкой голосовых сообщений (#542).
+   * @param {File} file - аудио файл
+   * @param {Object} options - опции загрузки
+   * @param {string} options.kind - тип вложения (VOICE, VIDEO_MESSAGE и т.д.)
+   * @param {number} options.durationSec - длительность в секундах (обязательно для VOICE/VIDEO_MESSAGE)
+   * @param {string} options.waveform - base64 закодированная волна (опционально)
+   * @returns {Promise<Object>} AttachmentResponse
+   */
+  async uploadVoiceAttachment(file, { kind = 'VOICE', durationSec, waveform } = {}) {
+    const res = await this._fetch('/api/attachments', () => {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('kind', kind);
+      if (durationSec !== undefined && durationSec !== null) {
+        form.append('durationSec', String(durationSec));
+      }
+      if (waveform) {
+        form.append('waveform', waveform);
+      }
+      const headers = {};
+      if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+      return { method: 'POST', headers, credentials: 'include', body: form };
+    });
+    if (!res.ok) throw await parseError(res, '/api/attachments');
+    return res.json();
+  }
+
   /** POST /api/users/me/avatar multipart "file" (JPEG/PNG/WebP ≤10 МБ). Возвращает UserResponse. */
   uploadAvatar(file) {
     return this._uploadFile('/api/users/me/avatar', file);
