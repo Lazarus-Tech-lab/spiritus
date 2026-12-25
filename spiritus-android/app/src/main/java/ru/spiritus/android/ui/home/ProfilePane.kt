@@ -58,7 +58,13 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     private var accountsBox: LinearLayout? = null
     private var contactsBox: LinearLayout? = null
 
-    val view: View = ScrollView(ctx).apply {
+    val view: View = object : ScrollView(ctx) {
+        // #612: вкладка/панель снова видна (вернулись с «Контактов», телефон и планшет) — обновить ленту.
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            if (isVisible && bound) refresh()
+        }
+    }.apply {
         bg { it.surf }
         isFillViewport = true
         addView(ctx.frame {
@@ -109,9 +115,18 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     fun bind() {
         with(owner) {
             vm.selfUser.watch { render(it) }
-            vm.accountsList.watch { renderAccounts() }
-            vm.activeAccountId.watch { renderAccounts() }
+            // #612: один наблюдатель на список, активный аккаунт и вошедшего — блок пересобирается один раз.
+            kotlinx.coroutines.flow.combine(vm.accountsList, vm.activeAccountId, vm.selfUser) { _, _, _ -> }
+                .watch { renderAccounts() }
         }
+        bound = true
+        refresh()
+    }
+
+    private var bound = false
+
+    /** #612: обновить счётчик пропущенных и ленту контактов (возврат на вкладку / после экрана «Контакты»). */
+    fun refresh() {
         refreshMissed()
         loadContacts()
     }
@@ -120,9 +135,11 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     private fun renderAccounts() {
         val box = accountsBox ?: return
         box.removeAllViews()
-        val activeId = vm.activeAccountId.value
+        val activeId = currentAccountId(vm)
+        val list = vm.accountsList.value
         box.settingsGroup(ctx.getString(R.string.accounts_title)) {
-            for (a in vm.accountsList.value) accountRow(owner, a, a.id == activeId)
+            if (list.isEmpty()) accountsEmptyHint()
+            for (a in list) accountRow(owner, a, a.id == activeId)
             settingsRow(ctx.getString(R.string.accounts_add), iconRes = R.drawable.ic_person_add) { vm.beginAddAccount() }
         }
         ru.spiritus.android.ui.kit.Theme.apply(box)
