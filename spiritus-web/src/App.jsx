@@ -1330,6 +1330,8 @@ export default function App() {
       const rest = folders.filter((f) => f.id !== folder.id);
       setFolders(rest);
       setSelectedFolder((prev) => ensureSelectionAlive(rest, prev));
+      // Бэк обнулил chatFolderId у чатов — перечитываем список, чтобы они попали в «Без папки» (#600 ревью)
+      loadChats().catch(() => {});
       showToast(`Папка «${folder.title}» удалена — чаты остались в «Все»`);
     } catch (err) {
       showToast(errorText(err));
@@ -2374,6 +2376,7 @@ export default function App() {
                   className="chat-item-more"
                   aria-label={`Меню чата «${title}»`}
                   onClick={(e) => openChatMenu(e, chat)}
+                  onKeyDown={(e) => e.stopPropagation()}
                 >
                   ⋮
                 </button>
