@@ -153,6 +153,8 @@ class VideoNoteOverlay(context: Context, private val video: VideoNoteRecorder, p
             isOpaque = false
             outlineProvider = OvalOutline
             clipToOutline = true
+            // #452: тап по кружку в предпросмотре — пауза / продолжить.
+            setOnClickListener { player?.let { p -> runCatching { if (p.isPlaying) p.pause() else p.start() } } }
         }
         texture = tv
         circleBox.addView(tv, 0, LayoutParams(circleSize, circleSize, Gravity.CENTER))
