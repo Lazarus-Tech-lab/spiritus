@@ -371,12 +371,18 @@ public class UserService {
     public void setNowPlaying(UUID userId, String artist, String title) {
         String a = artist == null ? "" : artist.trim();
         String t = title == null ? "" : title.trim();
-        if (t.isEmpty()) { presencePort.clearMusic(userId); return; }
-        presencePort.setMusic(userId, a.isEmpty() ? t : a + " — " + t);
+        if (t.isEmpty()) { clearNowPlaying(userId); return; }
+        String text = a.isEmpty() ? t : a + " — " + t;
+        String before = presencePort.musicAmong(java.util.List.of(userId)).get(userId);
+        presencePort.setMusic(userId, text);
+        // #573: собеседникам — user.updated только при смене трека (продление раз в 30 с событий не шлёт).
+        if (!text.equals(before)) publishUserUpdated(userId);
     }
 
     public void clearNowPlaying(UUID userId) {
+        String before = presencePort.musicAmong(java.util.List.of(userId)).get(userId);
         presencePort.clearMusic(userId);
+        if (before != null) publishUserUpdated(userId);
     }
 
     /** #93: приложение ушло в фон — снять online и записать lastSeenAt (демон SSE продолжает слушать сообщения). */

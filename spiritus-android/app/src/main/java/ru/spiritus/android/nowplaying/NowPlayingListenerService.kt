@@ -62,7 +62,12 @@ class NowPlayingListenerService : NotificationListenerService() {
         val app = application as SpiritusApp
         flagJob?.cancel()
         flagJob = scope.launch {
-            app.container.settings.nowPlayingEnabled.collect { on ->
+            app.container.nowPlayingFlag().collect { on ->
+                // #573: доступ к уведомлениям отозван, а флаг остался — сбрасываем (переключатель = поведение).
+                if (on && !hasNowPlayingAccess(this@NowPlayingListenerService)) {
+                    app.container.setNowPlayingFlag(false)
+                    return@collect
+                }
                 enabled = on
                 if (on && connected) start() else stop()
             }
@@ -74,6 +79,11 @@ class NowPlayingListenerService : NotificationListenerService() {
         flagJob?.cancel()
         flagJob = null
         stop()
+        // #573: отключение слушателя из-за отзыва доступа — флаг сбрасываем.
+        if (!hasNowPlayingAccess(this)) {
+            val c = (application as SpiritusApp).container
+            fireAndForget.launch { runCatching { c.setNowPlayingFlag(false) } }
+        }
     }
 
     override fun onDestroy() {
