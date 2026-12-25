@@ -112,6 +112,9 @@ class SettingsStore(context: Context) {
     /** #469: угол миниатюры своего видео в звонке (имя [ru.spiritus.android.core.call.Corner]). */
     val callThumbCorner: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_thumb_corner")] }
     suspend fun setCallThumbCorner(corner: String) = ds.edit { it[stringPreferencesKey("call_thumb_corner")] = corner }
+    /** #472: режим разделения экрана на планшете (имя [ru.spiritus.android.core.call.SplitSide]). */
+    val callSplitSide: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_split_side")] }
+    suspend fun setCallSplitSide(side: String) = ds.edit { it[stringPreferencesKey("call_split_side")] = side }
     val scrollOnKeyboard: Flow<Boolean> = ds.data.map { it[scrollOnKeyboardKey] ?: true }
     val stickerHints: Flow<Boolean> = ds.data.map { it[stickerHintsKey] ?: true }
     /** #462: подсказки стикеров только из моих паков (выкл. — предлагаем и публичные неустановленные). */

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spiritus — приглашение</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         font: 16px/1.5 system-ui, sans-serif; background: #17212b; color: #e8eef4; }
+  main { max-width: 360px; padding: 24px; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  p { color: #9fb0c0; margin: 8px 0 24px; }
+  a.btn { display: block; margin: 12px 0; padding: 14px; border-radius: 12px; text-decoration: none;
+          font-weight: 600; background: #2b95e0; color: #fff; }
+  a.btn.alt { background: transparent; border: 1px solid #2b95e0; color: #2b95e0; }
+  small { display: block; margin-top: 20px; color: #6d7f90; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spiritus</h1>
+  <p>Вас пригласили в мессенджер. Установите приложение и подключитесь к серверу одним нажатием.</p>
+  <a class="btn" id="apk" href="https://github.com/Lazarus-Tech-lab/spiritus/releases/latest">Скачать APK</a>
+  <a class="btn alt" id="open" href="#">Открыть в приложении</a>
+  <a class="btn alt" href="/">Веб-версия</a>
+  <small id="addr"></small>
+</main>
+<script>
+  // Адрес сервера берётся из адреса страницы: ссылка несёт только host/port, без отпечатка сертификата.
+  var host = location.hostname, port = location.port;
+  var link = 'spiritus://connect?host=' + encodeURIComponent(host) + (port ? '&port=' + encodeURIComponent(port) : '');
+  document.getElementById('open').href = link;
+  document.getElementById('addr').textContent = host + (port ? ':' + port : '');
+  // Прямая ссылка на свежий APK из релизов (имя ассета spiritus-<версия>-<код>.apk).
+  fetch('https://api.github.com/repos/Lazarus-Tech-lab/spiritus/releases?per_page=15')
+    .then(function (r) { return r.json(); })
+    .then(function (rels) {
+      var best = null, bestCode = -1;
+      rels.forEach(function (rel) {
+        (rel.assets || []).forEach(function (a) {
+          var m = /^spiritus-.+-(\d+)\.apk$/.exec(a.name);
+          if (m && +m[1] > bestCode) { bestCode = +m[1]; best = a.browser_download_url; }
+        });
+      });
+      if (best) document.getElementById('apk').href = best;
+    })
+    .catch(function () { /* остаётся ссылка на страницу релизов */ });
+</script>
+</body>
+</html>

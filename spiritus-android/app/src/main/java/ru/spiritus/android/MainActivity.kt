@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
     /** #30: токен ссылки-приглашения (spiritus://join/<t> или клик по ссылке в сообщении): ждёт диалога превью. */
     val pendingJoinToken = MutableStateFlow<String?>(null)
 
+    /** #51: адрес сервера из ссылки spiritus://connect — ждёт формы «Сервер» (подставляется в поле). */
+    val pendingServerUrl = MutableStateFlow<String?>(null)
+
     /** #469: окно сейчас в режиме «картинка в картинке» (App прячет оболочку, экран звонка — кнопки). */
     val inPip = MutableStateFlow(false)
 
@@ -176,6 +179,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (intent?.action == Intent.ACTION_VIEW) {
+            ru.spiritus.android.core.parseConnectUrl(intent.dataString)?.let {
+                // #51: только подставляем адрес в форму «Сервер»; подключение — кнопкой, TOFU без изменений.
+                pendingServerUrl.value = it
+                setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setData(null))
+                return
+            }
             val token = ru.spiritus.android.core.parseInviteToken(intent.dataString)
             if (token != null) {
                 pendingJoinToken.value = token
