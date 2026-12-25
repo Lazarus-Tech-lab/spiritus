@@ -68,6 +68,8 @@ data class CallUiState(
     val localBig: Boolean = false,
     /** #469: DataChannel `ctl` открыт — собеседник умеет видео (у старого клиента его нет). */
     val peerVideoCapable: Boolean = false,
+    /** #470: 4 эмодзи защиты звонка (из DTLS-отпечатков обеих сторон); пусто — ещё не известны. */
+    val securityEmoji: List<String> = emptyList(),
 ) {
     /** Идёт видео (своё или собеседника) — экран рисует видео-слой, «Домой» уходит в PiP. */
     val hasVideo: Boolean get() = camOn || peerCam == PeerCam.ON || peerCam == PeerCam.PAUSED
@@ -121,11 +123,19 @@ class CallManager(
     private var cancelStarting = false
     private var peerName = ""
     private var peerPhoto: String? = null
+    /** #470: эмодзи защиты звонка (DTLS-отпечатки); пусто до обмена SDP. */
+    private var securityEmoji: List<String> = emptyList()
     private var peerUserId: String? = null
     private var chatId: String? = null
     private var errorCode: String? = null
     private var muted = false
-    private var interrupted = false
+    /** Глушение от потери аудиофокуса и от системного hold (#473) — раздельно, чтобы одно не снимало другое. */
+    private var focusLost = false
+    private var heldBySystem = false
+    private val interrupted: Boolean get() = focusLost || heldBySystem
+    /** #473: звонок завершён нами (hangup/decline); нужен Telecom для LOCAL/REMOTE. */
+    @Volatile var endedLocally = false
+        private set
     private var camOn = false
     private var camPaused = false
     private var frontCam = true
@@ -168,8 +178,9 @@ class CallManager(
         if (isBusy()) return
         resetJob?.cancel()
         machine = CallState()
+        endedLocally = false
         this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
-        errorCode = null; muted = false; interrupted = false
+        errorCode = null; muted = false; focusLost = false; heldBySystem = false
         starting = true; cancelStarting = false
         publish()
         scope.launch {
@@ -304,7 +315,7 @@ class CallManager(
                 resetJob?.cancel()
                 machine = CallState()
                 chatId = ev.chatId; peerUserId = ev.fromUserId
-                peerName = ""; peerPhoto = null; errorCode = null; muted = false; interrupted = false
+                peerName = ""; peerPhoto = null; errorCode = null; muted = false; focusLost = false; heldBySystem = false
                 answerRequested.value = false
                 dispatch(CallInput.Incoming(ev.callId, SystemClock.elapsedRealtime()))
                 loadPeer(ev.callId)
@@ -379,6 +390,8 @@ class CallManager(
     // ---------- машина состояний ----------
 
     private fun dispatch(input: CallInput) {
+        if (input is CallInput.LocalHangup) { if (machine.isLive) endedLocally = true }
+        else if (input is CallInput.Incoming) endedLocally = false
         val step = CallStateMachine.reduce(machine, input)
         if (step.state.callId != machine.callId && step.state.callId != null) callCreatedMs = SystemClock.elapsedRealtime()
         machine = step.state
@@ -441,7 +454,7 @@ class CallManager(
         val id = machine.callId
         val queue = Channel<CallEvent>(Channel.UNLIMITED)
         signals = queue
-        val a = CallAudio(appContext, onRoute = { r -> routeState = r; publish() }, onInterrupted = { v -> interrupted = v; applyMute() })
+        val a = CallAudio(appContext, onRoute = { r -> routeState = r; publish() }, onInterrupted = { v -> focusLost = v; applyMute() })
         audio = a
         a.start()
         scope.launch {
@@ -475,9 +488,13 @@ class CallManager(
                 val sdp = ev.sdp ?: return
                 val answer = w.onRemoteOffer(sdp)
                 scope.launch { publishTracks(w) } // трансивер сопоставлен после remote description
+                securityEmoji = w.securityEmoji(); publish()
                 api.sendCallAnswer(id, answer)
             }
-            "ANSWER" -> if (machine.isCaller) ev.sdp?.let { w.onRemoteAnswer(it); scope.launch { publishTracks(w) } }
+            "ANSWER" -> if (machine.isCaller) ev.sdp?.let {
+                w.onRemoteAnswer(it); scope.launch { publishTracks(w) }
+                securityEmoji = w.securityEmoji(); publish()
+            }
             "ICE" -> ev.candidate?.let { w.addRemoteIce(it, ev.sdpMid, ev.sdpMLineIndex) }
         }
     }
@@ -513,11 +530,19 @@ class CallManager(
         videoDetachHooks.toList().forEach { runCatching { it() } }
         _videoTracks.value = VideoTracks()
         camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true
+        securityEmoji = emptyList()
         signals?.close(); signals = null
         audio?.stop(); audio = null
         webrtc?.close(); webrtc = null
         session?.let { if (!it.isCompleted) it.complete(null) }
         session = null
+    }
+
+    /** #473: система удержала/вернула звонок (входящий GSM) — глушим микрофон и звук так же, как при потере фокуса. */
+    fun onSystemHold(held: Boolean) {
+        if (heldBySystem == held) return
+        heldBySystem = held
+        applyMute()
     }
 
     private fun applyMute() {
@@ -540,6 +565,10 @@ class CallManager(
     /** #468: рингтон/уведомления входящего и «пропущенного»; подписан на [ui] всю жизнь процесса. */
     @Suppress("unused")
     private val notifier = IncomingCallNotifier(appContext, this, settings, scope)
+
+    /** #473: self-managed Telecom поверх текущего пути; выключен в настройках по умолчанию. */
+    @Suppress("unused")
+    private val telecom = TelecomBridge(appContext, this, settings, scope)
 
     private fun publish() {
         val phase = if (starting && machine.phase == CallPhase.IDLE) CallPhase.OUTGOING else machine.phase
@@ -571,6 +600,7 @@ class CallManager(
             peerCam = peerCam,
             localBig = localBig,
             peerVideoCapable = ctlOpen,
+            securityEmoji = securityEmoji.takeUnless { idle } ?: emptyList(),
         )
     }
 }

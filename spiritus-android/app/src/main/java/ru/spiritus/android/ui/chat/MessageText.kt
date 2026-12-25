@@ -20,6 +20,8 @@ import android.widget.TextView
 import android.widget.Toast
 import ru.spiritus.android.R
 import ru.spiritus.android.core.CodeHighlight
+import ru.spiritus.android.core.CollapseResult
+import ru.spiritus.android.core.QuoteHighlight
 import ru.spiritus.android.core.CodeTokenKind
 import ru.spiritus.android.core.Hashtags
 import ru.spiritus.android.core.StyleKind
@@ -66,11 +68,16 @@ class MessageText(
     }
 
     /** #368: [key] — id сообщения: открытые спойлеры помнятся при перерисовке и прокрутке (на время работы приложения). */
-    fun set(body: String, participants: List<ParticipantResponse>, p: Palette, textColor: Int, key: String? = null) {
+    fun set(
+        body: String, participants: List<ParticipantResponse>, p: Palette, textColor: Int, key: String? = null,
+        quoteText: String? = null, quoteOffset: Int? = null,
+    ) {
         if (body != this.body || key != this.key) {
             expandedQuotes = emptySet()
             revealed = key?.let { SpoilerReveals.get(it) } ?: emptySet()
         }
+        this.quoteText = quoteText
+        this.quoteOffset = quoteOffset
         this.key = key
         this.body = body
         this.participants = participants
@@ -106,11 +113,26 @@ class MessageText(
         }
     }
 
+    /** #160: подсветка цитируемого фрагмента (пока задана — длинные цитаты не сворачиваем, чтобы индексы были полными). */
+    private var quoteText: String? = null
+    private var quoteOffset: Int? = null
+
+    /**
+     * #160: смещение [fragment], выделенного в показанном (возможно свёрнутом) тексте с позиции [shownStart],
+     * в полном plain-тексте. Свёртка только укорачивает текст, поэтому полная позиция не меньше показанной.
+     */
+    fun fullOffset(fragment: String, shownStart: Int): Int? {
+        val plain = TextStyles.parse(body).plain
+        val i = plain.indexOf(fragment, shownStart.coerceIn(0, plain.length))
+        return if (i >= 0) i else plain.indexOf(fragment).takeIf { it >= 0 }
+    }
+
     private fun render() {
         val p = palette ?: return
         spoilerSpans.clear()
         val full = TextStyles.parse(body)
-        val collapse = collapseQuotes(full, expandedQuotes)
+        val hl = if (quoteText != null) QuoteHighlight.find(full.plain, quoteText, quoteOffset) else null
+        val collapse = if (quoteText != null) CollapseResult(full, emptyList()) else collapseQuotes(full, expandedQuotes)
         val parsed = collapse.parsed
         val mentions = findMentionSpans(parsed.plain, participants)
         val hashtags = if (onHashtag == null) emptyList() else Hashtags.find(
@@ -120,7 +142,7 @@ class MessageText(
         taps.clear()
         val emojiSize = (view.textSize * 1.2f).toInt() // #319: свои смайлики — размером с эмодзи
         shimmer?.cancel(); shimmer = null
-        if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty()) {
+        if (parsed.spans.isEmpty() && parsed.quotes.isEmpty() && mentions.isEmpty() && hashtags.isEmpty() && hl == null) {
             if (ru.spiritus.android.ui.CustomEmoji.has(parsed.plain)) {
                 val sb = SpannableStringBuilder(parsed.plain)
                 ru.spiritus.android.ui.CustomEmoji.apply(view, sb, emojiSize)
@@ -133,6 +155,7 @@ class MessageText(
         val sb = SpannableStringBuilder(parsed.plain)
         fun span(what: Any, s: Int, e: Int) { if (e > s) sb.setSpan(what, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         parsed.quotes.forEach { q -> span(BackgroundColorSpan(soft), q.start, q.end) }
+        if (hl != null) span(BackgroundColorSpan(withAlpha(p.accent, 0.35f)), hl.first, hl.last + 1)
         for (s in parsed.spans) when (s.kind) {
             StyleKind.BOLD -> span(StyleSpan(Typeface.BOLD), s.start, s.end)
             StyleKind.ITALIC -> span(StyleSpan(Typeface.ITALIC), s.start, s.end)

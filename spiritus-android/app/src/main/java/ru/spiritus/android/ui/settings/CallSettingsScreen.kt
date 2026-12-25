@@ -20,14 +20,15 @@ class CallSettingsScreen : SettingsScreenBase() {
     override val titleRes: Int get() = R.string.call_settings_title
     private var ringtone: String? = null
     private var vibrate = true
+    private var system = false
 
     private var subscribed = false
 
     override fun onShown() {
         if (subscribed) return
         subscribed = true
-        combine(vm.settings.callRingtone, vm.settings.callVibrate) { r, v -> r to v }.watch { (r, v) ->
-            ringtone = r; vibrate = v; rebuild()
+        combine(vm.settings.callRingtone, vm.settings.callVibrate, vm.settings.callSystemIntegration) { r, v, s -> Triple(r, v, s) }.watch { (r, v, s) ->
+            ringtone = r; vibrate = v; system = s; rebuild()
         }
     }
 
@@ -35,6 +36,7 @@ class CallSettingsScreen : SettingsScreenBase() {
         col.settingsGroup(null) {
             settingsRow(string(R.string.call_ringtone), ringtoneLabel()) { pickRingtone() }
             switchRow(string(R.string.call_vibrate), checked = vibrate) { v -> launch { vm.settings.setCallVibrate(v) } }
+            switchRow(string(R.string.call_system_integration), checked = system) { v -> launch { vm.settings.setCallSystemIntegration(v) } }
         }
     }
 

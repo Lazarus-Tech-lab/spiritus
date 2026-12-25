@@ -21,6 +21,9 @@ public class Message {
     private Instant deletedAt;
     /** Ответ на сообщение того же чата (#8); не путать с parentMessageId — комментарием к посту. */
     private UUID replyToMessageId;
+    /** #160: процитированный фрагмент чужого сообщения (над пузырём) и его смещение в plain-тексте оригинала. */
+    private String quoteText;
+    private Integer quoteOffset;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
@@ -34,6 +37,15 @@ public class Message {
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
                    String nonce, Instant expiresAt,
                    Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId) {
+        this(id, chatId, senderId, body, parentMessageId, forwardedFromMessageId, forwardedFromUserId,
+                forwardedFromNickname, nonce, expiresAt, createdAt, editedAt, deletedAt, replyToMessageId, null, null);
+    }
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
+                   String quoteText, Integer quoteOffset) {
         this.id = Objects.requireNonNull(id, "id");
         this.chatId = Objects.requireNonNull(chatId, "chatId");
         this.senderId = Objects.requireNonNull(senderId, "senderId");
@@ -48,6 +60,8 @@ public class Message {
         this.editedAt = editedAt;
         this.deletedAt = deletedAt;
         this.replyToMessageId = replyToMessageId;
+        this.quoteText = quoteText;
+        this.quoteOffset = quoteText == null ? null : quoteOffset;
     }
 
     public static Message create(UUID chatId, UUID senderId, String body) {
@@ -70,6 +84,13 @@ public class Message {
     public static Message create(UUID chatId, UUID senderId, String body, UUID parentMessageId, UUID replyToMessageId) {
         return new Message(UUID.randomUUID(), chatId, senderId, body, parentMessageId,
                 null, null, null, null, null, Instant.now(), null, null, replyToMessageId);
+    }
+
+    /** #160: ответ с цитатой фрагмента (quoteText/quoteOffset уже провалидированы сервисом). */
+    public static Message create(UUID chatId, UUID senderId, String body, UUID parentMessageId, UUID replyToMessageId,
+                                 String quoteText, Integer quoteOffset) {
+        return new Message(UUID.randomUUID(), chatId, senderId, body, parentMessageId,
+                null, null, null, null, null, Instant.now(), null, null, replyToMessageId, quoteText, quoteOffset);
     }
 
     /** Секретное сообщение: шифротекст + nonce, серверный срок жизни 24 часа. */
@@ -124,4 +145,6 @@ public class Message {
     public Instant getEditedAt() { return editedAt; }
     public Instant getDeletedAt() { return deletedAt; }
     public UUID getReplyToMessageId() { return replyToMessageId; }
+    public String getQuoteText() { return quoteText; }
+    public Integer getQuoteOffset() { return quoteOffset; }
 }

@@ -2259,6 +2259,9 @@ export default function App() {
                           </span>
                         ) : (
                           <>
+                            {message.quoteText && !message.poll && (
+                              <blockquote className="md-quote msg-quote-fragment">{message.quoteText}</blockquote>
+                            )}
                             {message.poll ? (
                               <Poll chatId={selectedChatId} message={message} onError={showToast}
                                     onUpdated={(updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))} />

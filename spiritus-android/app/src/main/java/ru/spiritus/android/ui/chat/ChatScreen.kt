@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.core.ChatScrollStore
 import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
+import ru.spiritus.android.core.MAX_QUOTE_CHARS
 import ru.spiritus.android.core.MessageQuote
 import ru.spiritus.android.core.RichKind
 import ru.spiritus.android.core.ScrollAnchor
@@ -161,6 +162,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private var selectedIds: Set<String> = emptySet()
     private var textSelectId: String? = null
     private var highlighted: String? = null
+    /** #160: какую часть подсвеченного сообщения показать (текст, смещение); null — весь пузырь. */
+    private var highlightedQuote: Pair<String?, Int?>? = null
+    private var pendingQuote: Pair<String?, Int?>? = null
+    /** #160: фрагмент чужого сообщения [msgId], привязанный к ответу (не для SECRET). */
+    private class ReplyQuote(val msgId: String, val text: String, val offset: Int?)
+    private var replyQuote: ReplyQuote? = null
+    private fun activeQuote(): ReplyQuote? = replyQuote?.takeIf { it.msgId == replyTo?.id && chat?.type != "SECRET" }
     private var panelOpen = false
     /** Колонка экрана (лента, поле ввода, панель) — её нижний отступ следует за клавиатурой (#257). */
     private lateinit var column: LinearLayout
@@ -210,7 +218,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         adapter = ChatAdapter(env, messageActions, outboxActions) { m, item ->
             MessageBindState(chat, selfId, item.highlighted, item.selected, selectedIds.isNotEmpty(), m.id == textSelectId,
                 list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels,
-                !timeline.isSecretChat && (chat?.type == "SELF" || chat?.type == "CHANNEL"))
+                !timeline.isSecretChat && (chat?.type == "SELF" || chat?.type == "CHANNEL"),
+                quoteText = if (item.highlighted) highlightedQuote?.first else null,
+                quoteOffset = if (item.highlighted) highlightedQuote?.second else null)
         }
         typingStrings = context.resources.let { res ->
             TypingStrings(
@@ -722,9 +732,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         jumpToFirstUnread(msgs)
         val target = highlightId
         if (target != null && !timeline.loading) {
-            if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target) }
+            if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target, pendingQuote); pendingQuote = null }
             else if (!timeline.reachedStart) timeline.loadOlder()
-            else highlightId = null
+            else { highlightId = null; pendingQuote = null }
         }
         val last = msgs.lastOrNull() ?: return
         if (last.id == lastMessageId) return
@@ -762,16 +772,17 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         ChatScrollStore.save(context, chatId, if (list.canScrollVertically(1) && item != null) ScrollAnchor(item.m.id, offset) else null)
     }
 
-    private fun jumpTo(id: String) {
+    private fun jumpTo(id: String, quote: Pair<String?, Int?>? = null) {
         val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }
         if (idx < 0) {
-            if (!timeline.reachedStart) { highlightId = id; timeline.loadOlder() }
+            if (!timeline.reachedStart) { highlightId = id; pendingQuote = quote; timeline.loadOlder() }
             return
         }
         lm.scrollToPositionWithOffset(idx, list.height / 3)
         highlighted = id
+        highlightedQuote = quote
         renderList()
-        launch { delay(2500); if (highlighted == id) { highlighted = null; renderList() } }
+        launch { delay(if (quote != null) 3000 else 2500); if (highlighted == id) { highlighted = null; highlightedQuote = null; renderList() } }
     }
 
     private fun renderComposer() {
@@ -791,7 +802,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         else {
             val rp = replyTo
             composer.setReply(rp, rp?.let { string(R.string.reply_to_name, replyAuthor(context, it.toPreview(), c, selfId)) } ?: "",
-                rp?.let { replySnippet(context, it.toPreview()) } ?: "")
+                activeQuote()?.text?.lineSequence()?.firstOrNull()?.trim()?.let { TextStyles.preview(it) }
+                    ?: rp?.let { replySnippet(context, it.toPreview()) } ?: "")
         }
     }
 
@@ -1142,13 +1154,21 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) == null
         override fun onTextSelectionStarted(m: MessageResponse) { textSelectId = m.id }
         override fun canQuote(m: MessageResponse) = timeline.chat?.canPost ?: true
-        override fun onQuoteFragment(m: MessageResponse, fragment: String) {
+        override fun onQuoteFragmentAt(m: MessageResponse, fragment: String, offset: Int?) {
             setSelection(emptySet())
-            replyTo = m
-            val q = MessageQuote.build(fragment)
-            if (q.isNotEmpty()) input.appendMarkdown(q)
+            if (m.senderId == selfId || chat?.type == "SECRET") {
+                // Своя цитата (или SECRET): просто «> текст» в поле, без привязки к сообщению.
+                if (m.senderId != selfId) replyTo = m
+                val q = MessageQuote.build(fragment)
+                if (q.isNotEmpty()) input.appendMarkdown(q)
+            } else {
+                replyTo = m
+                replyQuote = fragment.take(MAX_QUOTE_CHARS).trim().takeIf { it.isNotEmpty() }?.let { ReplyQuote(m.id, it, offset) }
+            }
             renderComposer(); input.focusAndShowKeyboard()
         }
+        override fun onQuoteClick(messageId: String, quoteText: String?, quoteOffset: Int?) =
+            jumpTo(messageId, quoteText?.let { it to quoteOffset })
         // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
         override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
             launch { runCatching { vm.api.votePoll(chatId, m.id, optionIds) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
@@ -1171,6 +1191,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private fun setReply(m: MessageResponse?) {
         if (m != null) cancelEditing()
         replyTo = m
+        replyQuote = null
         renderComposer()
         if (m != null) input.focusAndShowKeyboard()
     }
@@ -1225,10 +1246,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         for (a in acts) items += when (a) {
             MessageAction.REPLY -> MenuItem(string(R.string.chat_reply), R.drawable.ic_reply) { setReply(m) }
             MessageAction.QUOTE -> MenuItem(string(R.string.chat_quote), R.drawable.ic_quote) {
-                replyTo = m
-                val q = MessageQuote.build(TextStyles.strip(m.body.orEmpty()))
-                if (q.isNotEmpty()) input.appendMarkdown(q)
-                renderComposer(); input.focusAndShowKeyboard()
+                val plain = TextStyles.parse(m.body.orEmpty()).plain
+                messageActions.onQuoteFragmentAt(m, plain.trim(), plain.indexOf(plain.trim()).takeIf { it >= 0 })
             }
             MessageAction.COPY -> MenuItem(string(R.string.chat_copy), R.drawable.ic_copy) {
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", TextStyles.strip(m.body ?: "")))
@@ -1427,7 +1446,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val o = vm.repo.enqueue(SendSpec(
             chatId = chatId, body = body.ifEmpty { null },
             attachments = uris.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") },
-            replyToMessageId = replyTo?.id, secretKey = if (secret) key else null, compress = compress, asFiles = asFiles,
+            replyToMessageId = replyTo?.id, quoteText = activeQuote()?.text, quoteOffset = activeQuote()?.offset,
+            secretKey = if (secret) key else null, compress = compress, asFiles = asFiles,
         ))
         applyOutcome(o)
         return o !is SendOutcome.Failed

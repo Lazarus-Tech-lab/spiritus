@@ -82,6 +82,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="spiritus" android:host="join" />
             </intent-filter>
+            <!-- #51: ссылка со страницы /invite — spiritus://connect?host=…&port=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spiritus" android:host="connect" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -132,6 +139,16 @@
             android:name=".service.CallForegroundService"
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone" />
+
+        <!-- #473: self-managed ConnectionService (включается в настройках звонков) -->
+        <service
+            android:name=".call.SpiritusConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".service.BootReceiver"
