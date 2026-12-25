@@ -12,6 +12,7 @@ import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
+import { THEME_MODES, THEME_MODE_LABELS, FONT_SIZES, FONT_SIZE_LABELS, resolveTheme, themeColorFor, fontScaleOf, readThemeMode, writeThemeMode, readFontSize, writeFontSize } from './lib/theme.js';
 import VoiceMessage from './VoiceMessage.jsx';
 import VoiceRecorderUI from './VoiceRecorderUI.jsx';
 import { encodeWaveform } from './lib/voiceRecorder.js';
@@ -1004,9 +1005,11 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [darkTheme, setDarkTheme] = useState(() => {
-    try { return localStorage.getItem('spiritus-theme') === 'dark'; } catch { return false; }
-  });
+  // #541: тема (system/light/dark; отсутствие ключа = system, старое 'dark' от #602 работает)
+  // и размер текста (compact/normal/large → --font-scale). Логика — src/lib/theme.js.
+  const [themeMode, setThemeMode] = useState(() => readThemeMode());
+  const [fontSize, setFontSize] = useState(() => readFontSize());
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
   const [profileName, setProfileName] = useState('');
   const [profileStatus, setProfileStatus] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
@@ -1076,12 +1079,28 @@ export default function App() {
     });
   }, []);
 
+  // #541: итоговая тема и применение (dataset.theme + meta theme-color + сохранение).
+  const isDarkTheme = resolveTheme(themeMode, systemPrefersDark);
   useEffect(() => {
-    document.documentElement.dataset.theme = darkTheme ? 'dark' : 'light';
+    document.documentElement.dataset.theme = isDarkTheme ? 'dark' : 'light';
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', darkTheme ? '#15161c' : '#f4f4f9');
-    try { localStorage.setItem('spiritus-theme', darkTheme ? 'dark' : 'light'); } catch { /* приватный режим */ }
-  }, [darkTheme]);
+    if (meta) meta.setAttribute('content', themeColorFor(isDarkTheme));
+    writeThemeMode(themeMode);
+  }, [themeMode, isDarkTheme]);
+
+  // #541: «системная» тема следует за prefers-color-scheme на лету.
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // #541: размер текста — CSS-переменная --font-scale (шрифт сообщений и списка чатов).
+  useEffect(() => {
+    document.documentElement.style.setProperty('--font-scale', String(fontScaleOf(fontSize)));
+    writeFontSize(fontSize);
+  }, [fontSize]);
 
   useEffect(() => {
     usersRef.current = usersById;
@@ -2507,8 +2526,8 @@ export default function App() {
             />
           </div>
           <div className="sidebar-actions">
-            <button type="button" className="icon-button" title="Сменить тему" aria-label="Сменить тему" onClick={() => setDarkTheme((v) => !v)}>
-              {darkTheme ? (
+            <button type="button" className="icon-button" title="Сменить тему" aria-label="Сменить тему" onClick={() => setThemeMode(isDarkTheme ? 'light' : 'dark')}>
+              {isDarkTheme ? (
                 <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
               ) : (
                 <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
@@ -3236,10 +3255,34 @@ export default function App() {
             </div>
             <section className="settings-card">
               <h3>Внешний вид</h3>
-              <button type="button" className="settings-row" onClick={() => setDarkTheme((v) => !v)}>
-                <span>Оформление</span>
-                <span className="muted">{darkTheme ? 'Тёмная' : 'Светлая'} ›</span>
-              </button>
+              <span className="settings-group-label">Тема</span>
+              <div className="settings-choices">
+                {THEME_MODES.map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`settings-choice ${themeMode === mode ? 'active' : ''}`}
+                    aria-pressed={themeMode === mode}
+                    onClick={() => setThemeMode(mode)}
+                  >
+                    {THEME_MODE_LABELS[mode]}
+                  </button>
+                ))}
+              </div>
+              <span className="settings-group-label">Размер текста</span>
+              <div className="settings-choices">
+                {Object.keys(FONT_SIZES).map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    className={`settings-choice ${fontSize === size ? 'active' : ''}`}
+                    aria-pressed={fontSize === size}
+                    onClick={() => setFontSize(size)}
+                  >
+                    {FONT_SIZE_LABELS[size]}
+                  </button>
+                ))}
+              </div>
             </section>
             <section className="settings-card">
               <h3>Общение</h3>
