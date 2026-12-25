@@ -144,6 +144,23 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
                 launch { runCatching { vm.api.updateChannelSettings(chatId, v) }.onSuccess { chat = it }.onFailure { app.toast(apiErrorText(context, it)) } }
             }
         }
+        // #424: режим тем (форум) — GROUP, OWNER/ADMIN
+        if (c.type == "GROUP" && (c.role == "OWNER" || c.role == "ADMIN")) content.settingsGroup(null) {
+            var sw: android.widget.CompoundButton? = null
+            var reverting = false
+            sw = switchRow(string(R.string.topics_switch), string(R.string.topics_switch_desc), c.forum) { v ->
+                if (reverting) return@switchRow
+                launch {
+                    runCatching { vm.api.setForum(chatId, v) }
+                        .onSuccess { chat = it }
+                        .onFailure {
+                            app.toast(apiErrorText(context, it))
+                            // явный откат: chat не менялся, StateProperty изменения не заметит
+                            reverting = true; sw?.isChecked = !v; reverting = false
+                        }
+                }
+            }
+        }
         // #405: фон чата от администратора — можно отключить у себя
         if (c.wallpaper != null) content.settingsGroup(null) {
             switchRow(string(R.string.bg_show_chat_wallpaper), string(R.string.bg_show_chat_wallpaper_desc), !c.wallpaperHidden) { v ->

@@ -840,11 +840,13 @@ class ApiClient(
         /** #31: ключ идемпотентности — повтор из очереди не создаёт дубль на сервере. */
         clientNonce: String? = null,
         quoteText: String? = null,
-        quoteOffset: Int? = null
+        quoteOffset: Int? = null,
+        /** #424: тема форума; null — General / обычный чат. */
+        topicId: String? = null
     ): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages")
-                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset))).build(),
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset, topicId))).build(),
             "/api/chats/$chatId/messages"
         )
 
@@ -866,17 +868,44 @@ class ApiClient(
         before: String? = null,
         after: String? = null,
         type: String? = null,
-        limit: Int = 50
+        limit: Int = 50,
+        topicId: String? = null
     ): List<MessageResponse> {
-        val path = buildString {
-            append("/api/chats/$chatId/messages?limit=$limit")
-            fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
-            if (before != null) append("&before=${enc(before)}")
-            if (after != null) append("&after=${enc(after)}")
-            if (!type.isNullOrBlank()) append("&type=$type")
-        }
+        val path = historyPath(chatId, before, after, type, limit, topicId)
         val page = requestJson<MessagePageResponse>(builder(path).get().build(), "/api/chats/$chatId/messages")
         return page.items
+    }
+
+    /** #424: включить/выключить режим тем в группе. */
+    suspend fun setForum(chatId: String, enabled: Boolean): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/forum").patch(jsonBody(ForumRequest(enabled))).build(),
+            "/api/chats/$chatId/forum"
+        )
+
+    suspend fun topics(chatId: String): List<TopicResponse> =
+        requestJson(builder("/api/chats/$chatId/topics").get().build(), "/api/chats/$chatId/topics")
+
+    suspend fun createTopic(chatId: String, title: String): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics").post(jsonBody(CreateTopicRequest(title))).build(),
+            "/api/chats/$chatId/topics"
+        )
+
+    suspend fun updateTopic(chatId: String, topicId: String, title: String? = null, closed: Boolean? = null): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics/$topicId").patch(jsonBody(UpdateTopicRequest(title = title, closed = closed))).build(),
+            "/api/chats/$chatId/topics/{id}"
+        )
+
+    suspend fun deleteTopic(chatId: String, topicId: String) {
+        val path = "/api/chats/$chatId/topics/$topicId"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
+    suspend fun markTopicRead(chatId: String, topicId: String) {
+        val path = "/api/chats/$chatId/topics/$topicId/read"
+        execute(builder(path).post(jsonBody(MarkReadRequest())).build()).requireSuccess(path).close()
     }
 
     suspend fun searchMessages(chatId: String, query: String, cursor: String? = null, limit: Int = 50): MessagePageResponse {
@@ -1490,3 +1519,14 @@ private class ProgressRequestBody(
         }
     }
 }
+
+/** Путь запроса истории (#424: `topicId` — лента темы). */
+internal fun historyPath(chatId: String, before: String?, after: String?, type: String?, limit: Int, topicId: String?): String =
+    buildString {
+        append("/api/chats/$chatId/messages?limit=$limit")
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        if (before != null) append("&before=${enc(before)}")
+        if (after != null) append("&after=${enc(after)}")
+        if (!type.isNullOrBlank()) append("&type=$type")
+        if (!topicId.isNullOrBlank()) append("&topicId=${enc(topicId)}")
+    }

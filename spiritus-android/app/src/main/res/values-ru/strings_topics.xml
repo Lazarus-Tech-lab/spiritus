@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #424/#577: темы (форумы) в группах. -->
+<resources>
+    <string name="topics_title">Темы</string>
+    <string name="topics_new">Новая тема</string>
+    <string name="topics_create">Создать</string>
+    <string name="topics_name_hint">Название темы</string>
+    <string name="topics_empty">Тем пока нет</string>
+    <string name="topics_rename">Переименовать</string>
+    <string name="topics_close">Закрыть тему</string>
+    <string name="topics_open">Открыть тему</string>
+    <string name="topics_delete">Удалить тему</string>
+    <string name="topics_delete_confirm">Тема и её сообщения будут удалены.</string>
+    <string name="topics_switch">Темы</string>
+    <string name="topics_switch_desc">Разделить группу на темы, как форум</string>
+    <string name="topic_closed_hint">Тема закрыта</string>
+</resources>
