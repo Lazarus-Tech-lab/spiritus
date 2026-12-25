@@ -14184,6 +14184,12 @@
       "at": "2026-12-25 19:58:42",
       "kind": "chore",
       "text": "Выравнивание expected_version по template_version после слияний: arch_client 246→247"
+    },
+    {
+      "id": "changelog_573_sync_2",
+      "at": "2026-12-25 20:19:45",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 247→248"
     }
   ],
   "saved_services": [
