@@ -60,6 +60,8 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <!-- #395: точка входа в лаунчере — алиасы ниже (выбор иконки в «Оформлении», core/AppIcon). -->

@@ -5,7 +5,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
@@ -13,9 +18,15 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import ru.spiritus.android.core.AppLog
 import ru.spiritus.android.core.call.IceServerSpec
+import ru.spiritus.android.core.call.PeerCam
+import ru.spiritus.android.core.call.encodeCam
+import ru.spiritus.android.core.call.parseCam
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
@@ -24,18 +35,23 @@ import kotlin.coroutines.suspendCoroutine
 enum class IceLinkState { CONNECTED, DISCONNECTED, FAILED }
 
 /**
- * #467: один звонок поверх libwebrtc — только аудио (видео — #469). Создаётся, когда звонок принят;
+ * #467: один звонок поверх libwebrtc; #469 — плюс видео. Создаётся, когда звонок принят;
  * сигналинг (offer/answer/ICE через REST) делает [ru.spiritus.android.call.CallManager].
  * Колбэки [Listener] приходят из потоков libwebrtc — получатель сам переходит на нужный поток.
  */
 class WebRtcSession(
     context: Context,
+    private val egl: EglBase,
     iceServers: List<IceServerSpec>,
     private val listener: Listener,
 ) {
     interface Listener {
         fun onLocalIce(candidate: String, sdpMid: String?, sdpMLineIndex: Int)
         fun onLinkState(state: IceLinkState)
+        /** #469: собеседник сообщил состояние камеры по DataChannel `ctl`. */
+        fun onPeerCam(state: PeerCam)
+        /** #469: DataChannel `ctl` открылся/закрылся; не открылся — у собеседника нет видео (старый клиент). */
+        fun onCtlState(open: Boolean)
     }
 
     private val appContext = context.applicationContext
@@ -44,6 +60,24 @@ class WebRtcSession(
     private val source: AudioSource
     private val track: AudioTrack
     private val pc: PeerConnection
+    private val videoSource: VideoSource
+    /** #469: свой видеотрек (`video0`); пока камера выключена — disabled. */
+    val localVideo: VideoTrack
+    private val videoSender: org.webrtc.RtpSender
+    /**
+     * #469: видео собеседника. Трансивер заведён через addTrack (libwebrtc при входящем offer переиспользует
+     * только такие), поэтому брать трек нужно после применения remote description — см. [CallManager].
+     */
+    val remoteVideo: VideoTrack?
+        get() = if (closed) null else runCatching {
+            pc.transceivers.firstOrNull { it.sender.id() == videoSender.id() }?.receiver?.track() as? VideoTrack
+        }.getOrNull()
+    private val ctl: DataChannel
+    private var capturer: CameraVideoCapturer? = null
+    private var captureHelper: SurfaceTextureHelper? = null
+    @Volatile private var localCam = PeerCam.OFF
+    @Volatile var frontCamera = true
+        private set
     private val negotiation = Mutex()
     private val pendingIce = ArrayList<IceCandidate>()
     @Volatile private var remoteSet = false
@@ -83,6 +117,8 @@ class WebRtcSession(
             .createAudioDeviceModule()
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(audioModule)
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
         val servers = iceServers.map { spec ->
             val builder = PeerConnection.IceServer.builder(spec.urls)
@@ -101,6 +137,77 @@ class WebRtcSession(
         source = factory.createAudioSource(MediaConstraints())
         track = factory.createAudioTrack("audio0", source)
         pc.addTrack(track, listOf("spiritus"))
+        // #469: видео m-line и negotiated DataChannel — в первом offer (бэкенд пускает offer только от звонящего).
+        videoSource = factory.createVideoSource(false)
+        localVideo = factory.createVideoTrack("video0", videoSource).also { it.setEnabled(false) }
+        videoSender = pc.addTrack(localVideo, listOf("spiritus"))
+        ctl = pc.createDataChannel("ctl", DataChannel.Init().apply { negotiated = true; id = 0 })
+        ctl.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) {}
+            override fun onStateChange() {
+                if (closed) return
+                val open = ctl.state() == DataChannel.State.OPEN
+                if (open) sendCam()
+                listener.onCtlState(open)
+            }
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                if (closed) return
+                val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                parseCam(String(bytes, Charsets.UTF_8))?.let { listener.onPeerCam(it) }
+            }
+        })
+    }
+
+    private fun sendCam() {
+        if (closed || ctl.state() != DataChannel.State.OPEN) return
+        val data = java.nio.ByteBuffer.wrap(encodeCam(localCam).toByteArray(Charsets.UTF_8))
+        runCatching { ctl.send(DataChannel.Buffer(data, false)) }
+    }
+
+    /** Сообщить собеседнику состояние своей камеры (при открытии канала отправится текущее). */
+    fun setCamState(state: PeerCam) {
+        localCam = state
+        sendCam()
+    }
+
+    /** Включить захват камеры; false — камеры нет или не открылась. Вызывать с главного потока. */
+    fun startCamera(front: Boolean): Boolean {
+        if (closed) return false
+        stopCamera()
+        return runCatching {
+            val enumerator = Camera2Enumerator(appContext)
+            val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) == front }
+                ?: enumerator.deviceNames.firstOrNull() ?: return false
+            val cap = enumerator.createCapturer(name, null) ?: return false
+            val helper = SurfaceTextureHelper.create("call-capture", egl.eglBaseContext)
+            cap.initialize(helper, appContext, videoSource.capturerObserver)
+            cap.startCapture(1280, 720, 30)
+            capturer = cap; captureHelper = helper
+            frontCamera = enumerator.isFrontFacing(name)
+            localVideo.setEnabled(true)
+            true
+        }.getOrElse { AppLog.i("call", "camera: ${it.message}"); stopCamera(); false }
+    }
+
+    /** Остановить захват и освободить камеру (кружки/CameraX ей пользуются). */
+    fun stopCamera() {
+        localVideo.setEnabled(false)
+        capturer?.let { c ->
+            runCatching { c.stopCapture() }
+            runCatching { c.dispose() }
+        }
+        capturer = null
+        captureHelper?.let { runCatching { it.dispose() } }
+        captureHelper = null
+    }
+
+    /** Фронтальная/задняя; [onDone] — с актуальным признаком «фронтальная». */
+    fun switchCamera(onDone: (Boolean) -> Unit) {
+        val c = capturer ?: return
+        c.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFront: Boolean) { frontCamera = isFront; onDone(isFront) }
+            override fun onCameraSwitchError(error: String?) { AppLog.i("call", "switch: $error") }
+        })
     }
 
     /** Микрофон выключен — собеседник слышит тишину. */
@@ -174,8 +281,14 @@ class WebRtcSession(
         if (closed) return
         closed = true
         runCatching { track.setEnabled(false) }
+        runCatching { stopCamera() }
+        runCatching { ctl.unregisterObserver() }
+        runCatching { ctl.close() }
         runCatching { pc.close() }
         runCatching { pc.dispose() }
+        runCatching { ctl.dispose() }
+        runCatching { localVideo.dispose() }
+        runCatching { videoSource.dispose() }
         runCatching { track.dispose() }
         runCatching { source.dispose() }
         runCatching { factory.dispose() }
