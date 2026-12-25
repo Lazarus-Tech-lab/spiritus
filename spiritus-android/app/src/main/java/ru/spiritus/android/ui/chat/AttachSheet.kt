@@ -33,7 +33,13 @@ import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.text
 import ru.spiritus.android.ui.kit.textView
 import ru.spiritus.android.ui.kit.weight
-import ru.spiritus.android.ui.loadRecentMedia
+import ru.spiritus.android.ui.GalleryBucket
+import ru.spiritus.android.ui.appendPage
+import ru.spiritus.android.ui.countMedia
+import ru.spiritus.android.ui.loadBuckets
+import ru.spiritus.android.ui.loadMediaPage
+import ru.spiritus.android.ui.shouldLoadMore
+import ru.spiritus.android.ui.toggleSelection
 import ru.spiritus.android.ui.loadThumbnail
 
 /** Что делать из галереи — решает экран чата (камера, системный выбор, файлы, отправка выбранного). */
@@ -62,6 +68,15 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
         override fun sizeOf(key: Uri, value: android.graphics.Bitmap) = value.byteCount
     }
     private var media: List<GalleryItem> = emptyList()
+    private var buckets: List<GalleryBucket> = emptyList()
+    private var bucket: Long? = null
+    private var total = 0
+    private var loading = false
+    private var expanded = false
+    private var generation = 0
+    private lateinit var folderHeader: LinearLayout
+    private lateinit var folderTitle: TextView
+    private lateinit var folderList: LinearLayout
     private lateinit var grid: RecyclerView
     private lateinit var bottom: LinearLayout
     private lateinit var noAccess: LinearLayout
@@ -72,6 +87,11 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
         partial = column.hbox {
             setPadding(22.dp, 0, 12.dp, 4.dp)
             text(context.getString(R.string.attach_partial_access), Type.Subtitle) { weight = 1f; setTextColor(Theme.palette.muted) }
+            // #588: повторный запрос полного доступа ко всем фото
+            text(context.getString(R.string.attach_allow_all), Type.Tab) {
+                setTextColor(Theme.palette.link); setPadding(8.dp, 10.dp, 8.dp, 10.dp)
+                setOnClickListener { actions.requestMedia { reload() } }
+            }
             text(context.getString(R.string.attach_pick_more), Type.Tab) {
                 setTextColor(Theme.palette.link); setPadding(12.dp, 10.dp, 12.dp, 10.dp)
                 setOnClickListener { actions.requestMedia { reload() } }
@@ -85,6 +105,17 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
             button(context.getString(R.string.attach_allow_access)) { actions.requestMedia { reload() } }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = 16.dp }
         }
         column.addView(noAccess, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #588: заголовок-выпадайка папок
+        folderTitle = context.textView(context.getString(R.string.attach_all_media), Type.Section).apply { setTextColor(Theme.palette.text) }
+        folderHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(22.dp, 8.dp, 12.dp, 8.dp)
+            addView(folderTitle, LinearLayout.LayoutParams(WRAP, WRAP))
+            setOnClickListener { toggleFolders() }
+        }
+        column.addView(folderHeader, LinearLayout.LayoutParams(MATCH, WRAP))
+        folderList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         grid = RecyclerView(context).apply {
             layoutManager = GridLayoutManager(context, 3)
             adapter = this@AttachSheet.adapter
@@ -92,8 +123,17 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
             clipToPadding = false
             itemAnimator = null
         }
-        val h = (context.resources.displayMetrics.heightPixels * 0.55f).toInt()
-        column.addView(grid, LinearLayout.LayoutParams(MATCH, h))
+        grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                val lm = rv.layoutManager as GridLayoutManager
+                if (shouldLoadMore(lm.findLastVisibleItemPosition(), media.size, total, loading)) loadPage()
+                // #588: прокрутка вниз — лист на весь экран; у начала и вверх — обратно в половину.
+                if (dy > 4.dp && !expanded) setExpanded(true)
+                else if (dy < 0 && !rv.canScrollVertically(-1) && expanded) setExpanded(false)
+            }
+        })
+        column.addView(grid, LinearLayout.LayoutParams(MATCH, collapsedHeight()))
+        column.addView(folderList, LinearLayout.LayoutParams(MATCH, WRAP))
         bottom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16.dp, 12.dp, 16.dp, 0) }
         column.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
         renderBottom()
@@ -107,8 +147,89 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
         partial.visibility = if (AppPermissions.hasPartialMedia(context)) View.VISIBLE else View.GONE
         if (!has) { actions.requestMedia { reload() }; return }
         scope.launch {
-            media = withContext(Dispatchers.IO) { runCatching { loadRecentMedia(context) }.getOrDefault(emptyList()) }
-            adapter.notifyDataSetChanged()
+            buckets = withContext(Dispatchers.IO) { runCatching { loadBuckets(context, context.getString(R.string.attach_all_media)) }.getOrDefault(emptyList()) }
+            if (buckets.none { it.id == bucket }) { bucket = null; folderTitle.text = context.getString(R.string.attach_all_media) }
+            folderHeader.visibility = if (buckets.size > 2) View.VISIBLE else View.GONE
+            resetMedia()
+        }
+    }
+
+    /** Сбрасывает сетку и грузит первую страницу текущей папки. */
+    private fun resetMedia() {
+        generation++
+        media = emptyList(); total = 0; loading = false
+        adapter.notifyDataSetChanged()
+        loadPage()
+    }
+
+    /** Следующая страница (#588): offset/limit через Bundle; устаревший ответ (смена папки) отбрасывается. */
+    private fun loadPage() {
+        if (loading) return
+        loading = true
+        val gen = generation
+        val b = bucket
+        val offset = media.size
+        scope.launch {
+            val (count, page) = withContext(Dispatchers.IO) {
+                val c = countMedia(context, b)
+                c to runCatching { loadMediaPage(context, b, offset) }.getOrDefault(emptyList())
+            }
+            if (gen != generation) return@launch
+            total = count
+            val before = media.size
+            media = appendPage(media, page)
+            loading = false
+            // страница пустая или без новых — дальше не грузим
+            if (media.size == before) total = media.size
+            adapter.notifyItemRangeInserted(before + 1, media.size - before)
+        }
+    }
+
+    private fun collapsedHeight() = (context.resources.displayMetrics.heightPixels * 0.55f).toInt()
+
+    private fun setExpanded(on: Boolean) {
+        expanded = on
+        val target = if (on) (context.resources.displayMetrics.heightPixels * 0.9f).toInt() else collapsedHeight()
+        val from = grid.layoutParams.height
+        android.animation.ValueAnimator.ofInt(from, target).apply {
+            duration = 200
+            addUpdateListener { grid.layoutParams = grid.layoutParams.apply { height = it.animatedValue as Int } }
+        }.start()
+    }
+
+    private fun toggleFolders() {
+        val show = folderList.visibility != View.VISIBLE
+        if (show) renderFolders()
+        folderList.visibility = if (show) View.VISIBLE else View.GONE
+        grid.visibility = if (show) View.GONE else View.VISIBLE
+    }
+
+    private fun renderFolders() {
+        folderList.removeAllViews()
+        val p = Theme.palette
+        for (b in buckets) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(22.dp, 6.dp, 22.dp, 6.dp)
+                val cover = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = roundRect(p.surf, 6f.dp) }
+                b.cover?.let { uri ->
+                    scope.launch {
+                        val bmp = thumbs.get(uri) ?: withContext(Dispatchers.IO) { runCatching { loadThumbnail(context, uri) }.getOrNull() }?.also { thumbs.put(uri, it) }
+                        cover.setImageBitmap(bmp)
+                    }
+                }
+                addView(cover, LinearLayout.LayoutParams(48.dp, 48.dp))
+                addView(context.textView(b.name, Type.Body).apply { setTextColor(p.text) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = 14.dp })
+                addView(context.textView(b.count.toString(), Type.Subtitle).apply { setTextColor(p.muted) })
+                setOnClickListener {
+                    bucket = b.id
+                    folderTitle.text = b.name
+                    toggleFolders()
+                    resetMedia()
+                }
+            }
+            folderList.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
         }
     }
 
@@ -190,7 +311,8 @@ class AttachSheet(context: Context, private val scope: CoroutineScope, private v
             h.duration.text = formatGalleryDuration(item.durationMs)
             h.root.setOnClickListener {
                 // Порядок — на момент тапа (а не при bind), меняются только номера выбора.
-                if (item.uri in selected) selected.remove(item.uri) else selected.add(item.uri)
+                val next = toggleSelection(selected, item.uri)
+                selected.clear(); selected.addAll(next)
                 notifyItemRangeChanged(1, media.size, BADGE)
                 renderBottom()
             }
