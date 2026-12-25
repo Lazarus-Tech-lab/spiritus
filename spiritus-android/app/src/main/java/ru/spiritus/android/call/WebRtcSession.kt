@@ -16,6 +16,7 @@ import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -90,8 +91,11 @@ class WebRtcSession(
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             AppLog.i("call", "ice $state")
             when (state) {
-                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED ->
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
+                    tuneVideo()
+                    startStats()
                     listener.onLinkState(IceLinkState.CONNECTED)
+                }
                 PeerConnection.IceConnectionState.DISCONNECTED -> listener.onLinkState(IceLinkState.DISCONNECTED)
                 PeerConnection.IceConnectionState.FAILED -> listener.onLinkState(IceLinkState.FAILED)
                 else -> {}
@@ -158,6 +162,55 @@ class WebRtcSession(
         })
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var statsOn = false
+    private var lastBytes = 0L
+    private var lastStatsAt = 0L
+
+    /** #584: потолок/пол битрейта видео, 30 к/с, стартовый битрейт выше дефолтного (иначе картинка долго мыльная). */
+    private fun tuneVideo() {
+        if (closed) return
+        runCatching { pc.setBitrate(VIDEO_MIN_BPS, VIDEO_START_BPS, VIDEO_MAX_BPS) }
+        runCatching {
+            val p = videoSender.parameters
+            p.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            for (e in p.encodings) {
+                e.maxBitrateBps = VIDEO_MAX_BPS
+                e.minBitrateBps = VIDEO_MIN_BPS
+                e.maxFramerate = 30
+            }
+            videoSender.parameters = p
+        }.onFailure { AppLog.i("call", "tuneVideo: $it") }
+    }
+
+    /** #584: раз в 5 с пишет в лог разрешение и битрейт исходящего видео. */
+    private fun startStats() {
+        if (statsOn || closed) return
+        statsOn = true
+        mainHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (closed) return
+                runCatching {
+                    pc.getStats { report ->
+                        if (closed) return@getStats
+                        runCatching {
+                            val out = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
+                            if (out != null) {
+                                val bytes = (out.members["bytesSent"] as? Number)?.toLong() ?: 0L
+                                val now = System.currentTimeMillis()
+                                val kbps = if (lastStatsAt > 0 && now > lastStatsAt) (bytes - lastBytes) * 8 / (now - lastStatsAt) else 0
+                                lastBytes = bytes; lastStatsAt = now
+                                AppLog.i("call", "video out ${out.members["frameWidth"]}x${out.members["frameHeight"]} " +
+                                    "${out.members["framesPerSecond"]}fps ${kbps}kbps")
+                            }
+                        }
+                    }
+                }
+                if (!closed) mainHandler.postDelayed(this, 5000)
+            }
+        }, 5000)
+    }
+
     private fun sendCam() {
         if (closed || ctl.state() != DataChannel.State.OPEN) return
         val data = java.nio.ByteBuffer.wrap(encodeCam(localCam).toByteArray(Charsets.UTF_8))
@@ -213,6 +266,17 @@ class WebRtcSession(
     /** Микрофон выключен — собеседник слышит тишину. */
     fun setMuted(muted: Boolean) {
         if (!closed) track.setEnabled(!muted)
+    }
+
+    /** #584: не слышать собеседника — отключаем входящие audio-треки (новые трансиверы подхватываются при следующем вызове). */
+    fun setRemoteAudioMuted(muted: Boolean) {
+        if (closed) return
+        runCatching {
+            pc.transceivers.forEach { t ->
+                val tr = t.receiver.track()
+                if (tr is org.webrtc.AudioTrack) tr.setEnabled(!muted)
+            }
+        }
     }
 
     /** Звонящий: offer (при [iceRestart] — с перезапуском ICE); возвращает SDP для отправки. */
@@ -290,6 +354,7 @@ class WebRtcSession(
     fun close() {
         if (closed) return
         closed = true
+        mainHandler.removeCallbacksAndMessages(null) // таймер статистики — до pc.dispose()
         runCatching { track.setEnabled(false) }
         runCatching { stopCamera() }
         runCatching { ctl.unregisterObserver() }
@@ -334,6 +399,9 @@ class WebRtcSession(
     private companion object {
         /** Не повторять offer, пока предыдущий ждёт answer меньше этого срока. */
         private const val OFFER_REPEAT_MS = 5_000L
+        private const val VIDEO_MAX_BPS = 2_000_000
+        private const val VIDEO_MIN_BPS = 300_000
+        private const val VIDEO_START_BPS = 1_200_000
         private var initialized = false
 
         @Synchronized
