@@ -30,6 +30,8 @@ import ru.spiritus.android.ui.kit.color
 import ru.spiritus.android.ui.kit.confirm
 import ru.spiritus.android.ui.kit.dp
 import ru.spiritus.android.ui.kit.frame
+import ru.spiritus.android.ui.kit.hbox
+import ru.spiritus.android.ui.kit.weight
 import ru.spiritus.android.ui.kit.iconButton
 import ru.spiritus.android.ui.kit.insetsPadding
 import ru.spiritus.android.ui.kit.layoutGravity
@@ -263,3 +265,6 @@ suspend fun findSavedChatId(vm: ru.spiritus.android.ui.MainViewModel): String? =
 }.getOrNull()
 
 
+
+/** #585: сколько контактов показывать в ленте профиля. */
+private const val CONTACTS_LIMIT = 12
