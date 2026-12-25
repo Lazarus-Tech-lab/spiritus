@@ -183,6 +183,8 @@ _Группы, помеченные как микросервисы, реали�
 | UserController | DELETE | /api/users/me/avatar | Удалить аватарку |
 | UserController | POST | /api/users/me/presence | Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93) |
 | UserController | DELETE | /api/users/me/presence | Я ушёл в фон: снять online и записать lastSeenAt (#93) |
+| UserController | PUT | /api/users/me/presence/music | «Сейчас слушаю» (#334): тело {artist ≤128, title ≤256} → 204; Redis music:{userId} = «Artist — Title», TTL 60 с (клиент продлевает ~раз в 30 с), без истории. UserResponse.nowPlaying (строка/null) видит только тот, кому доступно основное фото профиля (#332), и сам владелец |
+| UserController | DELETE | /api/users/me/presence/music | Снять «сейчас слушаю» (#334) → 204 |
 | UserController | GET | /api/users/me/push-registrations | Мои UnifiedPush-регистрации: endpoint'ы дистрибьюторов (#11) |
 | UserController | POST | /api/users/me/push-registrations | Зарегистрировать endpoint дистрибьютора (http/https, до 500 символов; максимум 10 на пользователя; идемпотентно по (user, endpoint)) (#11) |
 | UserController | DELETE | /api/users/me/push-registrations/{id} | Удалить свою регистрацию (204) (#11) |

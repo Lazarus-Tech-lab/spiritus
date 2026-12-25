@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="now_playing_title">Показывать, что я слушаю</string>
+    <string name="now_playing_desc">Те, кто видит ваше фото профиля, увидят «Исполнитель — Трек» вместо статуса «в сети».</string>
+    <string name="now_playing_access_title">Нужен доступ к уведомлениям</string>
+    <string name="now_playing_access_text">Чтобы видеть, что играет, Spiritus нужен доступ к уведомлениям (читаются только медиасессии других приложений, а не ваши уведомления). Включите Spiritus в списке, вернитесь и включите переключатель снова.</string>
+    <string name="now_playing_open_settings">Открыть настройки</string>
+    <string name="now_playing_status">🎵 %1$s</string>
+</resources>

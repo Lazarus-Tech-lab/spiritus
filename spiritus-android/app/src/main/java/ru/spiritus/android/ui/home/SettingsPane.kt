@@ -166,6 +166,25 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
     private fun groupSecurity(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_security), tablet) {
         settingsRow(ctx.getString(R.string.privacy_avatar_title)) { owner.open(Dest.AvatarPrivacy) }
         settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
+        // #334: «Сейчас слушаю» — выкл. по умолчанию; без доступа к уведомлениям не включается.
+        var npSync = false
+        var npSwitchOff: (() -> Unit)? = null
+        val npSwitch = switchRow(ctx.getString(R.string.now_playing_title), ctx.getString(R.string.now_playing_desc), checked = false) { v ->
+            if (npSync) return@switchRow
+            if (v && !ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)) {
+                npSync = true; npSwitchOff?.invoke(); npSync = false
+                owner.app.overlays.show(Dialog(ctx, ctx.getString(R.string.now_playing_access_title),
+                    ctx.getString(R.string.now_playing_access_text),
+                    buttons = listOf(
+                        ctx.getString(R.string.now_playing_open_settings) to {
+                            runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            true
+                        },
+                        ctx.getString(R.string.common_close) to { true })))
+            } else owner.launch { vm.settings.setNowPlayingEnabled(v) }
+        }
+        npSwitchOff = { npSwitch.isChecked = false }
+        owner.launch { vm.settings.nowPlayingEnabled.collect { npSync = true; npSwitch.isChecked = it && ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx); npSync = false } }
         settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
         settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
         adminRow = settingsRow(ctx.getString(R.string.settings_admin), ctx.getString(R.string.redesign_admin_tag)) { owner.open(Dest.Admin) }

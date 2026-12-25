@@ -11,6 +11,7 @@ import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRece
 import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
+import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -109,6 +110,7 @@ function participantProfile(p) {
     statusText: p.statusText || null,
     online: Boolean(p.online),
     lastSeenAt: p.lastSeenAt || null,
+    nowPlaying: p.nowPlaying || null,
   };
 }
 
@@ -122,6 +124,16 @@ function otherProfile(chat, meId, usersById) {
     ...participantProfile(other),
     updatedAt: cached.updatedAt || null,
   };
+}
+
+/** #539: имена печатающих по id — участники чата первичны, кэш профилей — запасной путь. */
+function typingNamesOf(chat, ids, usersById) {
+  const participants = chat?.participants || [];
+  return ids.map((id) => {
+    const p = participants.find((x) => x.userId === id);
+    const cached = usersById[id];
+    return (p && (p.displayName || p.username)) || (cached && (cached.displayName || cached.username)) || null;
+  });
 }
 
 function avatarSrc(profile, versionBump = '') {
@@ -147,6 +159,7 @@ function formatLastSeen(iso) {
 
 function presenceText(profile) {
   if (!profile) return '';
+  if (profile.nowPlaying) return `🎵 ${profile.nowPlaying}`;
   if (profile.online) return 'в сети';
   if (profile.lastSeenAt) return `был(а) ${formatLastSeen(profile.lastSeenAt)}`;
   return 'не в сети';
@@ -847,6 +860,9 @@ export default function App() {
   const [msgMenu, setMsgMenu] = useState(null);
   const [forwardMsg, setForwardMsg] = useState(null);
   const [forwardBusy, setForwardBusy] = useState(false);
+  // #539: индикатор «печатает…» — chatId -> { userId: момент, до которого показываем }.
+  const [typingMap, setTypingMap] = useState({});
+  const typingSentAtRef = useRef({});
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
@@ -952,6 +968,7 @@ export default function App() {
           statusText: p.statusText !== undefined ? p.statusText : old.statusText || null,
           online: p.online !== undefined ? Boolean(p.online) : Boolean(old.online),
           lastSeenAt: p.lastSeenAt !== undefined ? p.lastSeenAt : old.lastSeenAt || null,
+          nowPlaying: p.nowPlaying !== undefined ? p.nowPlaying : old.nowPlaying || null,
           updatedAt: p.updatedAt || old.updatedAt || null,
         };
       }
@@ -1121,6 +1138,29 @@ export default function App() {
     }
   }, []);
 
+  // #539: свой typing — POST /api/chats/{chatId}/typing при вводе, не чаще раза в 4 с (троттлинг по чату).
+  const notifyTyping = useCallback((chatId, text) => {
+    if (!chatId || !text?.trim()) return;
+    const now = Date.now();
+    if (now - (typingSentAtRef.current[chatId] || 0) < TYPING_SEND_INTERVAL_MS) return;
+    typingSentAtRef.current[chatId] = now;
+    api.post(`/api/chats/${chatId}/typing`).catch(() => {
+      // «Печатает…» — не критично: при сбое собеседник просто его не увидит.
+    });
+  }, []);
+
+  // #539: снять индикатор чата (закрытие чата, отправка сообщения — свой ввод закончен).
+  const clearChatTyping = useCallback((chatId) => {
+    if (!chatId) return;
+    setTypingMap((prev) => {
+      if (!prev[chatId]) return prev;
+      const next = { ...prev };
+      delete next[chatId];
+      return next;
+    });
+    delete typingSentAtRef.current[chatId];
+  }, []);
+
   const fetchAfter = useCallback(async (chatId) => {
     const current = messagesRef.current;
     const last = current[current.length - 1];
@@ -1186,6 +1226,7 @@ export default function App() {
   );
 
   const closeChat = useCallback(() => {
+    clearChatTyping(selectedChatIdRef.current); // #539: при закрытии чата индикатор гаснет
     selectedChatIdRef.current = null;
     setSelectedChatId(null);
     setChatDetail(null);
@@ -1193,7 +1234,7 @@ export default function App() {
     setEditingId(null);
     setReplyTo(null);
     setMsgMenu(null);
-  }, []);
+  }, [clearChatTyping]);
 
   // --- Presence (#93): online, только пока вкладка видима; фоновый SSE его не держит ---
   useEffect(() => {
@@ -1221,6 +1262,28 @@ export default function App() {
       off();
     };
   }, [user, accessToken]);
+
+  // #539: прореживание просроченных «печатает…» — тик раз в секунду, пока карта непуста.
+  useEffect(() => {
+    const hasActive = Object.values(typingMap).some((byUser) =>
+      Object.values(byUser).some((until) => until > Date.now()),
+    );
+    if (!hasActive) return undefined;
+    const timer = setInterval(() => {
+      setTypingMap((prev) => {
+        const now = Date.now();
+        let changed = false;
+        const next = {};
+        for (const [chatId, byUser] of Object.entries(prev)) {
+          const alive = Object.entries(byUser).filter(([, until]) => until > now);
+          if (alive.length !== Object.keys(byUser).length) changed = true;
+          if (alive.length) next[chatId] = Object.fromEntries(alive);
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [typingMap]);
 
   // --- SSE: подписка на notification-процессе (прокси /api/events/stream -> :8081) ---
   useEffect(() => {
@@ -1280,6 +1343,26 @@ export default function App() {
       refreshChatDetail(chatId);
     };
 
+    // #539: chat.typing — «печатает…»: запоминаем автора до момента. Своё не показываем себе
+    // (бэк автору не шлёт, но страхуемся на случай дубля события с наших других устройств).
+    const handleTyping = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const chatId = data?.chatId;
+      const actorId = data?.actorId;
+      if (!chatId || !actorId || actorId === userRef.current?.id) return;
+      setTypingMap((prev) => ({
+        ...prev,
+        [chatId]: { ...(prev[chatId] || {}), [actorId]: Date.now() + TYPING_TTL_MS },
+      }));
+      // В группах имя автора берём из профилей — подтягиваем, если ещё не в кэше.
+      resolveUsers([actorId]);
+    };
+
     source.addEventListener('connected', () => setSseConnected(true));
     source.addEventListener('notification.created', handleNotification);
     source.addEventListener('message.created', handleNotification);
@@ -1287,6 +1370,7 @@ export default function App() {
     source.addEventListener('message.updated', handleMessageUpdated);
     source.addEventListener('message.deleted', handleMessageUpdated);
     source.addEventListener('chat.updated', handleChatUpdated);
+    source.addEventListener('chat.typing', handleTyping);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
 
@@ -1294,7 +1378,7 @@ export default function App() {
       source.close();
       setSseConnected(false);
     };
-  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail]);
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers]);
 
   // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
   // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
@@ -1482,13 +1566,16 @@ export default function App() {
     if (emojiPrefs.autoReplace && emojiData.dict && isSpaceTyped(draft, value, cursor)) {
       const r = autoReplaceRanges(value, emojiData.dict, cursor - 1).at(-1);
       if (r) {
+        const replaced = value.slice(0, r[0]) + r[2] + value.slice(r[1]);
         caretToRef.current = cursor - (r[1] - r[0]) + r[2].length;
-        setDraft(value.slice(0, r[0]) + r[2] + value.slice(r[1]));
+        setDraft(replaced);
+        notifyTyping(selectedChatIdRef.current, replaced); // #539
         return;
       }
     }
     setDraft(value);
     setCaret(cursor);
+    notifyTyping(selectedChatIdRef.current, value); // #539: троттлинг — внутри notifyTyping
   };
 
   // Стикер уходит отдельным сообщением: POST messages { stickerId } (как Android ApiClient.sendMessage).
@@ -1501,6 +1588,7 @@ export default function App() {
       const message = await api.post(`/api/chats/${chatId}/messages`, { stickerId: sticker.id });
       setStickerRecents((r) => pushStickerRecent(r, pairOf(packId, sticker.id)));
       setEmojiOpen(false);
+      clearChatTyping(chatId); // #539: стикер отправлен — индикатор гаснет
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
       loadChats().catch(() => {});
@@ -1541,6 +1629,7 @@ export default function App() {
       });
       setDraft('');
       setReplyTo(null);
+      clearChatTyping(chatId); // #539: отправили — индикатор этого чата гаснет
       setEmojiOpen(false);
       setPendingFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1851,6 +1940,13 @@ export default function App() {
 
   const currentChat = chatDetail || selectedChat;
   const currentOtherProfile = currentChat?.type === 'DIRECT' ? otherProfile(currentChat, meId, usersById) : null;
+  // #539: «печатает…» в шапке открытого чата (в группах — с именами авторов из профилей).
+  const headerTyping = (() => {
+    const ids = Object.keys(typingMap[selectedChatId] || {}).filter((id) => id !== meId);
+    if (!ids.length) return null;
+    const isPrivate = !(currentChat?.type === 'GROUP' || currentChat?.type === 'CHANNEL');
+    return typingLabel(typingNamesOf(currentChat, ids, usersById), isPrivate);
+  })();
 
   return (
     <div className={`app-layout ${selectedChatId ? 'chat-open' : ''}`}>
@@ -1911,6 +2007,14 @@ export default function App() {
           )}
           {filteredChats.map((chat) => {
             const title = chatTitle(chat, meId, usersById);
+            // #539: «печатает…» заменяет превью последнего сообщения (как в Android-списке).
+            const typingIds = Object.keys(typingMap[chat.id] || {}).filter((id) => id !== meId);
+            const chatTyping = typingIds.length
+              ? typingLabel(
+                  typingNamesOf(chat, typingIds, usersById),
+                  !(chat.type === 'GROUP' || chat.type === 'CHANNEL'),
+                )
+              : null;
             return (
               <button
                 type="button"
@@ -1928,10 +2032,12 @@ export default function App() {
                     <strong>{title}</strong>
                     <small>{formatListTime(chat.lastMessage?.createdAt || chat.updatedAt)}</small>
                   </span>
-                  <span className="chat-item-preview">
-                    {chat.lastMessage?.senderId && chat.type === 'GROUP' && chat.lastMessage.senderId !== meId
-                      ? `${userLabel(usersById[chat.lastMessage.senderId], chat.lastMessage.senderId)}: ${lastMessagePreview(chat)}`
-                      : lastMessagePreview(chat)}
+                  <span className={`chat-item-preview ${chatTyping ? 'typing-indicator' : ''}`}>
+                    {chatTyping
+                      ? chatTyping
+                      : chat.lastMessage?.senderId && chat.type === 'GROUP' && chat.lastMessage.senderId !== meId
+                        ? `${userLabel(usersById[chat.lastMessage.senderId], chat.lastMessage.senderId)}: ${lastMessagePreview(chat)}`
+                        : lastMessagePreview(chat)}
                   </span>
                 </span>
                 {chat.unreadCount > 0 && (
@@ -1966,15 +2072,17 @@ export default function App() {
                 <Avatar profile={currentOtherProfile} name={chatTitle(currentChat, meId, usersById)} showPresence={Boolean(currentOtherProfile)} />
                 <span>
                   <strong>{chatTitle(currentChat, meId, usersById)}</strong>
-                  <small title={currentOtherProfile?.statusText || ''}>
-                    {currentChat?.type === 'GROUP'
-                      ? `Беседа · участников: ${(currentChat.participants || []).length}`
-                      : [
-                          presenceText(currentOtherProfile) || 'Личный чат 1-на-1',
-                          currentOtherProfile?.statusText ? `«${currentOtherProfile.statusText}»` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                  <small className={headerTyping ? 'typing-indicator' : ''} title={currentOtherProfile?.statusText || ''}>
+                    {headerTyping
+                      ? headerTyping
+                      : currentChat?.type === 'GROUP'
+                        ? `Беседа · участников: ${(currentChat.participants || []).length}`
+                        : [
+                            presenceText(currentOtherProfile) || 'Личный чат 1-на-1',
+                            currentOtherProfile?.statusText ? `«${currentOtherProfile.statusText}»` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                   </small>
                 </span>
               </button>
