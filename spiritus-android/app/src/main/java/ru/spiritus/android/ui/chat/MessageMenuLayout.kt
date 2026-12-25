@@ -50,6 +50,9 @@ fun menuLayout(
         val cardTop = anchorTop - gap - cardH
         return MenuPlacement(if (canReact) cardTop - gap - sh else null, cardTop, clipTop, clipBottom, false)
     }
-    // Фолбэк: сообщение на месте, реакции у верхнего края, карточка у нижнего.
-    return MenuPlacement(if (canReact) minY else null, (maxY - cardH).coerceAtLeast(minY), clipTop, clipBottom, true)
+    // Фолбэк: сообщение на месте, карточка у нижнего края, реакции у верхнего края видимой части
+    // сообщения (#454: раньше всегда у края экрана — отрывались от высокого медиа-сообщения).
+    val cardTop = (maxY - cardH).coerceAtLeast(minY)
+    val stripTop = if (canReact) (clipTop + gap).coerceIn(minY, maxOf(minY, cardTop - gap - sh)) else null
+    return MenuPlacement(stripTop, cardTop, clipTop, clipBottom, true)
 }

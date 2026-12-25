@@ -60,6 +60,13 @@ class MessageMenuLayoutTest {
         assertEquals(2000, p.clipBottom)
     }
 
+    @Test fun tallMessage_fallbackStripStaysAtMessageTop() {
+        val p = menuLayout(200, 1900, 2000, 100, 300, true, 16, 48, 48)
+        assertTrue(p.overlap)
+        assertEquals(216, p.stripTop)
+        assertEquals(2000 - 48 - 300, p.cardTop)
+    }
+
     @Test fun topMessage_tightBelow_bothPanelsBelow_noOverlap() {
         val p = menuLayout(40, 100, 560, 100, 300, true, 16, 48, 48)
         assertFalse(p.overlap)
