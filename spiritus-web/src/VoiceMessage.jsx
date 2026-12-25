@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { api } from './lib/api.js';
-import { formatDuration } from './lib/voiceRecorder.js';
+import { formatDuration, decodeWaveform } from './lib/voiceRecorder.js';
 
 /**
  * Компонент воспроизведения голосового сообщения (#542).
@@ -161,17 +161,21 @@ export default function VoiceMessage({ attachment, compact = false }) {
       </div>
 
       {/* Волновая форма (если есть waveform данные) */}
-      {attachment.waveform && attachment.waveform.length > 0 && !compact && (
-        <div className="voice-waveform">
-          {attachment.waveform.map((amplitude, idx) => (
-            <div
-              key={idx}
-              className="waveform-bar"
-              style={{ height: `${amplitude}%` }}
-            />
-          ))}
-        </div>
-      )}
+      {(() => {
+        const wf = decodeWaveform(attachment.waveform);
+        if (!wf || !wf.length || compact) return null;
+        return (
+          <div className="voice-waveform">
+            {wf.map((amplitude, idx) => (
+              <div
+                key={idx}
+                className="waveform-bar"
+                style={{ height: `${Math.max(8, amplitude)}%` }}
+              />
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 }

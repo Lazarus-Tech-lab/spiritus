@@ -872,7 +872,11 @@ export default function App() {
   const typingSentAtRef = useRef({});
 
   const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [darkTheme, setDarkTheme] = useState(() => {
+    try { return localStorage.getItem('spiritus-theme') === 'dark'; } catch { return false; }
+  });
   const [profileName, setProfileName] = useState('');
   const [profileStatus, setProfileStatus] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
@@ -897,6 +901,7 @@ export default function App() {
   const fetchingUsersRef = useRef(new Set());
   const nextCursorRef = useRef(null);
   const messagesScrollRef = useRef(null);
+  const chatSearchRef = useRef(null);
   const fileInputRef = useRef(null);
   const avatarInputRef = useRef(null);
   const addParticipantSearchSeqRef = useRef(0);
@@ -918,6 +923,13 @@ export default function App() {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkTheme ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', darkTheme ? '#15161c' : '#f4f4f9');
+    try { localStorage.setItem('spiritus-theme', darkTheme ? 'dark' : 'light'); } catch { /* приватный режим */ }
+  }, [darkTheme]);
 
   useEffect(() => {
     usersRef.current = usersById;
@@ -2012,47 +2024,49 @@ export default function App() {
     return typingLabel(typingNamesOf(currentChat, ids, usersById), isPrivate);
   })();
 
+  const openProfile = () => {
+    setProfileName(user.displayName || '');
+    setProfileStatus(user.statusText || '');
+    setAvatarError(null);
+    setProfileOpen(true);
+  };
+
   return (
     <div className={`app-layout ${selectedChatId ? 'chat-open' : ''}`}>
       {/* Сайдбар со списком чатов */}
       <aside className="sidebar">
         <header className="sidebar-header">
           <div className="sidebar-brand">
-            <span className="brand-mark small">S</span>
-            <div>
-              <strong>Spiritus</strong>
-              <small title={meId}>
-                {user.displayName} · @{user.username}
-                {user.online ? ' · в сети' : ''}
-                {sseConnected ? '' : ' · офлайн-обновления'}
-              </small>
-              {user.statusText && (
-                <small className="sidebar-status" title={user.statusText}>«{user.statusText}»</small>
-              )}
-            </div>
+            <h1>Чаты</h1>
+            <span
+              className={`presence-indicator ${sseConnected ? '' : 'offline'}`}
+              title={sseConnected ? 'Подключено' : 'Офлайн-обновления'}
+            />
           </div>
           <div className="sidebar-actions">
-            <button
-              type="button"
-              className="icon-button"
-              title="Мой профиль"
-              onClick={() => {
-                setProfileName(user.displayName || '');
-                setProfileStatus(user.statusText || '');
-                setAvatarError(null);
-                setProfileOpen(true);
-              }}
-            >
-              <Avatar profile={user} sizeClass="small-avatar" showPresence versionBump={avatarBump} />
+            <button type="button" className="icon-button" title="Сменить тему" aria-label="Сменить тему" onClick={() => setDarkTheme((v) => !v)}>
+              {darkTheme ? (
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
+              ) : (
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+              )}
             </button>
-            <button type="button" className="primary-button compact" onClick={() => setNewChatOpen(true)}>
-              Новый чат
+            <button type="button" className="icon-button" title="Поиск" aria-label="Поиск" onClick={() => chatSearchRef.current?.focus()}>
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+            </button>
+            <button type="button" className="icon-button avatar-button" title="Мой профиль" aria-label="Мой профиль" onClick={openProfile}>
+              <Avatar profile={user} sizeClass="small-avatar" showPresence versionBump={avatarBump} />
             </button>
           </div>
         </header>
 
         <div className="chat-search">
-          <input value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="Поиск по чатам…" />
+          <input
+            ref={chatSearchRef}
+            value={chatQuery}
+            onChange={(e) => setChatQuery(e.target.value)}
+            placeholder="Поиск по чатам…"
+          />
         </div>
 
         <div className="chat-list">
@@ -2117,6 +2131,8 @@ export default function App() {
             </button>
           )}
         </div>
+
+        <button type="button" className="fab" onClick={() => setNewChatOpen(true)} aria-label="Новый чат" title="Новый чат">+</button>
       </aside>
 
       {/* Окно чата */}
@@ -2465,7 +2481,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="composer-row">
+              <div className={`composer-row ${draft.trim() || pendingFiles.length ? 'has-draft' : ''}`}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -2473,37 +2489,37 @@ export default function App() {
                   hidden
                   onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
                 />
-                <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
-                  Файл
-                </button>
-                <button type="button" className="secondary-button" onClick={() => setEmojiOpen((v) => !v)} aria-label="Эмодзи и стикеры" aria-expanded={emojiOpen}>
-                  🙂
-                </button>
+                <div className="composer-pill">
+                  <button type="button" className="composer-tool" onClick={() => setEmojiOpen((v) => !v)} aria-label="Эмодзи и стикеры" aria-expanded={emojiOpen} title="Эмодзи и стикеры">
+                    🙂
+                  </button>
+                  <textarea
+                    ref={draftRef}
+                    aria-label="Сообщение"
+                    value={draft}
+                    onChange={onDraftChange}
+                    onSelect={(e) => setCaret(e.target.selectionStart)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && emojiOpen) { setEmojiOpen(false); return; }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                      }
+                    }}
+                    rows={1}
+                    placeholder="Сообщение"
+                  />
+                  <button type="button" className="composer-tool" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файл" title="Прикрепить файл">
+                    📎
+                  </button>
+                </div>
                 {/* #542: кнопка записи голосового сообщения */}
                 <VoiceRecorderUI
                   onSend={handleVoiceRecorded}
                   onCancel={handleVoiceCancel}
                   disabled={sending || !selectedChatId}
                 />
-                <textarea
-                  ref={draftRef}
-                  aria-label="Сообщение"
-                  value={draft}
-                  onChange={onDraftChange}
-                  onSelect={(e) => setCaret(e.target.selectionStart)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && emojiOpen) { setEmojiOpen(false); return; }
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
-                  rows={1}
-                  placeholder="Сообщение… (бэк требует непустой текст, даже с файлами)"
-                />
-                <button type="submit" className="primary-button" disabled={sending || !draft.trim()}>
-                  {sending ? '…' : 'Отправить'}
-                </button>
+                <button type="submit" className="composer-send" disabled={sending || !draft.trim()} aria-label="Отправить" title="Отправить" />
               </div>
               <small className="muted composer-hint">
                 Enter — отправить, Shift+Enter — новая строка. Вложение: ≤10 МБ, image/*, text/*, pdf, zip.
@@ -2512,6 +2528,24 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Нижняя навигация (мобильный редизайн) */}
+      <nav className="bottom-nav" aria-label="Основная навигация">
+        <button type="button" className={!selectedChatId ? 'active' : ''} onClick={closeChat}>
+          <span className="nav-pill">
+            <svg className="nav-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4V5a1 1 0 0 1 1-1z" /></svg>
+          </span>
+          Чаты
+        </button>
+        <button type="button" onClick={openProfile}>
+          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4.5 4.5-6 8-6s7 1.5 8 6" /></svg>
+          Профиль
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+          Настройки
+        </button>
+      </nav>
 
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>
@@ -2608,6 +2642,32 @@ export default function App() {
               Выйти (локально)
             </button>
             <small className="muted">Logout-эндпоинта в бэке нет: выход очищает токен в браузере, refresh-cookie перезапишет следующий вход.</small>
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+          <div className="modal settings-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Настройки</h2>
+              <button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button>
+            </div>
+            <section className="settings-card">
+              <h3>Внешний вид</h3>
+              <button type="button" className="settings-row" onClick={() => setDarkTheme((v) => !v)}>
+                <span>Оформление</span>
+                <span className="muted">{darkTheme ? 'Тёмная' : 'Светлая'} ›</span>
+              </button>
+            </section>
+            <section className="settings-card">
+              <h3>Общение</h3>
+              <button type="button" className="settings-row" onClick={() => { setSettingsOpen(false); setEmojiManagerOpen(true); }}>
+                <span>Смайлики и стикеры</span>
+                <span className="muted">›</span>
+              </button>
+            </section>
+            <button type="button" className="danger-button" onClick={logout}>Выйти (локально)</button>
           </div>
         </div>
       )}

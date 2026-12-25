@@ -225,6 +225,31 @@ export function encodeWaveform(waveform) {
 }
 
 /**
+ * Декодирует waveform из ответа API в массив амплитуд.
+ * Бэкенд хранит waveform как строку: base64(JSON-массив чисел 0-100) (см. encodeWaveform).
+ * @param {string|number[]|null} value
+ * @returns {number[]|null}
+ */
+export function decodeWaveform(value) {
+  if (!value) return null;
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') return null;
+  try {
+    const json = atob(value);
+    const arr = JSON.parse(json);
+    return Array.isArray(arr) ? arr : null;
+  } catch {
+    try {
+      // На случай если пришёл plain JSON-массив.
+      const arr = JSON.parse(value);
+      return Array.isArray(arr) ? arr : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/**
  * Форматирует длительность в MM:SS формат.
  * @param {number} seconds - длительность в секундах
  * @returns {string} отформатированная строка

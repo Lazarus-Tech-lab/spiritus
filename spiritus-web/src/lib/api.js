@@ -25,6 +25,12 @@
 // При 401 один раз вызываем POST /api/auth/refresh (single-flight) и повторяем запрос.
 // Logout-эндпоинта в бэке нет: выход — только локальная очистка токена.
 
+// Base URL API. По умолчанию пусто — запросы идут на тот же origin (/api/...),
+// а адрес API-сервера задаёт прокси в vite.config.js (proxy['/api'].target).
+// Прямое подключение — через переменную окружения VITE_API_BASE_URL (тогда
+// нужен CORS на стороне API).
+const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+
 const TOKEN_KEY = 'spiritus.accessToken';
 const USER_KEY = 'spiritus.user';
 
@@ -116,7 +122,7 @@ class ApiClient {
   refresh() {
     if (!this._refreshPromise) {
       this._refreshPromise = (async () => {
-        const res = await fetch('/api/auth/refresh', {
+        const res = await fetch(baseUrl + '/api/auth/refresh', {
           method: 'POST',
           credentials: 'include',
         });
@@ -147,7 +153,22 @@ class ApiClient {
   }
 
   async _fetch(path, makeInit) {
-    let res = await fetch(path, makeInit());
+    // Для абсолютных путей (http/https) — как раньше, без префикса baseUrl.
+    if (/^https?:\/\//i.test(path)) {
+      let res = await fetch(path, makeInit());
+      if (res.status === 401 && !isAuthPath(path)) {
+        try {
+          await this.refresh();
+        } catch {
+          this.onAuthExpired?.();
+          throw new ApiError(401, 'err_unauthorized', 'Сессия истекла. Войдите снова.', []);
+        }
+        res = await fetch(path, makeInit());
+      }
+      return res;
+    }
+    // Для относительных путей — преpendнем baseUrl.
+    let res = await fetch(baseUrl + path, makeInit());
     if (res.status === 401 && !isAuthPath(path)) {
       try {
         await this.refresh();
@@ -155,7 +176,7 @@ class ApiClient {
         this.onAuthExpired?.();
         throw new ApiError(401, 'err_unauthorized', 'Сессия истекла. Войдите снова.', []);
       }
-      res = await fetch(path, makeInit());
+      res = await fetch(baseUrl + path, makeInit());
     }
     return res;
   }
