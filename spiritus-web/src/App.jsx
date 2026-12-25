@@ -213,6 +213,50 @@ function lastMessagePreview(chat) {
   return '';
 }
 
+/** #538: подпись вида первого вложения («Фото», «Голосовое»…) — для цитат ответа и закреплённой полосы. */
+function attachmentKindLabel(kind, contentType) {
+  switch ((kind || '').toUpperCase()) {
+    case 'IMAGE': return 'Фото';
+    case 'PHOTO': return 'Фото';
+    case 'VIDEO': return 'Видео';
+    case 'VOICE': return 'Голосовое';
+    case 'AUDIO': return 'Аудио';
+    case 'VIDEO_MESSAGE': return 'Видеосообщение';
+    case 'DOCUMENT': return 'Файл';
+    default: break;
+  }
+  if ((contentType || '').startsWith('image/')) return 'Фото';
+  return 'Вложение';
+}
+
+/** #538: превью сообщения (MessageResponse или ReplyPreview) одной строкой для цитат и закреплённой полосы. */
+function messagePreviewText(message) {
+  if (!message) return '';
+  if (message.deleted) return 'Сообщение удалено';
+  if (message.nonce) return '🔒 Секретное сообщение';
+  if (message.body) {
+    const t = stripTextStyles(message.body).replace(/\s+/g, ' ').trim();
+    return t.length > 90 ? `${t.slice(0, 90)}…` : t;
+  }
+  if (message.attachments?.length) {
+    const a = message.attachments[0];
+    return attachmentKindLabel(a.kind || message.kind, a.contentType);
+  }
+  if (message.kind) return attachmentKindLabel(message.kind);
+  return '';
+}
+
+/** #538: «Переслано от …» — снапшот @nickname автора оригинала (forwardedFrom*), как на Android. */
+function forwardedLabel(message, usersById) {
+  if (message.forwardedFromNickname) return `Переслано от @${message.forwardedFromNickname}`;
+  if (message.forwardedFromUserId) {
+    const u = usersById[message.forwardedFromUserId];
+    const name = u?.username || userLabel(u, message.forwardedFromUserId);
+    return u?.username ? `Переслано от @${name}` : `Переслано от ${name}`;
+  }
+  return null;
+}
+
 function attachmentAllowed(file) {
   const type = (file.type || '').toLowerCase();
   return (
@@ -694,6 +738,67 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
   );
 }
 
+// ---------------- Пересылка (#538) ----------------
+
+/** Модалка выбора чатов для пересылки: список чатов с поиском по названию/превью. */
+function ForwardModal({ chats, meId, usersById, message, onClose, onForward, busy }) {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const filtered = chats.filter((chat) => {
+    if (!q) return true;
+    const haystack = [chatTitle(chat, meId, usersById), lastMessagePreview(chat)]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+  const preview = messagePreviewText(message);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Переслать сообщение</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+        {preview && (
+          <div className="forward-source">
+            <span className="muted small-text">Оригинал</span>
+            <small>{preview}</small>
+          </div>
+        )}
+        <input
+          aria-label="Поиск чата для пересылки"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Поиск чата…"
+          autoComplete="off"
+          autoFocus
+        />
+        <div className="forward-chat-list">
+          {!filtered.length && <p className="muted small-text pad">Чатов не найдено</p>}
+          {filtered.map((chat) => (
+            <button
+              type="button"
+              key={chat.id}
+              className="chat-item forward-chat-item"
+              onClick={() => onForward(chat.id)}
+              disabled={busy}
+            >
+              <Avatar
+                profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
+                name={chatTitle(chat, meId, usersById)}
+              />
+              <span className="chat-item-text">
+                <strong>{chatTitle(chat, meId, usersById)}</strong>
+                <small className="muted">{lastMessagePreview(chat)}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------------- Приложение ----------------
 
 export default function App() {
@@ -737,6 +842,11 @@ export default function App() {
   const [composerError, setComposerError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editBody, setEditBody] = useState('');
+  // #538: действия с сообщениями — ответ, контекстное меню, пересылка
+  const [replyTo, setReplyTo] = useState(null);
+  const [msgMenu, setMsgMenu] = useState(null);
+  const [forwardMsg, setForwardMsg] = useState(null);
+  const [forwardBusy, setForwardBusy] = useState(false);
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
@@ -874,6 +984,32 @@ export default function App() {
       const el = messagesScrollRef.current;
       if (el) el.scrollTop = el.scrollHeight;
     });
+  }, []);
+
+  // #538: прокрутка к сообщению (цитата ответа, закреплённая полоса) с короткой подсветкой.
+  const jumpToMessage = useCallback((messageId) => {
+    if (!messageId) return;
+    const el = messagesScrollRef.current?.querySelector(`[data-message-id="${messageId}"]`);
+    if (!el) {
+      showToast('Сообщения нет в загруженной истории');
+      return;
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('flash-highlight');
+    setTimeout(() => el.classList.remove('flash-highlight'), 1600);
+  }, [showToast]);
+
+  // #538: перечитать детали чата — закреплённое сообщение и роли (после закрепления/снятия).
+  const refreshChatDetail = useCallback(async (chatId) => {
+    try {
+      const detail = await api.get(`/api/chats/${chatId}`);
+      if (selectedChatIdRef.current !== chatId) return detail;
+      setChatDetail(detail);
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, pinnedMessage: detail.pinnedMessage } : c)));
+      return detail;
+    } catch {
+      return null;
+    }
   }, []);
 
   // --- Загрузка сессии: токен из localStorage, иначе api сам попробует refresh по cookie ---
@@ -1017,6 +1153,8 @@ export default function App() {
       setSelectedChatId(chatId);
       setShowInfo(false);
       setEditingId(null);
+      setReplyTo(null);
+      setMsgMenu(null);
       setComposerError(null);
       setMessagesError(null);
       applyMessages([]);
@@ -1053,6 +1191,8 @@ export default function App() {
     setChatDetail(null);
     setShowInfo(false);
     setEditingId(null);
+    setReplyTo(null);
+    setMsgMenu(null);
   }, []);
 
   // --- Presence (#93): online, только пока вкладка видима; фоновый SSE его не держит ---
@@ -1106,9 +1246,47 @@ export default function App() {
       refreshChatsSoon();
     };
 
+    // #538: message.updated/deleted — тело не приходит, подтягиваем одно сообщение по REST.
+    const handleMessageUpdated = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        data = null;
+      }
+      const chatId = data?.chatId;
+      const messageId = data?.messageId;
+      if (!chatId || !messageId || chatId !== selectedChatIdRef.current) return;
+      api
+        .getMessage(chatId, messageId)
+        .then((updated) => {
+          if (selectedChatIdRef.current !== chatId) return;
+          applyMessages((prev) => prev.map((m) => (m.id === messageId ? updated : m)));
+        })
+        .catch(() => {});
+    };
+
+    // #538: chat.updated — закрепление/снятие сообщения и прочие изменения чата:
+    // для открытого чата перечитываем детали (полоса закреплённого сообщения).
+    const handleChatUpdated = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        data = null;
+      }
+      const chatId = data?.chatId;
+      if (!chatId || chatId !== selectedChatIdRef.current) return;
+      refreshChatDetail(chatId);
+    };
+
     source.addEventListener('connected', () => setSseConnected(true));
     source.addEventListener('notification.created', handleNotification);
     source.addEventListener('message.created', handleNotification);
+    // #538: правка/удаление сообщений и закреплённое сообщение — обновляем по событию.
+    source.addEventListener('message.updated', handleMessageUpdated);
+    source.addEventListener('message.deleted', handleMessageUpdated);
+    source.addEventListener('chat.updated', handleChatUpdated);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
 
@@ -1116,7 +1294,7 @@ export default function App() {
       source.close();
       setSseConnected(false);
     };
-  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId]);
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail]);
 
   // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
   // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
@@ -1359,8 +1537,10 @@ export default function App() {
       const message = await api.post(`/api/chats/${chatId}/messages`, {
         body,
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
+        replyToMessageId: replyTo?.id, // #538: ответ на сообщение
       });
       setDraft('');
+      setReplyTo(null);
       setEmojiOpen(false);
       setPendingFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1382,11 +1562,73 @@ export default function App() {
     const body = editBody.trim();
     if (!body) return;
     try {
-      const updated = await api.patch(`/api/chats/${selectedChatId}/messages/${message.id}`, { body });
+      const updated = await api.editMessage(selectedChatId, message.id, body);
       applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       setEditingId(null);
     } catch (err) {
       showToast(errorText(err));
+    }
+  };
+
+  // --- #538: контекстное меню, копирование, закрепление, пересылка ---
+
+  const openMsgMenu = (e, message) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMsgMenu({
+      message,
+      x: e.clientX ?? rect.left,
+      y: e.clientY ?? rect.bottom + 4,
+    });
+  };
+
+  const startEdit = (message) => {
+    setEditingId(message.id);
+    setEditBody(message.body || '');
+  };
+
+  const copyMessageText = async (message) => {
+    try {
+      await navigator.clipboard.writeText(stripTextStyles(message.body || ''));
+      showToast('Текст скопирован');
+    } catch {
+      showToast('Не удалось скопировать текст');
+    }
+  };
+
+  const pinMessageAction = async (message) => {
+    try {
+      await api.pinMessage(selectedChatId, message.id);
+      await refreshChatDetail(selectedChatId);
+      showToast('Сообщение закреплено');
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const unpinMessageAction = async () => {
+    try {
+      await api.unpinMessage(selectedChatId);
+      await refreshChatDetail(selectedChatId);
+      showToast('Сообщение откреплено');
+    } catch (err) {
+      showToast(errorText(err));
+    }
+  };
+
+  const forwardMessageAction = async (targetChatId) => {
+    if (!forwardMsg || forwardBusy) return;
+    setForwardBusy(true);
+    try {
+      await api.forwardMessage(targetChatId, forwardMsg.id);
+      setForwardMsg(null);
+      showToast('Сообщение переслано');
+      loadChats().catch(() => {});
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setForwardBusy(false);
     }
   };
 
@@ -1587,6 +1829,13 @@ export default function App() {
   const selectedChat = chats.find((c) => c.id === selectedChatId) || chatDetail;
   const myParticipant = (chatDetail?.participants || []).find((p) => p.userId === meId);
   const isGroupOwner = chatDetail?.type === 'GROUP' && myParticipant?.role === 'OWNER';
+  // #538: право закрепления (как requireCanModerate на бэке): GROUP/CHANNEL — OWNER/ADMIN, остальные — любой участник.
+  const canModerateChat = chatDetail
+    ? chatDetail.type === 'GROUP' || chatDetail.type === 'CHANNEL'
+      ? myParticipant?.role === 'OWNER' || myParticipant?.role === 'ADMIN'
+      : true
+    : false;
+  const pinnedMessageId = chatDetail?.pinnedMessage?.id || null;
   const filteredChats = chats.filter((chat) => {
     if (!chatQuery.trim()) return true;
     const q = chatQuery.trim().toLowerCase();
@@ -1807,6 +2056,26 @@ export default function App() {
             )}
 
             <section className="messages-scroll" ref={messagesScrollRef}>
+              {/* #538: закреплённое сообщение — полоса вверху чата, клик прокручивает к сообщению */}
+              {chatDetail?.pinnedMessage && !chatDetail.pinnedMessage.deleted && (
+                <button
+                  type="button"
+                  className="pinned-bar"
+                  onClick={() => jumpToMessage(chatDetail.pinnedMessage.id)}
+                  title="Перейти к закреплённому сообщению"
+                >
+                  <span className="pinned-bar-icon">📌</span>
+                  <span className="pinned-bar-text">
+                    <strong>Закреплённое сообщение</strong>
+                    <small>
+                      {chatDetail.pinnedMessage.senderId && chatDetail.type === 'GROUP'
+                        ? `${chatDetail.pinnedMessage.senderId === meId ? 'Вы' : userLabel(usersById[chatDetail.pinnedMessage.senderId], chatDetail.pinnedMessage.senderId)}: `
+                        : ''}
+                      {messagePreviewText(chatDetail.pinnedMessage)}
+                    </small>
+                  </span>
+                </button>
+              )}
               {messagesLoading && <p className="muted center">Загружаем сообщения…</p>}
               {messagesError && (
                 <div className="center-block">
@@ -1837,14 +2106,40 @@ export default function App() {
                 const prev = shown[index - 1];
                 const showDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
                 const sender = usersById[message.senderId];
+                const forwarded = !message.deleted ? forwardedLabel(message, usersById) : null;
                 return (
-                  <div key={message.id}>
+                  <div key={message.id} data-message-id={message.id}>
                     {showDay && <div className="day-separator"><span>{formatDayLabel(message.createdAt)}</span></div>}
-                    <div className={`message-row ${own ? 'own' : ''}`}>
+                    <div
+                      className={`message-row ${own ? 'own' : ''}`}
+                      onContextMenu={(e) => openMsgMenu(e, message)}
+                    >
                       {!own && <Avatar profile={sender} sizeClass="small-avatar" />}
                       <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
                         {!own && chatDetail?.type === 'GROUP' && (
                           <div className="message-sender">{userLabel(sender, message.senderId)}</div>
+                        )}
+
+                        {/* #538: «Переслано от …» — indication исходного автора */}
+                        {forwarded && (
+                          <div className="forwarded-label" title="Сообщение переслано">↪ {forwarded}</div>
+                        )}
+
+                        {/* #538: цитата ответа — клик прокручивает к оригиналу */}
+                        {!message.deleted && message.replyTo && (
+                          <button
+                            type="button"
+                            className="reply-quote"
+                            onClick={() => jumpToMessage(message.replyTo.id)}
+                            title="Показать оригинал"
+                          >
+                            <strong>
+                              {message.replyTo.senderId === meId
+                                ? 'Вы'
+                                : message.replyTo.senderDisplayName || userLabel(usersById[message.replyTo.senderId], message.replyTo.senderId)}
+                            </strong>
+                            <small>{messagePreviewText(message.replyTo)}</small>
+                          </button>
                         )}
 
                         {message.deleted ? (
@@ -1902,6 +2197,17 @@ export default function App() {
                           )}
                         </span>
                       </div>
+                      {/* #538: кнопка действий при наведении (то же, что правый клик) */}
+                      {!message.deleted && (
+                        <button
+                          type="button"
+                          className="message-more"
+                          onClick={(e) => openMsgMenu(e, message)}
+                          aria-label="Действия с сообщением"
+                        >
+                          ⋮
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -1936,6 +2242,22 @@ export default function App() {
               )}
 
               {composerError && <div className="alert alert-error">{composerError}</div>}
+
+              {/* #538: ответ на сообщение — плашка над полем ввода */}
+              {replyTo && (
+                <div className="reply-bar">
+                  <span className="reply-bar-arrow">↳</span>
+                  <button type="button" className="reply-bar-text" onClick={() => jumpToMessage(replyTo.id)} title="Показать оригинал">
+                    <strong>
+                      {replyTo.senderId === meId ? 'Вы' : userLabel(usersById[replyTo.senderId], replyTo.senderId)}
+                    </strong>
+                    <small>{messagePreviewText(replyTo)}</small>
+                  </button>
+                  <button type="button" className="icon-button" onClick={() => setReplyTo(null)} aria-label="Отменить ответ">
+                    ×
+                  </button>
+                </div>
+              )}
 
               {emojiOpen && (
                 <EmojiPanel
@@ -2110,6 +2432,64 @@ export default function App() {
       )}
 
       {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}
+
+      {/* #538: контекстное меню сообщения (правый клик / кнопка ⋮) */}
+      {msgMenu && (
+        <>
+          <div
+            className="menu-backdrop"
+            onClick={() => setMsgMenu(null)}
+            onContextMenu={(e) => { e.preventDefault(); setMsgMenu(null); }}
+          />
+          <div
+            className="context-menu"
+            style={{
+              left: Math.max(8, Math.min(msgMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 230)),
+              top: Math.max(8, Math.min(msgMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 768) - 260)),
+            }}
+          >
+            <button type="button" onClick={() => { setReplyTo(msgMenu.message); setMsgMenu(null); }}>
+              Ответить
+            </button>
+            {msgMenu.message.senderId === meId && !msgMenu.message.deleted && (
+              <button type="button" onClick={() => { startEdit(msgMenu.message); setMsgMenu(null); }}>
+                Редактировать
+              </button>
+            )}
+            <button type="button" onClick={() => { setForwardMsg(msgMenu.message); setMsgMenu(null); }}>
+              Переслать
+            </button>
+            {msgMenu.message.body && !msgMenu.message.nonce && (
+              <button type="button" onClick={() => { copyMessageText(msgMenu.message); setMsgMenu(null); }}>
+                Копировать текст
+              </button>
+            )}
+            {canModerateChat && (
+              msgMenu.message.id === pinnedMessageId ? (
+                <button type="button" onClick={() => { unpinMessageAction(); setMsgMenu(null); }}>
+                  Открепить
+                </button>
+              ) : (
+                <button type="button" onClick={() => { pinMessageAction(msgMenu.message); setMsgMenu(null); }}>
+                  Закрепить
+                </button>
+              )
+            )}
+          </div>
+        </>
+      )}
+
+      {forwardMsg && (
+        <ForwardModal
+          chats={chats}
+          meId={meId}
+          usersById={usersById}
+          message={forwardMsg}
+          busy={forwardBusy}
+          onClose={() => setForwardMsg(null)}
+          onForward={forwardMessageAction}
+        />
+      )}
 
       {newChatOpen && (
         <NewChatModal

@@ -8,7 +8,7 @@
     "dev": "vite --port 9845 --host",
     "build": "vite build",
     "preview": "vite preview --port 9845 --host",
-    "test": "node --test src/lib/"
+    "test": "node --test src/lib/*.test.js"
   },
   "dependencies": {
     "react": "^18.3.1",
