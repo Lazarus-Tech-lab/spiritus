@@ -15,7 +15,7 @@ DRY=0; GATES=()
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
-    all) GATES=(backend notification media android web llmflow) ;;
+    all) GATES=(backend notification media android web llmflow llmflow-required) ;;
     *) GATES+=("$a") ;;
   esac
 done
@@ -28,6 +28,8 @@ if [ ${#GATES[@]} -eq 0 ]; then
   echo "$scope" | grep -q '^layer=android' && GATES+=(android)
   echo "$scope" | grep -q '^layer=web' && GATES+=(web)
   echo "$scope" | grep -q '^llmflow_changed=1' && GATES+=(llmflow)
+  # код продукта менялся, а llmflow нет — красный гейт с подсказкой узла (#560)
+  if echo "$scope" | grep -q '^llmflow_required=1' && echo "$scope" | grep -q '^llmflow_changed=0'; then GATES+=(llmflow-required); fi
   if [ ${#GATES[@]} -eq 0 ]; then echo "gate: затронутых слоёв с гейтами нет"; exit 0; fi
 fi
 
@@ -39,6 +41,7 @@ cmd_for() {
     android)      echo "bash scripts/harness/gradle.sh --no-daemon -q testDebugUnitTest assembleDebug" ;;  # очередь Gradle (#474)
     web)          echo "cd spiritus-web && { [ -d node_modules ] || npm ci --silent; } && npm test --silent && npm run build --silent" ;;
     llmflow)      echo "python3 scripts/harness/llmflow.py check" ;;
+    llmflow-required) echo "bash scripts/harness/llmflow-required.sh" ;;
     *) return 1 ;;
   esac
 }
