@@ -1169,6 +1169,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         override fun onQuoteClick(messageId: String, quoteText: String?, quoteOffset: Int?) =
             jumpTo(messageId, quoteText?.let { it to quoteOffset })
+        override fun onCallBack(m: MessageResponse) { // #584
+            if (selectedIds.isNotEmpty()) setSelection(selectedIds.toggle(m.id)) else startCall()
+        }
         // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
         override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
             launch { runCatching { vm.api.votePoll(chatId, m.id, optionIds) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
