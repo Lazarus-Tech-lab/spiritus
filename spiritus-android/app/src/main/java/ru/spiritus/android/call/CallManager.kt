@@ -146,6 +146,8 @@ class CallManager(
     private var peerCam = PeerCam.UNKNOWN
     private var localBig = false
     private var ctlOpen = false
+    /** #598: исходящий видео-звонок — включить камеру, как только откроется канал `ctl` (разрешение CAMERA уже выдано). */
+    private var wantCam = false
     private var videoMarkedFor: String? = null
     private var routeState: AudioRouteState = AudioRouteLogic.initial(setOf(AudioRoute.SPEAKER))
 
@@ -186,9 +188,11 @@ class CallManager(
         this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
         errorCode = null; muted = false; peerMuted = false; focusLost = false; heldBySystem = false
         starting = true; cancelStarting = false
+        wantCam = video
         publish()
         scope.launch {
-            val resp = runCatching { api.startCall(chatId, video) }
+            // Видео-флаг на сервер уйдёт из markVideoOnce, когда камера реально включится.
+            val resp = runCatching { api.startCall(chatId, false) }
             starting = false
             resp.onFailure {
                 AppLog.i("call", "start: ${it.message}")
@@ -517,7 +521,12 @@ class CallManager(
         }
 
         override fun onCtlState(open: Boolean) {
-            scope.launch { if (webrtc != null) { ctlOpen = open; publish() } }
+            scope.launch {
+                if (webrtc != null) {
+                    ctlOpen = open; publish()
+                    if (open && wantCam) { wantCam = false; toggleCamera() }
+                }
+            }
         }
 
         override fun onPeerCam(state: PeerCam) {
@@ -540,7 +549,7 @@ class CallManager(
         // Рендереры отписываем синхронно: к webrtc.close() у них не должно остаться sink'ов на освобождаемых треках.
         videoDetachHooks.toList().forEach { runCatching { it() } }
         _videoTracks.value = VideoTracks()
-        camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true
+        camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true; wantCam = false
         securityEmoji = emptyList()
         signals?.close(); signals = null
         audio?.stop(); audio = null
