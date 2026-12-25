@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.12",
+    "version": "1.36.13",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -1004,6 +1004,57 @@
         ],
         "url": {
           "raw": "{{baseUrlApp}}/api/users/me/presence"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing on (#334)",
+      "request": {
+        "name": "Now playing on (#334)",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"artist\":\"Muse\",\"title\":\"Uprising\"}"
+        },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing off (#334)",
+      "request": {
+        "name": "Now playing off (#334)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
         },
         "auth": {
           "type": "bearer",

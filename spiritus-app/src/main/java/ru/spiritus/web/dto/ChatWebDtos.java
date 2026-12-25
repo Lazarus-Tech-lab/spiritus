@@ -51,7 +51,9 @@ public final class ChatWebDtos {
             Instant joinedAt,
             Instant updatedAt,
             /** #333: настоящее имя, если я переименовал участника (иначе null). */
-            String realDisplayName) {}
+            String realDisplayName,
+            /** #334: «Исполнитель — Трек» (null, если не играет или скрыто приватностью). */
+            String nowPlaying) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(

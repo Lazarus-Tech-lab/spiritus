@@ -176,6 +176,7 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
         avatar.setOnClickListener(if (u.avatarUrl == null) null else View.OnClickListener { showPhotoHistory(u.id, own = u.id == vm.selfUser.value?.id) })
         name.text = u.displayName
         status.text = when {
+            u.nowPlaying != null -> string(R.string.now_playing_status, u.nowPlaying)
             u.online -> string(R.string.presence_online)
             u.lastSeenAt != null -> formatChatListTime(u.lastSeenAt, localeOf(context)).let { string(R.string.presence_last_seen, it) }
             else -> string(R.string.presence_offline)
