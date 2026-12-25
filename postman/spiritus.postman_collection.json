@@ -273,9 +273,10 @@
       }
     },
     {
-      "name": "Add participant (GROUP, owner only)",
+      "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
       "request": {
-        "name": "Add participant (GROUP, owner only)",
+        "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
+        "description": "Участник не создаётся: приглашённому в личку уходит сообщение со ссылкой spiritus://join/<token> (одноразовая, 7 дней). Роль канала: ADMIN или SUBSCRIBER (POSTER -> 400). Уже участник -> 409.",
         "method": "POST",
         "header": [
           {
@@ -1348,7 +1349,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\"role\":\"POSTER\"}",
+          "raw": "{\"role\":\"ADMIN\"}",
           "options": {
             "raw": {
               "language": "json"
