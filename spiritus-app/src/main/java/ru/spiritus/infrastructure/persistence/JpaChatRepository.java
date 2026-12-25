@@ -11,6 +11,18 @@ import java.util.UUID;
 
 public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
 
+    /** #575: условный UPDATE одним запросом, без SELECT FOR UPDATE; строка не трогается, если updated_at свежее порога. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("update ChatJpaEntity c set c.updatedAt = :ts where c.id = :id and c.updatedAt < :threshold")
+    int touchIfStale(@Param("id") UUID id, @Param("ts") Instant ts, @Param("threshold") Instant threshold);
+
+    /** #575: «хвостовой» touch спустя 5 с — догоняет updated_at до времени последнего пропущенного сообщения. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("update ChatJpaEntity c set c.updatedAt = :ts where c.id = :id and c.updatedAt < :ts")
+    int touchAtLeast(@Param("id") UUID id, @Param("ts") Instant ts);
+
     /** #253: каналы, которыми управляет пользователь (OWNER/ADMIN). */
     @Query("""
             select c from ChatJpaEntity c, ChatParticipantJpaEntity p
