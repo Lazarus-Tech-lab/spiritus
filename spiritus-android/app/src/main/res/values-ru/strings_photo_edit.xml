@@ -11,4 +11,6 @@
     <string name="photo_edit_text_edit">Изменить текст</string>
     <string name="photo_edit_text_delete">Удалить текст</string>
     <string name="photo_edit_text_hint">Тап по фото — добавить надпись. Тап по надписи — выбрать, ещё тап — изменить, перетаскивание — сдвинуть.</string>
+    <string name="attach_compress_on">Со сжатием</string>
+    <string name="attach_compress_off">Оригинал</string>
 </resources>
