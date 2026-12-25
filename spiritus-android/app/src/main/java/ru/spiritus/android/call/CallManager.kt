@@ -178,7 +178,7 @@ class CallManager(
 
     // ---------- команды UI ----------
 
-    fun startOutgoing(chatId: String, peerUserId: String, name: String, photo: String?) {
+    fun startOutgoing(chatId: String, peerUserId: String, name: String, photo: String?, video: Boolean = false) {
         if (isBusy()) return
         resetJob?.cancel()
         machine = CallState()
@@ -188,7 +188,7 @@ class CallManager(
         starting = true; cancelStarting = false
         publish()
         scope.launch {
-            val resp = runCatching { api.startCall(chatId, false) }
+            val resp = runCatching { api.startCall(chatId, video) }
             starting = false
             resp.onFailure {
                 AppLog.i("call", "start: ${it.message}")
