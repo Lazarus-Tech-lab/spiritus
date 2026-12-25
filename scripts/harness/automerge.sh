@@ -78,12 +78,20 @@ PY
 
 # #513: после мёржа удаляем свой worktree и ветку. Скрипт запущен внутри дерева — уходим в основной
 # репозиторий и зовём копию worktree.sh (само дерево исчезнет вместе со скриптами).
+# #616: cwd уходит в основной репозиторий ДО удаления дерева; после finish никаких команд,
+# зависящих от cwd (git/pwd/относительные пути), и итог всегда «влит в master» с кодом 0.
 cleanup_worktree() {
   local main tmp
   main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
   tmp=$(mktemp); cp scripts/harness/worktree.sh "$tmp"
-  ( cd "$main" && bash "$tmp" finish "$branch" ) || say "не удалось удалить worktree (не критично)"
+  cd "$main" 2>/dev/null || cd / || true
+  bash "$tmp" finish "$branch" 2>&1 || say "не удалось удалить worktree (не критично)"
   rm -f "$tmp"
+}
+merged_done() {
+  cleanup_worktree
+  say "влит в master"
+  exit 0
 }
 
 auto_on=0
@@ -111,7 +119,7 @@ for attempt in 1 2 3 4 5; do
     sleep 30
     read -r state mss < <(gh pr view "$PR" --json state,mergeStateStatus --jq '"\(.state) \(.mergeStateStatus)"')
     case "$state" in
-      MERGED) say "влит в master"; cleanup_worktree; exit 0 ;;
+      MERGED) merged_done ;;
       CLOSED) say "PR закрыт без мёржа"; exit 5 ;;
     esac
     if gh pr checks "$PR" --required 2>/dev/null | awk -F'\t' '$2=="fail"{f=1} END{exit !f}'; then
