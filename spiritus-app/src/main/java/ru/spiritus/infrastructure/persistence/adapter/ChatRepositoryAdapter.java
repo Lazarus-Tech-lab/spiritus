@@ -33,6 +33,42 @@ public class ChatRepositoryAdapter implements ChatRepository {
     @Override public Chat saveChat(Chat chat) {
         return toDomain(chats.save(toEntity(chat)));
     }
+    /** #575: отложенные «хвостовые» touch: chatId → самое позднее пропущенное время (коалесцирование). */
+    private final java.util.concurrent.ConcurrentHashMap<UUID, Instant> pendingTouch = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ScheduledExecutorService touchTrailer =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "chat-touch-trailer");
+                t.setDaemon(true);
+                return t;
+            });
+
+    @jakarta.annotation.PreDestroy
+    void stopTrailer() { touchTrailer.shutdownNow(); }
+
+    @Override public void touchChatIfStale(UUID chatId, Instant at) {
+        if (chats.touchIfStale(chatId, at, at.minusSeconds(5)) > 0) {
+            return;
+        }
+        // Обновление пропущено (updated_at свежее 5 с): догоняем один раз спустя 5 с, чтобы порядок списка не «застрял».
+        // атомарно: задачу ставит только тот, кто создал запись (remove в задаче тоже атомарен)
+        boolean[] first = {false};
+        pendingTouch.compute(chatId, (k, prev) -> {
+            first[0] = prev == null;
+            return prev == null || at.isAfter(prev) ? at : prev;
+        });
+        if (first[0]) {
+            touchTrailer.schedule(() -> {
+                Instant ts = pendingTouch.remove(chatId);
+                if (ts != null) {
+                    try {
+                        chats.touchAtLeast(chatId, ts);
+                    } catch (RuntimeException ignored) {
+                        // best effort
+                    }
+                }
+            }, 5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
     @Override public Optional<Chat> findChatById(UUID chatId) {
         return chats.findById(chatId).map(ChatRepositoryAdapter::toDomain);
     }
@@ -114,11 +150,11 @@ public class ChatRepositoryAdapter implements ChatRepository {
 
     static ChatJpaEntity toEntity(Chat c) {
         return new ChatJpaEntity(c.getId(), c.getType(), c.getTitle(), c.getDescription(), c.getAvatarStorageKey(),
-                c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
+                c.isAllowComments(), c.isForum(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
     }
     static Chat toDomain(ChatJpaEntity e) {
         return new Chat(e.getId(), e.getType(), e.getTitle(), e.getDescription(), e.getAvatarStorageKey(),
-                e.isAllowComments(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
+                e.isAllowComments(), e.isForum(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
     }
     static ChatParticipantJpaEntity toParticipantEntity(ChatParticipant p) {
         return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt(),

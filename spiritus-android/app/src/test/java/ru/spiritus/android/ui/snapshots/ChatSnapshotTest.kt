@@ -94,6 +94,18 @@ class ChatSnapshotTest {
         Snapshots.save("chat_group_light", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #584: карточки звонков — исходящий, входящий, пропущенный, видео. */
+    @Test fun calls() {
+        val c = { id: String, own: Boolean, info: ru.spiritus.android.data.CallInfo -> msg(id, "", own).copy(body = null, call = info) }
+        val msgs = listOf(
+            c("1", true, ru.spiritus.android.data.CallInfo("a", "ENDED", durationSec = 125)),
+            c("2", false, ru.spiritus.android.data.CallInfo("b", "ENDED", durationSec = 42)),
+            c("3", false, ru.spiritus.android.data.CallInfo("c", "ENDED", reason = "MISSED")),
+            c("4", true, ru.spiritus.android.data.CallInfo("d", "ENDED", video = true, durationSec = 600)),
+        )
+        Snapshots.save("chat_calls_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     /** #327: опрос до голоса, результаты с процентами и список задач. */
     @Test fun polls() {
         val o = { id: String, t: String, v: Long, chosen: Boolean, done: Boolean -> ru.spiritus.android.data.PollOptionResponse(id, t, v, chosen, if (done) "anna" else null) }

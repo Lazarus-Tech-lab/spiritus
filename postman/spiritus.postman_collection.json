@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.12",
+    "version": "1.36.15",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -1004,6 +1004,57 @@
         ],
         "url": {
           "raw": "{{baseUrlApp}}/api/users/me/presence"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing on (#334)",
+      "request": {
+        "name": "Now playing on (#334)",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"artist\":\"Muse\",\"title\":\"Uprising\"}"
+        },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing off (#334)",
+      "request": {
+        "name": "Now playing off (#334)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
         },
         "auth": {
           "type": "bearer",
@@ -3542,6 +3593,82 @@
         "method": "DELETE",
         "header": [],
         "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages/{{scheduledId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages", "{{scheduledId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
+      "name": "Forum — toggle (#424)",
+      "request": {
+        "method": "PATCH",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/forum", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "forum"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"enabled\": true}"}
+      }
+    },
+    {
+      "name": "Topics — list (#424)",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
+      "name": "Topics — create (#424)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"title\": \"Идеи\", \"iconColor\": 16711680, \"iconEmoji\": \"💡\"}"}
+      }
+    },
+    {
+      "name": "Topics — update/close (#424)",
+      "request": {
+        "method": "PATCH",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics/{{topicId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics", "{{topicId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"title\": \"Идеи 2\", \"closed\": false}"}
+      }
+    },
+    {
+      "name": "Topics — delete (#424)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics/{{topicId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics", "{{topicId}}"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
+      "name": "Topics — mark read (#424)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics/{{topicId}}/read", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics", "{{topicId}}", "read"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
+      }
+    },
+    {
+      "name": "Messages — send into topic (#424)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "messages"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"body\": \"Привет в теме\", \"topicId\": \"{{topicId}}\"}"}
+      }
+    },
+    {
+      "name": "Messages — topic feed (#424)",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages?topicId={{topicId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "messages"], "query": [{"key": "topicId", "value": "{{topicId}}"}]},
         "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]}
       }
     },

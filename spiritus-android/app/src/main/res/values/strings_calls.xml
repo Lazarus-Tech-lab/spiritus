@@ -10,6 +10,9 @@
     <string name="call_mute">Mute</string>
     <string name="call_unmute">Unmute</string>
     <string name="call_sound">Sound</string>
+    <string name="call_peer_mute">Mute the other person</string>
+    <string name="call_peer_unmute">Unmute the other person</string>
+    <string name="call_msg_callback">Call back</string>
     <string name="call_camera_soon">Camera</string>
     <!-- #469: видео в звонке -->
     <string name="call_camera_on">Turn camera on</string>

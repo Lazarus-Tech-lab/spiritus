@@ -28,7 +28,14 @@ public final class UserWebDtos {
             /** #333: настоящее имя, если я переименовал этого пользователя (иначе null). */
             String realDisplayName,
             /** #504: этот пользователь в моих контактах (для себя и без зрителя — false). */
-            boolean inContacts) {}
+            boolean inContacts,
+            /** #334: «Исполнитель — Трек», если пользователь включил и зритель видит его фото (иначе null). */
+            String nowPlaying) {}
+
+    /** #334: PUT /api/users/me/presence/music. */
+    public record NowPlayingRequest(
+            @jakarta.validation.constraints.NotNull @Size(max = 128) String artist,
+            @jakarta.validation.constraints.NotBlank @Size(max = 256) String title) {}
 
     /** #504: PUT /api/users/{id}/contact; тело необязательно, name → также своё имя (ContactOverride). */
     public record AddContactRequest(@Size(max = 128) String name) {}

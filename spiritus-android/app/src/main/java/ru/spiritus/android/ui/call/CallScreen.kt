@@ -92,6 +92,8 @@ class CallScreen : AppScreen() {
     private lateinit var status: TextView
     private lateinit var muteBtn: FrameLayout
     private lateinit var muteIcon: ImageView
+    private lateinit var peerMuteBtn: FrameLayout
+    private lateinit var peerMuteIcon: ImageView
     private lateinit var soundBtn: FrameLayout
     private lateinit var hangupBtn: FrameLayout
     private lateinit var acceptBtn: FrameLayout
@@ -137,6 +139,8 @@ class CallScreen : AppScreen() {
         switchBtn = roundButton(row, R.drawable.ic_cameraswitch, context.getString(R.string.call_camera_switch)) { calls.switchCamera() }
         hangupBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_hangup)) { calls.hangup() }
         soundBtn = roundButton(row, R.drawable.ic_volume, context.getString(R.string.call_sound)) { chooseRoute() }
+        peerMuteBtn = roundButton(row, R.drawable.ic_person, context.getString(R.string.call_peer_mute)) { calls.togglePeerMute() }
+        peerMuteIcon = peerMuteBtn.getChildAt(0) as ImageView
         declineBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_decline)) { calls.hangup() }
         acceptBtn = roundButton(row, R.drawable.ic_call, context.getString(R.string.call_accept)) { accept() }
         root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 40.dp })
@@ -208,7 +212,7 @@ class CallScreen : AppScreen() {
         b.isFocusable = true
         b.contentDescription = description
         b.setOnClickListener { onClick() }
-        row.addView(b, LinearLayout.LayoutParams(56.dp, 56.dp).apply { marginStart = 6.dp; marginEnd = 6.dp })
+        row.addView(b, LinearLayout.LayoutParams(48.dp, 48.dp).apply { marginStart = 3.dp; marginEnd = 3.dp }) // #584: 6 кнопок = 306dp, влезают в 360dp
         return b
     }
 
@@ -257,6 +261,10 @@ class CallScreen : AppScreen() {
         muteIcon.setImageResource(if (st.muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
         muteBtn.contentDescription = context.getString(if (st.muted) R.string.call_unmute else R.string.call_mute)
         paint(muteBtn, if (st.muted) p.text else p.soft, if (st.muted) p.bg else p.text)
+        peerMuteBtn.visibility = if (incoming || ended) View.GONE else View.VISIBLE
+        peerMuteIcon.setImageResource(if (st.peerMuted) R.drawable.ic_volume_off else R.drawable.ic_person)
+        peerMuteBtn.contentDescription = context.getString(if (st.peerMuted) R.string.call_peer_unmute else R.string.call_peer_mute)
+        paint(peerMuteBtn, if (st.peerMuted) p.text else p.soft, if (st.peerMuted) p.bg else p.text)
         paint(soundBtn, if (st.route == AudioRoute.SPEAKER) p.text else p.soft, if (st.route == AudioRoute.SPEAKER) p.bg else p.text)
         paint(hangupBtn, p.danger, 0xFFFFFFFF.toInt())
         paint(declineBtn, p.danger, 0xFFFFFFFF.toInt())

@@ -617,6 +617,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             conn == SseConnectionState.DISCONNECTED && !vm.isLoggedIn.value -> string(R.string.redesign_connecting) to false
             typing != null -> typing to true
             timeline.loading && timeline.messages.isNotEmpty() -> string(R.string.redesign_updating) to false
+            // #334: «🎵 Исполнитель — Трек» вместо «в сети/был(а)»
+            c?.type == "DIRECT" && other?.nowPlaying != null -> string(R.string.now_playing_status, other.nowPlaying) to false
             c?.type == "DIRECT" -> (other?.let { presence(it.online, it.lastSeenAt) } ?: "") to (other?.online == true)
             c?.type == "GROUP" -> string(R.string.chat_group_members, c.participants.size) to false
             c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
@@ -1169,6 +1171,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         }
         override fun onQuoteClick(messageId: String, quoteText: String?, quoteOffset: Int?) =
             jumpTo(messageId, quoteText?.let { it to quoteOffset })
+        override fun onCallBack(m: MessageResponse) { // #584
+            if (selectedIds.isNotEmpty()) setSelection(selectedIds.toggle(m.id)) else startCall()
+        }
         // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
         override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
             launch { runCatching { vm.api.votePoll(chatId, m.id, optionIds) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }

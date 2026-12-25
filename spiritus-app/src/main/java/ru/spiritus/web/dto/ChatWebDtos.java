@@ -51,7 +51,9 @@ public final class ChatWebDtos {
             Instant joinedAt,
             Instant updatedAt,
             /** #333: настоящее имя, если я переименовал участника (иначе null). */
-            String realDisplayName) {}
+            String realDisplayName,
+            /** #334: «Исполнитель — Трек» (null, если не играет или скрыто приватностью). */
+            String nowPlaying) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(
@@ -80,7 +82,9 @@ public final class ChatWebDtos {
             MessageWebDtos.MessageResponse pinnedMessage,
             /** #405: фон чата от администратора (JSON клиента) и отключил ли его я. */
             String wallpaper,
-            boolean wallpaperHidden) {}
+            boolean wallpaperHidden,
+            /** #424: группа в режиме тем (форум). */
+            boolean forum) {}
 
     /** #85: null-поля не меняются; muted=false снимает mute, muted=true ставит до mutedUntil (null — навсегда). */
     public record ChatNotificationSettingsRequest(Boolean muted, Instant mutedUntil,

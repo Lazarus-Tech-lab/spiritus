@@ -102,6 +102,8 @@ class TabletShell(private val app: App) : Shell {
         listState.observe { renderFolders() }
         renderSection()
         applyCollapsed()
+        // Поворот/смена размера окна: пересчитать колонку ленты (#580).
+        root.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ -> if (r - l != oldR - oldL) root.post { applyCollapsed() } }
     }
 
     private fun navigator() = Navigator(ctx, app).apply { onChanged = { onNavChanged() } }
@@ -187,9 +189,14 @@ class TabletShell(private val app: App) : Shell {
     }
 
     private fun applyCollapsed() {
-        chatList.mode = if (collapsed) ChatListMode.COLLAPSED else ChatListMode.TABLET
-        listColumn.layoutParams = (listColumn.layoutParams as LinearLayout.LayoutParams).apply { width = if (collapsed) 76.dp else 340.dp }
-        listColumn.requestLayout()
+        val widthDp = (root.width / ctx.resources.displayMetrics.density).toInt()
+        // Пока окно не измерено, ширину не знаем — правило #580 не применяем.
+        val m = if (widthDp > 0) TabletLayout.listMode(widthDp, sidePanel.visible, collapsed)
+        else if (collapsed) ListColumnMode.COLLAPSED else ListColumnMode.FULL
+        chatList.mode = if (m == ListColumnMode.FULL) ChatListMode.TABLET else ChatListMode.COLLAPSED
+        val w = when (m) { ListColumnMode.FULL -> 340.dp; ListColumnMode.COLLAPSED -> 76.dp; ListColumnMode.HIDDEN -> 0 }
+        val lp = listColumn.layoutParams as LinearLayout.LayoutParams
+        if (lp.width != w) { lp.width = w; listColumn.layoutParams = lp }
     }
 
     private fun renderSection() {
@@ -208,11 +215,12 @@ class TabletShell(private val app: App) : Shell {
     /** Показать правую панель (вызывает экран чата). null — скрыть. */
     fun showSidePanel(content: View?) {
         sidePanel.removeAllViews()
-        if (content == null) { sidePanel.visible = false; return }
+        if (content == null) { sidePanel.visible = false; applyCollapsed(); return }
         sidePanel.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
         sidePanel.addView(View(ctx).apply { bg { it.line } }, FrameLayout.LayoutParams(1, MATCH, Gravity.START))
         Theme.apply(sidePanel)
         sidePanel.visible = true
+        applyCollapsed()
     }
 
     private fun hideSidePanel() {
