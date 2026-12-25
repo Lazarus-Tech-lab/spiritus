@@ -1,17 +1,25 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Прокси нет (#275): фронт и API — один origin. Фронт раздаётся тем же nginx,
-// что и бэк: nginx/location / -> spiritus-web:9845, /api/** -> бэкенд.
+// Фронт и API — один origin: в проде / и /api/** раздаёт nginx,
 // Cookie refresh живёт на path /api/auth, CORS не нужен.
 //
-// Локальная разработка — через общий стек: `docker compose up --build`
-// (фронт на https://localhost:7788/). `npm run dev` без стека API не видит.
+// Локальная разработка веба без стека: `npm run dev` на :9845,
+// /api проксируется на удалённый API (самоподписанный сертификат → secure: false).
+// Адрес API настраивается через WEB_DEV_API (по умолчанию — рабочий сервер).
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 9845,
     host: true,
+    proxy: {
+      '/api': {
+        target: process.env.WEB_DEV_API || 'https://185.34.155.83:7788',
+        changeOrigin: true,
+        secure: false,
+        credentials: 'include',
+      },
+    },
   },
   preview: {
     port: 9845,
