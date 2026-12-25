@@ -260,6 +260,84 @@ class ApiClient {
     return this.del(`/api/chats/${chatId}/pinned-messages`);
   }
 
+  // --- Закрепление чатов (#540, по образцу Android: закреплённые сверху списка) ---
+
+  /** PUT /api/chats/{chatId}/pin — закрепить чат у себя -> ChatResponse. Лимит: err_pin_limit. */
+  pinChat(chatId) {
+    return this.put(`/api/chats/${chatId}/pin`);
+  }
+
+  /** DELETE /api/chats/{chatId}/pin — открепить чат -> ChatResponse. */
+  unpinChat(chatId) {
+    return this.del(`/api/chats/${chatId}/pin`);
+  }
+
+  // --- Папки чатов (#540; UserController + PATCH /api/chats/{chatId}/folder) ---
+
+  /** GET /api/users/me/chat-folders -> ChatFolderResponse[] { id, title, color, sortOrder, chatCount, … }. */
+  chatFolders() {
+    return this.get('/api/users/me/chat-folders');
+  }
+
+  /** POST /api/users/me/chat-folders { title, color?, sortOrder? } -> ChatFolderResponse (201). До 10 папок. */
+  createChatFolder({ title, color, sortOrder } = {}) {
+    const body = { title };
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.post('/api/users/me/chat-folders', body);
+  }
+
+  /** PATCH /api/users/me/chat-folders/{folderId} — переименовать/перекрасить/пересортировать -> ChatFolderResponse. */
+  updateChatFolder(folderId, { title, color, sortOrder } = {}) {
+    const body = {};
+    if (title !== undefined) body.title = title;
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.patch(`/api/users/me/chat-folders/${folderId}`, body);
+  }
+
+  /** DELETE /api/users/me/chat-folders/{folderId} — удалить папку, 204 (чаты остаются без папки). */
+  deleteChatFolder(folderId) {
+    return this.del(`/api/users/me/chat-folders/${folderId}`);
+  }
+
+  /** PATCH /api/chats/{chatId}/folder { folderId|null } — перенести чат в папку/«Без папки» -> ChatResponse. */
+  assignChatFolder(chatId, folderId) {
+    return this.patch(`/api/chats/${chatId}/folder`, { folderId: folderId ?? null });
+  }
+
+  // --- Темы (форум) в группах (#424/#578) ---
+
+  /** PATCH /api/chats/{chatId}/forum { enabled } — OWNER/ADMIN; возвращает ChatResponse (forum). */
+  setForum(chatId, enabled) {
+    return this.patch(`/api/chats/${chatId}/forum`, { enabled });
+  }
+
+  /** GET /api/chats/{chatId}/topics — [TopicResponse], General первой. */
+  listTopics(chatId) {
+    return this.get(`/api/chats/${chatId}/topics`);
+  }
+
+  /** POST /api/chats/{chatId}/topics { title, iconColor?, iconEmoji? } → 201 TopicResponse. */
+  createTopic(chatId, { title, iconColor, iconEmoji } = {}) {
+    return this.post(`/api/chats/${chatId}/topics`, { title, iconColor, iconEmoji });
+  }
+
+  /** PATCH /api/chats/{chatId}/topics/{topicId} { title?, iconColor?, iconEmoji?, closed? }. */
+  updateTopic(chatId, topicId, fields = {}) {
+    return this.patch(`/api/chats/${chatId}/topics/${topicId}`, fields);
+  }
+
+  /** DELETE /api/chats/{chatId}/topics/{topicId} → 204 (General нельзя). */
+  deleteTopic(chatId, topicId) {
+    return this.del(`/api/chats/${chatId}/topics/${topicId}`);
+  }
+
+  /** POST /api/chats/{chatId}/topics/{topicId}/read → 204 (граница прочтения темы). */
+  readTopic(chatId, topicId) {
+    return this.post(`/api/chats/${chatId}/topics/${topicId}/read`, {});
+  }
+
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
 
   async register({ username, displayName, password }) {

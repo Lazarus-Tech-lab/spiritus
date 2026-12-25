@@ -306,6 +306,7 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
   gap: 12px;
   text-align: left;
   color: var(--text);
+  cursor: pointer; /* #540: строка чата стала div[role=button] — указатель явно */
 }
 
 .chat-item:hover { background: var(--surf); }
@@ -449,6 +450,80 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
   font-weight: 800;
   flex: 0 0 auto;
 }
+
+.unread-badge.muted { background: var(--muted); } /* #540: у заглушённого чата бейдж приглушённый (как Android) */
+
+/* ---------- #540: папки чатов ---------- */
+
+.folder-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.folder-tabs::-webkit-scrollbar { display: none; }
+.folder-tab {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-tab:hover { border-color: var(--accent); color: var(--accent); }
+.folder-tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); font-weight: 700; }
+.folder-tab-manage { color: var(--accent); font-weight: 800; font-size: 14px; }
+
+/* #540: меню строки чата (⋮) и иконка закреплённого чата */
+.chat-item-more {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+}
+.chat-item:hover .chat-item-more,
+.chat-item:focus-within .chat-item-more { opacity: 1; }
+.chat-item-more:hover { background: var(--panel-alt); color: var(--text); }
+.chat-pin-icon { flex: 0 0 auto; font-size: 12px; }
+
+/* #540: модалки папок — выбор папки для чата и управление папками */
+.folder-picker-list { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.folder-pick {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  color: var(--text);
+  text-align: left;
+}
+.folder-pick:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-dark); }
+.folder-pick-check { color: var(--accent); font-weight: 800; }
+
+.folder-create-row { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.folder-create-row input { flex: 1; min-width: 0; }
+.secondary-button.compact { width: auto; padding: 8px 14px; }
+.folder-manage-list { display: flex; flex-direction: column; margin-top: 8px; max-height: 45vh; overflow-y: auto; }
+.folder-manage-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 2px; border-bottom: 1px solid var(--border); }
+.folder-manage-row:last-child { border-bottom: 0; }
+.folder-manage-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-manage-actions { display: flex; gap: 14px; }
 
 .empty-state { text-align: center; padding: 36px 18px; color: var(--muted); }
 .empty-state .primary-button { width: auto; margin-top: 8px; }

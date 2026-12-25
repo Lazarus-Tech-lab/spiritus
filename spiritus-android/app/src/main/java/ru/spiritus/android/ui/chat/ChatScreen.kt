@@ -567,7 +567,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 text(context.getString(R.string.redesign_attachments), Type.Toolbar) { weight = 1f }
                 iconButton(R.drawable.ic_close, context.getString(R.string.common_close), { it.text }) { app.showSidePanel(null); sidePane = null }
             }
-            addView(ScrollView(context).apply { addView(pane) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(ScrollView(context).apply { isFillViewport = true; addView(pane) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
         app.showSidePanel(col)
     }
