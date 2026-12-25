@@ -96,6 +96,7 @@ import ru.spiritus.android.ui.kit.visible
 import ru.spiritus.android.ui.kit.weight
 import ru.spiritus.android.ui.localeOf
 import ru.spiritus.android.ui.previewCaptionFromInput
+import ru.spiritus.android.ui.canPostInTopic
 import ru.spiritus.android.ui.reactionAfterPick
 import ru.spiritus.android.ui.requiresSecureFlag
 import ru.spiritus.android.ui.saveAttachmentToDevice
@@ -114,8 +115,11 @@ import java.time.ZoneId
  * Экран чата на View (#253, макет §2.2–2.5): шапка, закреплённое сообщение, лента, поле ввода,
  * запись голосовых и кружков, меню сообщения с реакциями, мультивыбор, вложения.
  */
-class ChatScreen(private val chatId: String, private var highlightId: String?) : AppScreen(), SidePanelOwner {
-    override val dest: Dest get() = Dest.Chat(chatId, null)
+class ChatScreen(private val chatId: String, private var highlightId: String?, private val topicId: String? = null, private val topicGeneral: Boolean = false) : AppScreen(), SidePanelOwner {
+    override val dest: Dest get() = Dest.Chat(chatId, null, topicId, topicGeneral)
+    /** #424: в ленте темы отправка уходит в тему; в General — без topicId (сервер кладёт в General). */
+    private val sendTopicId: String? get() = if (timeline.topicGeneral) null else topicId
+    private val scrollKey: String get() = if (topicId == null) chatId else "$chatId:$topicId"
 
     private lateinit var timeline: ChatTimeline
     private lateinit var input: RichInput
@@ -205,7 +209,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     private val chat get() = timeline.chat
 
     override fun build(): View {
-        timeline = ChatTimeline(vm, chatId, context, scope)
+        timeline = ChatTimeline(vm, chatId, context, scope, topicId, topicGeneral)
         input = RichInput(context)
         voice = VoiceRecorder(context, scope) { msg -> app.toast(msg) }
         video = VideoNoteRecorder(context, scope) { msg -> app.toast(msg) }
@@ -309,7 +313,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
                 pinnedText = text(null, Type.Preview) { singleLine() }
             }
             iconButton(R.drawable.ic_unpin, context.getString(R.string.chat_unpin_message), { it.muted }) { unpinMessage() }
-            clickable { chat?.pinnedMessage?.let { jumpTo(it.id) } }
+            clickable { pinnedForFeed()?.let { jumpTo(it.id) } }
         }
         column.add(View(context), MATCH, 1) { bg { it.line } }
     }
@@ -459,7 +463,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         watch(voice) { renderComposer() }
         watch(video) { renderVideo() }
         vm.repo.outboxVersion.watch {
-            val fresh = vm.repo.outboxForChat(chatId)
+            val fresh = vm.repo.outboxForChat(chatId, sendTopicId, topicScoped = topicId != null)
             // #259: ушедшая на сервер строка держит место, пока в ленте не появится само сообщение
             // (источники обновляются независимо — иначе на кадр пропадали оба и лента «подпрыгивала»).
             val now = System.currentTimeMillis()
@@ -601,7 +605,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val c = chat
         val p = Theme.palette
         val other = c?.otherParticipant(selfId)
-        title.text = c?.let { chatTitle(context, it, selfId) } ?: ""
+        val tp = timeline.topic
+        title.text = if (tp != null) tp.title else c?.let { chatTitle(context, it, selfId) } ?: ""
         when (c?.type) {
             null -> {}
             "SELF" -> avatar.setIcon(R.drawable.ic_bookmark, ru.spiritus.android.ui.widgets.SAVED_AVATAR_COLOR)
@@ -620,6 +625,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             // #334: «🎵 Исполнитель — Трек» вместо «в сети/был(а)»
             c?.type == "DIRECT" && other?.nowPlaying != null -> string(R.string.now_playing_status, other.nowPlaying) to false
             c?.type == "DIRECT" -> (other?.let { presence(it.online, it.lastSeenAt) } ?: "") to (other?.online == true)
+            c?.type == "GROUP" && tp != null -> chatTitle(context, c, selfId) to false
             c?.type == "GROUP" -> string(R.string.chat_group_members, c.participants.size) to false
             c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
             else -> "" to false
@@ -651,8 +657,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         else lastSeen?.let { formatChatListTime(it, localeOf(context)) }?.takeIf { it.isNotBlank() }?.let { string(R.string.presence_last_seen, it) }
             ?: string(R.string.presence_offline)
 
+    /** #424: в ленте темы закреп из другой темы не показываем. */
+    private fun pinnedForFeed(): MessageResponse? =
+        chat?.pinnedMessage?.takeIf { ru.spiritus.android.ui.topicMatches(topicId, timeline.topicGeneral, it.topicId) }
+
     private fun renderPinned() {
-        val pm = chat?.pinnedMessage
+        val pm = pinnedForFeed()
         pinnedBar.visible = pm != null && chat?.type != "COMMENTS"
         pinnedText.text = pm?.let { TextStyles.preview(it.body.orEmpty()).ifBlank { string(R.string.chat_attachment) } }
     }
@@ -720,6 +730,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
      */
     private fun jumpToFirstUnread(msgs: List<MessageResponse>) {
         if (!unreadPending || !timeline.chatFresh || msgs.isEmpty()) return
+        // #424: общий lastReadAt чата не годится для ленты темы — не прыгаем.
+        if (topicId != null) { unreadPending = false; return }
         val readAt = timeline.chat?.participants?.firstOrNull { it.userId == selfId }?.lastReadAt
         val id = ru.spiritus.android.ui.firstUnreadId(msgs, selfId, readAt)
         if (id == null) { unreadPending = false; return } // непрочитанных нет
@@ -743,7 +755,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val first = lastMessageId == null
         lastMessageId = last.id
         if (first) {
-            val anchor = ChatScrollStore.load(context, chatId)
+            val anchor = ChatScrollStore.load(context, scrollKey)
             val idx = anchor?.let { a -> adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == a.messageId } }?.takeIf { it >= 0 }
             if (idx != null) lm.scrollToPositionWithOffset(idx, anchor.offset) else scrollToBottom(false)
             positionRestored = true
@@ -771,7 +783,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
         val pos = lm.findFirstVisibleItemPosition()
         val item = adapter.currentList.getOrNull(pos) as? ChatItem.Msg
         val offset = lm.findViewByPosition(pos)?.top ?: 0
-        ChatScrollStore.save(context, chatId, if (list.canScrollVertically(1) && item != null) ScrollAnchor(item.m.id, offset) else null)
+        ChatScrollStore.save(context, scrollKey, if (list.canScrollVertically(1) && item != null) ScrollAnchor(item.m.id, offset) else null)
     }
 
     private fun jumpTo(id: String, quote: Pair<String?, Int?>? = null) {
@@ -789,9 +801,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
 
     private fun renderComposer() {
         val c = chat
-        val canPost = c?.canPost ?: true
+        val tp = timeline.topic
+        val topicOpen = tp == null || canPostInTopic(c?.role, tp.createdBy, selfId, tp.general, tp.closed)
+        val canPost = (c?.canPost ?: true) && topicOpen
         composer.visible = selectedIds.isEmpty()
-        composer.setReadOnly(!canPost, string(R.string.chat_readonly_channel))
+        composer.setReadOnly(!canPost, string(if (topicOpen) R.string.chat_readonly_channel else R.string.topic_closed_hint))
         composer.setHint(string(if (c?.type == "CHANNEL") R.string.redesign_new_post else R.string.chat_message_hint))
         val canSend = input.text.isNotBlank() || editing != null
         composer.setSendMode(canSend, textSending, recordMode)
@@ -1452,7 +1466,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             chatId = chatId, body = body.ifEmpty { null },
             attachments = uris.map { PendingAttachment(uri = it.toString(), fileName = "", contentType = "") },
             replyToMessageId = replyTo?.id, quoteText = activeQuote()?.text, quoteOffset = activeQuote()?.offset,
-            secretKey = if (secret) key else null, compress = compress, asFiles = asFiles,
+            secretKey = if (secret) key else null, compress = compress, asFiles = asFiles, topicId = sendTopicId,
         ))
         applyOutcome(o)
         return o !is SendOutcome.Failed
@@ -1477,7 +1491,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
     }
 
     private fun sendSticker(stickerId: String) = launch {
-        applyOutcome(vm.repo.enqueue(SendSpec(chatId = chatId, stickerId = stickerId, replyToMessageId = replyTo?.id)))
+        applyOutcome(vm.repo.enqueue(SendSpec(chatId = chatId, stickerId = stickerId, replyToMessageId = replyTo?.id, topicId = sendTopicId)))
     }
 
     private suspend fun enqueueMedia(f: File, mime: String, kind: String, dur: Int, waveform: String?): Boolean {
@@ -1486,7 +1500,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?) :
             attachments = listOf(PendingAttachment(uri = f.absolutePath, fileName = f.name, contentType = mime, kind = kind, durationSec = dur, waveform = waveform)),
             replyToMessageId = replyTo?.id,
             secretKey = if (chat?.type == "SECRET") timeline.secretKey else null,
-            compress = false,
+            compress = false, topicId = sendTopicId,
         ))
         applyOutcome(o)
         return o !is SendOutcome.Failed

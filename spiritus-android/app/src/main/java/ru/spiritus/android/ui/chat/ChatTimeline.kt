@@ -15,6 +15,8 @@ import ru.spiritus.android.data.SseConnectionState
 import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.TYPING_SHOW_MS
+import ru.spiritus.android.ui.filterForTopic
+import ru.spiritus.android.ui.topicMatches
 import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.kit.Reactive
 import ru.spiritus.android.ui.requiresSecureFlag
@@ -31,7 +33,22 @@ class ChatTimeline(
     val chatId: String,
     private val context: Context,
     private val scope: CoroutineScope,
+    /** #424: лента одной темы форума (null — вся лента чата). Лента темы живёт только в памяти. */
+    val topicId: String? = null,
+    /** #424: подсказка из Dest — лента General (до загрузки темы). */
+    private val generalHint: Boolean = false,
 ) : Reactive() {
+    /** #424: сведения о теме (название, закрыта ли, General) — подгружаются в [loadInitial]. */
+    var topic by state<ru.spiritus.android.data.TopicResponse?>(null)
+    /** #424: лента — General (его сообщения приходят с topicId=null). */
+    val topicGeneral: Boolean get() = topic?.general ?: generalHint
+
+    suspend fun refreshTopic() {
+        val id = topicId ?: return
+        runCatching { vm.api.topics(chatId) }.getOrNull()?.firstOrNull { it.id == id }?.let { topic = it }
+    }
+
+    private suspend fun cacheNow() { if (topicId == null) vm.repo.cacheMessages(chatId, messages) }
     var chat by state<ChatResponse?>(null)
     var secretSession by state<SecretSession?>(null); private set
     var secretKey by state<ByteArray?>(null); private set
@@ -165,7 +182,9 @@ class ChatTimeline(
             return
         }
         pendingRead = null
-        scope.launch { runCatching { vm.api.markRead(chatId, lastIso) } }
+        scope.launch {
+            runCatching { if (topicId != null) vm.api.markTopicRead(chatId, topicId) else vm.api.markRead(chatId, lastIso) }
+        }
     }
 
     /** #326: дослать отложенную отметку; экран ещё под блокировкой — повтор раз в секунду, пока приложение открыто. */
@@ -186,13 +205,17 @@ class ChatTimeline(
         if (messages.isEmpty()) {
             val cachedChat = vm.repo.cachedChatInfo(chatId)
             if (chat == null && cachedChat != null) chat = cachedChat
-            val cached = vm.repo.cachedMessages(chatId)
+            val cached = if (topicId == null) vm.repo.cachedMessages(chatId) else emptyList()
             if (cached.isNotEmpty()) { messages = cached; loading = false }
         }
         try {
             runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it; chatFresh = true }
-            val page = vm.repo.refreshHistory(chatId, messages)
-            messages = page.messages
+            if (topicId != null && topic == null) {
+                topic = vm.api.topics(chatId).firstOrNull { it.id == topicId }
+                    ?: throw ru.spiritus.android.data.ApiException(404, null, "topic not found")
+            }
+            val page = vm.repo.refreshHistory(chatId, messages, topicId)
+            messages = page.messages.filterForTopic(topicId, topicGeneral)
             if (page.fetched < PAGE) reachedStart = true
             markReadUpTo(messages.lastOrNull()?.createdAt)
             errorText = null
@@ -215,14 +238,14 @@ class ChatTimeline(
         loadingOlder = true
         scope.launch {
             try {
-                val raw = vm.repo.history(chatId, before = firstIso, limit = PAGE)
+                val raw = vm.repo.history(chatId, before = firstIso, limit = PAGE, topicId = topicId)
                 val known = messages.map { it.id }.toSet()
-                val older = raw.filter { it.id !in known }
+                val older = raw.filter { it.id !in known }.filterForTopic(topicId, topicGeneral)
                 if (raw.isEmpty() || older.isEmpty()) reachedStart = true
                 else {
                     messages = older + messages
                     if (raw.size < PAGE) reachedStart = true
-                    vm.repo.cacheMessages(chatId, messages)
+                    cacheNow()
                 }
             } catch (e: Exception) {
                 errorText = apiErrorText(context, e)
@@ -235,11 +258,12 @@ class ChatTimeline(
     /** Новые сообщения после последнего известного; false — нет точки отсчёта (лента пуста). */
     suspend fun fetchNewer(): Boolean {
         val after = messages.lastOrNull()?.createdAt ?: return false
-        val fresh = vm.repo.history(chatId, after = after, limit = PAGE)
+        val fresh = vm.repo.history(chatId, after = after, limit = PAGE, topicId = topicId)
+            .filterForTopic(topicId, topicGeneral)
         if (fresh.isEmpty()) return true
         val known = messages.map { it.id }.toSet()
         messages = messages + fresh.filter { it.id !in known }
-        vm.repo.cacheMessages(chatId, messages)
+        cacheNow()
         val senders = fresh.mapNotNull { it.senderId }.toSet()
         if (senders.isNotEmpty()) typingUntil = typingUntil - senders
         markReadUpTo(messages.lastOrNull()?.createdAt)
@@ -260,19 +284,20 @@ class ChatTimeline(
                 if (!ok) loadInitial()
             }
             ChatEventPayload.CHAT_UPDATED, ChatEventPayload.USER_UPDATED -> refreshChatInfo()
+            ChatEventPayload.CHAT_TOPICS -> refreshTopic()
             ChatEventPayload.MESSAGE_UPDATED, ChatEventPayload.MESSAGE_DELETED, ChatEventPayload.MESSAGE_REACTIONS -> {
                 val id = event.messageId ?: return
                 if (messages.none { it.id == id }) return
                 val updated = runCatching { vm.repo.message(chatId, id) }.getOrNull() ?: return
                 replace(updated)
-                vm.repo.cacheMessages(chatId, messages)
+                cacheNow()
             }
             ChatEventPayload.CHAT_READ -> {
                 if (event.actorId == selfId) return
-                val recent = runCatching { vm.repo.history(chatId, limit = PAGE) }.getOrNull() ?: return
-                val byId = recent.associateBy { it.id }
+                val recent = runCatching { vm.repo.history(chatId, limit = PAGE, topicId = topicId) }.getOrNull() ?: return
+                val byId = recent.filterForTopic(topicId, topicGeneral).associateBy { it.id }
                 messages = messages.map { byId[it.id] ?: it }
-                vm.repo.cacheMessages(chatId, messages)
+                cacheNow()
             }
             ChatEventPayload.CHAT_TYPING -> {
                 if (event.actorId == selfId) return
@@ -287,6 +312,7 @@ class ChatTimeline(
     }
 
     fun append(m: MessageResponse) {
+        if (!topicMatches(topicId, topicGeneral, m.topicId)) return
         if (messages.none { it.id == m.id }) messages = messages + m
     }
 
