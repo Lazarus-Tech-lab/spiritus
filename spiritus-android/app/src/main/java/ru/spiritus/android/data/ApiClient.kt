@@ -545,6 +545,17 @@ class ApiClient(
     suspend fun getCall(id: String): CallResponse =
         requestJson(builder("/api/calls/$id").get().build(), "/api/calls/$id")
 
+    /** #334: «Сейчас слушаю» (Redis с TTL на сервере, истории нет). */
+    suspend fun setNowPlaying(artist: String, title: String) {
+        val path = "/api/users/me/presence/music"
+        execute(builder(path).put(jsonBody(NowPlayingRequest(artist.take(128), title.take(256)))).build()).requireSuccess(path).close()
+    }
+
+    suspend fun clearNowPlaying() {
+        val path = "/api/users/me/presence/music"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
     suspend fun callsPrivacy(): CallsPrivacy =
         requestJson(builder("/api/users/me/privacy/calls").get().build(), "/api/users/me/privacy/calls")
 

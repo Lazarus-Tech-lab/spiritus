@@ -1017,6 +1017,57 @@
       }
     },
     {
+      "name": "Now playing on (#334)",
+      "request": {
+        "name": "Now playing on (#334)",
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"artist\":\"Muse\",\"title\":\"Uprising\"}"
+        },
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Now playing off (#334)",
+      "request": {
+        "name": "Now playing off (#334)",
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/users/me/presence/music"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List push registrations (#11)",
       "request": {
         "name": "List push registrations (#11)",

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="now_playing_title">Show what I\'m listening to</string>
+    <string name="now_playing_desc">Contacts who can see your profile photo will see \"Artist — Track\" instead of your online status.</string>
+    <string name="now_playing_access_title">Notification access needed</string>
+    <string name="now_playing_access_text">To see what is playing, Spiritus needs access to notifications (it only reads media sessions of other apps, not your notifications). Enable Spiritus in the list and come back, then turn this on again.</string>
+    <string name="now_playing_open_settings">Open settings</string>
+    <string name="now_playing_status">🎵 %1$s</string>
+</resources>
