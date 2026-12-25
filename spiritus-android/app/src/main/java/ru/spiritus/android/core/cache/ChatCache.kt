@@ -203,7 +203,8 @@ object ChatCache {
                 statusText = p.statusText,
                 online = p.online,
                 lastSeenAt = p.lastSeenAt,
-                updatedAt = p.updatedAt
+                updatedAt = p.updatedAt,
+                nowPlaying = p.nowPlaying
             )
         }
         saveUsers(context, users)

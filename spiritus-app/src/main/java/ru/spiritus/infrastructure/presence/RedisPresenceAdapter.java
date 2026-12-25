@@ -14,6 +14,7 @@ import java.util.UUID;
 @Repository
 public class RedisPresenceAdapter implements PresencePort {
     private static final Logger log = LoggerFactory.getLogger(RedisPresenceAdapter.class);
+    private static final Duration MUSIC_TTL = Duration.ofSeconds(60);
     private final StringRedisTemplate redis;
     private final Duration ttl;
 
@@ -39,6 +40,42 @@ public class RedisPresenceAdapter implements PresencePort {
         } catch (RuntimeException e) {
             log.warn("presence delete failed for {}: {}", userId, e.getMessage());
         }
+    }
+
+    @Override
+    public void setMusic(UUID userId, String text) {
+        try {
+            redis.opsForValue().set("music:" + userId, text, MUSIC_TTL);
+        } catch (RuntimeException e) {
+            log.warn("music set failed for {}: {}", userId, e.getMessage());
+        }
+    }
+
+    @Override
+    public void clearMusic(UUID userId) {
+        try {
+            redis.delete("music:" + userId);
+        } catch (RuntimeException e) {
+            log.warn("music delete failed for {}: {}", userId, e.getMessage());
+        }
+    }
+
+    /** #334: один MGET по music:{id}. */
+    @Override
+    public java.util.Map<UUID, String> musicAmong(java.util.Collection<UUID> userIds) {
+        java.util.Map<UUID, String> result = new java.util.HashMap<>();
+        if (userIds == null || userIds.isEmpty()) return result;
+        java.util.List<UUID> ids = new java.util.ArrayList<>(new java.util.LinkedHashSet<>(userIds));
+        try {
+            java.util.List<String> values = redis.opsForValue().multiGet(ids.stream().map(id -> "music:" + id).toList());
+            if (values == null) return result;
+            for (int i = 0; i < ids.size() && i < values.size(); i++) {
+                if (values.get(i) != null) result.put(ids.get(i), values.get(i));
+            }
+        } catch (RuntimeException e) {
+            log.warn("music batch check failed: {}", e.getMessage());
+        }
+        return result;
     }
 
     /** #204: MGET по всем ключам presence вместо hasKey на каждого пользователя. */

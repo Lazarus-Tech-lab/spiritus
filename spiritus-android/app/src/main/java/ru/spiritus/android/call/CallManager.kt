@@ -57,6 +57,8 @@ data class CallUiState(
     /** [SystemClock.elapsedRealtime] момента, когда пошёл разговор; null — ещё не ACTIVE. */
     val activeSinceMs: Long? = null,
     val muted: Boolean = false,
+    /** #584: звук собеседника выключен. */
+    val peerMuted: Boolean = false,
     val route: AudioRoute = AudioRoute.SPEAKER,
     val availableRoutes: Set<AudioRoute> = setOf(AudioRoute.SPEAKER),
     /** #469: своя камера включена (при [camPaused] захват остановлен на время сворачивания). */
@@ -129,6 +131,8 @@ class CallManager(
     private var chatId: String? = null
     private var errorCode: String? = null
     private var muted = false
+    /** #584: звук собеседника выключен (входящие audio-треки disabled). */
+    private var peerMuted = false
     /** Глушение от потери аудиофокуса и от системного hold (#473) — раздельно, чтобы одно не снимало другое. */
     private var focusLost = false
     private var heldBySystem = false
@@ -180,7 +184,7 @@ class CallManager(
         machine = CallState()
         endedLocally = false
         this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
-        errorCode = null; muted = false; focusLost = false; heldBySystem = false
+        errorCode = null; muted = false; peerMuted = false; focusLost = false; heldBySystem = false
         starting = true; cancelStarting = false
         publish()
         scope.launch {
@@ -215,6 +219,13 @@ class CallManager(
     /** #468: «Сбросить» из уведомления — только входящий. */
     fun decline() {
         if (machine.phase == CallPhase.INCOMING) dispatch(CallInput.LocalHangup)
+    }
+
+    /** #584: «Выключить звук собеседника». */
+    fun togglePeerMute() {
+        peerMuted = !peerMuted
+        applyMute()
+        publish()
     }
 
     fun toggleMute() {
@@ -315,7 +326,7 @@ class CallManager(
                 resetJob?.cancel()
                 machine = CallState()
                 chatId = ev.chatId; peerUserId = ev.fromUserId
-                peerName = ""; peerPhoto = null; errorCode = null; muted = false; focusLost = false; heldBySystem = false
+                peerName = ""; peerPhoto = null; errorCode = null; muted = false; peerMuted = false; focusLost = false; heldBySystem = false
                 answerRequested.value = false
                 dispatch(CallInput.Incoming(ev.callId, SystemClock.elapsedRealtime()))
                 loadPeer(ev.callId)
@@ -517,7 +528,7 @@ class CallManager(
             val now = SystemClock.elapsedRealtime()
             scope.launch {
                 when (state) {
-                    IceLinkState.CONNECTED -> dispatch(CallInput.IceConnected(now))
+                    IceLinkState.CONNECTED -> { applyMute(); dispatch(CallInput.IceConnected(now)) }
                     IceLinkState.DISCONNECTED -> dispatch(CallInput.IceLost(now, failed = false))
                     IceLinkState.FAILED -> dispatch(CallInput.IceLost(now, failed = true))
                 }
@@ -547,6 +558,7 @@ class CallManager(
 
     private fun applyMute() {
         webrtc?.setMuted(muted || interrupted)
+        webrtc?.setRemoteAudioMuted(peerMuted)
     }
 
     private fun scheduleReset(afterMs: Long) {
@@ -592,6 +604,7 @@ class CallManager(
             errorCode = errorCode.takeUnless { idle },
             activeSinceMs = machine.activeSinceMs,
             muted = muted,
+            peerMuted = peerMuted,
             route = routeState.selected,
             availableRoutes = routeState.available,
             camOn = camOn,

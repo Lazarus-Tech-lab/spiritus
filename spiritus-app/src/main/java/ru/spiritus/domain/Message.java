@@ -24,6 +24,8 @@ public class Message {
     /** #160: процитированный фрагмент чужого сообщения (над пузырём) и его смещение в plain-тексте оригинала. */
     private String quoteText;
     private Integer quoteOffset;
+    /** #424: тема форума; null — «General» (и все сообщения обычных чатов). */
+    private UUID topicId;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
@@ -46,6 +48,16 @@ public class Message {
                    String nonce, Instant expiresAt,
                    Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
                    String quoteText, Integer quoteOffset) {
+        this(id, chatId, senderId, body, parentMessageId, forwardedFromMessageId, forwardedFromUserId,
+                forwardedFromNickname, nonce, expiresAt, createdAt, editedAt, deletedAt, replyToMessageId,
+                quoteText, quoteOffset, null);
+    }
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
+                   String quoteText, Integer quoteOffset, UUID topicId) {
         this.id = Objects.requireNonNull(id, "id");
         this.chatId = Objects.requireNonNull(chatId, "chatId");
         this.senderId = Objects.requireNonNull(senderId, "senderId");
@@ -62,6 +74,12 @@ public class Message {
         this.replyToMessageId = replyToMessageId;
         this.quoteText = quoteText;
         this.quoteOffset = quoteText == null ? null : quoteOffset;
+        this.topicId = topicId;
+    }
+
+    /** #424: положить сообщение в тему (до сохранения); null — «General». */
+    public void assignTopic(UUID topicId) {
+        this.topicId = topicId;
     }
 
     public static Message create(UUID chatId, UUID senderId, String body) {
@@ -147,4 +165,5 @@ public class Message {
     public UUID getReplyToMessageId() { return replyToMessageId; }
     public String getQuoteText() { return quoteText; }
     public Integer getQuoteOffset() { return quoteOffset; }
+    public UUID getTopicId() { return topicId; }
 }

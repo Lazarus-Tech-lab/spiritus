@@ -11,8 +11,9 @@
                                             — правка узла: заметки, template_version+1,
                                               changelog, expected_version, spec_version+1
   dedupe-changelog [--dry-run]              — повторные id changelog → <id>_2, <id>_3 (записи и версии не меняются)
-  check                                     — парсинг файлов, уникальность changelog,
-                                              расхождения версий (предупреждения)
+  check [--strict]                          — парсинг файлов, уникальность changelog,
+                                              расхождения версий (предупреждения; с --strict — ошибка, как в CI)
+  sync --issue N [--dry-run]                — выровнять expected_version по template_version (+spec_version, changelog)
 
 Правило проекта (CLAUDE.md, правило 1): любое изменение кода отражается в llmflow.
 """
@@ -151,6 +152,35 @@ def cmd_dedupe_changelog(args):
     save(LF_PATH, llmflow, crlf)
 
 
+def cmd_sync(args):
+    """#591: expected_version := template_version для всех узлов с расхождением; запись в changelog."""
+    llmflow, _ = load(LF_PATH)
+    manifest, crlf = load(MF_PATH)
+    elements = manifest.get("intent", {}).get("elements", {})
+    fixed = []
+    for n in nodes_of(llmflow):
+        el = elements.get(n.get("id"))
+        tv = int(n.get("template_version") or 0)
+        if el and int(el.get("expected_version") or 0) != tv:
+            fixed.append(f"{n.get('id')} {el.get('expected_version')}→{tv}")
+            el["expected_version"] = tv
+    print(f"выровнено: {len(fixed)} {fixed}")
+    if args.dry_run or not fixed:
+        return
+    project = manifest["intent"].setdefault("project_info", {})
+    project["spec_version"] = int(project.get("spec_version") or 0) + 1
+    save(MF_PATH, manifest, crlf)
+    llmflow, crlf_lf = load(LF_PATH)
+    base_id, cid, k = f"changelog_{args.issue}_sync", f"changelog_{args.issue}_sync", 2
+    existing = {c.get("id") for c in llmflow.get("changelog", [])}
+    while cid in existing:
+        cid, k = f"{base_id}_{k}", k + 1
+    llmflow.setdefault("changelog", []).append({
+        "id": cid, "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "kind": "chore",
+        "text": "Выравнивание expected_version по template_version после слияний: " + ", ".join(fixed)})
+    save(LF_PATH, llmflow, crlf_lf)
+
+
 def cmd_check(_args):
     errors = []
     try:
@@ -170,7 +200,11 @@ def cmd_check(_args):
             drift.append(n.get("id"))
     print(f"узлов: {len(nodes_of(llmflow))}, changelog: {len(ids)}, элементов манифеста: {len(elements)}")
     if drift:
-        print(f"! расхождение template_version ↔ expected_version: {len(drift)} (например {drift[:5]})")
+        msg = f"расхождение template_version ↔ expected_version: {len(drift)} (например {drift[:5]}); лечится: llmflow.py sync --issue N"
+        if getattr(_args, "strict", False):
+            errors.append(msg)  # #591: в CI дрейф версий — ошибка
+        else:
+            print(f"! {msg}")
     for e in errors:
         print(f"ОШИБКА: {e}")
     sys.exit(1 if errors else 0)
@@ -204,7 +238,13 @@ def main():
     s.set_defaults(fn=cmd_dedupe_changelog)
 
     s = sub.add_parser("check")
+    s.add_argument("--strict", action="store_true", help="дрейф версий — ошибка (CI)")
     s.set_defaults(fn=cmd_check)
+
+    s = sub.add_parser("sync")
+    s.add_argument("--issue", required=True)
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_sync)
 
     args = p.parse_args()
     args.fn(args)

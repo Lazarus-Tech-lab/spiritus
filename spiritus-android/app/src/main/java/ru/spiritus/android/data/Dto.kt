@@ -94,7 +94,13 @@ data class UserResponse(
     val realDisplayName: String? = null,
     /** #504: этот пользователь в моих контактах. */
     val inContacts: Boolean = false,
+    /** #334: «Исполнитель — Трек», если пользователь слушает музыку и мне видно. */
+    val nowPlaying: String? = null,
 )
+
+/** #334: тело PUT /api/users/me/presence/music. */
+@Serializable
+data class NowPlayingRequest(val artist: String, val title: String)
 
 /** #504: страница списка контактов. */
 @Serializable
@@ -142,6 +148,8 @@ data class ParticipantResponse(
     val realDisplayName: String? = null,
     /** #349: до какого момента участник прочитал чат (для меня — с чего открывать чат). */
     val lastReadAt: String? = null,
+    /** #334: «Исполнитель — Трек», если участник слушает музыку и мне видно. */
+    val nowPlaying: String? = null,
 )
 
 @Serializable

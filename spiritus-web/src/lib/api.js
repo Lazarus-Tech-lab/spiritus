@@ -7,7 +7,7 @@
 //   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted, attachments:[...] }
 //   MessagePageResponse{ items }
 //   AttachmentResponse { id, messageId, uploaderId, fileName, contentType, sizeBytes, createdAt }
-//   UserResponse       { id, username, displayName, avatarUrl, statusText, online, lastSeenAt, updatedAt }
+//   UserResponse       { id, username, displayName, avatarUrl, statusText, online, lastSeenAt, nowPlaying ("Artist — Title"|null), updatedAt }
 //   UpdateProfileRequest { displayName?, statusText? } — statusText: null = без изменений, "" = очистить
 //   ErrorResponse      { code, message, details[], timestamp, path }
 //

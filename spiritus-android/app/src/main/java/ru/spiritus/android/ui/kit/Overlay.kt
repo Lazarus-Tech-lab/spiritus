@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import ru.spiritus.android.R
 
 /**
  * Модальные слои поверх экранов (#253): нижний лист, диалог, меню. Рисуются в корне Activity
@@ -315,8 +316,23 @@ fun OverlayHost.prompt(
 }
 
 /** Поле ввода в стиле макета: «таблетка» 48 dp с фоном [Palette.surf]. */
-fun textField(context: Context, hint: CharSequence?, pill: Boolean = true): EditText = EditText(context).apply {
+/** EditText, который сообщает, что окно скрылось (сворачивание приложения) — нужно для сброса «показать пароль». */
+private class KitEditText(context: Context) : EditText(context) {
+    var onHidden: (() -> Unit)? = null
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) onHidden?.invoke()
+    }
+}
+
+/**
+ * Поле ввода. `password = true` (#583): скрытый ввод, справа глазок «показать/скрыть» (курсор и выделение
+ * сохраняются), при сворачивании пароль снова скрывается; подсказка автозаполнения — `password`.
+ * Подсказки логина/нового пароля ставятся снаружи через [setAutofillHints].
+ */
+fun textField(context: Context, hint: CharSequence?, pill: Boolean = true, password: Boolean = false): EditText = KitEditText(context).apply {
     this.hint = hint
+    if (password) setupPasswordToggle(this)
     type(Type.Body)
     background = null
     minHeight = 48.dp
@@ -330,6 +346,33 @@ fun textField(context: Context, hint: CharSequence?, pill: Boolean = true): Edit
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             textCursorDrawable = roundRect(p.accent, 1f.dp).apply { setSize(2.dp, 0) }
         }
+    }
+}
+
+@SuppressLint("ClickableViewAccessibility")
+private fun setupPasswordToggle(field: KitEditText) = field.run {
+    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+    setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+    var shown = false
+    fun apply() {
+        val s = selectionStart; val e = selectionEnd
+        transformationMethod = if (shown) null else android.text.method.PasswordTransformationMethod.getInstance()
+        if (s >= 0 && e >= 0) setSelection(s, e)
+        val icon = androidx.core.content.ContextCompat.getDrawable(context, if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye)?.mutate()
+        icon?.setTint(Theme.palette.muted)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null)
+        contentDescription = context.getString(if (shown) R.string.password_hide else R.string.password_show)
+    }
+    apply()
+    themed { apply() }
+    onHidden = { if (shown) { shown = false; apply() } }
+    setOnTouchListener { v, ev ->
+        val icon = compoundDrawablesRelative[2]
+        val hit = icon != null && (if (layoutDirection == View.LAYOUT_DIRECTION_RTL) ev.x <= paddingStart + icon.intrinsicWidth + 12.dp
+        else ev.x >= width - paddingEnd - icon.intrinsicWidth - 12.dp)
+        if (hit && ev.actionMasked == android.view.MotionEvent.ACTION_UP) { shown = !shown; apply(); v.performClick() }
+        hit
     }
 }
 

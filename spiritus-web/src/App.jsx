@@ -111,6 +111,7 @@ function participantProfile(p) {
     statusText: p.statusText || null,
     online: Boolean(p.online),
     lastSeenAt: p.lastSeenAt || null,
+    nowPlaying: p.nowPlaying || null,
   };
 }
 
@@ -159,6 +160,7 @@ function formatLastSeen(iso) {
 
 function presenceText(profile) {
   if (!profile) return '';
+  if (profile.nowPlaying) return `🎵 ${profile.nowPlaying}`;
   if (profile.online) return 'в сети';
   if (profile.lastSeenAt) return `был(а) ${formatLastSeen(profile.lastSeenAt)}`;
   return 'не в сети';
@@ -1092,6 +1094,7 @@ export default function App() {
           statusText: p.statusText !== undefined ? p.statusText : old.statusText || null,
           online: p.online !== undefined ? Boolean(p.online) : Boolean(old.online),
           lastSeenAt: p.lastSeenAt !== undefined ? p.lastSeenAt : old.lastSeenAt || null,
+          nowPlaying: p.nowPlaying !== undefined ? p.nowPlaying : old.nowPlaying || null,
           updatedAt: p.updatedAt || old.updatedAt || null,
         };
       }

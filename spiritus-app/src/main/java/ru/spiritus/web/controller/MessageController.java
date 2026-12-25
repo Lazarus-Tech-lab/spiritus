@@ -57,7 +57,7 @@ public class MessageController {
                                                                @Valid @RequestBody MessageWebDtos.SendMessageRequest request) {
         var message = messageService.sendMessage(principal.userId(), chatId, request.body(), request.attachmentIds(),
                 request.parentMessageId(), request.stickerId(), request.nonce(), request.replyToMessageId(),
-                request.clientNonce(), request.quoteText(), request.quoteOffset());
+                request.clientNonce(), request.quoteText(), request.quoteOffset(), request.topicId());
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toMessageResponse(message));
     }
 
@@ -102,15 +102,16 @@ public class MessageController {
     }
 
     @GetMapping
-    @Operation(summary = "История (after/before + limit); фильтр ?type=MEDIA|LINKS|DOCUMENTS")
+    @Operation(summary = "История (after/before + limit); фильтр ?type=MEDIA|LINKS|DOCUMENTS; ?topicId= — лента темы форума (#424)")
     public MessageWebDtos.MessagePageResponse history(@AuthenticationPrincipal AuthenticatedUser principal,
                                                       @PathVariable UUID chatId,
                                                       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant before,
                                                       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant after,
                                                       @RequestParam(required = false) String type,
+                                                      @RequestParam(required = false) UUID topicId,
                                                       @RequestParam(defaultValue = "50") int limit) {
         var filter = parseFilter(type);
-        var messages = messageService.getHistory(principal.userId(), chatId, before, after, limit, filter);
+        var messages = messageService.getHistory(principal.userId(), chatId, before, after, limit, filter, topicId);
         return new MessageWebDtos.MessagePageResponse(mapper.toMessageResponses(messages), null);
     }
 

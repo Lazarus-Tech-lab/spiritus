@@ -86,7 +86,10 @@ public class ApiMapper {
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
                 user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
-                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()));
+                userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()),
+                // #334: «слушаю» — по правилам фото профиля (#332)
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     private ru.spiritus.application.service.UserContactService userContacts;
@@ -218,7 +221,8 @@ public class ApiMapper {
                 deleted ? null : linkPreview(message, previews),
                 deleted ? null : callInfo(message),
                 deleted ? null : message.getQuoteText(),
-                deleted ? null : message.getQuoteOffset());
+                deleted ? null : message.getQuoteOffset(),
+                message.getTopicId());
     }
 
     private ru.spiritus.application.service.CallService callService;
@@ -352,7 +356,9 @@ public class ApiMapper {
                 participant.getUserId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
                 participant.getLastReadAt(),
-                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user));
+                participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user),
+                view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
+                        ? view.nowPlaying() : null);
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {
@@ -390,7 +396,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call(), null, null);
+                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -519,7 +525,7 @@ public class ApiMapper {
                 mine == null || mine.isNotifyPreview(),
                 mine == null || mine.isNotifySound(),
                 mine == null || mine.isNotifyVibrate(),
-                pinned, null, false);
+                pinned, null, false, view.chat().isForum());
     }
 
     /** #405: фон чата от администратора в ответе. */
@@ -528,6 +534,6 @@ public class ApiMapper {
         return new ChatWebDtos.ChatResponse(r.id(), r.type(), r.title(), r.description(), r.avatarUrl(), r.allowComments(),
                 r.createdAt(), r.updatedAt(), r.participants(), r.lastMessage(), r.unreadCount(), r.mentionUnreadCount(),
                 r.role(), r.chatFolderId(), r.mutedUntil(), r.pinnedAt(), r.notifyPreview(), r.notifySound(), r.notifyVibrate(),
-                r.pinnedMessage(), w.spec(), hidden);
+                r.pinnedMessage(), w.spec(), hidden, r.forum());
     }
 }

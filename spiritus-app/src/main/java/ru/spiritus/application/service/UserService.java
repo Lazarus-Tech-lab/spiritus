@@ -34,7 +34,9 @@ public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
     /** Профиль, обогащённый вычисляемым online (Redis presence EXISTS). */
-    public record ProfileView(User user, boolean online) {}
+    public record ProfileView(User user, boolean online, String nowPlaying) {
+        public ProfileView(User user, boolean online) { this(user, online, null); }
+    }
     public record PublicAvatar(InputStream input, String contentType) {}
     public record ChatFolderView(ChatFolder folder, long chatCount) {}
 
@@ -78,14 +80,15 @@ public class UserService {
         java.util.List<User> users = userRepository.findAllById(new java.util.HashSet<>(userIds));
         java.util.Set<UUID> online = presencePort.onlineAmong(users.stream().map(User::getId).toList());
         java.util.Map<UUID, ProfileView> result = new java.util.HashMap<>();
-        for (User u : users) result.put(u.getId(), new ProfileView(u, online.contains(u.getId())));
+        var music = presencePort.musicAmong(users.stream().map(User::getId).toList());
+        for (User u : users) result.put(u.getId(), new ProfileView(u, online.contains(u.getId()), music.get(u.getId())));
         return result;
     }
 
     @Transactional(readOnly = true)
     public ProfileView getProfileView(UUID userId) {
         User user = getProfile(userId);
-        return new ProfileView(user, presencePort.isOnline(userId));
+        return new ProfileView(user, presencePort.isOnline(userId), presencePort.musicAmong(java.util.List.of(userId)).get(userId));
     }
 
     /** displayName и statusText: trim; статус после чистки до 255; HTML и управляющие символы — 400; пустая строка очищает статус. */
@@ -267,7 +270,8 @@ public class UserService {
         var found = userRepository.searchByPrefix(prefix, currentUserId, 20);
         // #313: присутствие пачкой (MGET), а не hasKey на каждого найденного
         var online = presencePort.onlineAmong(found.stream().map(u -> u.getId()).toList());
-        return found.stream().map(u -> new ProfileView(u, online.contains(u.getId()))).toList();
+        var music = presencePort.musicAmong(found.stream().map(u -> u.getId()).toList());
+        return found.stream().map(u -> new ProfileView(u, online.contains(u.getId()), music.get(u.getId()))).toList();
     }
 
 
@@ -361,6 +365,18 @@ public class UserService {
     /** Дешёвый online: ключ presence:{userId} в Redis с TTL ~150 с; продлевает клиент на переднем плане (#93). */
     public void touchPresence(UUID userId) {
         presencePort.touch(userId);
+    }
+
+    /** #334: «Исполнитель — Трек» в Redis на 60 с; пустые части → просто снять. */
+    public void setNowPlaying(UUID userId, String artist, String title) {
+        String a = artist == null ? "" : artist.trim();
+        String t = title == null ? "" : title.trim();
+        if (t.isEmpty()) { presencePort.clearMusic(userId); return; }
+        presencePort.setMusic(userId, a.isEmpty() ? t : a + " — " + t);
+    }
+
+    public void clearNowPlaying(UUID userId) {
+        presencePort.clearMusic(userId);
     }
 
     /** #93: приложение ушло в фон — снять online и записать lastSeenAt (демон SSE продолжает слушать сообщения). */
