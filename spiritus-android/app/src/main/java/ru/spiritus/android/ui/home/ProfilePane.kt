@@ -53,6 +53,8 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     private lateinit var name: TextView
     private lateinit var sub: TextView
     private var callsRow: ru.spiritus.android.ui.widgets.SettingsRowView? = null
+    private var accountsBox: LinearLayout? = null
+    private var contactsBox: LinearLayout? = null
 
     val view: View = ScrollView(ctx).apply {
         bg { it.surf }
@@ -79,18 +81,21 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
                     clickable(8f.dp) { editStatus() }
                 }
                 val cardWidth = if (tablet) 520.dp else MATCH
+                // #585: аккаунты на виду — список с переключением по тапу (механизм #492) и «Добавить аккаунт».
+                accountsBox = vbox(cardWidth, WRAP) { margins(top = 24.dp) }
                 val card = settingsGroup(null) {
-                    settingsRow(ctx.getString(R.string.redesign_profile_edit)) { owner.open(Dest.EditProfile) }
-                    settingsRow(ctx.getString(R.string.contacts_title)) { owner.open(Dest.Contacts) }
-                    settingsRow(ctx.getString(R.string.chat_saved_messages)) { openSaved() }
+                    settingsRow(ctx.getString(R.string.redesign_profile_edit), iconRes = R.drawable.ic_edit) { owner.open(Dest.EditProfile) }
+                    settingsRow(ctx.getString(R.string.contacts_title), iconRes = R.drawable.ic_contacts) { owner.open(Dest.Contacts) }
+                    settingsRow(ctx.getString(R.string.chat_saved_messages), iconRes = R.drawable.ic_bookmark) { openSaved() }
                     // #528: история звонков (раньше — вкладка); справа — число пропущенных на первой странице.
                     callsRow = settingsRow(ctx.getString(R.string.calls_title), iconRes = R.drawable.ic_call) { owner.open(Dest.Calls) }
-                    // #492: аккаунты на устройстве.
-                    settingsRow(ctx.getString(R.string.accounts_title)) { owner.open(Dest.Accounts) }
-                    settingsRow(ctx.getString(R.string.settings_sessions)) { owner.open(Dest.Sessions) }
-                    settingsRow(ctx.getString(R.string.profile_logout), danger = true) { confirmLogout() }
+                    settingsRow(ctx.getString(R.string.accounts_manage), iconRes = R.drawable.ic_person) { owner.open(Dest.Accounts) }
+                    settingsRow(ctx.getString(R.string.settings_sessions), iconRes = R.drawable.ic_devices) { owner.open(Dest.Sessions) }
+                    settingsRow(ctx.getString(R.string.profile_logout), iconRes = R.drawable.ic_logout, danger = true) { confirmLogout() }
                 }
-                card.layoutParams = LinearLayout.LayoutParams(cardWidth, WRAP).apply { topMargin = 24.dp }
+                card.layoutParams = LinearLayout.LayoutParams(cardWidth, WRAP).apply { topMargin = 16.dp }
+                // #585: контакты — горизонтальная лента под кнопками.
+                contactsBox = vbox(cardWidth, WRAP) { margins(top = 16.dp); visibility = View.GONE }
             }
             iconButton(R.drawable.ic_more, ctx.getString(R.string.redesign_more), { it.text }) { v -> showMenu(v) }.apply {
                 layoutGravity = Gravity.TOP or Gravity.END
@@ -100,8 +105,68 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
     }
 
     fun bind() {
-        with(owner) { vm.selfUser.watch { render(it) } }
+        with(owner) {
+            vm.selfUser.watch { render(it) }
+            vm.accountsList.watch { renderAccounts() }
+            vm.activeAccountId.watch { renderAccounts() }
+        }
         refreshMissed()
+        loadContacts()
+    }
+
+    /** #585: блок «Аккаунты»: аватар, имя, сервер, активный отмечен + «Добавить аккаунт». */
+    private fun renderAccounts() {
+        val box = accountsBox ?: return
+        box.removeAllViews()
+        val activeId = vm.activeAccountId.value
+        box.settingsGroup(ctx.getString(R.string.accounts_title)) {
+            for (a in vm.accountsList.value) accountRow(owner, a, a.id == activeId)
+            settingsRow(ctx.getString(R.string.accounts_add), iconRes = R.drawable.ic_person_add) { vm.beginAddAccount() }
+        }
+        ru.spiritus.android.ui.kit.Theme.apply(box)
+    }
+
+    /** #585: лента контактов (до [CONTACTS_LIMIT]) с «Все» → экран «Контакты»; пусто/сбой — лента скрыта. */
+    private fun loadContacts() {
+        owner.launch {
+            val items = runCatching { vm.api.contacts(null, CONTACTS_LIMIT).items }.getOrNull().orEmpty()
+            val box = contactsBox ?: return@launch
+            box.removeAllViews()
+            box.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+            if (items.isEmpty()) return@launch
+            box.hbox {
+                pad(4.dp, 0, 4.dp, 4.dp)
+                text(ctx.getString(R.string.contacts_title), Type.Section) { color { it.link }; weight = 1f }
+                text(ctx.getString(R.string.contacts_all), Type.Section) {
+                    color { it.link }
+                    pad(8.dp, 4.dp, 8.dp, 4.dp)
+                    clickable(8f.dp) { owner.open(Dest.Contacts) }
+                }
+            }
+            val scroll = android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false }
+            val strip = ctx.hbox {
+                for (u in items) {
+                    vbox(72.dp, WRAP) {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        pad(4.dp, 6.dp, 4.dp, 6.dp)
+                        val av = AvatarView(ctx, 56.dp)
+                        av.set(u.displayName, u.id, Images.versioned(u.avatarUrl?.let { vm.api.absoluteUrl(it) }, u.updatedAt), owner.scope)
+                        add(av, 56.dp, 56.dp)
+                        text(u.displayName, Type.Caption, MATCH) {
+                            gravity = Gravity.CENTER
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            margins(top = 4.dp)
+                        }
+                        contentDescription = u.displayName
+                        clickable(12f.dp) { owner.open(Dest.UserProfile(u.id)) }
+                    }
+                }
+            }
+            scroll.addView(strip)
+            box.addView(scroll, LinearLayout.LayoutParams(MATCH, WRAP))
+            ru.spiritus.android.ui.kit.Theme.apply(box)
+        }
     }
 
     /** #528: счётчик пропущенных рядом со строкой «Звонки» (по первой странице истории; сбой — без счётчика). */
