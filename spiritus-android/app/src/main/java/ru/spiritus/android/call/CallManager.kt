@@ -146,6 +146,9 @@ class CallManager(
     private var peerCam = PeerCam.UNKNOWN
     private var localBig = false
     private var ctlOpen = false
+    /** #598: исходящий видео-звонок — включить камеру, как только откроется канал `ctl` (разрешение CAMERA уже выдано). */
+    private val pendingVideo = ru.spiritus.android.core.call.PendingVideoCall()
+    private var camTimeout: Job? = null
     private var videoMarkedFor: String? = null
     private var routeState: AudioRouteState = AudioRouteLogic.initial(setOf(AudioRoute.SPEAKER))
 
@@ -178,7 +181,7 @@ class CallManager(
 
     // ---------- команды UI ----------
 
-    fun startOutgoing(chatId: String, peerUserId: String, name: String, photo: String?) {
+    fun startOutgoing(chatId: String, peerUserId: String, name: String, photo: String?, video: Boolean = false) {
         if (isBusy()) return
         resetJob?.cancel()
         machine = CallState()
@@ -186,8 +189,11 @@ class CallManager(
         this.chatId = chatId; this.peerUserId = peerUserId; peerName = name; peerPhoto = photo
         errorCode = null; muted = false; peerMuted = false; focusLost = false; heldBySystem = false
         starting = true; cancelStarting = false
+        pendingVideo.clear(); camTimeout?.cancel()
+        if (video) pendingVideo.arm()
         publish()
         scope.launch {
+            // Видео-флаг на сервер уйдёт из markVideoOnce, когда камера реально включится.
             val resp = runCatching { api.startCall(chatId, false) }
             starting = false
             resp.onFailure {
@@ -196,6 +202,7 @@ class CallManager(
                 dispatch(CallInput.StartOutgoing("", "ENDED", "FAILED"))
                 scheduleReset(3_000)
             }.onSuccess { r ->
+                pendingVideo.bind(r.id)
                 dispatch(CallInput.StartOutgoing(r.id, r.state, r.reason, SystemClock.elapsedRealtime()))
                 if (r.state.equals("ENDED", true)) scheduleReset(3_000)
                 else if (cancelStarting) dispatch(CallInput.LocalHangup)
@@ -400,12 +407,29 @@ class CallManager(
 
     // ---------- машина состояний ----------
 
+    private fun armCamTimeout() {
+        camTimeout?.cancel()
+        camTimeout = scope.launch {
+            delay(20_000)
+            if (pendingVideo.isArmed) { pendingVideo.clear(); cameraUnavailable() }
+        }
+    }
+
+    private fun cameraUnavailable() {
+        android.widget.Toast.makeText(appContext, ru.spiritus.android.R.string.call_camera_unavailable, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     private fun dispatch(input: CallInput) {
         if (input is CallInput.LocalHangup) { if (machine.isLive) endedLocally = true }
         else if (input is CallInput.Incoming) endedLocally = false
         val step = CallStateMachine.reduce(machine, input)
         if (step.state.callId != machine.callId && step.state.callId != null) callCreatedMs = SystemClock.elapsedRealtime()
         machine = step.state
+        when (pendingVideo.onTransition(machine.phase, machine.callId)) {
+            ru.spiritus.android.core.call.PendingVideoCall.Action.START_TIMER -> armCamTimeout()
+            ru.spiritus.android.core.call.PendingVideoCall.Action.CANCEL_TIMER -> camTimeout?.cancel()
+            else -> {}
+        }
         publish()
         for (e in step.effects) run(e)
     }
@@ -517,7 +541,16 @@ class CallManager(
         }
 
         override fun onCtlState(open: Boolean) {
-            scope.launch { if (webrtc != null) { ctlOpen = open; publish() } }
+            scope.launch {
+                if (webrtc != null) {
+                    ctlOpen = open; publish()
+                    if (open && pendingVideo.take(machine.callId)) {
+                        camTimeout?.cancel()
+                        toggleCamera()
+                        if (!camOn) cameraUnavailable()
+                    }
+                }
+            }
         }
 
         override fun onPeerCam(state: PeerCam) {
@@ -541,6 +574,7 @@ class CallManager(
         videoDetachHooks.toList().forEach { runCatching { it() } }
         _videoTracks.value = VideoTracks()
         camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true
+        pendingVideo.clear(); camTimeout?.cancel()
         securityEmoji = emptyList()
         signals?.close(); signals = null
         audio?.stop(); audio = null

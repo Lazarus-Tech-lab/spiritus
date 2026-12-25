@@ -167,18 +167,24 @@ class CallsPane(private val owner: AppScreen, private val tablet: Boolean, priva
         }.also { list.addView(it, LinearLayout.LayoutParams(MATCH, WRAP)) }
     }
 
-    /** Перезвонить (в приложении пока только голос; RECORD_AUDIO — в момент нажатия). */
+    /** Перезвонить тем же видом (#598); RECORD_AUDIO и, для видео, CAMERA — в момент нажатия; без камеры — голосом. */
     private fun redial(c: CallResponse, name: String) {
         val calls = (ctx.applicationContext as ru.spiritus.android.SpiritusApp).container.calls
         if (calls.isBusy()) { owner.open(Dest.Call); return }
         val mic = android.Manifest.permission.RECORD_AUDIO
+        val cam = android.Manifest.permission.CAMERA
         owner.app.requestPermissions(arrayOf(mic), R.string.perm_mic_denied, { AppPermissions.has(ctx, mic) }) { ok ->
             if (!ok) return@requestPermissions
             val photo = Images.versioned(c.peer?.avatarUrl?.let { vm.api.absoluteUrl(it) }, c.peer?.updatedAt)
-            // TODO(#469): видеозвонок — когда появится видео, перезванивать видео для c.video; пока голосом с пометкой.
-            if (c.video) owner.app.toast(ctx.getString(R.string.calls_redial_voice_only))
-            calls.startOutgoing(c.chatId, c.peerUserId, name, photo)
-            owner.open(Dest.Call)
+            fun go(withVideo: Boolean) {
+                calls.startOutgoing(c.chatId, c.peerUserId, name, photo, withVideo)
+                owner.open(Dest.Call)
+            }
+            if (!c.video || AppPermissions.has(ctx, cam)) { go(c.video); return@requestPermissions }
+            owner.app.requestPermissions(arrayOf(cam), R.string.perm_camera_call_denied, { AppPermissions.has(ctx, cam) }) { camOk ->
+                if (!camOk) owner.app.toast(ctx.getString(R.string.perm_camera_call_denied))
+                go(camOk)
+            }
         }
     }
 }

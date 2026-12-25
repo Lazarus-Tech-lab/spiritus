@@ -91,7 +91,7 @@ class HomeScreen : AppScreen(), HomeHost {
         shownSection = section
         if (section == 1 && profile == null) profile = ProfilePane(this, tablet = false).also {
             sections.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)); it.bind(); Theme.apply(it.view)
-        } else if (section == 1) profile?.refreshMissed()
+        }
         if (section == 2 && settings == null) settings = SettingsPane(this, tablet = false).also {
             sections.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)); it.bind(); Theme.apply(it.view)
         }

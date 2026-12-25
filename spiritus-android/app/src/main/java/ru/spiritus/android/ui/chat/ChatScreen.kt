@@ -638,17 +638,26 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     }
 
     /** #467: RECORD_AUDIO — в момент нажатия; идёт другой звонок — просто вернуться к нему. */
-    private fun startCall() {
+    private fun startCall(video: Boolean = false) {
         val c = chat ?: return
         val other = c.otherParticipant(selfId) ?: return
         val calls = (context.applicationContext as ru.spiritus.android.SpiritusApp).container.calls
         if (calls.isBusy()) { open(Dest.Call); return }
         val mic = android.Manifest.permission.RECORD_AUDIO
+        val cam = android.Manifest.permission.CAMERA
         app.requestPermissions(arrayOf(mic), R.string.perm_mic_denied, { AppPermissions.has(context, mic) }) { ok ->
             if (!ok) return@requestPermissions
             val photo = Images.versioned(other.avatarUrl?.let { vm.api.absoluteUrl(it) }, other.updatedAt)
-            calls.startOutgoing(c.id, other.userId, other.displayName, photo)
-            open(Dest.Call)
+            fun go(withVideo: Boolean) {
+                calls.startOutgoing(c.id, other.userId, other.displayName, photo, withVideo)
+                open(Dest.Call)
+            }
+            if (!video || AppPermissions.has(context, cam)) { go(video); return@requestPermissions }
+            // #598: видео-перезвон — CAMERA в момент нажатия; отказ — звоним голосом.
+            app.requestPermissions(arrayOf(cam), R.string.perm_camera_call_denied, { AppPermissions.has(context, cam) }) { camOk ->
+                if (!camOk) app.toast(string(R.string.perm_camera_call_denied))
+                go(camOk)
+            }
         }
     }
 
@@ -1186,7 +1195,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         override fun onQuoteClick(messageId: String, quoteText: String?, quoteOffset: Int?) =
             jumpTo(messageId, quoteText?.let { it to quoteOffset })
         override fun onCallBack(m: MessageResponse) { // #584
-            if (selectedIds.isNotEmpty()) setSelection(selectedIds.toggle(m.id)) else startCall()
+            if (selectedIds.isNotEmpty()) setSelection(selectedIds.toggle(m.id)) else startCall(m.call?.video == true)
         }
         // #327: голос и отметка пункта — ответ сервера сразу в ленту (остальным придёт message.updated).
         override fun onPollVote(m: MessageResponse, optionIds: List<String>) {
