@@ -14070,6 +14070,12 @@
       "at": "2026-12-25 18:52:15",
       "kind": "feat",
       "text": "Android: медиапикер AttachSheet — галерея грузится постранично (MediaStore Bundle LIMIT/OFFSET, loadMediaPage), выпадающий список папок (BUCKET_DISPLAY_NAME, loadBuckets), выбор сохраняется при смене папки, лист разворачивается на весь экран при прокрутке вниз; при частичном доступе — кнопка «Разрешить все». Чистая логика: shouldLoadMore/appendPage/buildBuckets/toggleSelection (GalleryPagingTest)."
+    },
+    {
+      "id": "changelog_588_sync",
+      "at": "2026-12-25 18:58:22",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 235→236"
     }
   ],
   "saved_services": [
