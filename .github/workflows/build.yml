@@ -16,6 +16,15 @@ permissions:
   contents: read
 
 jobs:
+  llmflow:
+    name: llmflow ↔ manifest (#591)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Тесты merge-драйвера
+        run: python3 -I scripts/harness/test_llmflow_merge.py
+      - name: Дрейф версий и дубли changelog — ошибка
+        run: python3 scripts/harness/llmflow.py check --strict
   backend:
     name: Backend (Maven, Java 21)
     runs-on: ubuntu-latest
