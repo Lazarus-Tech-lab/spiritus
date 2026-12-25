@@ -14,7 +14,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: process.env.WEB_DEV_API || 'https://185.34.155.83:7788',
+        target: process.env.WEB_DEV_API,
         changeOrigin: true,
         secure: false,
         credentials: 'include',
