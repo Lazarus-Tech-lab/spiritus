@@ -3,6 +3,9 @@ package ru.spiritus.android.core
 /** Длинная цитата в отображаемом тексте: [start, end) — по новому plain, [key] — её позиция в исходном. */
 data class LongQuote(val start: Int, val end: Int, val key: Int, val collapsed: Boolean)
 
+/** Порог сворачивания цитаты: строк больше этого числа — сворачиваем (#160). */
+const val QUOTE_COLLAPSE_LINES = 4
+
 data class CollapseResult(val parsed: ParsedText, val longQuotes: List<LongQuote>)
 
 /**
@@ -10,7 +13,7 @@ data class CollapseResult(val parsed: ParsedText, val longQuotes: List<LongQuote
  * и «…»; раскрытие — по тапу (ключ раскрытой цитаты — её начало в исходном plain, [expanded]).
  * Индексы всех span'ов и цитат пересчитываются под сокращённый текст.
  */
-fun collapseQuotes(parsed: ParsedText, expanded: Set<Int>, maxLines: Int = 5): CollapseResult {
+fun collapseQuotes(parsed: ParsedText, expanded: Set<Int>, maxLines: Int = QUOTE_COLLAPSE_LINES): CollapseResult {
     if (parsed.quotes.isEmpty()) return CollapseResult(parsed, emptyList())
     data class Cut(val from: Int, val to: Int) // [from, to) заменяется на «…»
     val cuts = mutableListOf<Cut>()

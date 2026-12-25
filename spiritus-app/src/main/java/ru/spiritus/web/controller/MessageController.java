@@ -57,7 +57,7 @@ public class MessageController {
                                                                @Valid @RequestBody MessageWebDtos.SendMessageRequest request) {
         var message = messageService.sendMessage(principal.userId(), chatId, request.body(), request.attachmentIds(),
                 request.parentMessageId(), request.stickerId(), request.nonce(), request.replyToMessageId(),
-                request.clientNonce());
+                request.clientNonce(), request.quoteText(), request.quoteOffset());
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toMessageResponse(message));
     }
 

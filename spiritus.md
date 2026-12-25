@@ -240,7 +240,7 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
@@ -724,6 +724,8 @@ _Сценариев нет._
 | editedAt | Instant |
 | deletedAt | Instant |
 | replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
+| quoteText | TEXT NULL (колонка quote_text, #160: цитата фрагмента чужого сообщения; не для SECRET) |
+| quoteOffset | INT NULL (колонка quote_offset: смещение фрагмента в plain-тексте оригинала) |
 
 ### Сущность: MessageReaction (#9)
 
