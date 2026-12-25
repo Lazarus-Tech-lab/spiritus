@@ -14,7 +14,8 @@ paths:
   - `python3 scripts/harness/llmflow.py list --grep <слово>` — найти узел (id, версия);
   - `python3 scripts/harness/llmflow.py show --node <id>` — заметки и версия в манифесте;
   - `python3 scripts/harness/llmflow.py note --node <id> --issue <N> --kind feat|fix|refactor|docs --text "…" [--notes "…"] [--slug …]` — `template_version += 1`, заметка, changelog, `expected_version`, `spec_version += 1`;
-  - `python3 scripts/harness/llmflow.py check` — парсинг, дубли changelog-id, расхождения версий.
+  - `python3 scripts/harness/llmflow.py check` — парсинг, дубли changelog-id, расхождения версий; `check --strict` — то же, но расхождения/дубли = ошибка (так гоняет CI, job «llmflow ↔ manifest», #591);
+  - `python3 scripts/harness/llmflow.py sync --issue <N>` — выровнять `expected_version` по `template_version` у всех узлов (после слияния мимо драйвера), `spec_version += 1`, запись в changelog.
 - **Каталог → узел** (#560; гейт `llmflow-required` краснеет, если код менялся, а llmflow — нет). «Нет подходящего узла» для клиентов — не бывает:
 
   | Изменённый код | Узел |
