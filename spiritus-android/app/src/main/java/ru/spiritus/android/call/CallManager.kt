@@ -68,6 +68,8 @@ data class CallUiState(
     val localBig: Boolean = false,
     /** #469: DataChannel `ctl` открыт — собеседник умеет видео (у старого клиента его нет). */
     val peerVideoCapable: Boolean = false,
+    /** #470: 4 эмодзи защиты звонка (из DTLS-отпечатков обеих сторон); пусто — ещё не известны. */
+    val securityEmoji: List<String> = emptyList(),
 ) {
     /** Идёт видео (своё или собеседника) — экран рисует видео-слой, «Домой» уходит в PiP. */
     val hasVideo: Boolean get() = camOn || peerCam == PeerCam.ON || peerCam == PeerCam.PAUSED
@@ -121,6 +123,8 @@ class CallManager(
     private var cancelStarting = false
     private var peerName = ""
     private var peerPhoto: String? = null
+    /** #470: эмодзи защиты звонка (DTLS-отпечатки); пусто до обмена SDP. */
+    private var securityEmoji: List<String> = emptyList()
     private var peerUserId: String? = null
     private var chatId: String? = null
     private var errorCode: String? = null
@@ -475,9 +479,13 @@ class CallManager(
                 val sdp = ev.sdp ?: return
                 val answer = w.onRemoteOffer(sdp)
                 scope.launch { publishTracks(w) } // трансивер сопоставлен после remote description
+                securityEmoji = w.securityEmoji(); publish()
                 api.sendCallAnswer(id, answer)
             }
-            "ANSWER" -> if (machine.isCaller) ev.sdp?.let { w.onRemoteAnswer(it); scope.launch { publishTracks(w) } }
+            "ANSWER" -> if (machine.isCaller) ev.sdp?.let {
+                w.onRemoteAnswer(it); scope.launch { publishTracks(w) }
+                securityEmoji = w.securityEmoji(); publish()
+            }
             "ICE" -> ev.candidate?.let { w.addRemoteIce(it, ev.sdpMid, ev.sdpMLineIndex) }
         }
     }
@@ -513,6 +521,7 @@ class CallManager(
         videoDetachHooks.toList().forEach { runCatching { it() } }
         _videoTracks.value = VideoTracks()
         camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true
+        securityEmoji = emptyList()
         signals?.close(); signals = null
         audio?.stop(); audio = null
         webrtc?.close(); webrtc = null
@@ -571,6 +580,7 @@ class CallManager(
             peerCam = peerCam,
             localBig = localBig,
             peerVideoCapable = ctlOpen,
+            securityEmoji = securityEmoji.takeUnless { idle } ?: emptyList(),
         )
     }
 }
