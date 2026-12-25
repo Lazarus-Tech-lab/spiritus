@@ -6,7 +6,10 @@ package ru.spiritus.android.ui
  */
 sealed interface Dest {
     data object Main : Dest
-    data class Chat(val chatId: String, val highlightId: String? = null) : Dest
+    /** #424: [topicId] — лента одной темы форума (null — вся лента / General). */
+    data class Chat(val chatId: String, val highlightId: String? = null, val topicId: String? = null, val topicGeneral: Boolean = false) : Dest
+    /** #424: список тем форума-группы. */
+    data class Topics(val chatId: String) : Dest
     data object SharePicker : Dest
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
@@ -72,7 +75,8 @@ private const val FIELD_SEP = "\u001F"
 
 fun Dest.encode(): String = when (this) {
     Dest.Main -> "Main"
-    is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}"
+    is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}" + (if (topicId != null) "$FIELD_SEP$topicId" else "") + (if (topicGeneral) "${FIELD_SEP}G" else "")
+    is Dest.Topics -> "Topics$FIELD_SEP$chatId"
     Dest.SharePicker -> "SharePicker"
     is Dest.ChatInfo -> "ChatInfo$FIELD_SEP$chatId"
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
@@ -120,7 +124,13 @@ fun destFromKey(s: String): Dest? {
     val parts = s.split(FIELD_SEP)
     return when (parts[0]) {
         "Main" -> Dest.Main
-        "Chat" -> if (parts.size == 3) Dest.Chat(parts[1], parts[2].ifEmpty { null }) else null
+        "Chat" -> when (parts.size) {
+            3 -> Dest.Chat(parts[1], parts[2].ifEmpty { null })
+            4 -> Dest.Chat(parts[1], parts[2].ifEmpty { null }, parts[3].ifEmpty { null })
+            5 -> Dest.Chat(parts[1], parts[2].ifEmpty { null }, parts[3].ifEmpty { null }, parts[4] == "G")
+            else -> null
+        }
+        "Topics" -> if (parts.size == 2) Dest.Topics(parts[1]) else null
         "SharePicker" -> Dest.SharePicker
         "ChatInfo" -> if (parts.size == 2) Dest.ChatInfo(parts[1]) else null
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
