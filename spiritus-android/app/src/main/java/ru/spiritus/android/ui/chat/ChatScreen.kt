@@ -1574,7 +1574,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
 
     private fun openPreview(uris: List<Uri>, caption: String) {
         app.overlays.show(AttachPreview(context, scope, uris, caption,
-            onEditPhoto = { u, done -> app.overlays.show(PhotoEditor(context, scope, u, done)) },
+            onEditPhoto = { u, mode, done -> app.overlays.show(PhotoEditor(context, scope, u, mode, done)) },
         ) { req ->
             sending = true
             if (req.caption.isNotEmpty()) input.clear()

@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
 
     /** Chat to open when launched from a system notification. */
     val pendingChatId = MutableStateFlow<String?>(null)
+    /** #579: тема для [pendingChatId] (null — вся лента). */
+    val pendingTopicId = MutableStateFlow<String?>(null)
 
     /** Контент из «Поделиться» другого приложения: ждёт выбора чата (SharePickerScreen). */
     val pendingShare = MutableStateFlow<SharePayload?>(null)
@@ -163,9 +165,12 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val chatId = intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)
         if (!chatId.isNullOrBlank()) {
+            // #579: тема задаётся до чата — App читает её при обработке pendingChatId.
+            pendingTopicId.value = intent.getStringExtra(EXTRA_OPEN_TOPIC_ID)?.takeIf { it.isNotBlank() }
             pendingChatId.value = chatId
             // Одноразово: intent остаётся у Activity и вернётся при её пересоздании.
             intent.removeExtra(EXTRA_OPEN_CHAT_ID)
+            intent.removeExtra(EXTRA_OPEN_TOPIC_ID)
         }
         if (intent?.getBooleanExtra(EXTRA_OPEN_CALL, false) == true) {
             // #467: нажатие на уведомление звонка — вернуться на экран звонка (App откроет Dest.Call).
@@ -223,6 +228,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_CHAT_ID = "open_chat_id"
+        /** #579: тема форума, которую открыть вместе с чатом. */
+        const val EXTRA_OPEN_TOPIC_ID = "open_topic_id"
         const val EXTRA_OPEN_CALL = "open_call"
         const val EXTRA_CALL_ANSWER = "call_answer"
         /** #533: id звонка, к которому относится «Ответить». */

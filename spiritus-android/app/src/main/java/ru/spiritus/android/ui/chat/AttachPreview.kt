@@ -6,7 +6,6 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -61,7 +60,7 @@ class AttachPreview(
     private val scope: CoroutineScope,
     initial: List<Uri>,
     private val initialCaption: String,
-    private val onEditPhoto: (Uri, (Uri) -> Unit) -> Unit,
+    private val onEditPhoto: (Uri, EditMode, (Uri) -> Unit) -> Unit,
     private val onSend: (AttachSendRequest) -> Unit,
 ) : Overlay(context) {
     override val cancelable: Boolean get() = true
@@ -80,7 +79,8 @@ class AttachPreview(
     private lateinit var trimBar: RangeBar
     private lateinit var trimLabel: TextView
     private lateinit var caption: EditText
-    private lateinit var editBtn: ImageView
+    private lateinit var editTools: LinearLayout
+    private lateinit var compressBtn: TextView
     private lateinit var sendBtn: FrameLayout
 
     override fun buildContent(): View {
@@ -95,8 +95,6 @@ class AttachPreview(
         top.addView(whiteIcon(R.drawable.ic_close, R.string.common_cancel) { dismiss() }, LinearLayout.LayoutParams(48.dp, 48.dp))
         counter = context.textView(null, Type.RowTitle).apply { setTextColor(0xFFFFFFFF.toInt()) }
         top.addView(counter, LinearLayout.LayoutParams(0, WRAP, 1f))
-        editBtn = whiteIcon(R.drawable.ic_edit, R.string.photo_edit) { editCurrent() }
-        top.addView(editBtn, LinearLayout.LayoutParams(48.dp, 48.dp))
         top.addView(whiteIcon(R.drawable.ic_more, R.string.redesign_more) { v -> showMore(v) }, LinearLayout.LayoutParams(48.dp, 48.dp))
         root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -120,6 +118,17 @@ class AttachPreview(
         pagerBox.addView(include, FrameLayout.LayoutParams(32.dp, 32.dp, Gravity.TOP or Gravity.END).apply { setMargins(8.dp, 8.dp, 8.dp, 8.dp) })
         root.addView(pagerBox, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
+        // Инструменты редактора сразу под картинкой (#589): тап открывает редактор в нужном режиме.
+        editTools = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf(
+            Triple(R.drawable.ic_crop, R.string.photo_edit_crop, EditMode.CROP),
+            Triple(R.drawable.ic_brush, R.string.photo_edit_draw, EditMode.DRAW),
+            Triple(R.drawable.ic_text, R.string.photo_edit_text, EditMode.TEXT),
+        ).forEach { (icon, desc, mode) ->
+            editTools.addView(whiteIcon(icon, desc) { editCurrent(mode) }, LinearLayout.LayoutParams(56.dp, 48.dp))
+        }
+        root.addView(editTools, LinearLayout.LayoutParams(MATCH, WRAP))
+
         trimBar = RangeBar(context) { s, e -> trims[uris[index]] = s to e; renderTrim() }
         root.addView(trimBar, LinearLayout.LayoutParams(MATCH, 44.dp).apply { topMargin = 8.dp })
         trimLabel = context.textView(null, Type.Caption).apply { setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER }
@@ -129,17 +138,6 @@ class AttachPreview(
         thumbs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         scroll.addView(thumbs)
         root.addView(scroll, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp })
-
-        if (uris.any { MediaCompress.isCompressible(context.contentResolver.getType(it)) }) {
-            val cb = CheckBox(context).apply {
-                text = context.getString(R.string.attach_compress)
-                setTextColor(0xFFFFFFFF.toInt())
-                isChecked = compress
-                buttonTintList = android.content.res.ColorStateList.valueOf(Theme.palette.accent)
-                setOnCheckedChangeListener { _, v -> compress = v }
-            }
-            root.addView(cb, LinearLayout.LayoutParams(WRAP, WRAP))
-        }
 
         val bottom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         caption = ru.spiritus.android.ui.kit.textField(context, context.getString(R.string.chat_message_hint)).apply {
@@ -151,6 +149,16 @@ class AttachPreview(
             setHintTextColor(0x99FFFFFF.toInt())
         }
         bottom.addView(caption, LinearLayout.LayoutParams(0, WRAP, 1f))
+        // Переключатель сжатия — слева от «Отправить» (#589).
+        if (uris.any { MediaCompress.isCompressible(context.contentResolver.getType(it)) }) {
+            compressBtn = context.textView(null, Type.Caption).apply {
+                gravity = Gravity.CENTER
+                setPadding(12.dp, 0, 12.dp, 0)
+                setOnClickListener { compress = !compress; renderCompress() }
+            }
+            renderCompress()
+            bottom.addView(compressBtn, LinearLayout.LayoutParams(WRAP, 52.dp).apply { marginStart = 8.dp })
+        }
         sendBtn = FrameLayout(context).apply {
             background = oval(Theme.palette.brand)
             addView(ImageView(context).apply {
@@ -184,7 +192,7 @@ class AttachPreview(
         include.visibility = if (uris.size > 1) View.VISIBLE else View.GONE
         include.background = if (included) oval(Theme.palette.accent) else roundRect(0x80000000.toInt(), 16f.dp, 0xFFFFFFFF.toInt(), 2.dp)
         include.text = if (included) "✓" else ""
-        editBtn.visibility = if (mime(u).startsWith("image/") && mime(u) != "image/gif") View.VISIBLE else View.GONE
+        editTools.visibility = if (mime(u).startsWith("image/") && mime(u) != "image/gif") View.VISIBLE else View.GONE
         val isVideo = mime(u).startsWith("video/")
         if (isVideo && u !in durations) scope.launch {
             durations[u] = withContext(Dispatchers.IO) { VideoTrim.durationMs(context, u) }
@@ -235,9 +243,20 @@ class AttachPreview(
         render()
     }
 
-    private fun editCurrent() {
+    private fun renderCompress() {
+        compressBtn.text = context.getString(if (compress) R.string.attach_compress_on else R.string.attach_compress_off)
+        compressBtn.setTextColor(0xFFFFFFFF.toInt())
+        compressBtn.setCompoundDrawablesWithIntrinsicBounds(
+            if (compress) R.drawable.ic_check else R.drawable.ic_image, 0, 0, 0)
+        compressBtn.compoundDrawablePadding = 6.dp
+        compressBtn.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(if (compress) Theme.palette.accent else 0xFFFFFFFF.toInt())
+        compressBtn.background = roundRect(0xFF1E2029.toInt(), 26f.dp)
+        compressBtn.contentDescription = context.getString(R.string.attach_compress)
+    }
+
+    private fun editCurrent(mode: EditMode) {
         val i = index
-        onEditPhoto(uris[i]) { edited -> uris[i] = edited; pager.adapter?.notifyItemChanged(i); render() }
+        onEditPhoto(uris[i], mode) { edited -> uris[i] = edited; pager.adapter?.notifyItemChanged(i); render() }
     }
 
     private fun showMore(anchor: View) {
