@@ -588,6 +588,7 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
     private var expanded = false
     private var focus: MediaAudioFocus? = null
     private var loadJob: Job? = null
+    private var autoLoading = false
     private var dlJob: Job? = null
     private var progressJob: Job? = null
     var maxWidth = 280.dp
@@ -618,18 +619,26 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         roundClip(if (round) -1f else 12f.dp)
         poster.setImageDrawable(null)
         ring.visibility = View.GONE
+        autoLoading = true
         updateUi()
         requestLayout()
         // #24: автозагрузка по настройкам; уже скачанное показываем всегда.
         loadJob?.cancel()
         loadJob = env.scope.launch {
-            val cached = withContext(Dispatchers.IO) { isAttachmentCached(context, a.id) }
-            val allowed = env.autoDownload.allows(MediaKind.VIDEO, a.sizeBytes, NetworkInfo.isWifi(context))
-            if (!cached && !allowed) { updateUi(); return@launch }
-            val f = runCatching { withContext(Dispatchers.IO) { downloadPossiblyDecrypted(context, env.vm, a.id, "att_${a.id}.mp4", env.secretKey) } }.getOrNull()
-            if (att?.id != a.id) return@launch
-            if (f != null && f.exists() && f.length() > 0) onFileReady(f.absolutePath) else updateUi()
+            // Страховка от вечного спиннера: при сбое/отмене корутины флаг сбрасывается.
+            try { loadAuto(a) } finally { if (att?.id == a.id && autoLoading) { autoLoading = false; updateUi() } }
         }
+    }
+
+    private suspend fun loadAuto(a: AttachmentResponse) {
+        val cached = withContext(Dispatchers.IO) { isAttachmentCached(context, a.id) }
+        val allowed = env.autoDownload.allows(MediaKind.VIDEO, a.sizeBytes, NetworkInfo.isWifi(context))
+        // #453: автозагрузка запрещена — крутилку убираем (в finally), показываем кнопку «Скачать».
+        if (!cached && !allowed) return
+        val f = runCatching { withContext(Dispatchers.IO) { downloadPossiblyDecrypted(context, env.vm, a.id, "att_${a.id}.mp4", env.secretKey) } }.getOrNull()
+        if (att?.id != a.id) return
+        autoLoading = false
+        if (f != null && f.exists() && f.length() > 0) onFileReady(f.absolutePath) else updateUi()
     }
 
     private fun manualDownload() {
@@ -776,7 +785,7 @@ class VideoView(context: Context, private val env: BubbleEnv) : FrameLayout(cont
         val hasFile = filePath != null
         val dl = FileDownloads.state.value[a.id]
         play.visibility = if (hasFile && !playing) View.VISIBLE else View.GONE
-        spinner.visibility = if (!hasFile && loadJob?.isActive == true && dl == null) View.VISIBLE else View.GONE
+        spinner.visibility = if (!hasFile && autoLoading && dl == null) View.VISIBLE else View.GONE
         download.visibility = if (!hasFile && spinner.visibility != View.VISIBLE) View.VISIBLE else View.GONE
         if (download.visibility == View.VISIBLE && dl == null) download.text = context.getString(R.string.redesign_download_size, formatFileSize(a.sizeBytes))
         ring.paused = !playing

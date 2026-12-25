@@ -212,6 +212,33 @@ class ApiClient {
     return this.get(`/api/chats/${chatId}/messages/${messageId}/reactions`);
   }
 
+  // --- Действия с сообщениями (#538) ---
+
+  /** PATCH /api/chats/{chatId}/messages/{messageId} — правка своего сообщения { body }. */
+  editMessage(chatId, messageId, body) {
+    return this.patch(`/api/chats/${chatId}/messages/${messageId}`, { body });
+  }
+
+  /** GET /api/chats/{chatId}/messages/{messageId} — одно сообщение (подтяжка по SSE message.updated/deleted). */
+  getMessage(chatId, messageId) {
+    return this.get(`/api/chats/${chatId}/messages/${messageId}`);
+  }
+
+  /** POST /api/chats/{chatId}/messages/forward — переслать { sourceMessageId }; сохраняет «Переслано от». */
+  forwardMessage(chatId, sourceMessageId) {
+    return this.post(`/api/chats/${chatId}/messages/forward`, { sourceMessageId });
+  }
+
+  /** PUT /api/chats/{chatId}/pinned-messages/{messageId} — закрепить сообщение (#7; GROUP/CHANNEL — OWNER/ADMIN). */
+  pinMessage(chatId, messageId) {
+    return this.put(`/api/chats/${chatId}/pinned-messages/${messageId}`);
+  }
+
+  /** DELETE /api/chats/{chatId}/pinned-messages — снять закрепление сообщения, 204. */
+  unpinMessage(chatId) {
+    return this.del(`/api/chats/${chatId}/pinned-messages`);
+  }
+
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
 
   async register({ username, displayName, password }) {
