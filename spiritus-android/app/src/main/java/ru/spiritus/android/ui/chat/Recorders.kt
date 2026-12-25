@@ -481,10 +481,10 @@ class VideoNoteRecorder(
         sendDuration = sec.coerceIn(1, MAX_VIDEO_NOTE_SEC)
         if (recording == null) {
             setSending(true)
+            resetIdle() // #452: оверлей не держим на время загрузки
             scope.launch {
                 onSend(f, sendDuration)
                 f.delete()
-                resetIdle()
                 setSending(false)
             }
             return
@@ -520,10 +520,11 @@ class VideoNoteRecorder(
                 }
             }
             val durationSec = ((endMs - startMs) / 1000).toInt().coerceIn(1, MAX_VIDEO_NOTE_SEC)
+            // #452: оверлей закрываем сразу, не дожидаясь загрузки (как в ветке «send» по Finalize).
+            resetIdle()
             onSend(sendFile, durationSec)
             if (sendFile != f) sendFile.delete()
             f.delete()
-            resetIdle()
             setSending(false)
         }
     }

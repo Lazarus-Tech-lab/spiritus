@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
     /** #30: токен ссылки-приглашения (spiritus://join/<t> или клик по ссылке в сообщении): ждёт диалога превью. */
     val pendingJoinToken = MutableStateFlow<String?>(null)
 
+    /** #469: окно сейчас в режиме «картинка в картинке» (App прячет оболочку, экран звонка — кнопки). */
+    val inPip = MutableStateFlow(false)
+
     override fun attachBaseContext(newBase: Context) {
         // Mirror of the language preference (SharedPreferences) so the locale
         // can be applied synchronously before the first composition.
@@ -57,6 +60,52 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !fromHistory) handleIntent(intent)
         app = App(this, savedInstanceState)
         observeCallLockScreen()
+        observePip()
+    }
+
+    private val calls get() = (application as SpiritusApp).container.calls
+
+    /** #469: можно ли уйти в PiP — открыт экран живого звонка с видео, экран не заблокирован. */
+    fun pipEligible(): Boolean {
+        if (Build.VERSION.SDK_INT < 26 || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        val st = calls.ui.value
+        if (!calls.screenOnTop || !st.isLive || !st.hasVideo) return false
+        return getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
+    }
+
+    private fun pipParams(autoEnter: Boolean): android.app.PictureInPictureParams =
+        android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(9, 16)).apply {
+            if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(autoEnter)
+        }.build()
+
+    /** «Назад» с экрана звонка с видео: уходим в PiP вместо закрытия экрана. */
+    fun enterPip(): Boolean {
+        if (!pipEligible()) return false
+        return runCatching { enterPictureInPictureMode(pipParams(false)) }.getOrDefault(false)
+    }
+
+    private fun observePip() {
+        if (Build.VERSION.SDK_INT < 26) return
+        lifecycleScope.launch {
+            kotlinx.coroutines.flow.combine(calls.ui, calls.screenOnTopFlow) { st, top -> st to top }.collect { (st, _) ->
+                runCatching { setPictureInPictureParams(pipParams(pipEligible())) }
+                // Звонок закончился — PiP-окно закрываем (экран звонка закроется сам по IDLE).
+                if (!st.isLive && inPip.value) moveTaskToBack(true)
+            }
+        }
+    }
+
+    // Android 8–11: «Домой» без autoEnter.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in 26..30) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip.value = isInPictureInPictureMode
+        // Камера в PiP/свёрнутом виде не держится: собеседник видит «Камера на паузе».
+        if (isInPictureInPictureMode) calls.pauseCamera() else calls.resumeCamera()
     }
 
     /**
@@ -148,6 +197,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         SseHub.appInForeground = true
+        // #469: камеру возобновляем только если экран звонка на виду — иначе
+        // (вернулись в чат) она снимала бы в фоне и занимала CameraX у кружков.
+        if (!inPip.value && calls.screenVisible) calls.resumeCamera()
         // #48: возврат на передний план — страховка: экраны перечитают профиль/чаты/ленту.
         SseHub.foregroundTick.value += 1
     }
@@ -156,6 +208,7 @@ class MainActivity : ComponentActivity() {
         // openChatId не сбрасываем: после возврата в приложение открыт тот же чат,
         // а подавление уведомлений и так завязано на appInForeground.
         SseHub.appInForeground = false
+        calls.pauseCamera()
         super.onStop()
     }
 

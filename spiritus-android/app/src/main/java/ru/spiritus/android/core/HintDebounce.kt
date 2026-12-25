@@ -16,5 +16,5 @@ class HintDebounce(private val delayMs: Long = DELAY_MS) {
     /** Сколько ещё ждать до показа (0 — можно показывать). */
     fun remaining(now: Long): Long = (changedAt + delayMs - now).coerceAtLeast(0L)
 
-    companion object { const val DELAY_MS = 300L }
+    companion object { const val DELAY_MS = 600L }
 }

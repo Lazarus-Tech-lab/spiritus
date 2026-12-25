@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import org.webrtc.EglBase
+import org.webrtc.VideoTrack
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,6 +35,7 @@ import ru.spiritus.android.core.call.CallNotifyLogic
 import ru.spiritus.android.core.call.CallPhase
 import ru.spiritus.android.core.call.CallState
 import ru.spiritus.android.core.call.CallStateMachine
+import ru.spiritus.android.core.call.PeerCam
 import ru.spiritus.android.core.call.mapIceServers
 import ru.spiritus.android.data.ApiClient
 import ru.spiritus.android.data.ApiException
@@ -56,9 +59,23 @@ data class CallUiState(
     val muted: Boolean = false,
     val route: AudioRoute = AudioRoute.SPEAKER,
     val availableRoutes: Set<AudioRoute> = setOf(AudioRoute.SPEAKER),
+    /** #469: своя камера включена (при [camPaused] захват остановлен на время сворачивания). */
+    val camOn: Boolean = false,
+    val camPaused: Boolean = false,
+    val frontCam: Boolean = true,
+    val peerCam: PeerCam = PeerCam.UNKNOWN,
+    /** #469: своё видео — на весь экран, собеседник — в миниатюре. */
+    val localBig: Boolean = false,
+    /** #469: DataChannel `ctl` открыт — собеседник умеет видео (у старого клиента его нет). */
+    val peerVideoCapable: Boolean = false,
 ) {
+    /** Идёт видео (своё или собеседника) — экран рисует видео-слой, «Домой» уходит в PiP. */
+    val hasVideo: Boolean get() = camOn || peerCam == PeerCam.ON || peerCam == PeerCam.PAUSED
     val isLive: Boolean get() = phase != CallPhase.IDLE && phase != CallPhase.ENDED
 }
+
+/** #469: треки для рендеринга; живут в [CallManager], а не в экране — переживают поворот. */
+data class VideoTracks(val local: VideoTrack? = null, val remote: VideoTrack? = null)
 
 /**
  * #467: звонок 1:1 — единственный на процесс. Склеивает чистую машину [CallStateMachine], REST-сигналинг,
@@ -85,6 +102,13 @@ class CallManager(
     val answerRequested = MutableStateFlow(false)
     /** Экран звонка сейчас открыт (App не открывает второй). */
     val screenOpenFlow = MutableStateFlow(false)
+    /** #469: экран звонка сейчас на вершине стека (не закрыт другим экраном, не в панели планшета) — только тогда PiP. */
+    val screenOnTopFlow = MutableStateFlow(false)
+    var screenOnTop: Boolean
+        get() = screenOnTopFlow.value
+        set(v) { screenOnTopFlow.value = v }
+    /** #469: экран звонка на виду (телефон и планшет) — камеру можно возобновлять при возврате в приложение. */
+    @Volatile var screenVisible: Boolean = false
     var screenOpen: Boolean
         get() = screenOpenFlow.value
         set(v) { screenOpenFlow.value = v }
@@ -102,7 +126,19 @@ class CallManager(
     private var errorCode: String? = null
     private var muted = false
     private var interrupted = false
+    private var camOn = false
+    private var camPaused = false
+    private var frontCam = true
+    private var peerCam = PeerCam.UNKNOWN
+    private var localBig = false
+    private var ctlOpen = false
+    private var videoMarkedFor: String? = null
     private var routeState: AudioRouteState = AudioRouteLogic.initial(setOf(AudioRoute.SPEAKER))
+
+    /** #469: общий EGL для кодеков и рендереров (живёт весь процесс, дёшево). */
+    val egl: EglBase by lazy { EglBase.create() }
+    private val _videoTracks = MutableStateFlow(VideoTracks())
+    val videoTracks: StateFlow<VideoTracks> = _videoTracks.asStateFlow()
 
     private var session: CompletableDeferred<WebRtcSession?>? = null
     private var webrtc: WebRtcSession? = null
@@ -174,6 +210,75 @@ class CallManager(
         muted = !muted
         applyMute()
         publish()
+    }
+
+    /** #469: камера вкл/выкл без ренеготиации (разрешение CAMERA проверяет экран). */
+    fun toggleCamera() {
+        val w = webrtc ?: return
+        if (!machine.isLive) return
+        if (!camOn && !ctlOpen) return // у собеседника нет канала `ctl` (старый клиент) — видео не включаем
+        if (camOn) {
+            w.stopCamera()
+            camOn = false; camPaused = false
+            w.setCamState(PeerCam.OFF)
+        } else {
+            if (!w.startCamera(frontCam)) return
+            frontCam = w.frontCamera
+            camOn = true; camPaused = false
+            w.setCamState(PeerCam.ON)
+            markVideoOnce()
+        }
+        publish()
+    }
+
+    fun switchCamera() {
+        val w = webrtc ?: return
+        if (!camOn || camPaused) return
+        w.switchCamera { front -> scope.launch { frontCam = front; publish() } }
+    }
+
+    /** Сворачивание/PiP: камера освобождается, собеседник видит «Камера на паузе». */
+    fun pauseCamera() {
+        val w = webrtc ?: return
+        if (!camOn || camPaused) return
+        w.stopCamera()
+        camPaused = true
+        w.setCamState(PeerCam.PAUSED)
+        publish()
+    }
+
+    fun resumeCamera() {
+        val w = webrtc ?: return
+        if (!camOn || !camPaused) return
+        camPaused = false
+        if (w.startCamera(frontCam)) w.setCamState(PeerCam.ON)
+        else { camOn = false; w.setCamState(PeerCam.OFF) }
+        publish()
+    }
+
+    /** Поменять местами своё видео и собеседника. */
+    fun swapVideo() {
+        localBig = !localBig
+        publish()
+    }
+
+    private val videoDetachHooks = LinkedHashSet<() -> Unit>()
+
+    /** Рендереры регистрируют отписку от треков: она вызывается синхронно до освобождения сессии. */
+    fun registerVideoDetach(hook: () -> Unit): () -> Unit {
+        videoDetachHooks += hook
+        return { videoDetachHooks -= hook }
+    }
+
+    private fun publishTracks(w: WebRtcSession) {
+        if (webrtc === w) _videoTracks.value = VideoTracks(w.localVideo, w.remoteVideo)
+    }
+
+    private fun markVideoOnce() {
+        val id = machine.callId ?: return
+        if (videoMarkedFor == id) return
+        videoMarkedFor = id
+        scope.launch { runCatching { api.markCallVideo(id) }.onFailure { AppLog.i("call", "video: ${it.message}") } }
     }
 
     fun selectRoute(route: AudioRoute) {
@@ -342,7 +447,7 @@ class CallManager(
         scope.launch {
             val w = runCatching {
                 val servers = mapIceServers(runCatching { api.iceServers().iceServers }.getOrDefault(emptyList()))
-                WebRtcSession(appContext, servers, listener)
+                WebRtcSession(appContext, egl, servers, listener)
             }.onFailure { AppLog.i("call", "session: ${it.message}") }.getOrNull()
             if (session !== d) {
                 // Звонок закончился, пока грузились ICE-серверы: сессия никому не нужна — закрываем, не присваиваем.
@@ -351,6 +456,7 @@ class CallManager(
                 return@launch
             }
             webrtc = w
+            if (w != null) _videoTracks.value = VideoTracks(w.localVideo, null)
             d.complete(w)
             if (w == null) { if (machine.isLive) { dispatch(CallInput.LocalHangup) }; return@launch }
             applyMute()
@@ -368,9 +474,10 @@ class CallManager(
             "OFFER" -> if (!machine.isCaller) {
                 val sdp = ev.sdp ?: return
                 val answer = w.onRemoteOffer(sdp)
+                scope.launch { publishTracks(w) } // трансивер сопоставлен после remote description
                 api.sendCallAnswer(id, answer)
             }
-            "ANSWER" -> if (machine.isCaller) ev.sdp?.let { w.onRemoteAnswer(it) }
+            "ANSWER" -> if (machine.isCaller) ev.sdp?.let { w.onRemoteAnswer(it); scope.launch { publishTracks(w) } }
             "ICE" -> ev.candidate?.let { w.addRemoteIce(it, ev.sdpMid, ev.sdpMLineIndex) }
         }
     }
@@ -379,6 +486,14 @@ class CallManager(
         override fun onLocalIce(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
             val id = machine.callId ?: return
             scope.launch { runCatching { api.sendCallIce(id, candidate, sdpMid, sdpMLineIndex) } }
+        }
+
+        override fun onCtlState(open: Boolean) {
+            scope.launch { if (webrtc != null) { ctlOpen = open; publish() } }
+        }
+
+        override fun onPeerCam(state: PeerCam) {
+            scope.launch { if (webrtc != null) { peerCam = state; publish() } }
         }
 
         override fun onLinkState(state: IceLinkState) {
@@ -394,6 +509,10 @@ class CallManager(
     }
 
     private fun closeSession() {
+        // Рендереры отписываем синхронно: к webrtc.close() у них не должно остаться sink'ов на освобождаемых треках.
+        videoDetachHooks.toList().forEach { runCatching { it() } }
+        _videoTracks.value = VideoTracks()
+        camOn = false; camPaused = false; peerCam = PeerCam.UNKNOWN; localBig = false; ctlOpen = false; frontCam = true
         signals?.close(); signals = null
         audio?.stop(); audio = null
         webrtc?.close(); webrtc = null
@@ -446,6 +565,12 @@ class CallManager(
             muted = muted,
             route = routeState.selected,
             availableRoutes = routeState.available,
+            camOn = camOn,
+            camPaused = camPaused,
+            frontCam = frontCam,
+            peerCam = peerCam,
+            localBig = localBig,
+            peerVideoCapable = ctlOpen,
         )
     }
 }
