@@ -149,7 +149,7 @@ class CallScreen : AppScreen() {
 
         // #469: видео под кнопками, миниатюра — над ними (касания проходят к ней).
         val frame = FrameLayout(context).apply { bg { it.bg } }
-        video = CallVideoLayer(context, calls, (context.applicationContext as SpiritusApp).container.settings, scope, 150.dp) { calls.swapVideo() }
+        video = CallVideoLayer(context, calls, (context.applicationContext as SpiritusApp).container.settings, scope, 150.dp, app.isTablet) { calls.swapVideo() }
         frame.addView(video.big, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(video.thumb)
