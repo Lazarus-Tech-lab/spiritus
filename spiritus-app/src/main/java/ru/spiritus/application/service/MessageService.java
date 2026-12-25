@@ -210,8 +210,7 @@ public class MessageService {
         if (!secret) {
             syncMentions(message.getId(), chat, senderId, message.getBody());
         }
-        chat.touch(message.getCreatedAt());
-        chatRepository.saveChat(chat);
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
         if (!secret) {
             scheduleLinkPreview(chatId, message.getId(), senderId, message.getBody());
         }
@@ -236,8 +235,7 @@ public class MessageService {
     public Message createCallMessage(UUID callerId, UUID chatId, String body) {
         Chat chat = requireChat(chatId);
         Message message = messageRepository.save(Message.create(chatId, callerId, body));
-        chat.touch(message.getCreatedAt());
-        chatRepository.saveChat(chat);
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(message);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, callerId, message.getId(), message.getCreatedAt()));
@@ -277,8 +275,7 @@ public class MessageService {
         }
         syncMentions(copy.getId(), targetChat, senderId, copy.getBody());
         if (chatTopics != null) chatTopics.touchGeneral(targetChat, copy.getCreatedAt());
-        targetChat.touch(copy.getCreatedAt());
-        chatRepository.saveChat(targetChat);
+        chatRepository.touchChatIfStale(targetChatId, copy.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(copy);
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, targetChatId, senderId, copy.getId(), copy.getCreatedAt()));
