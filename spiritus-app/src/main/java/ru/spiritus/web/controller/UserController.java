@@ -76,6 +76,21 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
+    @PutMapping("/me/presence/music")
+    @Operation(summary = "Сейчас слушаю: «Исполнитель — Трек» в Redis на 60 с, клиент продлевает (#334)")
+    public ResponseEntity<Void> musicOn(@AuthenticationPrincipal AuthenticatedUser principal,
+                                        @jakarta.validation.Valid @RequestBody UserWebDtos.NowPlayingRequest request) {
+        userService.setNowPlaying(principal.userId(), request.artist(), request.title());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me/presence/music")
+    @Operation(summary = "Перестал слушать: снять статус (#334)")
+    public ResponseEntity<Void> musicOff(@AuthenticationPrincipal AuthenticatedUser principal) {
+        userService.clearNowPlaying(principal.userId());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/me/push-registrations")
     @Operation(summary = "Мои push-регистрации UnifiedPush (максимум 10 на пользователя) (#11)")
     public List<UserWebDtos.PushRegistrationResponse> pushRegistrations(@AuthenticationPrincipal AuthenticatedUser principal) {
