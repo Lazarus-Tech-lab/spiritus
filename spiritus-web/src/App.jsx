@@ -1656,7 +1656,7 @@ export default function App() {
       setAddParticipantQuery('');
       setAddParticipantResults([]);
       seedFromParticipants(updated.participants || []);
-      showToast('Участник добавлен');
+      showToast('Приглашение отправлено');
     } catch (err) {
       showToast(errorText(err));
     } finally {

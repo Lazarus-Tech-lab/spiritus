@@ -72,7 +72,7 @@ public class ChatController {
     }
 
     @PostMapping("/{chatId}/participants")
-    @Operation(summary = "Добавить участника в беседу/канал (для канала — с ролью SUBSCRIBER/POSTER/ADMIN)")
+    @Operation(summary = "Пригласить в группу/канал (#53): участник не создаётся, в личку уходит ссылка-приглашение; роль канала ADMIN/SUBSCRIBER")
     public ChatWebDtos.ChatResponse addParticipant(@AuthenticationPrincipal AuthenticatedUser principal,
                                                    @PathVariable UUID chatId,
                                                    @Valid @RequestBody ChatWebDtos.AddParticipantRequest request) {
@@ -80,7 +80,7 @@ public class ChatController {
     }
 
     @PatchMapping("/{chatId}/participants/{userId}")
-    @Operation(summary = "Сменить роль участника (канал: OWNER/ADMIN/POSTER/SUBSCRIBER; группа: OWNER/MEMBER)")
+    @Operation(summary = "Сменить роль участника (канал: OWNER/ADMIN/SUBSCRIBER; группа: OWNER/MEMBER)")
     public ChatWebDtos.ChatResponse setParticipantRole(@AuthenticationPrincipal AuthenticatedUser principal,
                                                        @PathVariable UUID chatId,
                                                        @PathVariable UUID userId,

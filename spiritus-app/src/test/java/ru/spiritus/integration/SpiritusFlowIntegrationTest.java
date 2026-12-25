@@ -206,13 +206,13 @@ class SpiritusFlowIntegrationTest {
                         .content("{\"userId\":\"" + carolId + "\"}"))
                 .andExpect(status().isForbidden());
 
-        // alice (OWNER) can
+        // alice (OWNER) can invite (#53): участник не добавляется сразу, приглашение уходит в личку
         mockMvc.perform(post("/api/chats/{chatId}/participants", groupId)
                         .header("Authorization", bearer(aliceToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userId\":\"" + carolId + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.participants.length()").value(3));
+                .andExpect(jsonPath("$.participants.length()").value(2));
 
         // cursor pagination on chats list
         mockMvc.perform(get("/api/chats").param("limit", "1").header("Authorization", bearer(aliceToken)))

@@ -530,6 +530,77 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** #53: приглашение вместо мгновенного добавления: сообщение со ссылкой в личке, вступление с ролью, refresh, 409, POSTER → 400, удаление чата. */
+    @Test
+    void chatInviteFlow() throws Exception {
+        Auth owner = register("v3invowner");
+        Auth guest = register("v3invguest");
+        MvcResult created = mockMvc.perform(post("/api/chats")
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"inv-news\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        String chatId = json(created).get("id").asText();
+
+        // POSTER больше не допускается
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + guest.userId() + "\",\"role\":\"POSTER\"}"))
+                .andExpect(status().isBadRequest());
+
+        // приглашение: участников всё ещё один
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + guest.userId() + "\",\"role\":\"SUBSCRIBER\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.participants.length()").value(1));
+        // повторное приглашение с другой ролью обновляет строку (не падает на UNIQUE)
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + guest.userId() + "\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk());
+
+        // в личке гостя — последнее сообщение со ссылкой
+        String dmId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(guest.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + owner.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+        JsonNode items = json(mockMvc.perform(get("/api/chats/{c}/messages", dmId)
+                        .header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk()).andReturn()).get("items");
+        String all = items.toString();
+        assertTrue(all.contains("inv-news") && all.contains("spiritus://join/"), all);
+        String body = items.get(0).get("body").asText();
+        for (JsonNode m : items) if (m.get("body").asText().contains("spiritus://join/")) body = m.get("body").asText();
+        String token = body.substring(body.indexOf("spiritus://join/") + "spiritus://join/".length()).trim();
+
+        // вступление по ссылке — роль ADMIN из (обновлённого) приглашения
+        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
+        // уже участник — 409
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + guest.userId() + "\"}"))
+                .andExpect(status().isConflict());
+
+        // смена роли на POSTER — 400
+        mockMvc.perform(patch("/api/chats/{c}/participants/{u}", chatId, guest.userId())
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"POSTER\"}"))
+                .andExpect(status().isBadRequest());
+
+        // удаление чата с PENDING-приглашением проходит
+        Auth other = register("v3invother");
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + other.userId() + "\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/chats/{c}", chatId).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isNoContent());
+    }
+
     @Test
     void channelFlow() throws Exception {
         Auth owner = register("v3owner");
@@ -606,8 +677,9 @@ class V3FlowIntegrationTest {
         // #253: общая лента комментариев канала — только OWNER/ADMIN; непрочитанные и отметка прочтения
         mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).header("Authorization", bearer(sub.token())))
                 .andExpect(status().isForbidden());
+        // #53: posterIds теперь ADMIN, поэтому «бывший poster» читает общую ленту комментариев
         mockMvc.perform(get("/api/chats/{chatId}/comments", chatId).header("Authorization", bearer(poster.token())))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
         MvcResult second = mockMvc.perform(post("/api/chats/{chatId}/messages", chatId)
                         .header("Authorization", bearer(poster.token()))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"post two\"}"))
