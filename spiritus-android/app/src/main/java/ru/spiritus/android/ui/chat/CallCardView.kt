@@ -60,6 +60,7 @@ class CallCardView(context: Context) : LinearLayout(context) {
         subtitle.setTextColor(withAlpha(fg, 0.7f))
         icon.setImageResource(if (info.video) R.drawable.ic_videocam else R.drawable.ic_call)
         icon.setColorFilter(main)
+        callBack.setImageResource(if (info.video) R.drawable.ic_videocam else R.drawable.ic_call) // #598: перезвон тем же видом
         callBack.setColorFilter(fg)
         contentDescription = "$titleText, $subtitleText"
         visibility = View.VISIBLE

@@ -139,11 +139,13 @@ class CallScreen : AppScreen() {
         switchBtn = roundButton(row, R.drawable.ic_cameraswitch, context.getString(R.string.call_camera_switch)) { calls.switchCamera() }
         hangupBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_hangup)) { calls.hangup() }
         soundBtn = roundButton(row, R.drawable.ic_volume, context.getString(R.string.call_sound)) { chooseRoute() }
-        peerMuteBtn = roundButton(row, R.drawable.ic_person, context.getString(R.string.call_peer_mute)) { calls.togglePeerMute() }
+        peerMuteBtn = roundButton(row, R.drawable.ic_hearing, context.getString(R.string.call_peer_mute)) { calls.togglePeerMute() }
         peerMuteIcon = peerMuteBtn.getChildAt(0) as ImageView
         declineBtn = roundButton(row, R.drawable.ic_call_end, context.getString(R.string.call_decline)) { calls.hangup() }
         acceptBtn = roundButton(row, R.drawable.ic_call, context.getString(R.string.call_accept)) { accept() }
-        root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 40.dp })
+        // #598: на узком экране (360dp и меньше) ряд кнопок прокручивается, а не обрезается.
+        val rowScroll = callRowScroll(context, row)
+        root.addView(rowScroll, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 40.dp })
         peerPaused = TextView(context).apply {
             text = context.getString(R.string.call_peer_cam_paused)
             setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER; visibility = View.GONE
@@ -200,21 +202,8 @@ class CallScreen : AppScreen() {
         }
     }
 
-    private fun roundButton(row: LinearLayout, icon: Int, description: String, onClick: () -> Unit): FrameLayout {
-        val b = FrameLayout(context)
-        val img = ImageView(context).apply {
-            setImageResource(icon)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = description
-        }
-        b.addView(img, FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER))
-        b.isClickable = true
-        b.isFocusable = true
-        b.contentDescription = description
-        b.setOnClickListener { onClick() }
-        row.addView(b, LinearLayout.LayoutParams(48.dp, 48.dp).apply { marginStart = 3.dp; marginEnd = 3.dp }) // #584: 6 кнопок = 306dp, влезают в 360dp
-        return b
-    }
+    private fun roundButton(row: LinearLayout, icon: Int, description: String, onClick: () -> Unit): FrameLayout =
+        callRoundButton(context, row, icon, description, onClick)
 
     private fun paint(b: FrameLayout, fill: Int, tint: Int) {
         b.background = oval(fill)
@@ -262,7 +251,7 @@ class CallScreen : AppScreen() {
         muteBtn.contentDescription = context.getString(if (st.muted) R.string.call_unmute else R.string.call_mute)
         paint(muteBtn, if (st.muted) p.text else p.soft, if (st.muted) p.bg else p.text)
         peerMuteBtn.visibility = if (incoming || ended) View.GONE else View.VISIBLE
-        peerMuteIcon.setImageResource(if (st.peerMuted) R.drawable.ic_volume_off else R.drawable.ic_person)
+        peerMuteIcon.setImageResource(if (st.peerMuted) R.drawable.ic_hearing_off else R.drawable.ic_hearing)
         peerMuteBtn.contentDescription = context.getString(if (st.peerMuted) R.string.call_peer_unmute else R.string.call_peer_mute)
         paint(peerMuteBtn, if (st.peerMuted) p.text else p.soft, if (st.peerMuted) p.bg else p.text)
         paint(soundBtn, if (st.route == AudioRoute.SPEAKER) p.text else p.soft, if (st.route == AudioRoute.SPEAKER) p.bg else p.text)
@@ -299,3 +288,27 @@ class CallScreen : AppScreen() {
         }
     }
 }
+
+/** #584/#598: круглая кнопка ряда звонка 48dp (6 видимых = 306dp, влезают в 360dp). */
+internal fun callRoundButton(context: android.content.Context, row: LinearLayout, icon: Int, description: String, onClick: () -> Unit): FrameLayout {
+    val b = FrameLayout(context)
+    val img = ImageView(context).apply {
+        setImageResource(icon)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        contentDescription = description
+    }
+    b.addView(img, FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER))
+    b.isClickable = true
+    b.isFocusable = true
+    b.contentDescription = description
+    b.setOnClickListener { onClick() }
+    row.addView(b, LinearLayout.LayoutParams(48.dp, 48.dp).apply { marginStart = 3.dp; marginEnd = 3.dp })
+    return b
+}
+
+/** #598: на узком экране ряд кнопок прокручивается, а не обрезается. */
+internal fun callRowScroll(context: android.content.Context, row: LinearLayout): android.widget.HorizontalScrollView =
+    android.widget.HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false; isFillViewport = true
+        addView(row, FrameLayout.LayoutParams(MATCH, WRAP))
+    }
