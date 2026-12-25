@@ -20,6 +20,7 @@ import VideoMessage from './VideoMessage.jsx';
 import VideoRecorderUI from './VideoRecorderUI.jsx';
 import { clampDurationSec, videoMessageFileName } from './lib/videoRecorder.js';
 import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
+import { DEFAULT_ANGLE, MAX_BLUR_PX, PRESET_COLORS, PRESET_GRADIENTS, backgroundStyle, hexToCss, parseBackgroundSpec, resolveChatBackground, specToString } from './lib/backgroundSpec.js';
 import ForumTopics from './ForumTopics.jsx';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
 
@@ -297,6 +298,44 @@ function mergeMessages(prev, incoming) {
   return [...byId.values()].sort((a, b) =>
     a.createdAt === b.createdAt ? String(a.id).localeCompare(String(b.id)) : a.createdAt.localeCompare(b.createdAt),
   );
+}
+
+// #544: картинка обоев с размытием/затемнением. CSS filter на контейнере размыл бы
+// и сообщения, поэтому blur/dim запечены в canvas: рисуем уменьшенную копию (до 1600px
+// по большой стороне) с filter blur + кромочным запасом (blur не оставляет прозрачных
+// краёв), сверху — тёмный оверлей dim. Возвращает objectURL (вызывающий освобождает).
+async function prepareBackgroundBlob(blob, blur, dim) {
+  const blurPxAmount = Math.round(Math.min(1, Math.max(0, blur || 0)) * MAX_BLUR_PX);
+  const dimAmount = Math.min(1, Math.max(0, dim || 0));
+  if (!blurPxAmount && !dimAmount) return URL.createObjectURL(blob);
+  let bmp = null;
+  try {
+    bmp = await createImageBitmap(blob);
+  } catch {
+    return URL.createObjectURL(blob); // формат не для canvas — показываем как есть
+  }
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (blurPxAmount && 'filter' in ctx) {
+    const pad = blurPxAmount * 2;
+    ctx.filter = `blur(${blurPxAmount}px)`;
+    ctx.drawImage(bmp, -pad, -pad, w + pad * 2, h + pad * 2);
+    ctx.filter = 'none';
+  } else {
+    ctx.drawImage(bmp, 0, 0, w, h);
+  }
+  bmp.close?.();
+  if (dimAmount > 0) {
+    ctx.fillStyle = `rgba(0, 0, 0, ${dimAmount})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+  const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  return URL.createObjectURL(out || blob);
 }
 
 // ---------------- Вложения ----------------
@@ -954,6 +993,207 @@ function FolderManageModal({ folders, busy, onClose, onCreate, onRename, onDelet
   );
 }
 
+/**
+ * #544: оформление чата — обои (цвет/градиент/картинка) с областью применения
+ * («этот чат» — личный фон по chatId; «все чаты» — общий, chatId=null).
+ * Для OWNER/ADMIN беседы/канала — дополнительно админский фон «для всех участников»
+ * (PUT /api/chats/{chatId}/wallpaper, #405) и «скрыть у себя» (wallpaper/hidden).
+ * Личный фон видит только владелец; собеседник его не видит.
+ */
+function ChatBackgroundModal({
+  chatTitle,
+  initialSpec,
+  canManageWallpaper,
+  wallpaperHidden,
+  busy,
+  onClose,
+  onSave,
+  onReset,
+  onSetWallpaper,
+  onResetWallpaper,
+  onToggleWallpaperHidden,
+}) {
+  const initialGradient =
+    initialSpec?.type === 'gradient'
+      ? PRESET_GRADIENTS.findIndex(([a, b]) => a === initialSpec.color && b === (initialSpec.color2 || initialSpec.color))
+      : -1;
+  const [scope, setScope] = useState('chat'); // 'chat' | 'default'
+  const [tab, setTab] = useState(
+    initialSpec?.type === 'gradient' ? 'gradient' : initialSpec?.type === 'image' ? 'image' : 'color',
+  );
+  const [colorIdx, setColorIdx] = useState(0);
+  const [gradIdx, setGradIdx] = useState(initialGradient >= 0 ? initialGradient : 0);
+  const [imageId, setImageId] = useState(initialSpec?.type === 'image' ? initialSpec.attachmentId : null);
+  const [imageName, setImageName] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
+  const [blur, setBlur] = useState(initialSpec?.blur || 0);
+  const [dim, setDim] = useState(initialSpec?.dim || 0);
+  const bgFileRef = useRef(null);
+
+  const buildSpec = () => ({
+    type: tab,
+    color: tab === 'gradient' ? PRESET_GRADIENTS[gradIdx][0] : PRESET_COLORS[colorIdx],
+    color2: tab === 'gradient' ? PRESET_GRADIENTS[gradIdx][1] : null,
+    angle: DEFAULT_ANGLE,
+    attachmentId: tab === 'image' ? imageId : null,
+    blur: tab === 'image' ? blur : 0,
+    dim,
+    fixed: false, // #544: fixed (фон по размеру экрана) — опция Android, веб игнорирует
+  });
+
+  const pickImage = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!(file.type || '').startsWith('image/')) {
+      setUploadError('Нужен файл картинки');
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setUploadError(`Файл больше ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} МБ`);
+      return;
+    }
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const att = await api.uploadAttachment(file); // тот же загрузчик, что и вложения (#544)
+      setImageId(att.id);
+      setImageName(file.name);
+    } catch (err) {
+      setUploadError(errorText(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const submit = async () => {
+    const ok = await onSave(scope, buildSpec());
+    if (ok !== false) onClose();
+  };
+
+  const submitReset = async () => {
+    const ok = await onReset(scope);
+    if (ok !== false) onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Оформление чата{chatTitle ? ` · ${chatTitle}` : ''}</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+        </div>
+
+        <div className="bg-scope-row" role="group" aria-label="Куда применить фон">
+          <button type="button" aria-pressed={scope === 'chat'} disabled={busy} onClick={() => setScope('chat')}>
+            Этот чат
+          </button>
+          <button type="button" aria-pressed={scope === 'default'} disabled={busy} onClick={() => setScope('default')}>
+            Все чаты
+          </button>
+        </div>
+
+        <div className="bg-tabs" role="group" aria-label="Тип фона">
+          <button type="button" aria-pressed={tab === 'color'} disabled={busy} onClick={() => setTab('color')}>Цвет</button>
+          <button type="button" aria-pressed={tab === 'gradient'} disabled={busy} onClick={() => setTab('gradient')}>Градиент</button>
+          <button type="button" aria-pressed={tab === 'image'} disabled={busy} onClick={() => setTab('image')}>Картинка</button>
+        </div>
+
+        {tab === 'color' && (
+          <div className="bg-swatches">
+            {PRESET_COLORS.map((c, i) => (
+              <button
+                key={c}
+                type="button"
+                className={`bg-swatch ${colorIdx === i ? 'selected' : ''}`}
+                style={{ background: hexToCss(c) }}
+                aria-label={`Цвет ${c}`}
+                disabled={busy}
+                onClick={() => setColorIdx(i)}
+              />
+            ))}
+          </div>
+        )}
+
+        {tab === 'gradient' && (
+          <div className="bg-swatches">
+            {PRESET_GRADIENTS.map(([a, b], i) => (
+              <button
+                key={`${a}-${b}`}
+                type="button"
+                className={`bg-swatch ${gradIdx === i ? 'selected' : ''}`}
+                style={{ background: `linear-gradient(90deg, ${hexToCss(a)}, ${hexToCss(b)})` }}
+                aria-label={`Градиент ${a} → ${b}`}
+                disabled={busy}
+                onClick={() => setGradIdx(i)}
+              />
+            ))}
+          </div>
+        )}
+
+        {tab === 'image' && (
+          <div className="bg-image-row">
+            <input ref={bgFileRef} type="file" accept="image/*" hidden onChange={pickImage} />
+            <button type="button" className="secondary-button" disabled={busy || uploading} onClick={() => bgFileRef.current?.click()}>
+              {uploading ? 'Загружаем…' : imageId ? 'Другая картинка' : 'Выбрать картинку'}
+            </button>
+            {imageId && <span className="muted small-text bg-image-name" title={imageName || ''}>{imageName || 'Картинка выбрана'}</span>}
+            {uploadError && <div className="alert alert-error">{uploadError}</div>}
+          </div>
+        )}
+
+        {tab === 'image' && (
+          <label className="bg-slider">
+            Размытие
+            <input type="range" min="0" max="1" step="0.05" value={blur} disabled={busy} onChange={(e) => setBlur(Number(e.target.value))} />
+            <span>{Math.round(blur * MAX_BLUR_PX)}px</span>
+          </label>
+        )}
+        <label className="bg-slider">
+          Затемнение
+          <input type="range" min="0" max="1" step="0.05" value={dim} disabled={busy} onChange={(e) => setDim(Number(e.target.value))} />
+          <span>{Math.round(dim * 100)}%</span>
+        </label>
+
+        <div className="bg-actions">
+          <button type="button" className="primary-button" disabled={busy || (tab === 'image' && !imageId)} onClick={submit}>
+            Применить
+          </button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={submitReset}>
+            Сбросить
+          </button>
+        </div>
+
+        {canManageWallpaper && (
+          <div className="bg-admin">
+            <div className="field-caption">Фон для всех участников (OWNER/ADMIN)</div>
+            <div className="bg-actions">
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => onSetWallpaper(buildSpec())}>
+                Задать для всех
+              </button>
+              <button type="button" className="link-button danger" disabled={busy} onClick={onResetWallpaper}>
+                Убрать фон чата
+              </button>
+            </div>
+            <label className="bg-slider bg-check">
+              <input
+                type="checkbox"
+                checked={Boolean(wallpaperHidden)}
+                disabled={busy}
+                onChange={(e) => onToggleWallpaperHidden(e.target.checked)}
+              />
+              Скрыть фон этого чата у себя
+            </label>
+          </div>
+        )}
+
+        <p className="modal-note">Личный фон видите только вы — у собеседников оформление не меняется.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [user, setUser] = useState(() => api.storedUser());
@@ -973,6 +1213,12 @@ export default function App() {
   const [folderPickerChatId, setFolderPickerChatId] = useState(null);
   const [chatMenu, setChatMenu] = useState(null); // { chatId, x, y } — контекстное меню чата
   const [folderBusy, setFolderBusy] = useState(false);
+  // #544: обои чатов — личные фоны пользователя (общий + по чатам), модалка
+  // «Оформление чата» и objectURL картинки фона открытого чата.
+  const [chatBackgrounds, setChatBackgrounds] = useState([]);
+  const [bgEditor, setBgEditor] = useState(null); // { chatId }
+  const [bgBusy, setBgBusy] = useState(false);
+  const [bgImageUrl, setBgImageUrl] = useState(null);
 
   const [selectedChatId, setSelectedChatId] = useState(null);
   const [chatDetail, setChatDetail] = useState(null);
@@ -1353,6 +1599,73 @@ export default function App() {
     setSelectedFolder((prev) => ensureSelectionAlive(folders, prev));
   }, [folders]);
 
+  // #544: обои чатов. Личные фоны живут на сервере (GET /api/users/me/backgrounds);
+  // при входе грузим список, на user.updated с других устройств — перечитываем.
+  const refreshBackgrounds = useCallback(async () => {
+    try {
+      const list = await api.backgrounds();
+      setChatBackgrounds(Array.isArray(list) ? list : []);
+    } catch {
+      // Обои — не критично: при сбое чат просто остаётся без фона.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) refreshBackgrounds();
+    else setChatBackgrounds([]);
+  }, [user?.id, refreshBackgrounds]);
+
+  // #544: фон открытого чата — приоритет: свой личный (по chatId) → админский
+  // (wallpaper в ChatResponse, если участник не скрыл) → глобальный личный.
+  const chatBgSpec = useMemo(() => {
+    if (!selectedChatId) return null;
+    const personal = chatBackgrounds.find((b) => b.chatId === selectedChatId)?.spec;
+    const global = chatBackgrounds.find((b) => !b.chatId)?.spec;
+    return resolveChatBackground({
+      personalSpec: personal,
+      adminSpec: chatDetail?.wallpaperHidden ? null : chatDetail?.wallpaper,
+      globalSpec: global,
+    });
+  }, [chatBackgrounds, selectedChatId, chatDetail]);
+
+  // #544: картинка фона — качаем тем же загрузчиком вложений (Bearer), blur/dim
+  // запекаем в canvas (prepareBackgroundBlob), отдаём как background-image ленты.
+  const bgImageId = chatBgSpec?.type === 'image' ? chatBgSpec.attachmentId : null;
+  const bgBlur = chatBgSpec?.type === 'image' ? chatBgSpec.blur : 0;
+  const bgDim = chatBgSpec?.dim || 0;
+  useEffect(() => {
+    if (!bgImageId) {
+      setBgImageUrl(null);
+      return undefined;
+    }
+    let cancelled = false;
+    let createdUrl = null;
+    (async () => {
+      try {
+        const blob = await api.downloadAttachmentBlob(bgImageId);
+        const url = await prepareBackgroundBlob(blob, bgBlur, bgDim);
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setBgImageUrl(url);
+      } catch {
+        if (!cancelled) setBgImageUrl(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [bgImageId, bgBlur, bgDim]);
+
+  // Стиль области сообщений: до загрузки картинки (image) фон не трогаем — null.
+  const chatBgStyle = useMemo(
+    () => backgroundStyle(chatBgSpec, chatBgSpec?.type === 'image' ? bgImageUrl : null),
+    [chatBgSpec, bgImageUrl],
+  );
+
   const createFolder = async (title) => {
     const clean = normalizeFolderTitle(title);
     if (!clean) {
@@ -1447,6 +1760,89 @@ export default function App() {
     e.stopPropagation();
     e.preventDefault();
     setChatMenu({ chatId: chat.id, x: e.clientX, y: e.clientY });
+  };
+
+  // --- #544: обои чатов ---
+
+  /** Сохранить личный фон: scope 'chat' — свой для чата, 'default' — общий. Возвращает успех для модалки. */
+  const saveChatBackgroundAction = async (scope, spec) => {
+    const target = scope === 'default' ? 'default' : bgEditor?.chatId;
+    if (!target) return false;
+    setBgBusy(true);
+    try {
+      await api.setBackground(target, specToString(spec));
+      await refreshBackgrounds();
+      showToast(scope === 'default' ? 'Фон задан для всех чатов' : 'Фон чата задан');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setBgBusy(false);
+    }
+  };
+
+  /** Сбросить личный фон: чат — вернётся общий, общий — фон темы. */
+  const resetChatBackgroundAction = async (scope) => {
+    const target = scope === 'default' ? 'default' : bgEditor?.chatId;
+    if (!target) return false;
+    setBgBusy(true);
+    try {
+      await api.resetBackground(target);
+      await refreshBackgrounds();
+      showToast('Фон сброшен');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setBgBusy(false);
+    }
+  };
+
+  /** Админский фон чата «для всех участников» (#405; OWNER/ADMIN). */
+  const setChatWallpaperAction = async (chatId, spec) => {
+    setBgBusy(true);
+    try {
+      await api.setChatWallpaper(chatId, specToString(spec));
+      await refreshChatDetail(chatId);
+      showToast('Фон задан для всех участников');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setBgBusy(false);
+    }
+  };
+
+  const resetChatWallpaperAction = async (chatId) => {
+    setBgBusy(true);
+    try {
+      await api.resetChatWallpaper(chatId);
+      await refreshChatDetail(chatId);
+      showToast('Фон чата убран');
+      return true;
+    } catch (err) {
+      showToast(errorText(err));
+      return false;
+    } finally {
+      setBgBusy(false);
+    }
+  };
+
+  /** Скрыть/вернуть админский фон чата у себя (PUT /api/chats/{chatId}/wallpaper/hidden). */
+  const toggleWallpaperHiddenAction = async (chatId, hidden) => {
+    setBgBusy(true);
+    try {
+      await api.setChatWallpaperHidden(chatId, hidden);
+      await refreshChatDetail(chatId);
+      showToast(hidden ? 'Фон чата скрыт у вас' : 'Фон чата возвращён');
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setBgBusy(false);
+    }
   };
 
   const markRead = useCallback(async (chatId) => {
@@ -1806,6 +2202,19 @@ export default function App() {
       resolveUsers([actorId]);
     };
 
+    // #544: user.updated — пользователь сменил настройки на другом устройстве
+    // (обои чатов, профиль): перечитываем личные фоны (тело: { type, chatId, actorId, … }).
+    const handleUserUpdated = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (data?.actorId && data.actorId !== userRef.current?.id) return;
+      refreshBackgrounds();
+    };
+
     source.addEventListener('connected', () => setSseConnected(true));
     source.addEventListener('notification.created', handleNotification);
     source.addEventListener('message.created', handleNotification);
@@ -1815,6 +2224,7 @@ export default function App() {
     source.addEventListener('chat.updated', handleChatUpdated);
     source.addEventListener('chat.topics', handleChatTopics);
     source.addEventListener('chat.typing', handleTyping);
+    source.addEventListener('user.updated', handleUserUpdated);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
 
@@ -1822,7 +2232,7 @@ export default function App() {
       source.close();
       setSseConnected(false);
     };
-  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers, loadTopics, scrollMessagesToBottom]);
+  }, [user?.id, accessToken, fetchAfter, markRead, refreshChatsSoon, rememberChatId, applyMessages, refreshChatDetail, resolveUsers, loadTopics, scrollMessagesToBottom, refreshBackgrounds]);
 
   // Presence не приходит по SSE отдельным событием: online/lastSeenAt других
   // пользователей обновляем перечитыванием списка чатов и открытого чата раз в 60 с
@@ -2904,7 +3314,7 @@ export default function App() {
                 </strong>
               </div>
             )}
-            <section className="messages-scroll" ref={messagesScrollRef} hidden={Boolean(chatDetail?.forum && !activeTopic)}>
+            <section className="messages-scroll" ref={messagesScrollRef} hidden={Boolean(chatDetail?.forum && !activeTopic)} style={chatBgStyle}>
               {/* #538: закреплённое сообщение — полоса вверху чата, клик прокручивает к сообщению */}
               {chatDetail?.pinnedMessage && !chatDetail.pinnedMessage.deleted && (
                 <button
@@ -3434,6 +3844,10 @@ export default function App() {
                 <button type="button" onClick={() => { setFolderPickerChatId(menuChat.id); setChatMenu(null); }}>
                   Перенести в папку
                 </button>
+                {/* #544: обои — личные фоны (цвет/градиент/картинка), видны только владельцу */}
+                <button type="button" onClick={() => { setBgEditor({ chatId: menuChat.id }); setChatMenu(null); }}>
+                  Оформление чата
+                </button>
                 {menuChat.pinnedAt ? (
                   <button type="button" onClick={() => togglePinChatAction(menuChat)}>
                     Открепить
@@ -3468,6 +3882,33 @@ export default function App() {
           onPick={(folderId) => assignChatFolderAction(folderPickerChatId, folderId)}
         />
       )}
+
+      {/* #544: оформление чата — обои из меню чата (⋮ в списке). */}
+      {bgEditor &&
+        (() => {
+          const bgChat = chats.find((c) => c.id === bgEditor.chatId);
+          if (!bgChat) return null;
+          const myRole = (bgChat.participants || []).find((p) => p.userId === meId)?.role;
+          const canManage = bgChat.type === 'GROUP' && (myRole === 'OWNER' || myRole === 'ADMIN');
+          const initial = parseBackgroundSpec(
+            chatBackgrounds.find((b) => b.chatId === bgEditor.chatId)?.spec || chatBackgrounds.find((b) => !b.chatId)?.spec,
+          );
+          return (
+            <ChatBackgroundModal
+              chatTitle={chatTitle(bgChat, meId, usersById)}
+              initialSpec={initial}
+              canManageWallpaper={canManage}
+              wallpaperHidden={bgChat.wallpaperHidden}
+              busy={bgBusy}
+              onClose={() => setBgEditor(null)}
+              onSave={saveChatBackgroundAction}
+              onReset={resetChatBackgroundAction}
+              onSetWallpaper={(spec) => setChatWallpaperAction(bgEditor.chatId, spec)}
+              onResetWallpaper={() => resetChatWallpaperAction(bgEditor.chatId)}
+              onToggleWallpaperHidden={(hidden) => toggleWallpaperHiddenAction(bgEditor.chatId, hidden)}
+            />
+          );
+        })()}
 
       {forwardMsg && (
         <ForwardModal

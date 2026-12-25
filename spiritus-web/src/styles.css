@@ -530,6 +530,51 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .empty-state { text-align: center; padding: 36px 18px; color: var(--muted); }
 .empty-state .primary-button { width: auto; margin-top: 8px; }
 
+/* ---------- #544: обои чатов (модалка «Оформление чата») ---------- */
+
+.bg-scope-row, .bg-tabs { display: flex; gap: 6px; margin-top: 12px; }
+.bg-scope-row button, .bg-tabs button {
+  flex: 1;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--muted);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.bg-scope-row button[aria-pressed="true"], .bg-tabs button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+.bg-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+.bg-swatch {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  padding: 0;
+  transition: transform 0.1s;
+}
+.bg-swatch:hover:not(:disabled) { transform: scale(1.06); }
+.bg-swatch.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.bg-image-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.bg-image-row .secondary-button { width: auto; }
+.bg-image-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.bg-slider { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13.5px; color: var(--muted); }
+.bg-slider input[type="range"] { flex: 1; width: auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.bg-slider > span { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.bg-slider.bg-check { gap: 8px; color: var(--text); }
+.bg-slider.bg-check input[type="checkbox"] { width: auto; flex: 0 0 auto; }
+.bg-actions { display: flex; gap: 8px; margin-top: 16px; }
+.bg-actions .primary-button, .bg-actions .secondary-button { width: auto; }
+.bg-admin { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+
 /* ---------- Chat window ---------- */
 
 .chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }

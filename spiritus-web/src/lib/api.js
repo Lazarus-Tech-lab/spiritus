@@ -306,6 +306,38 @@ class ApiClient {
     return this.patch(`/api/chats/${chatId}/folder`, { folderId: folderId ?? null });
   }
 
+  // --- Обои чатов (#544; UserController /me/backgrounds + ChatWallpaperController #405) ---
+
+  /** GET /api/users/me/backgrounds -> [{ chatId|null, spec, updatedAt }] — общий (chatId=null) и свои по чатам. */
+  backgrounds() {
+    return this.get('/api/users/me/backgrounds');
+  }
+
+  /** PUT /api/users/me/backgrounds/{target} { spec } — target = 'default' (общий) или UUID чата; spec ≤2000 симв. */
+  setBackground(target, spec) {
+    return this.put(`/api/users/me/backgrounds/${target}`, { spec });
+  }
+
+  /** DELETE /api/users/me/backgrounds/{target} → 204 — сброс (для чата — вернуть общий). */
+  resetBackground(target) {
+    return this.del(`/api/users/me/backgrounds/${target}`);
+  }
+
+  /** PUT /api/chats/{chatId}/wallpaper { spec } — фон чата для всех (OWNER/ADMIN), #405. */
+  setChatWallpaper(chatId, spec) {
+    return this.put(`/api/chats/${chatId}/wallpaper`, { spec });
+  }
+
+  /** DELETE /api/chats/{chatId}/wallpaper — убрать фон чата (OWNER/ADMIN), 204. */
+  resetChatWallpaper(chatId) {
+    return this.del(`/api/chats/${chatId}/wallpaper`);
+  }
+
+  /** PUT /api/chats/{chatId}/wallpaper/hidden { hidden } — отключить/вернуть админский фон у себя, 204. */
+  setChatWallpaperHidden(chatId, hidden) {
+    return this.put(`/api/chats/${chatId}/wallpaper/hidden`, { hidden });
+  }
+
   // --- Темы (форум) в группах (#424/#578) ---
 
   /** PATCH /api/chats/{chatId}/forum { enabled } — OWNER/ADMIN; возвращает ChatResponse (forum). */
