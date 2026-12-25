@@ -19,6 +19,8 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
     @Query("""
             select m from MessageJpaEntity m
             where m.chatId = :chatId and m.createdAt > :after
+            and (:topicMode = 'ALL' or (:topicMode = 'GENERAL' and m.topicId is null) or (:topicMode = 'TOPIC' and m.topicId = :topicId))
+            and not exists (select 1 from ChatTopicJpaEntity t where t.id = m.topicId and t.deletedAt is not null)
             and (:filter = 'NONE'
                            or (:filter = 'MEDIA' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind in :mediaKinds))
                            or (:filter = 'DOCUMENTS' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind = :documentKind))
@@ -29,11 +31,15 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
                                              @Param("filter") String filter,
                                              @Param("mediaKinds") List<AttachmentKind> mediaKinds,
                                              @Param("documentKind") AttachmentKind documentKind,
+                                             @Param("topicMode") String topicMode,
+                                             @Param("topicId") UUID topicId,
                                              Pageable pageable);
 
     @Query("""
             select m from MessageJpaEntity m
             where m.chatId = :chatId and m.createdAt < :before
+            and (:topicMode = 'ALL' or (:topicMode = 'GENERAL' and m.topicId is null) or (:topicMode = 'TOPIC' and m.topicId = :topicId))
+            and not exists (select 1 from ChatTopicJpaEntity t where t.id = m.topicId and t.deletedAt is not null)
             and (:filter = 'NONE'
                            or (:filter = 'MEDIA' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind in :mediaKinds))
                            or (:filter = 'DOCUMENTS' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind = :documentKind))
@@ -44,11 +50,15 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
                                               @Param("filter") String filter,
                                               @Param("mediaKinds") List<AttachmentKind> mediaKinds,
                                               @Param("documentKind") AttachmentKind documentKind,
+                                             @Param("topicMode") String topicMode,
+                                             @Param("topicId") UUID topicId,
                                               Pageable pageable);
 
     @Query("""
             select m from MessageJpaEntity m
             where m.chatId = :chatId
+            and (:topicMode = 'ALL' or (:topicMode = 'GENERAL' and m.topicId is null) or (:topicMode = 'TOPIC' and m.topicId = :topicId))
+            and not exists (select 1 from ChatTopicJpaEntity t where t.id = m.topicId and t.deletedAt is not null)
             and (:filter = 'NONE'
                            or (:filter = 'MEDIA' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind in :mediaKinds))
                            or (:filter = 'DOCUMENTS' and exists (select 1 from AttachmentJpaEntity a where a.messageId = m.id and a.kind = :documentKind))
@@ -59,6 +69,8 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
                                               @Param("filter") String filter,
                                               @Param("mediaKinds") List<AttachmentKind> mediaKinds,
                                               @Param("documentKind") AttachmentKind documentKind,
+                                             @Param("topicMode") String topicMode,
+                                             @Param("topicId") UUID topicId,
                                               Pageable pageable);
 
     // Два запроса вместо ":cursorAt is null or ...": PostgreSQL не определяет тип
@@ -208,4 +220,45 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
     long countByParentMessageId(UUID parentMessageId);
     long countByChatIdAndSenderIdNotAndDeletedAtIsNullAndCreatedAtAfter(UUID chatId, UUID readerId, Instant after);
     long countByChatIdAndSenderIdNotAndDeletedAtIsNull(UUID chatId, UUID readerId);
+
+    // ---- #424: темы форума ----
+
+    /** Мягко удалить живые сообщения темы; topic_id сохраняется, чтобы они не всплывали в General (тема помечается удалённой). */
+    @Modifying
+    @Query("update MessageJpaEntity m set m.deletedAt = :now where m.topicId = :topicId and m.deletedAt is null")
+    int softDeleteTopicMessages(@Param("topicId") UUID topicId, @Param("now") Instant now);
+
+    /** Последнее живое сообщение темы (по индексу chat_id, topic_id, created_at); limit 1 через Pageable. */
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId = :chatId and m.topicId = :topicId and m.deletedAt is null and m.parentMessageId is null
+            order by m.createdAt desc, m.id desc
+            """)
+    List<MessageJpaEntity> findLastInTopic(@Param("chatId") UUID chatId, @Param("topicId") UUID topicId, Pageable page);
+
+    /** Последнее живое сообщение General (topic_id is null). */
+    @Query("""
+            select m from MessageJpaEntity m
+            where m.chatId = :chatId and m.topicId is null and m.deletedAt is null and m.parentMessageId is null
+            order by m.createdAt desc, m.id desc
+            """)
+    List<MessageJpaEntity> findLastInGeneral(@Param("chatId") UUID chatId, Pageable page);
+
+    /** Непрочитанные в темах (кроме General): после max(границы чата, границы темы), чужие, живые. */
+    @Query("""
+            select m.topicId, count(m) from MessageJpaEntity m
+            left join TopicReadJpaEntity r on r.topicId = m.topicId and r.userId = :userId
+            where m.chatId = :chatId and m.topicId is not null and m.deletedAt is null and m.senderId <> :userId
+            and m.createdAt > :base and (r.lastReadAt is null or m.createdAt > r.lastReadAt)
+            group by m.topicId
+            """)
+    List<Object[]> countUnreadByTopics(@Param("chatId") UUID chatId, @Param("userId") UUID userId, @Param("base") Instant base);
+
+    /** Непрочитанные в General (topic_id null). */
+    @Query("""
+            select count(m) from MessageJpaEntity m
+            where m.chatId = :chatId and m.topicId is null and m.deletedAt is null and m.senderId <> :userId
+            and m.createdAt > :after
+            """)
+    long countUnreadInGeneral(@Param("chatId") UUID chatId, @Param("userId") UUID userId, @Param("after") Instant after);
 }

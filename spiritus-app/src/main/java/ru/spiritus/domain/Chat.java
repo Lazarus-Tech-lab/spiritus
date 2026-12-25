@@ -13,6 +13,8 @@ public class Chat {
     private String description;
     private String avatarStorageKey;
     private boolean allowComments;
+    /** #424: группа в режиме тем (форум). Только GROUP. */
+    private boolean forum;
     private UUID createdBy;
     private Instant createdAt;
     private Instant updatedAt;
@@ -23,6 +25,11 @@ public class Chat {
 
     public Chat(UUID id, ChatType type, String title, String description, String avatarStorageKey,
                 boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this(id, type, title, description, avatarStorageKey, allowComments, false, createdBy, createdAt, updatedAt);
+    }
+
+    public Chat(UUID id, ChatType type, String title, String description, String avatarStorageKey,
+                boolean allowComments, boolean forum, UUID createdBy, Instant createdAt, Instant updatedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.type = Objects.requireNonNull(type, "type");
         if (type == ChatType.GROUP || type == ChatType.CHANNEL) {
@@ -35,6 +42,7 @@ public class Chat {
             this.avatarStorageKey = null;
         }
         this.allowComments = type == ChatType.CHANNEL && allowComments;
+        this.forum = type == ChatType.GROUP && forum;
         this.createdBy = Objects.requireNonNull(createdBy, "createdBy");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
@@ -96,6 +104,15 @@ public class Chat {
         this.updatedAt = Instant.now();
     }
 
+    /** #424: включить/выключить режим тем; только GROUP. */
+    public void setForum(boolean forum) {
+        if (type != ChatType.GROUP) {
+            throw new IllegalArgumentException("forum is only for GROUP chats");
+        }
+        this.forum = forum;
+        this.updatedAt = Instant.now();
+    }
+
     public void touch(Instant now) {
         this.updatedAt = Objects.requireNonNull(now, "now");
     }
@@ -112,6 +129,7 @@ public class Chat {
     public String getDescription() { return description; }
     public String getAvatarStorageKey() { return avatarStorageKey; }
     public boolean isAllowComments() { return allowComments; }
+    public boolean isForum() { return forum; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

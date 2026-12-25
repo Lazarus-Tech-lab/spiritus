@@ -27,4 +27,6 @@ public record ChatEvent(String type, UUID chatId, UUID actorId, UUID messageId, 
     public static final String CHAT_UPDATED = "chat.updated";
     /** Профиль пользователя изменён (#48): displayName/statusText/аватарка/папки; chatId=null, actorId — сам пользователь. */
     public static final String USER_UPDATED = "user.updated";
+    /** #424: темы форума изменились (создание/правка/закрытие/удаление, включение форума) — клиент перечитывает список тем. */
+    public static final String CHAT_TOPICS = "chat.topics";
 }

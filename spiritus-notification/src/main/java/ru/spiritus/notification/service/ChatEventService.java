@@ -23,7 +23,7 @@ public class ChatEventService {
     static final Set<String> KNOWN_TYPES = Set.of(
             "message.created", "message.updated", "message.deleted", "message.reactions",
             "chat.read", ChatEventMessage.CHAT_TYPING, ChatEventMessage.CHAT_UPDATED,
-            ChatEventMessage.USER_UPDATED);
+            ChatEventMessage.USER_UPDATED, "chat.topics");
 
     private final ChatParticipantReader participantReader;
     private final EventStreamService eventStreamService;

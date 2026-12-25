@@ -123,6 +123,23 @@ public class MessageService {
     public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
                                String clientNonce, String quoteText, Integer quoteOffset) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId,
+                clientNonce, quoteText, quoteOffset, null);
+    }
+
+    private ChatTopicService chatTopics;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setChatTopics(ChatTopicService chatTopics) { this.chatTopics = chatTopics; }
+
+    /**
+     * То же, с темой форума (#424): topicId — тема группы-форума; null в форуме — «General».
+     * Вне форума topicId недопустим (400); чужая тема — 400; закрытая — только автору темы и OWNER/ADMIN (403).
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
+                               String clientNonce, String quoteText, Integer quoteOffset, UUID topicId) {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
@@ -173,6 +190,12 @@ public class MessageService {
         Message message = secret
                 ? Message.createSecret(chatId, senderId, body, nonce.trim(), replyToMessageId)
                 : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId, quote, quoteOff);
+        if (chatTopics != null && parentMessageId == null) {
+            chatTopics.routeMessage(chat, participant, topicId, message);
+        } else if (topicId != null) {
+            throw ApiException.validation(parentMessageId != null
+                    ? "topicId is not allowed for comments" : "chat is not a forum");
+        }
         message = messageRepository.save(message);
         if (idempotencyKey != null) {
             messageRepository.saveClientNonce(senderId, chatId, idempotencyKey, message.getId());
@@ -251,6 +274,7 @@ public class MessageService {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
         }
         syncMentions(copy.getId(), targetChat, senderId, copy.getBody());
+        if (chatTopics != null) chatTopics.touchGeneral(targetChat, copy.getCreatedAt());
         chatRepository.touchChatIfStale(targetChatId, copy.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(copy);
         messageEventPublisher.publishChatEvent(new ChatEvent(
@@ -261,13 +285,26 @@ public class MessageService {
     @Transactional(readOnly = true)
     public List<Message> getHistory(UUID currentUserId, UUID chatId, Instant before, Instant after, int limit,
                                     MessageRepository.Filter filter) {
+        return getHistory(currentUserId, chatId, before, after, limit, filter, null);
+    }
+
+    /** #424: topicId — лента одной темы форума (General — сообщения без темы); null — вся лента, как раньше. */
+    @Transactional(readOnly = true)
+    public List<Message> getHistory(UUID currentUserId, UUID chatId, Instant before, Instant after, int limit,
+                                    MessageRepository.Filter filter, UUID topicId) {
         Chat chat = requireChat(chatId);
         requireParticipant(chatId, currentUserId);
         if (chat.isSecret() && filter == MessageRepository.Filter.LINKS) {
             throw ApiException.validation("LINKS filter is unavailable for secret chats");
         }
         int lim = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 100));
-        return messageRepository.findHistory(chatId, before, after, lim, filter == null ? MessageRepository.Filter.NONE : filter);
+        var f = filter == null ? MessageRepository.Filter.NONE : filter;
+        if (topicId == null || chatTopics == null) {
+            if (topicId != null) throw ApiException.validation("chat is not a forum");
+            return messageRepository.findHistory(chatId, before, after, lim, f);
+        }
+        var feed = chatTopics.resolveFeed(chat, topicId);
+        return messageRepository.findHistory(chatId, before, after, lim, f, feed.scope(), feed.topicId());
     }
 
     /** Поиск подстроки без учёта регистра по body внутри чата. Для SECRET недоступен (400) — текст шифрован. */

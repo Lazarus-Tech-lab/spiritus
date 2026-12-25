@@ -221,7 +221,8 @@ public class ApiMapper {
                 deleted ? null : linkPreview(message, previews),
                 deleted ? null : callInfo(message),
                 deleted ? null : message.getQuoteText(),
-                deleted ? null : message.getQuoteOffset());
+                deleted ? null : message.getQuoteOffset(),
+                message.getTopicId());
     }
 
     private ru.spiritus.application.service.CallService callService;
@@ -395,7 +396,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call(), null, null);
+                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -524,7 +525,7 @@ public class ApiMapper {
                 mine == null || mine.isNotifyPreview(),
                 mine == null || mine.isNotifySound(),
                 mine == null || mine.isNotifyVibrate(),
-                pinned, null, false);
+                pinned, null, false, view.chat().isForum());
     }
 
     /** #405: фон чата от администратора в ответе. */
@@ -533,6 +534,6 @@ public class ApiMapper {
         return new ChatWebDtos.ChatResponse(r.id(), r.type(), r.title(), r.description(), r.avatarUrl(), r.allowComments(),
                 r.createdAt(), r.updatedAt(), r.participants(), r.lastMessage(), r.unreadCount(), r.mentionUnreadCount(),
                 r.role(), r.chatFolderId(), r.mutedUntil(), r.pinnedAt(), r.notifyPreview(), r.notifySound(), r.notifyVibrate(),
-                r.pinnedMessage(), w.spec(), hidden);
+                r.pinnedMessage(), w.spec(), hidden, r.forum());
     }
 }

@@ -22,7 +22,9 @@ public final class MessageWebDtos {
             String clientNonce,
             /** #160: фрагмент цитируемого сообщения (нужен replyToMessageId; ≤ 1024; не для SECRET) и смещение в его plain-тексте. */
             String quoteText,
-            Integer quoteOffset) {}
+            Integer quoteOffset,
+            /** #424: тема форума, в которую отправить; null — «General» (в обычной группе должен быть null). */
+            UUID topicId) {}
 
     /**
      * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),
@@ -94,7 +96,9 @@ public final class MessageWebDtos {
             CallInfo call,
             /** #160: цитата фрагмента ответа (null — цитаты нет; в SECRET всегда null). */
             String quoteText,
-            Integer quoteOffset) {}
+            Integer quoteOffset,
+            /** #424: тема форума (null — «General» или чат без форума). */
+            UUID topicId) {}
 
     /** #465: состояние звонка в бабле чата. state — RINGING | ACTIVE | ENDED; reason — DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
     public record CallInfo(UUID callId, String state, String reason, boolean video, long durationSec) {}

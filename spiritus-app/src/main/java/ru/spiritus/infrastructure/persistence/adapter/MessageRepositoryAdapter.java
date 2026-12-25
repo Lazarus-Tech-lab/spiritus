@@ -49,18 +49,21 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return jpa.findAllById(ids).stream().map(MessageRepositoryAdapter::toDomain).toList();
     }
 
-    @Override public List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter) {
+    @Override public List<Message> findHistory(UUID chatId, Instant before, Instant after, int limit, Filter filter,
+                                               TopicScope scope, UUID topicId) {
+        String topicMode = scope.name();
+        UUID tid = topicId == null ? new UUID(0, 0) : topicId;
         String filterName = filter.name();
         List<MessageJpaEntity> rows;
         if (after != null) {
-            rows = jpa.findFilteredAfter(chatId, after, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT,
+            rows = jpa.findFilteredAfter(chatId, after, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT, topicMode, tid,
                     PageRequest.of(0, limit));
         } else if (before != null) {
-            rows = jpa.findFilteredBefore(chatId, before, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT,
+            rows = jpa.findFilteredBefore(chatId, before, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT, topicMode, tid,
                     PageRequest.of(0, limit));
             rows = rows.reversed();
         } else {
-            rows = jpa.findFilteredLatest(chatId, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT,
+            rows = jpa.findFilteredLatest(chatId, filterName, MEDIA_KINDS, AttachmentKind.DOCUMENT, topicMode, tid,
                     PageRequest.of(0, limit));
             rows = rows.reversed();
         }
@@ -273,13 +276,13 @@ public class MessageRepositoryAdapter implements MessageRepository {
                 m.getForwardedFromMessageId(), m.getForwardedFromUserId(), m.getForwardedFromNickname(),
                 m.getNonce(), m.getExpiresAt(),
                 m.getCreatedAt(), m.getEditedAt(), m.getDeletedAt(), m.getReplyToMessageId(),
-                m.getQuoteText(), m.getQuoteOffset());
+                m.getQuoteText(), m.getQuoteOffset(), m.getTopicId());
     }
     static Message toDomain(MessageJpaEntity e) {
         return new Message(e.getId(), e.getChatId(), e.getSenderId(), e.getBody(), e.getParentMessageId(),
                 e.getForwardedFromMessageId(), e.getForwardedFromUserId(), e.getForwardedFromNickname(),
                 e.getNonce(), e.getExpiresAt(),
                 e.getCreatedAt(), e.getEditedAt(), e.getDeletedAt(), e.getReplyToMessageId(),
-                e.getQuoteText(), e.getQuoteOffset());
+                e.getQuoteText(), e.getQuoteOffset(), e.getTopicId());
     }
 }
