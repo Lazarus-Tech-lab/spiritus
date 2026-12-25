@@ -19,6 +19,9 @@ private fun View.basePadding(): BasePadding {
     return (getTag(key) as? BasePadding) ?: BasePadding(paddingLeft, paddingTop, paddingRight, paddingBottom).also { setTag(key, it) }
 }
 
+/** Системные панели + tappableElement (док-бар/taskbar планшета, Android 12L+) + вырез (#580). */
+private val BARS_MASK = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.displayCutout()
+
 /**
  * Отодвинуть содержимое от системных панелей. [ime] — учитывать клавиатуру снизу
  * (для экранов с полем ввода: нижний отступ = max(навигация, клавиатура)).
@@ -32,7 +35,7 @@ fun View.insetsPadding(
 ) {
     val base = basePadding()
     ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
-        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val bars = insets.getInsets(BARS_MASK)
         val imeInsets = if (ime) insets.getInsets(WindowInsetsCompat.Type.ime()) else Insets.NONE
         val rtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val left = if ((if (rtl) end else start)) bars.left else 0
@@ -71,7 +74,7 @@ fun View.imeSmoothPadding(reserved: () -> Int = { 0 }, onIme: ((ime: Int, animat
     var animating = false
     val imeType = WindowInsetsCompat.Type.ime()
     fun apply(insets: WindowInsetsCompat) {
-        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val bars = insets.getInsets(BARS_MASK)
         val ime = insets.getInsets(imeType).bottom
         setPadding(base.l + bars.left, base.t, base.r + bars.right, base.b + maxOf(bars.bottom, ime - reserved()))
         onIme?.invoke(ime, animating)
