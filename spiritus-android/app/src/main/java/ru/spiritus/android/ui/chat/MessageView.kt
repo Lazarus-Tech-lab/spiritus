@@ -70,6 +70,9 @@ interface MessageActions {
     fun onPollVote(m: MessageResponse, optionIds: List<String>) {}
     /** #584: тап по карточке звонка — перезвон. */
     fun onCallBack(m: MessageResponse) {}
+    /** #572: «Подписаться/Вступить» и «Отклонить» на карточке-приглашении. */
+    fun onInviteAccept(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) = done()
+    fun onInviteDecline(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) = done()
     fun onPollToggle(m: MessageResponse, optionId: String) {}
     /** #324: повторное удержание выделяет текст (а не меняет выбор) — например, единственное выбранное сообщение. */
     fun wantsTextSelection(m: MessageResponse): Boolean = false
@@ -133,6 +136,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     }
     /** #584: карточка итога звонка (вместо текста). */
     internal val callCard = CallCardView(context)
+    /** #572: карточка-приглашение в группу/канал (вместо текста). */
+    internal val inviteCard = InviteCardView(context).apply {
+        onAccept = { i, done -> msg?.let { actions.onInviteAccept(it, i, done) } ?: done() }
+        onDecline = { i, done -> msg?.let { actions.onInviteDecline(it, i, done) } ?: done() }
+    }
     private val linkPreview = LinkPreviewView(context, env)
     private val meta: TextView = context.textView(null, Type.Time)
     private val reactions = FlowLayout(context, 6.dp)
@@ -251,6 +259,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         pollView.visibility = View.GONE
         bubble.addView(callCard, LinearLayout.LayoutParams(240.dp, WRAP))
         callCard.visibility = View.GONE
+        bubble.addView(inviteCard, LinearLayout.LayoutParams(260.dp, WRAP))
+        inviteCard.visibility = View.GONE
         // #286: время и галочки — у правого края пузыря, даже если он шире текста (цитата, медиа,
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
@@ -440,6 +450,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
             m.poll != null -> null // #327: вопрос показывает PollView
             m.call != null -> callBubbleText(m.call, own) // #467: итог звонка
+            m.invite != null -> null // #572: название и подписи показывает InviteCardView
             // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
@@ -463,6 +474,13 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             val dur = if (callInfo.durationSec > 0) ru.spiritus.android.ui.call.callClock(callInfo.durationSec * 1000) else null
             val time = formatTimeOfDay(m.createdAt, localeOf(context))
             callCard.bind(callInfo, own, callTitle(callInfo, own), if (dur != null) "$time · $dur" else time, fg, p.danger)
+        }
+        // #572: карточка-приглашение; кнопки — только адресату с PENDING.
+        val invite = m.invite.takeIf { !m.deleted }
+        inviteCard.visibility = if (invite != null) View.VISIBLE else View.GONE
+        if (invite != null) {
+            val url = ru.spiritus.android.ui.Images.versioned(invite.avatarUrl?.let { u -> env.vmOrNull?.api?.absoluteUrl(u) }, null)
+            inviteCard.bind(invite, s.selfId, fg, url, env.scope)
         }
         text.body.setTextColor(fg)
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))

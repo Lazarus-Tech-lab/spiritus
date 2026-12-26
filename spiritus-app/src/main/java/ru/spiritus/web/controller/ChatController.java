@@ -39,8 +39,11 @@ public class ChatController {
     private final ChatService chatService;
     private final UserService userService;
     private final ApiMapper mapper;
+    private final ru.spiritus.application.service.ChatInviteService chatInviteService;
 
-    public ChatController(ChatService chatService, UserService userService, ApiMapper mapper) {
+    public ChatController(ChatService chatService, UserService userService, ApiMapper mapper,
+                          ru.spiritus.application.service.ChatInviteService chatInviteService) {
+        this.chatInviteService = chatInviteService;
         this.chatService = chatService;
         this.userService = userService;
         this.mapper = mapper;
@@ -72,11 +75,26 @@ public class ChatController {
     }
 
     @PostMapping("/{chatId}/participants")
-    @Operation(summary = "Пригласить в группу/канал (#53): участник не создаётся, в личку уходит ссылка-приглашение; роль канала ADMIN/SUBSCRIBER")
+    @Operation(summary = "Пригласить в группу/канал (#53, #572): участник не создаётся, в личку уходит адресная карточка-приглашение (MessageResponse.invite); роль канала ADMIN/SUBSCRIBER")
     public ChatWebDtos.ChatResponse addParticipant(@AuthenticationPrincipal AuthenticatedUser principal,
                                                    @PathVariable UUID chatId,
                                                    @Valid @RequestBody ChatWebDtos.AddParticipantRequest request) {
         return mapper.toChatResponse(chatService.addParticipant(principal.userId(), chatId, request.userId(), request.role()));
+    }
+
+    @PostMapping("/{chatId}/invite/accept")
+    @Operation(summary = "#572: принять адресное приглашение (только адресат; 404 — нет приглашения, 410 — отклонено/истекло)")
+    public ChatWebDtos.ChatResponse acceptInvite(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                 @PathVariable UUID chatId) {
+        return mapper.toChatResponse(chatInviteService.accept(principal.userId(), chatId));
+    }
+
+    @PostMapping("/{chatId}/invite/decline")
+    @Operation(summary = "#572: отклонить адресное приглашение (только адресат; 404 — нет приглашения, 409 — уже принято)")
+    public ResponseEntity<Void> declineInvite(@AuthenticationPrincipal AuthenticatedUser principal,
+                                              @PathVariable UUID chatId) {
+        chatInviteService.decline(principal.userId(), chatId);
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{chatId}/participants/{userId}")

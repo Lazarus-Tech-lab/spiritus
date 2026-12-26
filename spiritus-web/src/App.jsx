@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import MessageBody from './MessageBody.jsx';
 import Icon from './Icon.jsx';
 import Poll from './Poll.jsx';
+import InviteCard from './InviteCard.jsx';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText } from './lib/api.js';
@@ -3537,6 +3538,12 @@ export default function App() {
                               {message.poll ? (
                                 <Poll chatId={selectedChatId} message={message} onError={showToast}
                                       onUpdated={(updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))} />
+                              ) : message.invite ? (
+                                <InviteCard message={message} meId={meId} onError={showToast}
+                                            onRefresh={() => api.getMessage(message.chatId, message.id)
+                                              .then((updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m))))
+                                              .catch(() => {})}
+                                            onAccepted={(chatId) => { loadChats().catch(() => {}); openChat(chatId); }} />
                               ) : message.body && (
                                 <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
                               )}

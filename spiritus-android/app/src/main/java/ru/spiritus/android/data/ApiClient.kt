@@ -702,6 +702,19 @@ class ApiClient(
             "/api/invite-links/{token}/join"
         )
 
+    /** #572: принять адресное приглашение (404 — не мне, 410 — отклонено/истекло). */
+    suspend fun acceptChatInvite(chatId: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/invite/accept").post(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/{chatId}/invite/accept"
+        )
+
+    /** #572: отклонить адресное приглашение. */
+    suspend fun declineChatInvite(chatId: String) {
+        execute(builder("/api/chats/$chatId/invite/decline").post(ByteArray(0).toRequestBody(null)).build())
+            .requireSuccess("/api/chats/{chatId}/invite/decline").close()
+    }
+
     suspend fun setParticipantRole(chatId: String, userId: String, role: String): ChatResponse =
         requestJson(
             builder("/api/chats/$chatId/participants/$userId").patch(jsonBody(SetParticipantRoleRequest(role))).build(),

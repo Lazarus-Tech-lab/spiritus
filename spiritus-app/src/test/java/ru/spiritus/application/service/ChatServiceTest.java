@@ -36,7 +36,6 @@ class ChatServiceTest {
     @Mock ru.spiritus.application.port.out.FileStorage fileStorage;
 
     @Mock ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
-    @Mock ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository;
     @Mock MessageService messageService;
 
     ChatService service;
@@ -46,7 +45,7 @@ class ChatServiceTest {
     @BeforeEach
     void setUp() {
         service = new ChatService(chatRepository, userRepository, messageRepository, eventPublisher, mentionRepository, attachmentRepository, fileStorage,
-                chatInviteRepository, inviteLinkRepository, messageService);
+                chatInviteRepository, messageService);
         lenient().when(messageRepository.findLastByChatId(any())).thenReturn(Optional.empty());
         lenient().when(messageRepository.countUnread(any(), any(), any())).thenReturn(0L);
     }
@@ -325,19 +324,49 @@ class ChatServiceTest {
         when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
         when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
         when(chatInviteRepository.findByChatIdAndUserId(chatId, bob)).thenReturn(Optional.empty());
-        when(inviteLinkRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(chatRepository.findDirectChatIdByPair(alice, bob)).thenReturn(Optional.of(dmId));
         when(chatRepository.findChatById(dmId)).thenReturn(Optional.of(existingChat(dmId)));
         when(chatRepository.findParticipant(dmId, alice)).thenReturn(Optional.of(
                 new ChatParticipant(UUID.randomUUID(), dmId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
         when(chatRepository.findParticipants(any())).thenReturn(List.of());
+        ru.spiritus.domain.Message card = ru.spiritus.domain.Message.create(dmId, alice, "news");
+        when(messageService.sendMessage(eq(alice), eq(dmId), any(), any(), any(), any(), any())).thenReturn(card);
 
         service.addParticipant(alice, chatId, bob, ParticipantRole.ADMIN);
 
-        verify(chatInviteRepository).save(argThat(i -> i.getRole() == ParticipantRole.ADMIN && i.getUserId().equals(bob)));
+        // #572: адресная карточка — привязка к сообщению, срок; body — только название, без ссылки
+        verify(chatInviteRepository).save(argThat(i -> i.getRole() == ParticipantRole.ADMIN && i.getUserId().equals(bob)
+                && card.getId().equals(i.getMessageId()) && i.getExpiresAt() != null));
         verify(chatRepository, never()).saveParticipant(any());
-        verify(messageService).sendMessage(eq(alice), eq(dmId),
-                argThat(b -> b.contains("«news»") && b.contains("spiritus://join/")), any(), any(), any(), any());
+        verify(messageService).sendMessage(eq(alice), eq(dmId), eq("news"), any(), any(), any(), any());
+    }
+
+    @Test
+    void reinviteMovesCardAndRefreshesOldOne() {
+        UUID chatId = UUID.randomUUID();
+        UUID dmId = UUID.randomUUID();
+        channelOwnedByAlice(chatId);
+        when(userRepository.findById(bob)).thenReturn(Optional.of(user(bob)));
+        when(chatRepository.findParticipant(chatId, bob)).thenReturn(Optional.empty());
+        ru.spiritus.domain.ChatInvite old = ru.spiritus.domain.ChatInvite.create(chatId, bob, alice, ParticipantRole.SUBSCRIBER);
+        UUID oldCard = UUID.randomUUID();
+        old.attachMessage(oldCard);
+        old.reject();
+        when(chatInviteRepository.findByChatIdAndUserId(chatId, bob)).thenReturn(Optional.of(old));
+        when(chatRepository.findDirectChatIdByPair(alice, bob)).thenReturn(Optional.of(dmId));
+        when(chatRepository.findChatById(dmId)).thenReturn(Optional.of(existingChat(dmId)));
+        when(chatRepository.findParticipant(dmId, alice)).thenReturn(Optional.of(
+                new ChatParticipant(UUID.randomUUID(), dmId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
+        when(chatRepository.findParticipants(any())).thenReturn(List.of());
+        ru.spiritus.domain.Message card = ru.spiritus.domain.Message.create(dmId, alice, "news");
+        when(messageService.sendMessage(eq(alice), eq(dmId), any(), any(), any(), any(), any())).thenReturn(card);
+
+        service.addParticipant(alice, chatId, bob, null);
+
+        assertEquals(card.getId(), old.getMessageId());
+        assertTrue(old.getStatus().isPending());
+        verify(eventPublisher).publishChatEvent(argThat(e -> ChatEvent.MESSAGE_UPDATED.equals(e.type())
+                && oldCard.equals(e.messageId())));
     }
 
     @Test

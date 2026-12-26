@@ -232,7 +232,9 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
 | ChatController | GET | /api/chats/{chatId} | Чат и участники (аватарка, статус, online; для канала — роли и allowComments) |
-| ChatController | POST | /api/chats/{chatId}/participants | #53: пригласить в группу/канал — участник НЕ создаётся; в личку приглашённому уходит сообщение со ссылкой `spiritus://join/<token>` (одноразовая, 7 дней); роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | POST | /api/chats/{chatId}/participants | #53/#572: пригласить в группу/канал — участник НЕ создаётся, ссылка `InviteLink` НЕ создаётся; в личку приглашённому уходит сообщение-карточка (`body` = название чата, `MessageResponse.invite`), PENDING-приглашение на 7 дней хранит `message_id`; повторное приглашение — новое сообщение, статус снова PENDING, у старого бабла `invite=null`; роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | POST | /api/chats/{chatId}/invite/accept | #572: принять адресное приглашение → `ChatResponse` (роль из приглашения), рассылает `chat.updated` и `message.updated` карточки; уже участник — 200 без изменений; 404 — нет приглашения для меня; 410 — отклонено/истекло/уже использовано |
+| ChatController | POST | /api/chats/{chatId}/invite/decline | #572: отклонить → 204, статус DECLINED, `message.updated` карточки; 404 — нет приглашения; 409 — уже принято |
 | ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/SUBSCRIBER; группа: OWNER/MEMBER; POSTER → 400) |
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
@@ -1037,6 +1039,8 @@ relay 49160–49200 UDP; relay в приватные сети и multicast за�
 - Бабл итога: сообщение от звонящего, `MessageResponse.call = {callId, state, reason, video, durationSec}`, `body` — запасной текст
   («📞 Звонок · 12:34», «📹 Видеозвонок · 12:34», «📞 Пропущенный звонок», «📞 Звонок отклонён», «📞 Звонок отменён», «📞 Звонок не удался»); правка — 409.
 - `PUT /api/users/{id}/contact` безопасен при параллельных запросах (оба 204).
+
+**Карточка-приглашение (#572).** `MessageResponse.invite = {chatId, chatType: GROUP|CHANNEL, title, avatarUrl, role, status: PENDING|ACCEPTED|DECLINED|EXPIRED, expiresAt, inviteeId}` (null — не приглашение или устаревший бабл). EXPIRED вычисляется: PENDING и `now > expiresAt`; REJECTED отдаётся как DECLINED. Кнопки «Вступить/Подписаться» и «Отклонить» клиент показывает только `inviteeId == я` при PENDING. Таблица `chat_invites` (V20261225_3): `message_id` (FK messages, ON DELETE SET NULL), `expires_at`. Пересланная копия — обычный текст без `invite`.
 
 ### Расшифровка голосовых (#371)
 
