@@ -663,10 +663,6 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .chat-info-button { flex: 0 0 auto; color: var(--muted); font-size: 20px; }
 .chat-info-button[aria-expanded='true'] { color: var(--accent); background: var(--accent-soft); }
 
-.sse-status { font-size: 12px; font-weight: 700; flex: 0 0 auto; }
-.sse-status.online { color: var(--success); }
-.sse-status.offline { color: var(--muted); }
-
 .chat-info {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -1797,9 +1793,6 @@ button.settings-row:hover { background: var(--accent-soft); }
     gap: 2px;
   }
   .chat-title-block { padding: 0; gap: 8px; }
-  /* В шапке оставляем только точку статуса — текст «● live» не съедает имя */
-  .sse-status { font-size: 0; }
-  .sse-status::before { content: '●'; font-size: 10px; }
   .chat-info { max-height: 50dvh; padding: 12px 14px; }
   .messages-scroll {
     padding: 12px 12px 8px;
