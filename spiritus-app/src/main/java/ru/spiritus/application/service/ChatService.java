@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -355,7 +356,11 @@ public class ChatService {
         Map<UUID, List<ChatParticipant>> participantsByChat = chatRepository.findParticipantsByChatIds(chatIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(ChatParticipant::getChatId));
         Map<UUID, Message> lastByChat = messageRepository.findLastByChatIds(chatIds);
-        Map<UUID, Long> unreadByChat = messageRepository.countUnreadByChatIds(userId, chatIds);
+        Map<UUID, Long> unreadByChat = new HashMap<>(messageRepository.countUnreadByChatIds(userId,
+                allChats.stream().filter(c -> !c.isForum()).map(Chat::getId).toList()));
+        // #629: форум — сумма непрочитанных по темам (одним батч-запросом)
+        unreadByChat.putAll(messageRepository.countUnreadForumByChatIds(userId,
+                allChats.stream().filter(Chat::isForum).map(Chat::getId).toList()));
         Map<UUID, Message> pinnedByChat = messageRepository.findPinnedMessagesByChatIds(chatIds);
         List<UUID> mentionChatIds = allChats.stream()
                 .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
@@ -394,7 +399,9 @@ public class ChatService {
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
         Message last = messageRepository.findLastByChatId(chatId).orElse(null);
-        long unread = messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
+        long unread = chat.isForum()
+                ? messageRepository.countUnreadForumByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
+                : messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
         // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
         long mentions = (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;

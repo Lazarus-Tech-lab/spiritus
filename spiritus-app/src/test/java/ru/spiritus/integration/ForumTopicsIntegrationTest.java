@@ -3,6 +3,7 @@ package ru.spiritus.integration;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ForumTopicsIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private record Auth(String token, String userId) {}
 
@@ -207,9 +209,15 @@ class ForumTopicsIntegrationTest {
         String bugs = createTopic(owner, chat, "Баги", 201).get("id").asText();
         String general = generalId(member, chat);
 
-        send(owner, chat, "идея 1", idea, 201);
+        JsonNode idea1 = send(owner, chat, "идея 1", idea, 201);
         send(owner, chat, "идея 2", idea, 201);
-        send(owner, chat, "баг 1", bugs, 201);
+        JsonNode bug1 = send(owner, chat, "баг 1", bugs, 201);
+        // #629: уведомления получателя (их пишет spiritus-notification, здесь — вручную)
+        for (JsonNode m : new JsonNode[]{idea1, bug1}) {
+            jdbc.update("insert into notifications (id, message_id, recipient_id, chat_id, type, is_read, created_at) "
+                    + "values (?, ?, ?, ?, 'MESSAGE', false, ?)", UUID.randomUUID(), UUID.fromString(m.get("id").asText()),
+                    UUID.fromString(member.userId()), UUID.fromString(chat), java.sql.Timestamp.from(java.time.Instant.now()));
+        }
         send(owner, chat, "общее", null, 201);
         send(member, chat, "моё в идеях", idea, 201);
 
@@ -232,20 +240,29 @@ class ForumTopicsIntegrationTest {
                 .andExpect(status().isNoContent());
         list = topics(member, chat);
         assertEquals(0, byId(list, idea).get("unreadCount").asInt());
+        // уведомление темы закрыто, чужой темы — нет
+        assertEquals(1, jdbc.queryForObject("select count(*) from notifications where is_read = false and chat_id = ?",
+                Integer.class, java.util.UUID.fromString(chat)));
         assertEquals(1, byId(list, bugs).get("unreadCount").asInt());
         mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, general).header("Authorization", bearer(member)))
                 .andExpect(status().isNoContent());
         assertEquals(0, byId(topics(member, chat), general).get("unreadCount").asInt());
 
-        // общий lastReadAt не затронут
-        long chatUnreadAfter = json(mockMvc.perform(get("/api/chats/{c}", chat).header("Authorization", bearer(member)))
-                .andExpect(status().isOk()).andReturn()).get("unreadCount").asLong();
-        assertEquals(chatUnreadBefore, chatUnreadAfter);
+        // #629: счётчик чата уменьшился на прочитанные темы (идеи 2 + General 1); остался «баг 1»
+        assertEquals(4, chatUnreadBefore);
+        assertEquals(1, chatUnread(member, chat));
+        mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, bugs).header("Authorization", bearer(member)))
+                .andExpect(status().isNoContent());
+        assertEquals(0, chatUnread(member, chat));
+        // и в списке чатов (батч)
+        assertEquals(0, chatInList(member, chat).get("unreadCount").asInt());
 
         // новое сообщение в теме снова непрочитанное
         Thread.sleep(5);
         send(owner, chat, "идея 3", idea, 201);
         assertEquals(1, byId(topics(member, chat), idea).get("unreadCount").asInt());
+        assertEquals(1, chatUnread(member, chat));
+        assertEquals(1, chatInList(member, chat).get("unreadCount").asInt());
 
         // удаление темы: сообщения исчезают из ленты, тема — из списка; закреп из темы снимается
         JsonNode pinMsg = send(owner, chat, "закреплю", bugs, 201);
@@ -262,5 +279,18 @@ class ForumTopicsIntegrationTest {
         assertTrue(json(mockMvc.perform(get("/api/chats/{c}", chat).header("Authorization", bearer(owner)))
                 .andExpect(status().isOk()).andReturn()).get("pinnedMessage").isNull());
         mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, bugs).header("Authorization", bearer(member))).andExpect(status().isNotFound());
+    }
+
+    private long chatUnread(Auth who, String chat) throws Exception {
+        return json(mockMvc.perform(get("/api/chats/{c}", chat).header("Authorization", bearer(who)))
+                .andExpect(status().isOk()).andReturn()).get("unreadCount").asLong();
+    }
+
+    /** Чат из {@code GET /api/chats}; падает, если его там нет. */
+    private JsonNode chatInList(Auth who, String chat) throws Exception {
+        JsonNode items = json(mockMvc.perform(get("/api/chats").header("Authorization", bearer(who)))
+                .andExpect(status().isOk()).andReturn()).get("items");
+        for (JsonNode c : items) if (chat.equals(c.get("id").asText())) return c;
+        throw new AssertionError("чат " + chat + " не найден в списке");
     }
 }
