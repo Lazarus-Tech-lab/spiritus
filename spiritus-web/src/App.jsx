@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MessageBody from './MessageBody.jsx';
+import Icon from './Icon.jsx';
 import Poll from './Poll.jsx';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
@@ -31,6 +32,7 @@ import { attachmentsPreviewText, hasSticker, imageGridItems, isBareSticker, isSt
 import ReadTicks from './ReadTicks.jsx';
 import { bubbleTicks, chatListTicks } from './lib/receipts.js';
 import { pastedFiles } from './lib/pasteFiles.js';
+import { initSounds, playSound } from './lib/sound.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -199,7 +201,7 @@ function Avatar({ profile, name, sizeClass = '', versionBump = '', showPresence 
   return (
     <span className={`avatar ${sizeClass} ${saved ? 'avatar-bookmark' : ''}`} title={saved ? SAVED_CHAT_TITLE : undefined}>
       {saved ? (
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" /></svg>
+        <Icon name="bookmark" size={24} />
       ) : src && !imgError ? (
         <img className="avatar-img" src={src} alt="" onError={() => setImgError(true)} />
       ) : (
@@ -276,7 +278,7 @@ function attachmentKindLabel(kind, contentType) {
 function messagePreviewText(message) {
   if (!message) return '';
   if (message.deleted) return 'Сообщение удалено';
-  if (message.nonce) return '🔒 Секретное сообщение';
+  if (message.nonce) return 'Секретное сообщение';
   if (message.body) {
     const t = stripTextStyles(message.body).replace(/\s+/g, ' ').trim();
     return t.length > 90 ? `${t.slice(0, 90)}…` : t;
@@ -701,7 +703,7 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Новый чат</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
 
         <div className="auth-tabs">
@@ -789,7 +791,7 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
                           onClick={() => setSelectedGroupUsers((prev) => prev.filter((x) => x.id !== u.id))}
                           aria-label={`Убрать ${userLabel(u, u.id)}`}
                         >
-                          ×
+                          <Icon name="close" />
                         </button>
                       </span>
                     ))}
@@ -828,7 +830,7 @@ function ForwardModal({ chats, meId, usersById, message, onClose, onForward, bus
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Переслать сообщение</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
         {preview && (
           <div className="forward-source">
@@ -880,7 +882,7 @@ function FolderPickerModal({ folders, currentFolderId, busy, onClose, onPick }) 
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Перенести в папку</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
         <div className="folder-picker-list">
           <button type="button" className="folder-pick" disabled={busy} onClick={() => onPick(null)}>
@@ -932,7 +934,7 @@ function FolderManageModal({ folders, busy, onClose, onCreate, onRename, onDelet
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Папки чатов</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
         <form className="folder-create-row" onSubmit={submitCreate}>
           <input
@@ -1079,7 +1081,7 @@ function ChatBackgroundModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Оформление чата{chatTitle ? ` · ${chatTitle}` : ''}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
 
         <div className="bg-scope-row" role="group" aria-label="Куда применить фон">
@@ -1307,7 +1309,12 @@ export default function App() {
   }, [chatForum]);
 
   const userRef = useRef(null);
+  // #635: звуки разрешены только после первого взаимодействия пользователя со страницей.
+  useEffect(() => { initSounds(); }, []);
   const selectedChatIdRef = useRef(null);
+  // #635: актуальный список чатов для звуковых настроек в SSE-обработчике.
+  const chatsRef = useRef([]);
+  chatsRef.current = chats;
   const messagesRef = useRef([]);
   const usersRef = useRef({});
   const fetchingUsersRef = useRef(new Set());
@@ -2095,6 +2102,12 @@ export default function App() {
         data = null;
       }
       const chatId = data?.chatId;
+      // #635: звук входящего сообщения — только по notification.created получателя,
+      // с учётом замьюченного чата и настройки notifySound.
+      if (event.type === 'notification.created' && data?.type === 'message.created' &&
+          data?.recipientId === user?.id && !data?.muted && data?.messageId) {
+        playSound('receive', chatsRef.current.find((c) => c.id === chatId)?.notifySound);
+      }
       if (chatId) rememberChatId(chatId);
       if (chatId && chatId === selectedChatIdRef.current) {
         if (forumRef.current) {
@@ -2498,6 +2511,7 @@ export default function App() {
       });
       setStickerRecents((r) => pushStickerRecent(r, pairOf(packId, sticker.id)));
       setEmojiOpen(false);
+      playSound('send', chatsRef.current.find((c) => c.id === chatId)?.notifySound); // #635
       clearChatTyping(chatId); // #539: стикер отправлен — индикатор гаснет
       applyMessages((prev) => mergeMessages(prev, [message]));
       scrollMessagesToBottom();
@@ -2548,6 +2562,7 @@ export default function App() {
       });
       setDraft('');
       setReplyTo(null);
+      playSound('send', chatsRef.current.find((c) => c.id === chatId)?.notifySound); // #635
       clearChatTyping(chatId); // #539: отправили — индикатор этого чата гаснет
       setEmojiOpen(false);
       setPendingFiles([]);
@@ -3053,14 +3068,10 @@ export default function App() {
           </div>
           <div className="sidebar-actions">
             <button type="button" className="icon-button" title="Сменить тему" aria-label="Сменить тему" onClick={() => setThemeMode(isDarkTheme ? 'light' : 'dark')}>
-              {isDarkTheme ? (
-                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>
-              ) : (
-                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
-              )}
+              <Icon name={isDarkTheme ? 'sun' : 'moon'} size={23} />
             </button>
             <button type="button" className="icon-button" title="Поиск" aria-label="Поиск" onClick={() => chatSearchRef.current?.focus()}>
-              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+              <Icon name="search" size={23} />
             </button>
             <button type="button" className="icon-button avatar-button" title="Мой профиль" aria-label="Мой профиль" onClick={openProfile}>
               <Avatar profile={user} sizeClass="small-avatar" showPresence versionBump={avatarBump} />
@@ -3218,7 +3229,7 @@ export default function App() {
                   onClick={(e) => openChatMenu(e, chat)}
                   onKeyDown={(e) => e.stopPropagation()}
                 >
-                  ⋮
+                  <Icon name="more" />
                 </button>
               </div>
             );
@@ -3246,7 +3257,7 @@ export default function App() {
         ) : (
           <>
             <header className="chat-header">
-              <button type="button" className="icon-button back-button" onClick={closeChat} aria-label="К списку чатов">‹</button>
+              <button type="button" className="icon-button back-button" onClick={closeChat} aria-label="К списку чатов"><Icon name="back" /></button>
               {/* #633: аватар и имя собеседника открывают профиль пользователя;
                   информация о чате — отдельной кнопкой (и по клику в беседе/канале). */}
               <button
@@ -3284,7 +3295,7 @@ export default function App() {
                 aria-expanded={Boolean(showInfo)}
                 onClick={() => setShowInfo((v) => !v)}
               >
-                ⓘ
+                <Icon name="info" />
               </button>
               <span className={`sse-status ${sseConnected ? 'online' : 'offline'}`} title="SSE-подписка на notification.created">
                 {sseConnected ? '● live' : '● reconnect'}
@@ -3382,11 +3393,11 @@ export default function App() {
             )}
             {chatDetail?.forum && activeTopic && (
               <div className="pinned-bar">
-                <button type="button" className="link-button" onClick={backToTopics}>‹ Темы</button>
+                <button type="button" className="link-button" onClick={backToTopics}><Icon name="back" size={16} /> Темы</button>
                 <strong>
                   {activeTopic.iconEmoji ? `${activeTopic.iconEmoji} ` : ''}
                   {activeTopic.general ? 'General' : activeTopic.title}
-                  {activeTopic.closed ? ' 🔒' : ''}
+                  {activeTopic.closed && <Icon name="lock" size={13} />}
                 </strong>
               </div>
             )}
@@ -3399,7 +3410,7 @@ export default function App() {
                   onClick={() => jumpToMessage(chatDetail.pinnedMessage.id)}
                   title="Перейти к закреплённому сообщению"
                 >
-                  <span className="pinned-bar-icon">📌</span>
+                  <span className="pinned-bar-icon"><Icon name="pin" size={16} /></span>
                   <span className="pinned-bar-text">
                     <strong>Закреплённое сообщение</strong>
                     <small>
@@ -3428,7 +3439,7 @@ export default function App() {
               {hashtagFilter && (
                 <div className="hashtag-filter">
                   <span>Сообщения с {hashtagFilter}</span>
-                  <button type="button" className="link-button" onClick={() => setHashtagFilter(null)}>✕</button>
+                  <button type="button" className="link-button" onClick={() => setHashtagFilter(null)} aria-label="Сбросить фильтр"><Icon name="close" size={16} /></button>
                 </div>
               )}
 
@@ -3471,7 +3482,7 @@ export default function App() {
 
                           {/* #538: «Переслано от …» — indication исходного автора */}
                           {forwarded && (
-                            <div className="forwarded-label" title="Сообщение переслано">↪ {forwarded}</div>
+                            <div className="forwarded-label" title="Сообщение переслано"><Icon name="forward" size={14} /> {forwarded}</div>
                           )}
 
                           {/* #538: цитата ответа — клик прокручивает к оригиналу */}
@@ -3602,7 +3613,7 @@ export default function App() {
                           onClick={(e) => openMsgMenu(e, message)}
                           aria-label="Действия с сообщением"
                         >
-                          ⋮
+                          <Icon name="more" size={16} />
                         </button>
                       )}
                     </div>
@@ -3631,7 +3642,7 @@ export default function App() {
                           </small>
                         )}
                       </span>
-                      <button type="button" className="icon-button" onClick={() => removePending(pending.key)} aria-label="Убрать файл">×</button>
+                      <button type="button" className="icon-button" onClick={() => removePending(pending.key)} aria-label="Убрать файл"><Icon name="close" size={16} /></button>
                     </span>
                   ))}
                 </div>
@@ -3642,7 +3653,7 @@ export default function App() {
               {/* #538: ответ на сообщение — плашка над полем ввода */}
               {replyTo && (
                 <div className="reply-bar">
-                  <span className="reply-bar-arrow">↳</span>
+                  <span className="reply-bar-arrow"><Icon name="reply" size={16} /></span>
                   <button type="button" className="reply-bar-text" onClick={() => jumpToMessage(replyTo.id)} title="Показать оригинал">
                     <strong>
                       {replyTo.senderId === meId ? 'Вы' : userLabel(usersById[replyTo.senderId], replyTo.senderId)}
@@ -3650,7 +3661,7 @@ export default function App() {
                     <small>{messagePreviewText(replyTo)}</small>
                   </button>
                   <button type="button" className="icon-button" onClick={() => setReplyTo(null)} aria-label="Отменить ответ">
-                    ×
+                    <Icon name="close" />
                   </button>
                 </div>
               )}
@@ -3696,7 +3707,7 @@ export default function App() {
                 />
                 <div className="composer-pill">
                   <button type="button" className="composer-tool" onClick={() => setEmojiOpen((v) => !v)} aria-label="Эмодзи и стикеры" aria-expanded={emojiOpen} title="Эмодзи и стикеры">
-                    🙂
+                    <Icon name="smile" size={22} />
                   </button>
                   <textarea
                     ref={draftRef}
@@ -3722,7 +3733,7 @@ export default function App() {
                     placeholder="Сообщение"
                   />
                   <button type="button" className="composer-tool" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файл" title="Прикрепить файл">
-                    📎
+                    <Icon name="attach" size={22} />
                   </button>
                 </div>
                 {/* #542: кнопка записи голосового сообщения */}
@@ -3751,16 +3762,16 @@ export default function App() {
       <nav className="bottom-nav" aria-label="Основная навигация">
         <button type="button" className={!selectedChatId ? 'active' : ''} onClick={closeChat}>
           <span className="nav-pill">
-            <svg className="nav-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4V5a1 1 0 0 1 1-1z" /></svg>
+            <Icon name="chat" className="nav-icon" size={22} />
           </span>
           Чаты
         </button>
         <button type="button" onClick={openProfile}>
-          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4.5 4.5-6 8-6s7 1.5 8 6" /></svg>
+          <Icon name="user" className="nav-icon" size={22} />
           Профиль
         </button>
         <button type="button" onClick={() => setSettingsOpen(true)}>
-          <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+          <Icon name="settings" className="nav-icon" size={22} />
           Настройки
         </button>
       </nav>
@@ -3771,7 +3782,7 @@ export default function App() {
           <div className="modal contact-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Профиль собеседника</h2>
-              <button type="button" className="icon-button" onClick={() => setContactProfile(null)} aria-label="Закрыть">×</button>
+              <button type="button" className="icon-button" onClick={() => setContactProfile(null)} aria-label="Закрыть"><Icon name="close" /></button>
             </div>
             <div className="profile-card">
               <Avatar
@@ -3802,7 +3813,7 @@ export default function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Мой профиль</h2>
-              <button type="button" className="icon-button" onClick={() => setProfileOpen(false)} aria-label="Закрыть">×</button>
+              <button type="button" className="icon-button" onClick={() => setProfileOpen(false)} aria-label="Закрыть"><Icon name="close" /></button>
             </div>
 
             <div className="profile-card">
@@ -3894,7 +3905,7 @@ export default function App() {
           <div className="modal settings-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Настройки</h2>
-              <button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">×</button>
+              <button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Закрыть"><Icon name="close" /></button>
             </div>
             <section className="settings-card">
               <h3>Внешний вид</h3>
@@ -3931,7 +3942,7 @@ export default function App() {
               <h3>Общение</h3>
               <button type="button" className="settings-row" onClick={() => { setSettingsOpen(false); setEmojiManagerOpen(true); }}>
                 <span>Смайлики и стикеры</span>
-                <span className="muted">›</span>
+                <span className="muted"><Icon name="next" size={16} /></span>
               </button>
             </section>
             <button type="button" className="danger-button" onClick={logout}>Выйти (локально)</button>

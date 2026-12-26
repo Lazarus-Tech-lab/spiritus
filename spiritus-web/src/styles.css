@@ -1002,7 +1002,15 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
   box-shadow: 0 4px 12px rgba(91, 91, 214, 0.3);
 }
 .composer-send { padding: 0; }
-.composer-send::before { content: '➤'; font-size: 20px; }
+/* #635: единая outline-иконка отправки вместо Unicode-стрелки */
+.composer-send::before {
+  content: '';
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l16-8-6 16-3-6-7-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12l16-8-6 16-3-6-7-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .composer-row.has-draft > .voice-recorder:not(.recording) { display: none; }
 /* #543: кнопка камеры ведёт себя как голосовая — скрывается при наличии черновика */
 .composer-row.has-draft > .video-recorder:not(.recording) { display: none; }
@@ -1104,7 +1112,16 @@ button.settings-row:hover { background: var(--accent-soft); }
   background: var(--accent-soft);
   color: var(--accent-dark);
 }
-.settings-choice.active::after { content: ' ✓'; }
+/* #635: галочка choice — тот же outline-набор */
+.settings-choice.active::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l4 4L19 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l4 4L19 6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 
 .found-user {
   display: flex;
@@ -1896,4 +1913,34 @@ button.settings-row:hover { background: var(--accent-soft); }
 /* На сенсорных устройствах наведения нет — действия всегда доступны */
 @media (hover: none) {
   .message-more { opacity: 1; }
+}
+
+/* #635: единая outline-иконка — базовые размер и выравнивание */
+.icon { display: inline-flex; flex: 0 0 auto; vertical-align: middle; }
+
+/* #635: плавное появление попапов + лёгкий блюр того, что за ними */
+@keyframes spiritus-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spiritus-pop-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes spiritus-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
+
+.modal-backdrop,
+.menu-backdrop {
+  animation: spiritus-backdrop-in 180ms ease-out;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.modal,
+.context-menu,
+.emoji-panel { animation: spiritus-pop-in 180ms ease-out; }
+.toast { animation: spiritus-toast-in 180ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .menu-backdrop,
+  .modal,
+  .context-menu,
+  .emoji-panel,
+  .toast { animation: none; }
+  .modal-backdrop,
+  .menu-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
