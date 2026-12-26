@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.18",
+    "version": "1.36.19",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -276,7 +276,7 @@
       "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
       "request": {
         "name": "Invite participant (GROUP/CHANNEL, owner only; #53)",
-        "description": "Участник не создаётся: приглашённому в личку уходит сообщение со ссылкой spiritus://join/<token> (одноразовая, 7 дней). Роль канала: ADMIN или SUBSCRIBER (POSTER -> 400). Уже участник -> 409.",
+        "description": "Участник не создаётся, ссылка не создаётся (#572): приглашённому в личку уходит сообщение-карточка (MessageResponse.invite, body = название чата), приглашение на 7 дней. Роль канала: ADMIN или SUBSCRIBER (POSTER -> 400). Уже участник -> 409.",
         "method": "POST",
         "header": [
           {
@@ -300,6 +300,26 @@
             }
           }
         }
+      }
+    },
+    {
+      "name": "Accept chat invite (invitee only; #572)",
+      "request": {
+        "name": "Accept chat invite (invitee only; #572)",
+        "description": "Принять адресное приглашение -> ChatResponse. Уже участник -> 200 без изменений. 404 — нет приглашения для меня; 410 — отклонено/истекло/использовано.",
+        "method": "POST",
+        "header": [{"key": "Accept", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/invite/accept", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "invite", "accept"]}
+      }
+    },
+    {
+      "name": "Decline chat invite (invitee only; #572)",
+      "request": {
+        "name": "Decline chat invite (invitee only; #572)",
+        "description": "Отклонить приглашение -> 204. 404 — нет приглашения; 409 — уже принято.",
+        "method": "POST",
+        "header": [],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/invite/decline", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "invite", "decline"]}
       }
     },
     {

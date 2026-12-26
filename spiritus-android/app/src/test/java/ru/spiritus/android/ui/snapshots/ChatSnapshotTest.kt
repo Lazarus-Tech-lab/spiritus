@@ -106,6 +106,21 @@ class ChatSnapshotTest {
         Snapshots.save("chat_calls_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #572: карточки-приглашения — адресату с кнопками, принято, истекло, у отправителя. */
+    @Test fun invites() {
+        val inv = { id: String, own: Boolean, type: String, status: String ->
+            msg(id, "news", own).copy(invite = ru.spiritus.android.data.InviteInfo("ch$id", type, "Новости района", null,
+                "SUBSCRIBER", status, null, if (own) "anna" else "me"))
+        }
+        val msgs = listOf(
+            inv("1", false, "CHANNEL", "PENDING"),
+            inv("2", false, "GROUP", "ACCEPTED"),
+            inv("3", false, "CHANNEL", "EXPIRED"),
+            inv("4", true, "CHANNEL", "PENDING"),
+        )
+        Snapshots.save("chat_invites_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     /** #327: опрос до голоса, результаты с процентами и список задач. */
     @Test fun polls() {
         val o = { id: String, t: String, v: Long, chosen: Boolean, done: Boolean -> ru.spiritus.android.data.PollOptionResponse(id, t, v, chosen, if (done) "anna" else null) }
