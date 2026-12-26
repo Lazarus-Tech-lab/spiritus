@@ -27,6 +27,8 @@ import StickerImage from './StickerImage.jsx';
 import LinkPreviewCard, { isOpenableWebUrl } from './LinkPreviewCard.jsx';
 import ImageLightbox from './ImageLightbox.jsx';
 import { attachmentsPreviewText, hasSticker, imageGridItems, isBareSticker, isStickerAttachment } from './lib/mediaPreview.js';
+import ReadTicks from './ReadTicks.jsx';
+import { bubbleTicks, chatListTicks } from './lib/receipts.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -2267,6 +2269,58 @@ export default function App() {
       refreshBackgrounds();
     };
 
+    // #632: chat.read — собеседник дочитал чат. Событие несёт только chatId и границу
+    // прочтения, поэтому подтягиваем уже показанные сообщения и переносим в них
+    // read-поля, не затирая локальные (ещё не подтверждённые сервером) сообщения.
+    const handleChatRead = (event) => {
+      let data = null;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const chatId = data?.chatId;
+      if (!chatId) return;
+      refreshChatsSoon();
+      if (chatId !== selectedChatIdRef.current) return;
+      const limit = Math.max(PAGE_LIMIT, messagesRef.current?.length || 0);
+      api.get(`/api/chats/${chatId}/messages?limit=${limit}`)
+        .then((page) => {
+          if (selectedChatIdRef.current !== chatId) return;
+          const byId = new Map((page.items || []).map((m) => [m.id, m]));
+          applyMessages((prev) => prev.map((m) => {
+            const fresh = byId.get(m.id);
+            if (!fresh) return m;
+            if (m.readByMe === fresh.readByMe && m.readCount === fresh.readCount &&
+                m.isReadByAll === fresh.isReadByAll) return m;
+            return {
+              ...m,
+              readByMe: fresh.readByMe,
+              readCount: fresh.readCount,
+              isReadByAll: fresh.isReadByAll,
+            };
+          }));
+          // Строка списка чатов обновляется сразу, без ожидания полного перечитывания списка.
+          setChats((prev) => prev.map((c) => {
+            if (c.id !== chatId || !c.lastMessage) return c;
+            const fresh = byId.get(c.lastMessage.id);
+            if (!fresh) return c;
+            return {
+              ...c,
+              lastMessage: {
+                ...c.lastMessage,
+                readByMe: fresh.readByMe,
+                readCount: fresh.readCount,
+                isReadByAll: fresh.isReadByAll,
+              },
+            };
+          }));
+        })
+        .catch(() => {
+          // Галочки догонит ближайшее обновление списка/чата.
+        });
+    };
+
     source.addEventListener('connected', () => setSseConnected(true));
     source.addEventListener('notification.created', handleNotification);
     source.addEventListener('message.created', handleNotification);
@@ -2276,6 +2330,7 @@ export default function App() {
     source.addEventListener('chat.updated', handleChatUpdated);
     source.addEventListener('chat.topics', handleChatTopics);
     source.addEventListener('chat.typing', handleTyping);
+    source.addEventListener('chat.read', handleChatRead);
     source.addEventListener('user.updated', handleUserUpdated);
     source.onopen = () => setSseConnected(true);
     source.onerror = () => setSseConnected(false);
@@ -3166,6 +3221,8 @@ export default function App() {
                   : null;
             const isMuted = Boolean(chat.mutedUntil);
             const isPinned = Boolean(chat.pinnedAt);
+            // #632: галочки у последнего своего сообщения (как в Android — кроме SELF/CHANNEL).
+            const lastTicks = chatListTicks(chat.lastMessage, meId, chat.type, chat.participants);
             return (
               <div
                 key={chat.id}
@@ -3181,6 +3238,8 @@ export default function App() {
                 }}
                 onContextMenu={(e) => openChatMenu(e, chat)}
               >
+                {/* #632: закрепление — точка в начале строки (вместо 📌 справа). */}
+                {isPinned && <span className="chat-pin-dot" title="Закреплён чат" aria-label="Закреплён чат" />}
                 <Avatar
                   profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
                   name={title}
@@ -3199,9 +3258,8 @@ export default function App() {
                         : lastMessagePreview(chat)}
                   </span>
                 </span>
-                {isPinned && !badgeText && (
-                  <span className="chat-pin-icon" title="Закреплён чат">📌</span>
-                )}
+                {/* #632: на место иконки закрепления справа встают галочки последнего сообщения. */}
+                {lastTicks && <ReadTicks state={lastTicks} className="chat-item-ticks" />}
                 {badgeText && (
                   <span className={`unread-badge ${isMuted ? 'muted' : ''}`}>{badgeText}</span>
                 )}
@@ -3414,6 +3472,8 @@ export default function App() {
                 : messages
               ).map((message, index, shown) => {
                 const own = message.senderId === meId;
+                // #632: галочки только у своего не удалённого сообщения (SELF/CHANNEL — без них).
+                const ticks = own ? bubbleTicks(message, meId, chatDetail?.type) : null;
                 const prev = shown[index - 1];
                 const showDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
                 const sender = usersById[message.senderId];
@@ -3432,7 +3492,10 @@ export default function App() {
                         /* #631: «голый» стикер — без пузыря, имени файла, размера и кнопки скачивания */
                         <div className="message-bubble bare-sticker">
                           <StickerImage message={message} attachment={message.attachments?.find(isStickerAttachment)} />
-                          <span className="bare-meta">{formatTime(message.createdAt)}</span>
+                          <span className="bare-meta">
+                            {formatTime(message.createdAt)}{ticks ? ' ' : ''}
+                            {ticks && <ReadTicks state={ticks} />}
+                          </span>
                         </div>
                       ) : (
                         <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
@@ -3548,7 +3611,8 @@ export default function App() {
 
                           <span className="message-meta">
                             {message.editedAt && !message.deleted ? 'изменено · ' : ''}
-                            {formatTime(message.createdAt)}
+                            {formatTime(message.createdAt)}{ticks ? ' ' : ''}
+                            {ticks && <ReadTicks state={ticks} />}
                             {own && !message.deleted && editingId !== message.id && (
                               <>
                                 {' · '}
