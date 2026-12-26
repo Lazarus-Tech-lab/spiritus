@@ -33,7 +33,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 271,
+          "template_version": 273,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -14376,6 +14376,12 @@
       "at": "2026-12-26 22:12:14",
       "kind": "fix",
       "text": "Пузыри на планшете считают ширину от панели чата, а не от экрана; ширина пересчитывается при повороте и смене ширины ленты (боковая панель)."
+    },
+    {
+      "id": "changelog_667_sync",
+      "at": "2026-12-26 22:18:30",
+      "kind": "chore",
+      "text": "Выравнивание после параллельных слияний #663–#666: template_version arch_client поднят до expected_version (271→273, сумма приращений)."
     }
   ],
   "saved_services": [
