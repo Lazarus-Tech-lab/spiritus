@@ -132,6 +132,21 @@ object ChatCache {
         }
     }.getOrDefault(emptyMap())
 
+    /** #605: чат удалён или мы из него вышли — убрать из ленты, шапки и сообщений кэша. */
+    suspend fun forgetChat(context: Context, chatId: String) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                db.withTransaction {
+                    val dao = db.cacheDao()
+                    dao.deleteChat(chatId)
+                    dao.deleteChatInfo(chatId)
+                    dao.clearMessages(chatId)
+                }
+            }
+        }
+    }
+
     suspend fun loadChatInfo(context: Context, chatId: String): ChatResponse? = runCatching {
         withContext(Dispatchers.IO) {
             CacheDatabase.get(context).cacheDao().chatInfo(chatId)

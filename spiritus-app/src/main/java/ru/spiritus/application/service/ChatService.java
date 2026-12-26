@@ -80,6 +80,12 @@ public class ChatService {
                 ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now()));
     }
 
+    /** #605: chat.updated с явными получателями — для удаления/выхода, когда участников в БД к публикации уже нет. */
+    private void publishChatUpdated(UUID chatId, UUID actorId, List<UUID> recipientIds) {
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now(), recipientIds));
+    }
+
     /** Ровно один SELF-чат пользователя; создаётся при регистрации. */
     @Transactional
     public ChatView createSelfChat(UUID userId) {
@@ -594,7 +600,7 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, currentUserId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        publishChatUpdated(chatId, currentUserId);
+        publishChatUpdated(chatId, currentUserId, List.of(currentUserId));
     }
 
     /** #72: удалить группу/канал (только OWNER) вместе с сообщениями, файлами и уведомлениями. */
@@ -641,7 +647,8 @@ public class ChatService {
             } else removeFiles.run();
         }
         // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
-        publishChatUpdated(chatId, currentUserId);
+        // #605: участников в БД уже нет — получателей передаём явно.
+        publishChatUpdated(chatId, currentUserId, memberIds);
     }
 
     private void deleteFileQuietly(String storageKey) {

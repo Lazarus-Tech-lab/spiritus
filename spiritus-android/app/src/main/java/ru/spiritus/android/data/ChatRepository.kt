@@ -109,6 +109,15 @@ class ChatRepository(
     private val _uploadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val uploadProgress: StateFlow<Map<String, Float>> = _uploadProgress.asStateFlow()
 
+    /** #605: чаты, удалённые из кэша (удалил/вышел) — лента убирает их сразу. */
+    private val _removedChats = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val removedChats: kotlinx.coroutines.flow.SharedFlow<String> = _removedChats
+
+    suspend fun forgetChat(chatId: String) {
+        ChatCache.forgetChat(appContext, chatId)
+        _removedChats.emit(chatId)
+    }
+
     private fun dao() = CacheDatabase.get(appContext).cacheDao()
     private fun bump() {
         _outboxVersion.update { it + 1 }
