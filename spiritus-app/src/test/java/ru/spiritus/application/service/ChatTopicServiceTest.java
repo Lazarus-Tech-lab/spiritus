@@ -77,6 +77,16 @@ class ChatTopicServiceTest {
     }
 
     @Test
+    void markReadClosesNotificationsAndPublishesChatRead() {
+        ChatTopic t = topic();
+        service.markRead(otherId, chatId, t.getId());
+        verify(topics).saveReadAt(eq(t.getId()), eq(otherId), any());
+        verify(topics).markNotificationsRead(eq(otherId), eq(chatId), eq(t.getId()), eq(false), any());
+        verify(publisher).publishChatEvent(argThat(e -> ChatEvent.CHAT_READ.equals(e.type())
+                && otherId.equals(e.actorId()) && chatId.equals(e.chatId())));
+    }
+
+    @Test
     void forumOnlyForGroups() {
         Chat channel = Chat.createChannel("Канал", ownerId, false);
         when(chats.findChatById(channel.getId())).thenReturn(Optional.of(channel));

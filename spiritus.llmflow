@@ -986,7 +986,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#48: после коммита — лёгкое chat.updated при создании чата (DIRECT/SECRET только при фактическом создании), добавлении/удалении участника, смене роли и настройках канала. ChatView дополнен mentionUnreadCount (#25) — счётчик непрочитанных упоминаний по lastReadAt участника. mentionUnreadCount считается только для GROUP/CHANNEL (#27); в парах всегда 0 без запроса в репозиторий. #57: GET /api/chats не показывает DIRECT-чаты без единого сообщения (для обоих участников). #12: listMyChats грузит участников, последние сообщения, непрочитанные и упоминания батч-запросами (IN + GROUP BY) вместо запроса на каждый чат. #82: профиль группы/канала — описание и аватарка (updateChatProfile, setChatAvatar, deleteChatAvatar, getPublicChatAvatar). #254: setChatPinned — лимит MAX_PINNED_CHATS = 10 на пользователя: новое закрепление при 10 закреплённых → ApiException.pinLimit (409 err_pin_limit, details[0] = лимит); повторное закрепление уже закреплённого — без изменений (pinnedAt не трогаем, событие не шлём); открепление — всегда; закреплённые сверх лимита до #254 остаются. #262: lastMessage в listMyChats/getChatView — последнее неудалённое сообщение. #313: deleteChat — файлы вложений удаляются после коммита (раньше дисковый I/O внутри транзакции). #313: ChatCachePort убран (инвалидация несуществующего кэша). Ссылки-приглашения: InviteLink + InviteLinkService/InviteLinkController (/api/chats/{id}/invite-links, /api/invite-links/{token}, /join). Создаёт только OWNER, токен 16 байт SecureRandom, лимит — условный UPDATE, истёкшая/отозванная/исчерпанная = 410 err_gone, уже участник = 200 без роста счётчика. ChatService.addParticipant: вместо saveParticipant — ChatInvite (create/refresh) через новый порт ChatInviteRepository (адаптер ChatInviteRepositoryAdapter) и InviteLinkRepository (TTL 7 дней, лимит 1); в личку createDirectChat + MessageService.sendMessage с текстом «Приглашение в «…»» и spiritus://join/<token>; уже участник или сам себя → 409 conflict. resolveAddRole: GROUP только MEMBER, CHANNEL ADMIN|SUBSCRIBER (иначе 400). changeRole канала: OWNER/ADMIN/SUBSCRIBER, POSTER → 400. createChannel: posterIds трактуются как ADMIN. deleteChat: удаление приглашений chatInviteRepository.deleteByChatId. Конструктор получил ChatInviteRepository, InviteLinkRepository, MessageService. InviteLinkService.join: роль канала берётся из PENDING-приглашения, приглашение переводится в accepted. ChatEvent (port/out) — новое поле recipientIds (List<UUID>, null по умолчанию; совместимый конструктор на 5 аргументов). ChatService: новый приватный publishChatUpdated(chatId, actorId, recipientIds); выход из чата передаёт List.of(currentUserId), удаление чата — memberIds, собранные до удаления. Обычный chat.updated прежний (recipientIds=null). Тест ChatServiceTest: получатели в событиях chat.updated.",
+          "notes": "#48: после коммита — лёгкое chat.updated при создании чата (DIRECT/SECRET только при фактическом создании), добавлении/удалении участника, смене роли и настройках канала. ChatView дополнен mentionUnreadCount (#25) — счётчик непрочитанных упоминаний по lastReadAt участника. mentionUnreadCount считается только для GROUP/CHANNEL (#27); в парах всегда 0 без запроса в репозиторий. #57: GET /api/chats не показывает DIRECT-чаты без единого сообщения (для обоих участников). #12: listMyChats грузит участников, последние сообщения, непрочитанные и упоминания батч-запросами (IN + GROUP BY) вместо запроса на каждый чат. #82: профиль группы/канала — описание и аватарка (updateChatProfile, setChatAvatar, deleteChatAvatar, getPublicChatAvatar). #254: setChatPinned — лимит MAX_PINNED_CHATS = 10 на пользователя: новое закрепление при 10 закреплённых → ApiException.pinLimit (409 err_pin_limit, details[0] = лимит); повторное закрепление уже закреплённого — без изменений (pinnedAt не трогаем, событие не шлём); открепление — всегда; закреплённые сверх лимита до #254 остаются. #262: lastMessage в listMyChats/getChatView — последнее неудалённое сообщение. #313: deleteChat — файлы вложений удаляются после коммита (раньше дисковый I/O внутри транзакции). #313: ChatCachePort убран (инвалидация несуществующего кэша). Ссылки-приглашения: InviteLink + InviteLinkService/InviteLinkController (/api/chats/{id}/invite-links, /api/invite-links/{token}, /join). Создаёт только OWNER, токен 16 байт SecureRandom, лимит — условный UPDATE, истёкшая/отозванная/исчерпанная = 410 err_gone, уже участник = 200 без роста счётчика. ChatService.addParticipant: вместо saveParticipant — ChatInvite (create/refresh) через новый порт ChatInviteRepository (адаптер ChatInviteRepositoryAdapter) и InviteLinkRepository (TTL 7 дней, лимит 1); в личку createDirectChat + MessageService.sendMessage с текстом «Приглашение в «…»» и spiritus://join/<token>; уже участник или сам себя → 409 conflict. resolveAddRole: GROUP только MEMBER, CHANNEL ADMIN|SUBSCRIBER (иначе 400). changeRole канала: OWNER/ADMIN/SUBSCRIBER, POSTER → 400. createChannel: posterIds трактуются как ADMIN. deleteChat: удаление приглашений chatInviteRepository.deleteByChatId. Конструктор получил ChatInviteRepository, InviteLinkRepository, MessageService. InviteLinkService.join: роль канала берётся из PENDING-приглашения, приглашение переводится в accepted. ChatService.listChats: unreadByChat — countUnreadByChatIds для не-форумов и отдельный батч countUnreadForumByChatIds для форумов (без N+1). getChat: для форума unread = countUnreadForumByChatIds(userId, [chatId]); для остальных — прежний countUnread. Mentions форума по-прежнему по общему lastReadAt (не по темам). ChatEvent (port/out) — новое поле recipientIds (List<UUID>, null по умолчанию; совместимый конструктор на 5 аргументов). ChatService: новый приватный publishChatUpdated(chatId, actorId, recipientIds); выход из чата передаёт List.of(currentUserId), удаление чата — memberIds, собранные до удаления. Обычный chat.updated прежний (recipientIds=null). Тест ChatServiceTest: получатели в событиях chat.updated.",
           "desc": "Создание чатов 1-на-1 (идемпотентно), секретных чатов, бесед, каналов и SELF-диалога «Избранное»; управление участниками, ролями и настройками канала.",
           "group_id": "grp_application",
           "db_type": "",
@@ -1095,7 +1095,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 14,
+          "template_version": 15,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -1951,7 +1951,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: сохранение (включая parent/forwardedFrom, nonce/expiresAt для SECRET), курсорная история с read-полями по lastReadAt, поиск подстроки по body, фильтры MEDIA/LINKS/DOCUMENTS по видам вложений, комментарии по parentMessageId, выборка истекших SECRET-сообщений для cleanup, мягкое удаление. Хранит reply_to_message_id (V7). #12: батч-методы findLastByChatIds, countUnreadByChatIds, countCommentsByPostIds (IN + GROUP BY). #83: countUnreadCommentsAll / countUnreadCommentsAfterRead — батч-счёт непрочитанных комментариев по постам. #31: порт findByClientNonce/saveClientNonce и адаптер над message_send_dedup (MessageSendDedupJpaEntity, JpaMessageSendDedupRepository); записи каскадно удаляются с чатом/сообщением. #253: findChannelComments (курсор), findLastCommentsByChatIds, countUnreadCommentsByChatIds → chatId → postId → число. #262: findLastByChatId/findLastByChatIds возвращают последнее неудалённое сообщение (deleted_at IS NULL) — удалённые в превью ленты чатов не попадают; удалены все — пусто. MessageJpaEntity: поля quoteText (TEXT) и quoteOffset (INT), конструктор и геттеры; MessageRepositoryAdapter маппит их в домен. Миграция V20261225_1__message_quote.sql добавляет колонки NULL. port/out/MessageRepository: findHistory с scope и topicId; JpaMessageRepository: условие topic_id (IS NULL для General), выборка для lastMessage и батча непрочитанных; MessageRepositoryAdapter: проброс параметров; MessageJpaEntity: колонка topic_id (FK chat_topics, on delete cascade).",
+          "notes": "Порт + JPA: сохранение (включая parent/forwardedFrom, nonce/expiresAt для SECRET), курсорная история с read-полями по lastReadAt, поиск подстроки по body, фильтры MEDIA/LINKS/DOCUMENTS по видам вложений, комментарии по parentMessageId, выборка истекших SECRET-сообщений для cleanup, мягкое удаление. Хранит reply_to_message_id (V7). #12: батч-методы findLastByChatIds, countUnreadByChatIds, countCommentsByPostIds (IN + GROUP BY). #83: countUnreadCommentsAll / countUnreadCommentsAfterRead — батч-счёт непрочитанных комментариев по постам. #31: порт findByClientNonce/saveClientNonce и адаптер над message_send_dedup (MessageSendDedupJpaEntity, JpaMessageSendDedupRepository); записи каскадно удаляются с чатом/сообщением. #253: findChannelComments (курсор), findLastCommentsByChatIds, countUnreadCommentsByChatIds → chatId → postId → число. #262: findLastByChatId/findLastByChatIds возвращают последнее неудалённое сообщение (deleted_at IS NULL) — удалённые в превью ленты чатов не попадают; удалены все — пусто. MessageJpaEntity: поля quoteText (TEXT) и quoteOffset (INT), конструктор и геттеры; MessageRepositoryAdapter маппит их в домен. Миграция V20261225_1__message_quote.sql добавляет колонки NULL. port/out/MessageRepository: findHistory с scope и topicId; JpaMessageRepository: условие topic_id (IS NULL для General), выборка для lastMessage и батча непрочитанных; MessageRepositoryAdapter: проброс параметров; MessageJpaEntity: колонка topic_id (FK chat_topics, on delete cascade). port/out/MessageRepository: countUnreadForumByChatIds(readerId, chatIds). JpaMessageRepository: @Query countUnreadForumByChatIds — один запрос с NOT EXISTS по TopicReadJpaEntity (только подзапросы, без join с ON на m). MessageRepositoryAdapter: маппинг в Map<chatId, count>, пустой вход — Map.of().",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -1963,7 +1963,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 9,
+          "template_version": 10,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -2035,7 +2035,7 @@
           "y": 520.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Порт + JPA: сохранение уведомлений, непрочитанные по recipientId (с окном и лимитом для SSE-снапшота), удаление старше даты (ретенция). spiritus-app помечает прочитанными при markRead чата.",
+          "notes": "Порт + JPA: сохранение уведомлений, непрочитанные по recipientId (с окном и лимитом для SSE-снапшота), удаление старше даты (ретенция). spiritus-app помечает прочитанными при markRead чата. JpaNotificationRepository: markTopicReadUpTo(recipientId, chatId, topicId, upTo) и markGeneralReadUpTo(recipientId, chatId, upTo) — native UPDATE is_read=TRUE по message_id из messages (topic_id = / IS NULL). Вызываются через ChatTopicRepository.markNotificationsRead (ChatTopicRepositoryAdapter получил JpaNotificationRepository в конструктор).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2047,7 +2047,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -14322,6 +14322,24 @@
       "at": "2026-12-26 21:07:18",
       "kind": "fix",
       "text": "Android-звонки: убран пол битрейта видео и setBitrate, иначе слабый канал душил исходящее видео и ломал картинку у собеседника. Параметры кодирования (потолок 1.5 Мбит/с, 30 к/с) вынесены в функцию videoEncodingTuning(). Добавлены счётчики входящего видео в лог звонка."
+    },
+    {
+      "id": "changelog_629_feat",
+      "at": "2026-12-26 21:54:49",
+      "kind": "feat",
+      "text": "Непрочитанные форума в списке чатов и в getChat считаются по границам тем, а не по общему lastReadAt чата."
+    },
+    {
+      "id": "changelog_629_feat_2",
+      "at": "2026-12-26 21:54:50",
+      "kind": "feat",
+      "text": "Батч непрочитанных для форумов: сообщение непрочитано, если новее lastReadAt участника и новее прочтения своей темы (для General — прочтения General)."
+    },
+    {
+      "id": "changelog_629_feat_3",
+      "at": "2026-12-26 21:54:51",
+      "kind": "feat",
+      "text": "Прочтение темы форума закрывает уведомления её сообщений (General — сообщения без темы), до границы прочтения."
     },
     {
       "id": "changelog_605_fix",
