@@ -27,13 +27,16 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
     private final JpaTopicReadRepository reads;
     private final JpaMessageRepository messages;
     private final JpaPinnedMessageRepository pinned;
+    private final ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications;
 
     public ChatTopicRepositoryAdapter(JpaChatTopicRepository topics, JpaTopicReadRepository reads,
-                                      JpaMessageRepository messages, JpaPinnedMessageRepository pinned) {
+                                      JpaMessageRepository messages, JpaPinnedMessageRepository pinned,
+                                      ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications) {
         this.topics = topics;
         this.reads = reads;
         this.messages = messages;
         this.pinned = pinned;
+        this.notifications = notifications;
     }
 
     @Override public ChatTopic save(ChatTopic topic) {
@@ -113,6 +116,12 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
             out.put(generalTopicId, messages.countUnreadInGeneral(chatId, userId, after));
         }
         return out;
+    }
+
+    @Override @Transactional
+    public int markNotificationsRead(UUID userId, UUID chatId, UUID topicId, boolean general, Instant upTo) {
+        return general ? notifications.markGeneralReadUpTo(userId, chatId, upTo)
+                : notifications.markTopicReadUpTo(userId, chatId, topicId, upTo);
     }
 
     static ChatTopicJpaEntity toEntity(ChatTopic t) {
