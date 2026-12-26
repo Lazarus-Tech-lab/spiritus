@@ -498,7 +498,30 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .chat-item:hover .chat-item-more,
 .chat-item:focus-within .chat-item-more { opacity: 1; }
 .chat-item-more:hover { background: var(--panel-alt); color: var(--text); }
-.chat-pin-icon { flex: 0 0 auto; font-size: 12px; }
+
+/* #632: закрепление — точка в начале строки; на её прежнее место справа встают галочки. */
+.chat-pin-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.read-ticks {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -2px;
+  padding-right: 2px;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.read-ticks--sent { color: var(--muted-2); }
+.read-ticks--read { color: var(--accent); }
+.chat-item-ticks { margin-left: 1px; }
 
 /* #540: модалки папок — выбор папки для чата и управление папками */
 .folder-picker-list { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
@@ -807,6 +830,8 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .message-bubble.own .message-meta { color: var(--on-accent); opacity: 0.78; }
 .message-meta .link-button { font-size: 11.5px; padding: 0; color: inherit; text-decoration: underline; }
 .message-meta .link-button.danger { color: inherit; }
+/* #632: в своём пузыре цвет галочек наследует цвет мета-строки. */
+.message-meta .read-ticks, .bare-meta .read-ticks { color: inherit; }
 
 .edit-form textarea { min-width: 260px; }
 
