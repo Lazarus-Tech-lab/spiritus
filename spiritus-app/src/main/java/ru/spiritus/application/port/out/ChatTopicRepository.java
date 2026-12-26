@@ -31,4 +31,6 @@ public interface ChatTopicRepository {
     void touchLastMessage(UUID topicId, Instant at);
     /** Непрочитанные по темам для userId (ключ — id темы); chatLastReadAt — общая граница чата (null — не читал). */
     Map<UUID, Long> countUnread(UUID chatId, UUID userId, UUID generalTopicId, Instant chatLastReadAt, Instant generalReadAt);
+    /** #629: закрыть уведомления получателя по сообщениям темы (general — сообщения без темы) до upTo. */
+    int markNotificationsRead(UUID userId, UUID chatId, UUID topicId, boolean general, Instant upTo);
 }
