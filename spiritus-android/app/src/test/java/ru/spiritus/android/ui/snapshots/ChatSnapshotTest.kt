@@ -121,6 +121,15 @@ class ChatSnapshotTest {
         Snapshots.save("chat_invites_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #586: карточки-контакты: не в контактах, уже в контактах, своя. */
+    @Test fun contacts() {
+        val c = { id: String, own: Boolean, user: String, inContacts: Boolean ->
+            msg(id, "@" + user, own).copy(contact = ru.spiritus.android.data.ContactInfo(user + "-id", user, "Анна Петрова", null, null, inContacts))
+        }
+        val msgs = listOf(c("1", false, "anna", false), c("2", false, "boris", true), c("3", true, "anna", false))
+        Snapshots.save("chat_contacts_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     /** #327: опрос до голоса, результаты с процентами и список задач. */
     @Test fun polls() {
         val o = { id: String, t: String, v: Long, chosen: Boolean, done: Boolean -> ru.spiritus.android.data.PollOptionResponse(id, t, v, chosen, if (done) "anna" else null) }

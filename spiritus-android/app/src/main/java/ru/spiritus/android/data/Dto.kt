@@ -227,14 +227,16 @@ data class MessageResponse(
     /** #424: тема форума-группы (null — General и обычные чаты). */
     val topicId: String? = null,
     /** #572: карточка-приглашение в группу/канал; body — запасной текст (название). */
-    val invite: InviteInfo? = null
+    val invite: InviteInfo? = null,
+    /** #586: сообщение-контакт (имя/аватар уже с учётом приватности и моих переименований); body — «@ник». */
+    val contact: ContactInfo? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
      * показать (новый тип от более свежего сервера/клиента) — рисуем заглушку (#153).
      */
     val isUnsupported: Boolean
-        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null && invite == null
+        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null && invite == null && contact == null
 
     /** Моя реакция на сообщение, если есть (у пользователя она одна). */
     val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
@@ -464,7 +466,9 @@ data class SendMessageRequest(
     val quoteText: String? = null,
     val quoteOffset: Int? = null,
     /** #424: тема форума (null — General / обычный чат). */
-    val topicId: String? = null
+    val topicId: String? = null,
+    /** #586: поделиться профилем — сервер сам ставит body = «@ник». */
+    val contactUserId: String? = null
 )
 
 /** #424: тема форума-группы. */
@@ -797,6 +801,17 @@ data class InviteInfo(
     val status: String = "PENDING",
     val expiresAt: String? = null,
     val inviteeId: String? = null
+)
+
+/** #586: карточка контакта в сообщении. inContacts — для получателя (после добавления перечитывается). */
+@Serializable
+data class ContactInfo(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val updatedAt: String? = null,
+    val inContacts: Boolean = false
 )
 
 /** #465: звонок 1:1. direction IN|OUT; peer — профиль собеседника (в истории и GET, в ответах переходов null). */

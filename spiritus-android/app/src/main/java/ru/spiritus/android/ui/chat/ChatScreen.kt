@@ -1225,6 +1225,22 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                     .onFailure { onInviteError(m, it); done() }
             }
         }
+        // #586: «Написать» — личка с пользователем (создаётся при необходимости).
+        override fun onContactWrite(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo) {
+            launch {
+                runCatching { vm.api.createChat(ru.spiritus.android.data.CreateChatRequest(type = "DIRECT", participantIds = listOf(contact.userId))) }
+                    .onSuccess { open(Dest.Chat(it.id)) }
+                    .onFailure { app.toast(apiErrorText(context, it)) }
+            }
+        }
+        override fun onContactAdd(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo, done: () -> Unit) {
+            launch {
+                runCatching { vm.api.addContact(contact.userId) }
+                    .onSuccess { app.toast(string(R.string.contact_card_added)); refreshInviteCard(m) }
+                    .onFailure { app.toast(apiErrorText(context, it)) }
+                done()
+            }
+        }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
