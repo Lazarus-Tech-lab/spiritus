@@ -23,6 +23,10 @@ import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFo
 import { DEFAULT_ANGLE, MAX_BLUR_PX, PRESET_COLORS, PRESET_GRADIENTS, backgroundStyle, hexToCss, parseBackgroundSpec, resolveChatBackground, specToString } from './lib/backgroundSpec.js';
 import ForumTopics from './ForumTopics.jsx';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
+import StickerImage from './StickerImage.jsx';
+import LinkPreviewCard, { isOpenableWebUrl } from './LinkPreviewCard.jsx';
+import ImageLightbox from './ImageLightbox.jsx';
+import { attachmentsPreviewText, hasSticker, imageGridItems, isBareSticker, isStickerAttachment } from './lib/mediaPreview.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -233,7 +237,11 @@ function lastMessagePreview(chat) {
   if (msg.deleted) return 'Сообщение удалено';
   // #148: превью без разметки (в SECRET тело — шифротекст, его не трогаем).
   if (msg.body) return msg.nonce ? msg.body : customEmojiFallback(stripTextStyles(msg.body)); // #319: смайлик — его эмодзи
-  if (msg.attachments?.length) return `Вложение: ${msg.attachments[0].fileName}`;
+  if (hasSticker(msg)) return 'Стикер';
+  // #631: «Медиа +N» вместо имени только первого файла.
+  if (msg.attachments?.length) {
+    return attachmentsPreviewText(msg.attachments, (a) => `Вложение: ${a.fileName || 'файл'}`);
+  }
   return '';
 }
 
@@ -262,9 +270,9 @@ function messagePreviewText(message) {
     const t = stripTextStyles(message.body).replace(/\s+/g, ' ').trim();
     return t.length > 90 ? `${t.slice(0, 90)}…` : t;
   }
+  if (hasSticker(message)) return 'Стикер';
   if (message.attachments?.length) {
-    const a = message.attachments[0];
-    return attachmentKindLabel(a.kind || message.kind, a.contentType);
+    return attachmentsPreviewText(message.attachments, (a) => attachmentKindLabel(a.kind || message.kind, a.contentType));
   }
   if (message.kind) return attachmentKindLabel(message.kind);
   return '';
@@ -340,7 +348,7 @@ async function prepareBackgroundBlob(blob, blur, dim) {
 
 // ---------------- Вложения ----------------
 
-function AttachmentChip({ attachment, onError, compact = false }) {
+function AttachmentChip({ attachment, onError, compact = false, onOpenImage }) {
   const [thumbUrl, setThumbUrl] = useState(null);
   const [busy, setBusy] = useState(false);
   // #167: отправлено «как файл» (kind DOCUMENT) — чип файла, без миниатюры.
@@ -386,6 +394,11 @@ function AttachmentChip({ attachment, onError, compact = false }) {
     }
   };
 
+  // #631: стикер — «голый» стикер, никогда не файловый чип.
+  if (isStickerAttachment(attachment)) {
+    return <StickerImage message={attachment} attachment={attachment} />;
+  }
+
   // #542: голосовое сообщение — отдельный компонент с плеером (#545: onError — для расшифровки)
   if (isVoice) {
     return <VoiceMessage attachment={attachment} compact={compact} onError={onError} />;
@@ -394,6 +407,42 @@ function AttachmentChip({ attachment, onError, compact = false }) {
   // #543: видеосообщение-«кружок» — круглый плеер
   if (isVideoMessage) {
     return <VideoMessage attachment={attachment} compact={compact} />;
+  }
+
+  // #631: клик по картинке/миниатюре открывает лайтбокс; скачивание — отдельная кнопка.
+  const openImage = () => onOpenImage?.({
+    id: attachment.id,
+    fileName: attachment.fileName,
+  });
+
+  if (isImage && onOpenImage) {
+    if (compact) {
+      return (
+        <button type="button" className="attachment-chip compact" onClick={openImage} title="Открыть изображение">
+          {thumbUrl
+            ? <img className="attachment-thumb" src={thumbUrl} alt={attachment.fileName || 'Изображение'} />
+            : <span className="attachment-badge">IMG</span>}
+        </button>
+      );
+    }
+    return (
+      <span className={`attachment-chip image-chip ${thumbUrl ? '' : 'loading'}`}>
+        {thumbUrl ? (
+          <button type="button" className="attachment-thumb-button" onClick={openImage} title="Открыть изображение">
+            <img className="attachment-thumb" src={thumbUrl} alt={attachment.fileName || 'Изображение'} />
+          </button>
+        ) : (
+          <span className="attachment-badge">IMG</span>
+        )}
+        <span className="attachment-meta">
+          <span className="attachment-name">{attachment.fileName}</span>
+          <span className="attachment-size">{formatBytes(attachment.sizeBytes)}</span>
+        </span>
+        <button type="button" className="attachment-download" onClick={download} disabled={busy} title="Скачать файл">
+          {busy ? '…' : 'Скачать'}
+        </button>
+      </span>
+    );
   }
 
   return (
@@ -1249,6 +1298,9 @@ export default function App() {
   const [composerError, setComposerError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editBody, setEditBody] = useState('');
+  // #631: полноэкранный просмотр изображений — { items: [{id, fileName, src}], index }.
+  const [lightbox, setLightbox] = useState(null);
+  const openLightbox = useCallback((items, index = 0) => setLightbox({ items, index }), []);
   // #538: действия с сообщениями — ответ, контекстное меню, пересылка
   const [replyTo, setReplyTo] = useState(null);
   const [msgMenu, setMsgMenu] = useState(null);
@@ -3366,6 +3418,8 @@ export default function App() {
                 const showDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
                 const sender = usersById[message.senderId];
                 const forwarded = !message.deleted ? forwardedLabel(message, usersById) : null;
+                const channelPost = chatDetail?.type === 'CHANNEL' && !message.parentMessageId;
+                const bare = isBareSticker(message, { channelPost });
                 return (
                   <div key={message.id} data-message-id={message.id}>
                     {showDay && <div className="day-separator"><span>{formatDayLabel(message.createdAt)}</span></div>}
@@ -3374,91 +3428,142 @@ export default function App() {
                       onContextMenu={(e) => openMsgMenu(e, message)}
                     >
                       {!own && <Avatar profile={sender} sizeClass="small-avatar" />}
-                      <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
-                        {!own && chatDetail?.type === 'GROUP' && (
-                          <div className="message-sender">{userLabel(sender, message.senderId)}</div>
-                        )}
+                      {bare ? (
+                        /* #631: «голый» стикер — без пузыря, имени файла, размера и кнопки скачивания */
+                        <div className="message-bubble bare-sticker">
+                          <StickerImage message={message} attachment={message.attachments?.find(isStickerAttachment)} />
+                          <span className="bare-meta">{formatTime(message.createdAt)}</span>
+                        </div>
+                      ) : (
+                        <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
+                          {!own && chatDetail?.type === 'GROUP' && (
+                            <div className="message-sender">{userLabel(sender, message.senderId)}</div>
+                          )}
 
-                        {/* #538: «Переслано от …» — indication исходного автора */}
-                        {forwarded && (
-                          <div className="forwarded-label" title="Сообщение переслано">↪ {forwarded}</div>
-                        )}
+                          {/* #538: «Переслано от …» — indication исходного автора */}
+                          {forwarded && (
+                            <div className="forwarded-label" title="Сообщение переслано">↪ {forwarded}</div>
+                          )}
 
-                        {/* #538: цитата ответа — клик прокручивает к оригиналу */}
-                        {!message.deleted && message.replyTo && (
-                          <button
-                            type="button"
-                            className="reply-quote"
-                            onClick={() => jumpToMessage(message.replyTo.id)}
-                            title="Показать оригинал"
-                          >
-                            <strong>
-                              {message.replyTo.senderId === meId
-                                ? 'Вы'
-                                : message.replyTo.senderDisplayName || userLabel(usersById[message.replyTo.senderId], message.replyTo.senderId)}
-                            </strong>
-                            <small>{messagePreviewText(message.replyTo)}</small>
-                          </button>
-                        )}
+                          {/* #538: цитата ответа — клик прокручивает к оригиналу */}
+                          {!message.deleted && message.replyTo && (
+                            <button
+                              type="button"
+                              className="reply-quote"
+                              onClick={() => jumpToMessage(message.replyTo.id)}
+                              title="Показать оригинал"
+                            >
+                              <strong>
+                                {message.replyTo.senderId === meId
+                                  ? 'Вы'
+                                  : message.replyTo.senderDisplayName || userLabel(usersById[message.replyTo.senderId], message.replyTo.senderId)}
+                              </strong>
+                              <small>{messagePreviewText(message.replyTo)}</small>
+                            </button>
+                          )}
 
-                        {message.deleted ? (
-                          <span className="deleted-text">Сообщение удалено</span>
-                        ) : editingId === message.id ? (
-                          <span className="edit-form">
-                            <textarea value={editBody} onChange={(e) => setEditBody(e.target.value)} rows={2} autoFocus />
-                            <span className="row end">
-                              <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>Отмена</button>
-                              <button type="button" className="primary-button compact" onClick={() => saveEdit(message)}>Сохранить</button>
+                          {message.deleted ? (
+                            <span className="deleted-text">Сообщение удалено</span>
+                          ) : editingId === message.id ? (
+                            <span className="edit-form">
+                              <textarea value={editBody} onChange={(e) => setEditBody(e.target.value)} rows={2} autoFocus />
+                              <span className="row end">
+                                <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>Отмена</button>
+                                <button type="button" className="primary-button compact" onClick={() => saveEdit(message)}>Сохранить</button>
+                              </span>
                             </span>
-                          </span>
-                        ) : (
-                          <>
-                            {message.quoteText && !message.poll && (
-                              <blockquote className="md-quote msg-quote-fragment">{message.quoteText}</blockquote>
-                            )}
-                            {message.poll ? (
-                              <Poll chatId={selectedChatId} message={message} onError={showToast}
-                                    onUpdated={(updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))} />
-                            ) : message.body && (
-                              <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
-                            )}
-                            {!!message.attachments?.length && (() => {
-                              // #163: 2+ фото — сеткой миниатюр, остальное (и «как файл», #167) — списком.
-                              const isPhoto = (a) => a.kind !== 'DOCUMENT' && (a.contentType || '').startsWith('image/');
-                              const photos = message.attachments.filter(isPhoto);
-                              const grid = photos.length >= 2 ? photos : [];
-                              const rest = message.attachments.filter((a) => !grid.includes(a));
-                              return (
-                                <span className="message-attachments">
-                                  {!!grid.length && (
-                                    <span className={`image-grid n${Math.min(grid.length, 4)}`}>
-                                      {grid.map((a) => <AttachmentChip key={a.id} attachment={a} onError={showToast} compact />)}
-                                    </span>
-                                  )}
-                                  {rest.map((a) => <AttachmentChip key={a.id} attachment={a} onError={showToast} />)}
-                                </span>
-                              );
-                            })()}
-                          </>
-                        )}
-
-                        <span className="message-meta">
-                          {message.editedAt && !message.deleted ? 'изменено · ' : ''}
-                          {formatTime(message.createdAt)}
-                          {own && !message.deleted && editingId !== message.id && (
+                          ) : (
                             <>
-                              {' · '}
-                              <button type="button" className="link-button" onClick={() => { setEditingId(message.id); setEditBody(message.body || ''); }}>
-                                Изменить
-                              </button>
-                              {' · '}
-                              <button type="button" className="link-button danger" onClick={() => deleteMessage(message)}>
-                                Удалить
-                              </button>
+                              {message.quoteText && !message.poll && (
+                                <blockquote className="md-quote msg-quote-fragment">{message.quoteText}</blockquote>
+                              )}
+                              {message.poll ? (
+                                <Poll chatId={selectedChatId} message={message} onError={showToast}
+                                      onUpdated={(updated) => applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))} />
+                              ) : message.body && (
+                                <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
+                              )}
+                              {!!message.attachments?.length && (() => {
+                                // #163/#631: до 4 фото плиткой, остальные — из лайтбокса по «+N»;
+                                // стикер — «голым» изображением, не чипом; прочие файлы — списком.
+                                const stickerAtt = message.attachments.find(isStickerAttachment);
+                                const grid = imageGridItems(message.attachments);
+                                const inGrid = new Set([...grid.shown, ...grid.extra].map((a) => a.id));
+                                const rest = message.attachments.filter((a) => !isStickerAttachment(a) && !inGrid.has(a.id));
+                                const allPhotos = [...grid.shown, ...grid.extra];
+                                const openGrid = (start) => openLightbox(
+                                  allPhotos.map((p) => ({ id: p.id, fileName: p.fileName })),
+                                  start,
+                                );
+                                return (
+                                  <span className="message-attachments">
+                                    {stickerAtt && <StickerImage message={message} attachment={stickerAtt} />}
+                                    {!!grid.shown.length && (
+                                      <span className={`image-grid ${grid.hidden ? 'n4' : `n${Math.min(grid.shown.length, 4)}`}`}>
+                                        {grid.shown.map((a, i) => (
+                                          <span className="image-grid-cell" key={a.id}>
+                                            <AttachmentChip
+                                              attachment={a}
+                                              compact
+                                              onError={showToast}
+                                              onOpenImage={() => openGrid(
+                                                grid.hidden && i === grid.shown.length - 1 ? grid.shown.length : i,
+                                              )}
+                                            />
+                                            {grid.hidden && i === grid.shown.length - 1 && (
+                                              <button
+                                                type="button"
+                                                className="image-grid-more"
+                                                onClick={() => openGrid(grid.shown.length)}
+                                                aria-label={`Показать ещё ${grid.hidden} изображений`}
+                                              >
+                                                +{grid.hidden}
+                                              </button>
+                                            )}
+                                          </span>
+                                        ))}
+                                      </span>
+                                    )}
+                                    {rest.map((a) => (
+                                      <AttachmentChip
+                                        key={a.id}
+                                        attachment={a}
+                                        onError={showToast}
+                                        onOpenImage={(item) => openLightbox([item])}
+                                      />
+                                    ))}
+                                  </span>
+                                );
+                              })()}
+                              {/* #631: карточка превью ссылки (появляется в т.ч. по SSE message.updated) */}
+                              {isOpenableWebUrl(message.linkPreview?.url) && (
+                                <LinkPreviewCard
+                                  chatId={message.chatId}
+                                  messageId={message.id}
+                                  preview={message.linkPreview}
+                                />
+                              )}
                             </>
                           )}
-                        </span>
-                      </div>
+
+                          <span className="message-meta">
+                            {message.editedAt && !message.deleted ? 'изменено · ' : ''}
+                            {formatTime(message.createdAt)}
+                            {own && !message.deleted && editingId !== message.id && (
+                              <>
+                                {' · '}
+                                <button type="button" className="link-button" onClick={() => { setEditingId(message.id); setEditBody(message.body || ''); }}>
+                                  Изменить
+                                </button>
+                                {' · '}
+                                <button type="button" className="link-button danger" onClick={() => deleteMessage(message)}>
+                                  Удалить
+                                </button>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      )}
                       {/* #538: кнопка действий при наведении (то же, что правый клик) */}
                       {!message.deleted && (
                         <button
@@ -3929,6 +4034,16 @@ export default function App() {
           onCreated={handleChatCreated}
           onError={showToast}
           onProfiles={seedUsers}
+        />
+      )}
+
+      {lightbox && (
+        <ImageLightbox
+          items={lightbox.items}
+          index={lightbox.index}
+          onIndex={(i) => setLightbox((v) => (v ? { ...v, index: i } : null))}
+          onClose={() => setLightbox(null)}
+          onError={showToast}
         />
       )}
 
