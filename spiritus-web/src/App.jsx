@@ -3470,7 +3470,7 @@ export default function App() {
                         <div className="message-bubble bare-sticker">
                           <StickerImage message={message} attachment={message.attachments?.find(isStickerAttachment)} />
                           <span className="bare-meta">
-                            {formatTime(message.createdAt)}{ticks ? ' ' : ''}
+                            {formatTime(message.createdAt)}
                             {ticks && <ReadTicks state={ticks} />}
                           </span>
                         </div>
@@ -3588,7 +3588,7 @@ export default function App() {
 
                           <span className="message-meta">
                             {message.editedAt && !message.deleted ? 'изменено · ' : ''}
-                            {formatTime(message.createdAt)}{ticks ? ' ' : ''}
+                            {formatTime(message.createdAt)}
                             {ticks && <ReadTicks state={ticks} />}
                             {own && !message.deleted && editingId !== message.id && (
                               <>
@@ -3750,9 +3750,6 @@ export default function App() {
                 />
                 <button type="submit" className="composer-send" disabled={sending || !draft.trim()} aria-label="Отправить" title="Отправить" />
               </div>
-              <small className="muted composer-hint">
-                Enter — отправить, Shift+Enter — новая строка. Файлы можно вставить из буфера (Ctrl+V).
-              </small>
             </form>
           </>
         )}

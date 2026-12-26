@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { VoiceRecorder, formatDuration } from './lib/voiceRecorder.js';
+import Icon from './Icon.jsx';
 
 /**
  * Компонент записи голосового сообщения (#542).
@@ -158,7 +159,7 @@ export default function VoiceRecorderUI({ onSend, onCancel, disabled = false }) 
         {isPreparing ? (
           <span className="voice-preparing">⋯</span>
         ) : (
-          <span className="voice-mic-icon">🎤</span>
+          <Icon name="mic" size={20} />
         )}
       </button>
     </div>
