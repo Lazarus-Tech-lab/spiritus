@@ -45,6 +45,9 @@ import ru.spiritus.android.ui.kit.insetsPadding
 import ru.spiritus.android.ui.kit.margins
 import ru.spiritus.android.ui.kit.pad
 import ru.spiritus.android.ui.kit.progress
+import ru.spiritus.android.ui.kit.prompt
+import ru.spiritus.android.ui.StickerSelection
+import ru.spiritus.android.ui.replaceFirstEmoji
 import ru.spiritus.android.ui.kit.rippleBg
 import ru.spiritus.android.ui.kit.roundRect
 import ru.spiritus.android.ui.kit.singleLine
@@ -231,10 +234,30 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
     private var stickers: List<StickerResponse> = emptyList()
     private lateinit var body: LinearLayout
     private lateinit var title: android.widget.TextView
+    private var selection = StickerSelection()
+    private var selBar: LinearLayout? = null
+    private var selText: android.widget.TextView? = null
+    private var grid: OwnerStickerGrid? = null
+    private var putJob: Job? = null
+    private var pendingOrders = 0
+    private var reloadPending = false
+
+    override fun onBack(): Boolean {
+        if (!selection.active) return false
+        setSelection(selection.clear())
+        return true
+    }
+
+    private fun setSelection(next: StickerSelection) {
+        selection = next
+        selBar?.visibility = if (next.active) View.VISIBLE else View.GONE
+        selText?.text = string(R.string.stickers_selected_count, next.count)
+        grid?.refresh()
+    }
 
     override fun build(): View = context.vbox {
         bg { it.bg }
-        title = topBar("", onBack = { close() })
+        title = topBar("", onBack = { if (!onBack()) close() })
         val scroll = ScrollView(context)
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         body = context.vbox { pad(16.dp, 8.dp, 16.dp, 24.dp); insetsPadding(bottom = true) }
@@ -248,7 +271,10 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
     }
 
     private suspend fun load() {
-        runCatching { vm.api.stickerPackDetail(packId) }.onSuccess { d -> pack = d.pack; stickers = d.stickers.sortedBy { it.sortOrder ?: 0 }; render() }
+        runCatching { vm.api.stickerPackDetail(packId) }.onSuccess { d ->
+            // локальный порядок — источник истины, пока идёт перетаскивание или есть неотправленные порядки
+            if (pendingOrders > 0 || grid?.dragging == true) { reloadPending = true; return@onSuccess }
+            pack = d.pack; stickers = d.stickers.sortedBy { it.sortOrder ?: 0 }; selection = selection.retain(stickers.map { it.id }); render() }
             .onFailure { body.removeAllViews(); body.addView(context.emptyState(apiErrorText(context, it))); Theme.apply(body) }
     }
 
@@ -260,7 +286,27 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
         p.description?.takeIf { it.isNotBlank() }?.let { body.text(it, Type.Preview, MATCH) { color { it.muted }; margins(bottom = 8.dp) } }
         body.text(string(R.string.stickers_count, stickers.size), Type.Subtitle, MATCH) { color { it.muted }; margins(bottom = 12.dp) }
         if (stickers.isEmpty()) body.text(string(R.string.stickers_no_stickers), Type.Preview, MATCH) { color { it.muted } }
-        body.addView(stickerGrid(context, scope, vm, packId, stickers, if (owner && p.kind == "EMOJI") { s -> editEmoji(s) } else null, if (owner) { s -> deleteSticker(s) } else null))
+        grid = null; selBar = null; selText = null
+        if (owner) {
+            val bar = context.hbox {
+                gravity = Gravity.CENTER_VERTICAL
+                iconButton(R.drawable.ic_close, string(R.string.common_cancel), { it.text }) { setSelection(selection.clear()) }
+                selText = text(string(R.string.stickers_selected_count, selection.count), Type.RowTitle) { weight = 1f; margins(start = 4.dp) }
+                iconButton(R.drawable.ic_trash, string(R.string.common_delete), { it.danger }) { deleteSelected() }
+            }
+            bar.visibility = if (selection.active) View.VISIBLE else View.GONE
+            selBar = bar
+            body.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 8.dp })
+            val g = OwnerStickerGrid(context, scope, vm, packId, stickers,
+                isSelected = { selection.isSelected(it) }, selecting = { selection.active },
+                onTap = { s -> if (selection.active) setSelection(selection.toggle(s.id)) else stickerMenu(p, s) },
+                onLongStart = { s -> setSelection(selection.start(s.id)) },
+                onOrder = { ids -> saveOrder(ids) }, onIdle = { reloadIfIdle() })
+            grid = g
+            body.addView(g.view, LinearLayout.LayoutParams(MATCH, WRAP))
+        } else {
+            body.addView(stickerGrid(context, scope, vm, packId, stickers, null, null))
+        }
         val actions = context.vbox { margins(top = 16.dp) }
         body.addView(actions)
         if (owner) {
@@ -307,6 +353,72 @@ class StickerPackScreen(private val packId: String) : AppScreen() {
     private fun deleteSticker(s: StickerResponse) {
         app.overlays.confirm(context, string(R.string.common_delete), string(R.string.stickers_delete_sticker_confirm), string(R.string.common_delete), danger = true) {
             launch { runCatching { vm.api.deleteSticker(packId, s.id) }.onFailure { app.toast(apiErrorText(context, it)) }; vm.notifyStickerPacksChanged() }
+        }
+    }
+
+    /** Мультиудаление: одно подтверждение, последовательные DELETE, один сигнал в конце. */
+    private fun deleteSelected() {
+        val ids = selection.ids.toList()
+        if (ids.isEmpty()) return
+        app.overlays.confirm(context, string(R.string.common_delete), string(R.string.stickers_delete_selected_confirm, ids.size), string(R.string.common_delete), danger = true) {
+            setSelection(selection.clear())
+            launch {
+                var failure: Throwable? = null
+                for (id in ids) runCatching { vm.api.deleteSticker(packId, id) }.onFailure { failure = it }
+                failure?.let { app.toast(apiErrorText(context, it)) }
+                vm.notifyStickerPacksChanged()
+            }
+        }
+    }
+
+    /** Порядок уходит на сервер строго по очереди; при ошибке — тост и перезагрузка. */
+    private fun saveOrder(ids: List<String>) {
+        stickers = ids.mapNotNull { id -> stickers.firstOrNull { it.id == id } }
+        val prev = putJob
+        pendingOrders++
+        putJob = launch {
+            prev?.join()
+            val r = runCatching { vm.api.reorderStickers(packId, ids) }
+            pendingOrders--
+            // успех: сетку не пересоздаём; ошибка: тост и перезагрузка с сервера
+            if (r.isFailure) { app.toast(apiErrorText(context, r.exceptionOrNull()!!)); reloadPending = true }
+            reloadIfIdle()
+        }
+    }
+
+    private fun reloadIfIdle() {
+        if (!reloadPending || pendingOrders > 0 || grid?.dragging == true) return
+        reloadPending = false
+        launch { load() }
+    }
+
+    /** Тап по стикеру своего пака: «Изменить / Эмодзи / Удалить»; у пака EMOJI — форма смайлика. */
+    private fun stickerMenu(p: StickerPackResponse, s: StickerResponse) {
+        if (p.kind == "EMOJI") { editEmoji(s); return }
+        lateinit var d: Dialog
+        d = Dialog(context, string(R.string.sticker_editor_title), body = {
+            fun row(label: String, danger: Boolean = false, action: () -> Unit) = hbox {
+                minimumHeight = 48.dp
+                text(label, Type.Body) { weight = 1f; pad(8.dp, 0, 8.dp, 0); if (danger) color { it.danger } }
+                clickable(12f.dp) { d.dismiss(); action() }
+            }
+            row(string(R.string.common_edit)) { open(Dest.StickerEditor(packId, s.id)) }
+            row(string(R.string.stickers_action_emoji)) { editStickerEmoji(s) }
+            row(string(R.string.common_delete), danger = true) { deleteSticker(s) }
+        }, buttons = listOf(string(R.string.common_cancel) to { true }))
+        app.overlays.show(d)
+    }
+
+    private fun editStickerEmoji(s: StickerResponse) {
+        val old = s.emojis.ifEmpty { listOfNotNull(s.emoji) }
+        app.overlays.prompt(context, string(R.string.stickers_emoji_title), old.firstOrNull().orEmpty(), "😀", string(R.string.common_save)) { v ->
+            // правится основной (первый) эмодзи, остальные сохраняются
+            val e = replaceFirstEmoji(old, v.trim().take(8))
+            launch {
+                runCatching { vm.api.updateSticker(packId, s.id, null, e, null) }
+                    .onSuccess { vm.notifyStickerPacksChanged() }.onFailure { app.toast(apiErrorText(context, it)) }
+            }
+            true
         }
     }
 

@@ -45,7 +45,7 @@ sealed interface Dest {
     data object EditProfile : Dest
     data class StickerPack(val packId: String) : Dest
     /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
-    data class StickerEditor(val packId: String) : Dest
+    data class StickerEditor(val packId: String, val stickerId: String? = null) : Dest
     /** #261: выбор реакций быстрого ряда. */
     data object ReactionSettings : Dest
     /** #318: фон чата; chatId null — общий фон для всех чатов. */
@@ -110,7 +110,7 @@ fun Dest.encode(): String = when (this) {
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
     is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
-    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
+    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId" + (stickerId?.let { FIELD_SEP + it } ?: "")
     Dest.ReactionSettings -> "ReactionSettings"
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
@@ -174,7 +174,7 @@ fun destFromKey(s: String): Dest? {
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
         "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
-        "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
+        "StickerEditor" -> if (parts.size == 2 || parts.size == 3) Dest.StickerEditor(parts[1], parts.getOrNull(2)) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CallsPrivacy" -> Dest.CallsPrivacy

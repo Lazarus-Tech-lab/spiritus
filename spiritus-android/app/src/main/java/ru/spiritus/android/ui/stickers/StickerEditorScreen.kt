@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
+import ru.spiritus.android.data.StickerResponse
+import ru.spiritus.android.ui.isAnimatedWebp
+import ru.spiritus.android.ui.replaceFirstEmoji
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -72,8 +75,8 @@ import ru.spiritus.android.ui.widgets.topBar
  * ластик фона, кисть, подписи (цвет, размер, перетаскивание), эмодзи стикера (#169), экспорт
  * в WebP 512 px с альфой. GIF — только обрезка (анимированный GIF), WebM — загрузка как есть (#240).
  */
-class StickerEditorScreen(private val packId: String) : AppScreen() {
-    override val dest: Dest get() = Dest.StickerEditor(packId)
+class StickerEditorScreen(private val packId: String, private val stickerId: String? = null) : AppScreen() {
+    override val dest: Dest get() = Dest.StickerEditor(packId, stickerId)
 
     private var source: Bitmap? = null
     private var tool = StickerEditorTool.MOVE
@@ -92,6 +95,13 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
     private var gifBytes: ByteArray? = null
     private var gifTimes: List<Int> = emptyList()
     private var webmBytes: ByteArray? = null
+    /** #603: режим правки готового стикера; [loadedRev] — rev на момент открытия. */
+    private var editing: StickerResponse? = null
+    private var pickedNew = false
+    /** Серверный анимированный WebP открыт статичным кадром — картинку из него сохранять нельзя. */
+    private var animLocked = false
+    private val locked get() = animLocked && !pickedNew
+    private val isEdit get() = stickerId != null
 
     private lateinit var pick: TextView
     private lateinit var pickWebm: TextView
@@ -169,11 +179,17 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
                 return@launch
             }
             kindLoaded = true
+            val cur = if (stickerId != null) runCatching { vm.api.stickerPackDetail(packId).stickers.firstOrNull { it.id == stickerId } }.getOrNull() else null
+            editing = cur
             if (kind == "EMOJI" && meta == null) {
-                meta = EmojiMetaForm(context, app.overlays).also { metaBox.addView(it.view) }
+                meta = (if (cur != null) EmojiMetaForm(context, app.overlays, cur.name.orEmpty(), cur.emojis.ifEmpty { listOfNotNull(cur.emoji) }, cur.keywords) else EmojiMetaForm(context, app.overlays))
+                    .also { metaBox.addView(it.view) }
                 emoji.visibility = View.GONE
                 Theme.apply(metaBox)
+            } else if (cur != null) {
+                emoji.setText((cur.emojis.firstOrNull() ?: cur.emoji).orEmpty())
             }
+            if (cur != null) loadCurrent(cur)
             render()
         }
     }
@@ -192,7 +208,7 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
 
         tools.removeAllViews()
         // Анимация (GIF) — только обрезка: инструменты рисования скрыты.
-        val list = if (gifBytes != null || webmBytes != null) listOf(StickerEditorTool.MOVE) else StickerEditorTool.entries
+        val list = if (locked) emptyList() else if (gifBytes != null || webmBytes != null) listOf(StickerEditorTool.MOVE) else StickerEditorTool.entries
         for (t in list) tools.addView(chip(string(toolLabel(t)), t == tool) { tool = t; selectedText = null; render() },
             LinearLayout.LayoutParams(WRAP, 36.dp).apply { marginEnd = 8.dp })
 
@@ -235,7 +251,7 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
             }
             StickerEditorTool.MOVE -> {}
         }
-        hint.text = string(when (tool) {
+        hint.text = if (locked) string(R.string.sticker_editor_animated_locked) else string(when (tool) {
             StickerEditorTool.MOVE -> R.string.sticker_editor_hint_move
             StickerEditorTool.ERASE -> R.string.sticker_editor_hint_erase
             StickerEditorTool.DRAW -> R.string.sticker_editor_hint_draw
@@ -310,10 +326,29 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
 
     private fun readBytes(uri: Uri): ByteArray? = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
 
+    /** #603: скачиваем текущий файл стикера и открываем как выбранный (картинка, GIF или WebM). */
+    private suspend fun loadCurrent(cur: StickerResponse) {
+        decoding = true; render()
+        val file = withContext(Dispatchers.IO) {
+            runCatching {
+                java.io.File(context.cacheDir, "sticker_edit_${cur.id}_${cur.rev}").also { vm.api.downloadStickerTo(packId, cur.id, it, cur.rev) }
+            }.getOrNull()
+        }
+        if (file == null) { decoding = false; showError(string(R.string.sticker_editor_pick_error)); render(); return }
+        val head = withContext(Dispatchers.IO) { runCatching { file.inputStream().use { ins -> ByteArray(32).also { ins.read(it) } } }.getOrNull() }
+        val isWebm = head != null && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()
+        animLocked = head != null && isAnimatedWebp(head)
+        if (isWebm) loadWebm(Uri.fromFile(file)) else loadImage(Uri.fromFile(file))
+    }
+
     private fun pickImage() = app.launch(ActivityResultContracts.GetContent(), "image/*") { uri ->
         uri ?: return@launch
-        decoding = true; render()
-        launch {
+        decoding = true; pickedNew = true; render()
+        launch { loadImage(uri) }
+    }
+
+    private suspend fun loadImage(uri: Uri) {
+        run {
             // Сначала пробуем анимацию: GIF читаем целиком — байты нужны и для превью, и для экспорта.
             val bytes = withContext(Dispatchers.IO) { readBytes(uri) }
             val timeline = bytes?.let { withContext(Dispatchers.Default) { scanGifTimeline(it) } }
@@ -332,8 +367,12 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
 
     private fun pickWebm() = app.launch(ActivityResultContracts.GetContent(), "video/webm") { uri ->
         uri ?: return@launch
-        decoding = true; render()
-        launch {
+        decoding = true; pickedNew = true; render()
+        launch { loadWebm(uri) }
+    }
+
+    private suspend fun loadWebm(uri: Uri) {
+        run {
             val bytes = withContext(Dispatchers.IO) { readBytes(uri) }
             val isWebm = bytes != null && bytes.size >= 4 && bytes[0] == 0x1A.toByte() && bytes[1] == 0x45.toByte() && bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte()
             // Превью — первый кадр (альфу MediaMetadataRetriever не отдаёт — фон будет непрозрачным).
@@ -362,8 +401,40 @@ class StickerEditorScreen(private val packId: String) : AppScreen() {
         val emojis = form?.emojis
         val kws = form?.keywords
         val size = outSize
+        val cur = editing
+        val imageDirty = !locked && (pickedNew || history.isNotEmpty() || content != StickerContent() || zoom != 1f || panX != 0f || panY != 0f)
         launch {
             try {
+                if (cur != null) {
+                    // #603: правка готового стикера — замена картинки (PUT content) и/или эмодзи (PATCH).
+                    if (imageDirty) {
+                        val gif = gifBytes
+                        val webm = webmBytes
+                        when {
+                            webm != null -> vm.api.replaceStickerBytes(packId, cur.id, webm, "sticker.webm", "video/webm")
+                            gif != null -> {
+                                val bytes = withContext(Dispatchers.Default) { exportStickerGif(gif, gifTimes, zoom, panX, panY, size) }
+                                if (bytes == null) { showError(string(R.string.sticker_editor_pick_error)); return@launch }
+                                vm.api.replaceStickerBytes(packId, cur.id, bytes, "sticker.gif", "image/gif")
+                            }
+                            else -> {
+                                val bytes = withContext(Dispatchers.Default) {
+                                    val exported = exportSticker(bitmap, zoom, panX, panY, content, size)
+                                    encodeStickerWebp(exported).also { exported.recycle() }
+                                }
+                                vm.api.replaceStickerBytes(packId, cur.id, bytes, "sticker.webp", "image/webp")
+                            }
+                        }
+                    }
+                    val newEmojis = emojis ?: replaceFirstEmoji(cur.emojis.ifEmpty { listOfNotNull(cur.emoji) }, emo)
+                    val oldEmojis = cur.emojis.ifEmpty { listOfNotNull(cur.emoji) }
+                    if (form != null && (nm != cur.name.orEmpty() || newEmojis != oldEmojis || kws != cur.keywords) || form == null && newEmojis != oldEmojis) {
+                        vm.api.updateSticker(packId, cur.id, if (form != null) nm else null, newEmojis, kws)
+                    }
+                    vm.notifyStickerPacksChanged()
+                    close()
+                    return@launch
+                }
                 val gif = gifBytes
                 val webm = webmBytes
                 when {

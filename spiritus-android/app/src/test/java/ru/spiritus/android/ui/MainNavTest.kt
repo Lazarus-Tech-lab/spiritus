@@ -42,7 +42,7 @@ class MainNavTest {
             Dest.DataStorage,
             Dest.EditProfile,
             Dest.StickerPack("sp1"),
-            Dest.StickerEditor("sp1"),
+            Dest.StickerEditor("sp1"), Dest.StickerEditor("sp1", "st1"),
             Dest.AutoDownload,
             Dest.ReactionSettings,
             Dest.ChannelComments("c1"),

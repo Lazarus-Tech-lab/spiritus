@@ -1380,6 +1380,22 @@ class ApiClient(
             "/api/sticker-packs/$packId/stickers/$stickerId"
         )
 
+    /** #603: порядок стикеров своего пака (PUT …/stickers/order → 204). */
+    suspend fun reorderStickers(packId: String, stickerIds: List<String>) {
+        val path = "/api/sticker-packs/$packId/stickers/order"
+        execute(builder(path).put(jsonBody(ReorderStickersRequest(stickerIds))).build()).requireSuccess(path).close()
+    }
+
+    /** #603: замена картинки готового стикера (rev+1). */
+    suspend fun replaceStickerBytes(packId: String, stickerId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val path = "/api/sticker-packs/$packId/stickers/$stickerId/content"
+        return requestJson(builder(path).put(multipart).build(), path)
+    }
+
     suspend fun deleteSticker(packId: String, stickerId: String) {
         execute(builder("/api/sticker-packs/$packId/stickers/$stickerId").delete().build())
             .requireSuccess("/api/sticker-packs/$packId/stickers/$stickerId").close()

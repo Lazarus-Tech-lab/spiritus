@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.21",
+    "version": "1.36.22",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -2783,6 +2783,58 @@
               "value": "{{accessToken}}",
               "type": "string"
             }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reorder stickers in my pack",
+      "request": {
+        "name": "Reorder stickers in my pack",
+        "description": "#603: только владелец (иначе 403); без дублей, только неудалённые стикеры этого пака (иначе 400); не вошедшие идут после. 204.",
+        "method": "PUT",
+        "header": [
+          {"key": "Accept", "value": "application/json"},
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/sticker-packs/{packId}/stickers/order"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"stickerIds\":[\"{{stickerId}}\"]}",
+          "options": {"raw": {"language": "json"}}
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {"key": "token", "value": "{{accessToken}}", "type": "string"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Replace sticker image",
+      "request": {
+        "name": "Replace sticker image",
+        "description": "#603: multipart file (PNG/WebP/GIF), конвертация как при добавлении (512, EMOJI 160); новый storageKey, rev+1, старый файл остаётся. Только владелец.",
+        "method": "PUT",
+        "header": [
+          {"key": "Accept", "value": "application/json"}
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/sticker-packs/{packId}/stickers/{stickerId}/content"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {"key": "token", "value": "{{accessToken}}", "type": "string"}
+          ]
+        },
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {"key": "file", "type": "file", "src": ""}
           ]
         }
       }
