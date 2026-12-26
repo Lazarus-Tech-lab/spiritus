@@ -79,6 +79,16 @@ public class ChatTopicController {
         return toResponse(view, null);
     }
 
+    @PatchMapping("/topics/{topicId}/notifications")
+    @Operation(summary = "Уведомления темы у себя: muted=true/false, mutedUntil (null при muted=true — навсегда); любой участник, General тоже")
+    public ChatTopicWebDtos.TopicResponse notifications(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                        @PathVariable UUID chatId, @PathVariable UUID topicId,
+                                                        @RequestBody ChatTopicWebDtos.TopicNotificationsRequest request) {
+        var view = topicService.setMute(principal.userId(), chatId, topicId,
+                request != null && Boolean.TRUE.equals(request.muted()), request == null ? null : request.mutedUntil());
+        return toResponse(view, null);
+    }
+
     @DeleteMapping("/topics/{topicId}")
     @Operation(summary = "Удалить тему вместе с сообщениями (автор темы, OWNER/ADMIN); «General» не удаляется")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthenticatedUser principal,
@@ -99,6 +109,6 @@ public class ChatTopicController {
                                                              ru.spiritus.web.dto.MessageWebDtos.MessageResponse last) {
         var t = v.topic();
         return new ChatTopicWebDtos.TopicResponse(t.getId(), t.getTitle(), t.getIconColor(), t.getIconEmoji(), t.isGeneral(),
-                t.isClosed(), t.getCreatedBy(), last, v.unreadCount(), t.getLastMessageAt());
+                t.isClosed(), t.getCreatedBy(), last, v.unreadCount(), t.getLastMessageAt(), v.mutedUntil());
     }
 }

@@ -281,6 +281,50 @@ class ForumTopicsIntegrationTest {
         mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, bugs).header("Authorization", bearer(member))).andExpect(status().isNotFound());
     }
 
+    private JsonNode muteTopic(Auth a, String chat, String topic, String body, int expected) throws Exception {
+        MvcResult r = mockMvc.perform(patch("/api/chats/{c}/topics/{t}/notifications", chat, topic)
+                .header("Authorization", bearer(a)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is(expected)).andReturn();
+        return expected == 200 ? json(r) : null;
+    }
+
+    /** #621: mute темы личный, доступен любому участнику (и для General), отражается в mutedUntil списка. */
+    @Test
+    void topicMuteIsPersonal() throws Exception {
+        Auth owner = register("frmowner4"), member = register("frmmember4"), peer = register("frmpeer4");
+        String chat = group(owner, member);
+        forum(owner, chat, true, 200);
+        String idea = createTopic(owner, chat, "Идеи", 201).get("id").asText();
+        String general = generalId(member, chat);
+
+        assertTrue(byId(topics(member, chat), idea).get("mutedUntil").isNull());
+        // «навсегда» без даты; обычный участник, не автор темы
+        JsonNode r = muteTopic(member, chat, idea, "{\"muted\":true}", 200);
+        assertFalse(r.get("mutedUntil").isNull());
+        assertTrue(java.time.Instant.parse(r.get("mutedUntil").asText()).isAfter(java.time.Instant.now().plusSeconds(86400L * 365)));
+        // личное: у владельца не видно, в списке участника есть; другие темы не затронуты
+        assertTrue(byId(topics(owner, chat), idea).get("mutedUntil").isNull());
+        JsonNode list = topics(member, chat);
+        assertFalse(byId(list, idea).get("mutedUntil").isNull());
+        assertTrue(byId(list, general).get("mutedUntil").isNull());
+        // General тоже можно, с датой
+        String until = java.time.Instant.now().plusSeconds(3600).toString();
+        assertEquals(until, muteTopic(member, chat, general, "{\"muted\":true,\"mutedUntil\":\"" + until + "\"}", 200)
+                .get("mutedUntil").asText());
+        // дата в прошлом - 400, состояние не меняется
+        muteTopic(member, chat, idea, "{\"muted\":true,\"mutedUntil\":\"2020-01-01T00:00:00Z\"}", 400);
+        assertFalse(byId(topics(member, chat), idea).get("mutedUntil").isNull());
+        // чужой (не участник) - 403; неизвестная тема - 404
+        muteTopic(peer, chat, idea, "{\"muted\":true}", 403);
+        muteTopic(member, chat, UUID.randomUUID().toString(), "{\"muted\":true}", 404);
+        // снятие
+        assertTrue(muteTopic(member, chat, idea, "{\"muted\":false}", 200).get("mutedUntil").isNull());
+        assertTrue(byId(topics(member, chat), idea).get("mutedUntil").isNull());
+        // не форум - 400
+        String plain = group(owner, member);
+        muteTopic(member, plain, idea, "{\"muted\":true}", 400);
+    }
+
     private long chatUnread(Auth who, String chat) throws Exception {
         return json(mockMvc.perform(get("/api/chats/{c}", chat).header("Authorization", bearer(who)))
                 .andExpect(status().isOk()).andReturn()).get("unreadCount").asLong();
