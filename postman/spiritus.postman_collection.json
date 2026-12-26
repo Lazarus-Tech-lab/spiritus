@@ -859,9 +859,9 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrlNotification}}/api/events/stream?access_token={{accessToken}}"
+          "raw": "{{baseUrlNotification}}/api/events/stream?snapshot=1&access_token={{accessToken}}"
         },
-        "description": "SSE-подписка живёт в spiritus-notification (порт 8081). Токен: Authorization Bearer или ?access_token=. События: connected, notification.created; heartbeat каждые ~25 c."
+        "description": "SSE-подписка живёт в spiritus-notification (порт 8081). Токен: Authorization Bearer или ?access_token=. snapshot=1 — снапшот непрочитанных одним событием notification.snapshot (массив); без параметра — отдельными notification.created. События: connected, notification.snapshot, notification.created; heartbeat каждые ~25 c."
       }
     },
     {
