@@ -14276,6 +14276,12 @@
       "text": "Веб: мобильная адаптация экрана «Чаты» — в @media (max-width: 820px) у .app-layout колонка minmax(0, 1fr) вместо 1fr и .sidebar min-width: 0: min-content детей (лента папок ~800px, список чатов) больше не распинал колонку грида; экран переставал быть шире вьюпорта, фикс-панель bottom-nav и FAB возвращались на место. Проверено статическим стендом (iframe-замер до/после)."
     },
     {
+      "id": "changelog_648_sync",
+      "at": "2026-12-26 16:51:16",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 261→262"
+    },
+    {
       "id": "changelog_652_no-message-more",
       "at": "2026-12-26 16:54:49",
       "kind": "fix",
