@@ -3303,9 +3303,6 @@ export default function App() {
               >
                 <Icon name="info" />
               </button>
-              <span className={`sse-status ${sseConnected ? 'online' : 'offline'}`} title="SSE-подписка на notification.created">
-                {sseConnected ? '● live' : '● reconnect'}
-              </span>
             </header>
 
             {showInfo && chatDetail && (
