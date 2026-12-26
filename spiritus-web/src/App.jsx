@@ -3199,8 +3199,7 @@ export default function App() {
                 }}
                 onContextMenu={(e) => openChatMenu(e, chat)}
               >
-                {/* #632: закрепление — точка в начале строки (вместо 📌 справа). */}
-                {isPinned && <span className="chat-pin-dot" title="Закреплён чат" aria-label="Закреплён чат" />}
+                {/* #649: значок закреплённого чата переехал в верхнюю строку — слева от времени. */}
                 <Avatar
                   profile={chatAvatarProfile(chat, meId, usersById)}
                   name={title}
@@ -3210,7 +3209,11 @@ export default function App() {
                 <span className="chat-item-text">
                   <span className="chat-item-top">
                     <strong>{title}</strong>
-                    <small>{formatListTime(chat.lastMessage?.createdAt || chat.updatedAt)}</small>
+                    {/* #649: значок закреплённого чата — слева от времени, как в Telegram. */}
+                    <span className="chat-item-top-meta">
+                      {isPinned && <span className="chat-pin-dot" title="Закреплён чат" aria-label="Закреплён чат" />}
+                      <small>{formatListTime(chat.lastMessage?.createdAt || chat.updatedAt)}</small>
+                    </span>
                   </span>
                   <span className={`chat-item-preview ${chatTyping ? 'typing-indicator' : ''}`}>
                     {chatTyping

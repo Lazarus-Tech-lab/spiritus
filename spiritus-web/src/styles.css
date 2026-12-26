@@ -321,6 +321,8 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
 .chat-item-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .chat-item-top strong { font-size: calc(16px * var(--font-scale)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-item-top small { color: var(--muted-2); font-size: 12px; flex: 0 0 auto; }
+/* #649: значок закреплённого чата слева от времени — точка и метка одной группой */
+.chat-item-top-meta { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 .chat-item-preview {
   display: block;
   color: var(--muted-2);
@@ -505,7 +507,7 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .chat-item:focus-within .chat-item-more { opacity: 1; }
 .chat-item-more:hover { background: var(--panel-alt); color: var(--text); }
 
-/* #632: закрепление — точка в начале строки; на её прежнее место справа встают галочки. */
+/* #632/#649: закрепление — точка слева от времени в верхней строке чата; галочки — справа от превью. */
 .chat-pin-dot {
   flex: 0 0 auto;
   width: 6px;
