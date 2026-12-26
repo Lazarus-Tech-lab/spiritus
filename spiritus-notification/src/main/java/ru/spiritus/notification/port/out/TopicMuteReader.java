@@ -8,7 +8,7 @@ import java.util.UUID;
 public interface TopicMuteReader {
     /**
      * userId → mutedUntil (только действующие) для темы, в которой лежит сообщение. Сообщение без темы относится к
-     * General темы чата; у чата без тем (не форум) результат пуст.
+     * General чата. Только для чатов с включённым форумом (is_forum): у не-форума результат пуст, даже если mute остались.
      */
     Map<UUID, Instant> mutedUntilByUserId(UUID messageId, UUID chatId);
 }
