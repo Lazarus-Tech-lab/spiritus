@@ -48,6 +48,9 @@ public class StickerPackRepositoryAdapter implements StickerPackRepository {
     @Override public Sticker saveSticker(Sticker sticker) {
         return toStickerDomain(stickers.save(toStickerEntity(sticker)));
     }
+    @Override public void saveStickers(List<Sticker> list) {
+        stickers.saveAll(list.stream().map(StickerPackRepositoryAdapter::toStickerEntity).toList());
+    }
     @Override public Optional<Sticker> findStickerById(UUID stickerId) {
         return stickers.findById(stickerId).map(StickerPackRepositoryAdapter::toStickerDomain);
     }

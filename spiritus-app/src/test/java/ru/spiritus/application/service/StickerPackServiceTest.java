@@ -147,4 +147,57 @@ class StickerPackServiceTest {
         ApiException ex = assertThrows(ApiException.class, () -> service.installPack(other, priv.getId()));
         assertEquals("err_not_found", ex.getCode());
     }
+
+    private Sticker st(int order) {
+        return new Sticker(UUID.randomUUID(), pack.getId(), "stickers/" + order + ".webp", "image/webp", 10, 512, 512,
+                null, order, Instant.now(), null);
+    }
+
+    @Test
+    void addStickerSortOrderIsMaxPlusOne() {
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, (byte) 0x80, 0, 0};
+        byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        when(repository.findStickersByPackId(pack.getId())).thenReturn(java.util.List.of(st(0), st(5)));
+        when(repository.countStickersByPackId(pack.getId())).thenReturn(2L);
+        when(ffmpeg.imageToWebp(gif, 512)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
+        assertEquals(6, service.addSticker(owner, pack.getId(), gif, "image/gif", null, null).getSortOrder());
+    }
+
+    @Test
+    void reorderStickersValidatesAndKeepsTail() {
+        Sticker a = st(0), b = st(1), c = st(2);
+        when(repository.findStickersByPackId(pack.getId())).thenReturn(java.util.List.of(a, b, c));
+        service.reorderStickers(owner, pack.getId(), java.util.List.of(c.getId()));
+        assertEquals(0, c.getSortOrder());
+        assertEquals(1, a.getSortOrder());
+        assertEquals(2, b.getSortOrder());
+        verify(repository).saveStickers(java.util.List.of(c, a, b));
+
+        assertThrows(ApiException.class, () -> service.reorderStickers(owner, pack.getId(),
+                java.util.List.of(a.getId(), a.getId())));
+        assertThrows(ApiException.class, () -> service.reorderStickers(owner, pack.getId(),
+                java.util.List.of(UUID.randomUUID())));
+        assertEquals("err_forbidden", assertThrows(ApiException.class,
+                () -> service.reorderStickers(other, pack.getId(), java.util.List.of(a.getId()))).getCode());
+    }
+
+    @Test
+    void replaceStickerImageBumpsRevAndKeepsOldFile() {
+        Sticker s = st(0);
+        String oldKey = s.getStorageKey();
+        byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        byte[] webp = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+        when(repository.findStickerById(s.getId())).thenReturn(Optional.of(s));
+        when(ffmpeg.imageToWebp(png, 512)).thenReturn(new FfmpegPort.Converted(webp, "image/webp"));
+        when(repository.saveSticker(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        Sticker r = service.replaceStickerImage(owner, pack.getId(), s.getId(), png, "image/png");
+
+        assertEquals(1, r.getRev());
+        assertNotEquals(oldKey, r.getStorageKey());
+        verify(fileStorage).put(eq(r.getStorageKey()), any(), anyLong());
+        verify(fileStorage, never()).delete(any());
+        assertThrows(ApiException.class, () -> service.replaceStickerImage(other, pack.getId(), s.getId(), png, "image/png"));
+    }
 }

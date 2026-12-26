@@ -125,11 +125,39 @@ public class StickerPackService {
             throw ApiException.validation("name is required for emoji");
         }
         if (!emojiList.isEmpty()) emoji = emojiList.get(0);
-        if (!isSupportedImage(imageData, declaredContentType)) {
-            throw ApiException.validation("sticker must be a PNG, WebP or GIF image");
-        }
         if (emoji != null && emoji.length() > 32) {
             throw ApiException.validation("emoji must be at most 32 characters");
+        }
+        long count = repository.countStickersByPackId(packId);
+        if (count >= MAX_STICKERS_PER_PACK) {
+            throw ApiException.validation("sticker pack is limited to 120 stickers");
+        }
+        int size = emojiPack ? EMOJI_SIZE : STICKER_SIZE;
+        FfmpegPort.Converted converted = convertImage(imageData, declaredContentType, size);
+        // Расширение по фактическому типу: стикер — картинка (WebP, у GIF входа тоже WebP),
+        // а не видео (#13, фикс прозрачности).
+        String storageKey = "stickers/" + UUID.randomUUID() + ".webp";
+        fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
+        Sticker sticker = repository.saveSticker(Sticker.create(
+                packId, storageKey, converted.contentType(), converted.data().length,
+                size, size, emoji, sortOrder == null ? nextStickerSortOrder(existing) : sortOrder));
+        sticker.updateMeta(finalName, emojiList, kw);
+        sticker = repository.saveSticker(sticker);
+        if (pack.getPreviewStickerId() == null) {
+            pack.setPreviewStickerId(sticker.getId());
+            repository.savePack(pack);
+        }
+        return sticker;
+    }
+
+    /** #603: max+1 среди неудалённых (раньше count — после удалений давал дубли и «прыжки»). */
+    private static int nextStickerSortOrder(List<Sticker> existing) {
+        return existing.stream().mapToInt(x -> x.getSortOrder() == null ? 0 : x.getSortOrder()).max().orElse(-1) + 1;
+    }
+
+    private FfmpegPort.Converted convertImage(byte[] imageData, String declaredContentType, int size) {
+        if (!isSupportedImage(imageData, declaredContentType)) {
+            throw ApiException.validation("sticker must be a PNG, WebP or GIF image");
         }
         int limitMb = settingsRepository.findByKey(SystemSetting.PLATFORM_KEY)
                 .map(SystemSetting::getMaxUploadSizeMb)
@@ -138,31 +166,53 @@ public class StickerPackService {
         if (imageData.length > limitBytes) {
             throw ApiException.payloadTooLarge("sticker exceeds max upload size of " + (limitBytes / (1024 * 1024)) + "MB");
         }
-        long count = repository.countStickersByPackId(packId);
-        if (count >= MAX_STICKERS_PER_PACK) {
-            throw ApiException.validation("sticker pack is limited to 120 stickers");
-        }
-        int size = emojiPack ? EMOJI_SIZE : STICKER_SIZE;
-        FfmpegPort.Converted converted;
         try {
-            converted = ffmpeg.imageToWebp(imageData, size);
+            return ffmpeg.imageToWebp(imageData, size);
         } catch (RuntimeException e) {
             throw ApiException.validation("invalid PNG, WebP or GIF image");
         }
-        // Расширение по фактическому типу: стикер — картинка (WebP, у GIF входа тоже WebP),
-        // а не видео (#13, фикс прозрачности).
+    }
+
+    /** #603: заменить картинку своего стикера: новый storageKey, rev+1, старый файл не удаляется (снапшоты в сообщениях). */
+    @Transactional
+    public Sticker replaceStickerImage(UUID currentUserId, UUID packId, UUID stickerId,
+                                       byte[] imageData, String declaredContentType) {
+        StickerPack pack = ownPackOr404(currentUserId, packId);
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (!sticker.getPackId().equals(pack.getId()) || sticker.isDeleted()) {
+            throw ApiException.notFound("sticker");
+        }
+        int size = StickerPack.EMOJI.equals(pack.getKind()) ? EMOJI_SIZE : STICKER_SIZE;
+        FfmpegPort.Converted converted = convertImage(imageData, declaredContentType, size);
         String storageKey = "stickers/" + UUID.randomUUID() + ".webp";
         fileStorage.put(storageKey, new java.io.ByteArrayInputStream(converted.data()), converted.data().length);
-        Sticker sticker = repository.saveSticker(Sticker.create(
-                packId, storageKey, converted.contentType(), converted.data().length,
-                size, size, emoji, sortOrder == null ? (int) count : sortOrder));
-        sticker.updateMeta(finalName, emojiList, kw);
-        sticker = repository.saveSticker(sticker);
-        if (pack.getPreviewStickerId() == null) {
-            pack.setPreviewStickerId(sticker.getId());
-            repository.savePack(pack);
+        sticker.replaceContent(storageKey, converted.contentType(), converted.data().length, size, size);
+        return repository.saveSticker(sticker);
+    }
+
+    /** #603: порядок стикеров своего пака; не вошедшие — после, в прежнем порядке; sortOrder = 0..n-1. */
+    @Transactional
+    public void reorderStickers(UUID currentUserId, UUID packId, List<UUID> stickerIds) {
+        ownPackOr404(currentUserId, packId);
+        if (stickerIds == null || stickerIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw ApiException.validation("stickerIds is required");
         }
-        return sticker;
+        if (new java.util.HashSet<>(stickerIds).size() != stickerIds.size()) {
+            throw ApiException.validation("stickerIds must not contain duplicates");
+        }
+        List<Sticker> current = repository.findStickersByPackId(packId);
+        Map<UUID, Sticker> byId = new LinkedHashMap<>();
+        for (Sticker st : current) byId.put(st.getId(), st);
+        List<Sticker> ordered = new ArrayList<>();
+        for (UUID id : stickerIds) {
+            Sticker st = byId.get(id);
+            if (st == null) throw ApiException.validation("sticker " + id + " is not in this pack");
+            ordered.add(st);
+        }
+        for (Sticker st : current) if (!stickerIds.contains(st.getId())) ordered.add(st);
+        for (int i = 0; i < ordered.size(); i++) ordered.get(i).setSortOrder(i);
+        repository.saveStickers(ordered);
     }
 
     /** #457: null = не менять; только владелец. */
