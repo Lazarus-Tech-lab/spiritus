@@ -27,7 +27,7 @@ import java.util.UUID;
  */
 @Service
 public class ChatTopicService {
-    public record TopicView(ChatTopic topic, Message lastMessage, long unreadCount) {}
+    public record TopicView(ChatTopic topic, Message lastMessage, long unreadCount, Instant mutedUntil) {}
     /** Область ленты: ALL — вся группа (совместимость), GENERAL — сообщения без темы, TOPIC — тема topicId. */
     public record FeedScope(MessageRepository.TopicScope scope, UUID topicId) {
         public static final FeedScope ALL = new FeedScope(MessageRepository.TopicScope.ALL, null);
@@ -71,8 +71,11 @@ public class ChatTopicService {
         Map<UUID, Message> last = topics.findLastMessages(chatId, all);
         Instant generalRead = generalId == null ? null : topics.findReadAt(generalId, userId).orElse(null);
         Map<UUID, Long> unread = topics.countUnread(chatId, userId, generalId, me.getLastReadAt(), generalRead);
+        Instant now = Instant.now();
+        Map<UUID, Instant> muted = topics.mutedUntilByTopic(all.stream().map(ChatTopic::getId).toList(), userId);
         return all.stream()
-                .map(t -> new TopicView(t, last.get(t.getId()), unread.getOrDefault(t.getId(), 0L)))
+                .map(t -> new TopicView(t, last.get(t.getId()), unread.getOrDefault(t.getId(), 0L),
+                        activeMute(muted.get(t.getId()), now)))
                 .toList();
     }
 
@@ -84,7 +87,7 @@ public class ChatTopicService {
         ChatTopic topic = ChatTopic.create(chatId, requireTitle(title), iconColor, emojiOrThrow(iconEmoji), userId);
         topic = topics.save(topic);
         publish(ChatEvent.CHAT_TOPICS, chatId, userId);
-        return new TopicView(topic, null, 0);
+        return new TopicView(topic, null, 0, null);
     }
 
     /** null-поля не меняются; пустой iconEmoji очищает эмодзи; closed=true закрывает, false открывает. */
@@ -111,7 +114,7 @@ public class ChatTopicService {
         }
         topic = topics.save(topic);
         publish(ChatEvent.CHAT_TOPICS, chatId, userId);
-        return new TopicView(topic, null, 0);
+        return new TopicView(topic, null, 0, null);
     }
 
     @Transactional
@@ -124,6 +127,30 @@ public class ChatTopicService {
         requireAuthorOrModerator(topic, me, userId);
         topics.deleteTopic(topic, Instant.now());
         publish(ChatEvent.CHAT_TOPICS, chatId, userId);
+    }
+
+    /**
+     * #621: личный mute темы (любой участник форума, General тоже). muted=false снимает; muted=true без даты - "навсегда"
+     * (+3650 дней); дата в прошлом - 400. События не рассылаются (настройка личная).
+     */
+    @Transactional
+    public TopicView setMute(UUID userId, UUID chatId, UUID topicId, boolean muted, Instant mutedUntil) {
+        Chat chat = requireChat(chatId);
+        requireParticipant(chatId, userId);
+        requireForum(chat);
+        ChatTopic topic = requireTopic(chatId, topicId);
+        Instant until = null;
+        if (muted) {
+            Instant now = Instant.now();
+            until = mutedUntil != null ? mutedUntil : now.plus(java.time.Duration.ofDays(3650));
+            if (!until.isAfter(now)) throw ApiException.validation("mutedUntil must be in the future");
+        }
+        topics.setMute(topicId, userId, until);
+        return new TopicView(topic, null, 0, until);
+    }
+
+    private static Instant activeMute(Instant until, Instant now) {
+        return until != null && until.isAfter(now) ? until : null;
     }
 
     /** Граница прочтения темы (до now); общий lastReadAt участника не меняется. */

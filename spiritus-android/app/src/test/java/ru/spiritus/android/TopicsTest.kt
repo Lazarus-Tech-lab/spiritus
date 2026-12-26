@@ -26,6 +26,18 @@ class TopicsTest {
     private fun msg(id: String, topic: String?) =
         MessageResponse(id = id, chatId = "c", senderId = "u", createdAt = "2026-01-01T00:00:00Z", topicId = topic)
 
+    @Test fun topicMutedLogicAndMenu() {
+        val now = java.time.Instant.parse("2026-12-26T00:00:00Z")
+        assertFalse(ru.spiritus.android.ui.isTopicMuted(null, now))
+        assertFalse(ru.spiritus.android.ui.isTopicMuted("2026-12-25T00:00:00Z", now))
+        assertFalse(ru.spiritus.android.ui.isTopicMuted("мусор", now))
+        assertTrue(ru.spiritus.android.ui.isTopicMuted("2027-01-01T00:00:00Z", now))
+        assertEquals(listOf("mute"), ru.spiritus.android.ui.topicMenuActions(false))
+        assertEquals("mute", ru.spiritus.android.ui.topicMenuActions(true).first())
+        assertEquals(4, ru.spiritus.android.ui.topicMenuActions(true).size)
+        assertEquals("2027-01-01T00:00:00Z", json.decodeFromString<TopicResponse>("""{"id":"t","title":"a","mutedUntil":"2027-01-01T00:00:00Z"}""").mutedUntil)
+    }
+
     @Test fun parsesTopicAndForumFlag() {
         val t = json.decodeFromString<TopicResponse>("""{"id":"t1","title":"Общее","general":true,"closed":false,"unreadCount":3,"extra":1}""")
         assertTrue(t.general); assertEquals(3, t.unreadCount)

@@ -911,6 +911,13 @@ class ApiClient(
             "/api/chats/$chatId/topics/{id}"
         )
 
+    /** #621: mute темы для себя; muted=true без даты — «навсегда». */
+    suspend fun setTopicMuted(chatId: String, topicId: String, muted: Boolean, mutedUntil: String? = null): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics/$topicId/notifications").patch(jsonBody(TopicNotificationsRequest(muted, mutedUntil))).build(),
+            "/api/chats/$chatId/topics/{id}/notifications"
+        )
+
     suspend fun deleteTopic(chatId: String, topicId: String) {
         val path = "/api/chats/$chatId/topics/$topicId"
         execute(builder(path).delete().build()).requireSuccess(path).close()
