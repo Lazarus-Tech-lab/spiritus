@@ -14304,6 +14304,12 @@
       "at": "2026-12-26 17:02:18",
       "kind": "fix",
       "text": "Веб: превью ссылки больше не растягивается на всю ширину пузыря — убран мобильный override .link-preview-card width:100% (@media max-width:820px); карточка везде фиксированной ширины min(300px,100%), пузырь сжимается по её размеру."
+    },
+    {
+      "id": "changelog_659_sync",
+      "at": "2026-12-26 17:15:47",
+      "kind": "chore",
+      "text": "Выравнивание expected_version по template_version после слияний: arch_client 265→266"
     }
   ],
   "saved_services": [
