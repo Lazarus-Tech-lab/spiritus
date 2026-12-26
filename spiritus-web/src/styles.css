@@ -267,6 +267,7 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0; /* #646: иначе min-content (лента папок, список чатов) распинает колонку грида */
   position: relative;
 }
 
@@ -1756,7 +1757,9 @@ button.settings-row:hover { background: var(--accent-soft); }
   .auth-main { padding: 16px; align-items: flex-start; }
   .auth-card { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
 
-  .app-layout { grid-template-columns: 1fr; height: 100dvh; }
+  /* #646: minmax(0, …) — колонка не растягивается min-content детей сайдбара (лента папок,
+     список чатов): на мобильном «Чаты» не становились шире экрана, фикс-панель и FAB не уезжали */
+  .app-layout { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
   .sidebar { border-right: 0; }
   .sidebar-header {
     min-height: calc(56px + env(safe-area-inset-top));
