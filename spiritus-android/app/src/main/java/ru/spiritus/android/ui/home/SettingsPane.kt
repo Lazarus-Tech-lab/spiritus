@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
+import ru.spiritus.android.ui.SettingsSectionKind
 import ru.spiritus.android.ui.appVersion
 import ru.spiritus.android.ui.inviteFriends
 import ru.spiritus.android.ui.kit.Dialog
@@ -47,10 +48,8 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
     private val ctx = owner.context
     private val vm = owner.vm
     private var isAdmin = false
-    private lateinit var themeRow: SettingsRowView
     private lateinit var languageRow: SettingsRowView
     private lateinit var serverRow: SettingsRowView
-    private var tabletFoldersRow: SettingsRowView? = null
     private var adminRow: SettingsRowView? = null
 
     val view: View = ScrollView(ctx).apply {
@@ -70,8 +69,12 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
                 }
             }.apply { orientation = LinearLayout.VERTICAL }, MATCH, WRAP).apply {
                 if (!tablet) pad(12.dp, 0, 12.dp, 0)
-                groupAccount(this); groupNotifications(this); groupPrivacy(this); groupData(this)
-                groupChats(this); groupCalls(this); groupDevices(this); groupLanguage(this); groupAbout(this)
+                groupAccount(this)
+                groupSection(this, R.string.settings_group_notifications, SettingsSectionKind.NOTIFICATIONS)
+                groupSection(this, R.string.settings_group_privacy, SettingsSectionKind.PRIVACY)
+                groupSection(this, R.string.settings_group_data, SettingsSectionKind.DATA)
+                groupSection(this, R.string.settings_group_chats, SettingsSectionKind.CHATS)
+                groupCalls(this); groupDevices(this); groupLanguage(this); groupAbout(this)
                 spaceChildren(this)
             }
             if (tablet) (column.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
@@ -115,12 +118,9 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         adminRow?.view?.visibility = View.GONE
     }
 
-    private fun groupNotifications(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_notifications), tablet) {
-        settingsRow(ctx.getString(R.string.settings_notifications)) { owner.open(Dest.Notifications) }
-        val sw = switchRow(ctx.getString(R.string.settings_notifications_daemon), checked = vm.daemonEnabled.value) { v ->
-            if (v != vm.daemonEnabled.value) vm.setDaemonEnabled(v)
-        }
-        owner.launch { vm.daemonEnabled.collect { sw.isChecked = it } }
+    /** #625: секция — одна строка-вход во вложенный экран. */
+    private fun groupSection(col: LinearLayout, titleRes: Int, kind: SettingsSectionKind) = col.settingsGroup(null, tablet) {
+        settingsRow(ctx.getString(titleRes)) { owner.open(Dest.SettingsSection(kind)) }
     }
 
     private fun groupCalls(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_calls), tablet) {
@@ -137,81 +137,6 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         languageRow = settingsRow(ctx.getString(R.string.settings_language), "") { owner.open(Dest.LanguagePicker) }
     }
 
-    private fun groupChats(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_chats), tablet) {
-        themeRow = settingsRow(ctx.getString(R.string.settings_theme), "") { owner.open(Dest.ThemePicker) }
-        if (tablet) tabletFoldersRow = settingsRow(ctx.getString(R.string.redesign_tablet_folders), "") { pickTabletFolders() }
-        settingsRow(ctx.getString(R.string.bg_title_all)) { owner.open(Dest.ChatBackground(null)) }
-        settingsRow(ctx.getString(R.string.settings_folders)) { owner.open(Dest.Folders) }
-        settingsRow(ctx.getString(R.string.settings_stickers)) { owner.open(Dest.Stickers) }
-        settingsRow(ctx.getString(R.string.emoji_title)) { owner.open(Dest.Emojis) }
-        settingsRow(ctx.getString(R.string.redesign_reactions_title)) { owner.open(Dest.ReactionSettings) }
-        var scrollInitial = true
-        val scrollSw = switchRow(ctx.getString(R.string.redesign_scroll_on_keyboard), checked = true) { v ->
-            if (!scrollInitial) owner.launch { vm.settings.setScrollOnKeyboard(v) }
-        }
-        owner.launch { vm.settings.scrollOnKeyboard.collect { scrollSw.isChecked = it; scrollInitial = false } }
-        // #461: подсказки эмодзи над полем ввода и автозамена.
-        var sugInitial = true
-        val sug = switchRow(ctx.getString(R.string.emojisuggest_setting), checked = true) { v ->
-            if (!sugInitial) owner.launch { vm.settings.setEmojiSuggest(v) }
-        }
-        owner.launch { vm.settings.emojiSuggest.collect { sug.isChecked = it; sugInitial = false } }
-        var autoInitial = true
-        val auto = switchRow(ctx.getString(R.string.emojisuggest_auto), checked = false) { v ->
-            if (!autoInitial) owner.launch { vm.settings.setEmojiAutoReplace(v) }
-        }
-        owner.launch { vm.settings.emojiAutoReplace.collect { auto.isChecked = it; autoInitial = false } }
-        // #462: подсказки стикеров по слову/эмодзи (отдельно от эмодзи).
-        var hintsInitial = true
-        val hints = switchRow(ctx.getString(R.string.settings_sticker_hints), checked = true) { v ->
-            if (!hintsInitial) owner.launch { vm.settings.setStickerHints(v) }
-        }
-        owner.launch { vm.settings.stickerHints.collect { hints.isChecked = it; hintsInitial = false } }
-        var mineInitial = true
-        val mine = switchRow(ctx.getString(R.string.settings_sticker_hints_mine), checked = false) { v ->
-            if (!mineInitial) owner.launch { vm.settings.setStickerHintsMineOnly(v) }
-        }
-        owner.launch { vm.settings.stickerHintsMineOnly.collect { mine.isChecked = it; mineInitial = false } }
-    }
-
-    private fun groupData(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_data), tablet) {
-        settingsRow(ctx.getString(R.string.settings_data)) { owner.open(Dest.DataStorage) }
-        settingsRow(ctx.getString(R.string.autodl_title)) { owner.open(Dest.AutoDownload) }
-    }
-
-    private fun groupPrivacy(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.settings_group_privacy), tablet) {
-        settingsRow(ctx.getString(R.string.privacy_avatar_title)) { owner.open(Dest.AvatarPrivacy) }
-        settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
-        // #334: «Сейчас слушаю» — выкл. по умолчанию; без доступа к уведомлениям не включается.
-        var npSync = false
-        val npc = (ctx.applicationContext as ru.spiritus.android.SpiritusApp).container
-        var npSwitchOff: (() -> Unit)? = null
-        val npSwitch = switchRow(ctx.getString(R.string.now_playing_title), ctx.getString(R.string.now_playing_desc), checked = false) { v ->
-            if (npSync) return@switchRow
-            if (v && !ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)) {
-                npSync = true; npSwitchOff?.invoke(); npSync = false
-                owner.app.overlays.show(Dialog(ctx, ctx.getString(R.string.now_playing_access_title),
-                    ctx.getString(R.string.now_playing_access_text),
-                    buttons = listOf(
-                        ctx.getString(R.string.now_playing_open_settings) to {
-                            runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            true
-                        },
-                        ctx.getString(R.string.common_close) to { true })))
-            } else owner.launch { npc.setNowPlayingFlag(v) }
-        }
-        npSwitchOff = { npSwitch.isChecked = false }
-        owner.launch {
-            npc.nowPlayingFlag().collect {
-                val access = ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)
-                npSync = true; npSwitch.isChecked = it && access; npSync = false
-                // #573: доступ отозван, флаг остался — сбросить, чтобы переключатель и поведение совпадали.
-                if (it && !access) npc.setNowPlayingFlag(false)
-            }
-        }
-        settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
-    }
-
     private fun groupAbout(col: LinearLayout) = col.settingsGroup(ctx.getString(R.string.redesign_settings_group_about), tablet) {
         settingsRow(ctx.getString(R.string.settings_check_updates)) { owner.app.checkUpdates() }
         settingsRow(ctx.getString(R.string.settings_send_logs)) { shareAppLogs(ctx) }
@@ -222,25 +147,11 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         }
     }
 
-    private fun pickTabletFolders() {
-        owner.launch {
-            val current = vm.settings.tabletFolders.first()
-            val options = listOf(ctx.getString(R.string.redesign_tablet_folders_side), ctx.getString(R.string.redesign_tablet_folders_top))
-            owner.app.overlays.choose(ctx, ctx.getString(R.string.redesign_tablet_folders), options, if (current == "top") 1 else 0) { i ->
-                owner.launch { vm.settings.setTabletFolders(if (i == 1) "top" else "side") }
-            }
-        }
-    }
-
     /** Подписки на значения строк; вызывать из экрана-владельца после построения. */
     fun bind() {
         with(owner) {
-            combine(vm.themePalette, vm.themeMode) { p, m -> p to m }.watch { (p, m) -> themeRow.setValue(themeLabel(p, m)) }
             vm.language.watch { languageRow.setValue(languageLabel(it)) }
             vm.currentServer.watch { serverRow.setValue(it?.hostLabel() ?: "") }
-            vm.settings.tabletFolders.watch {
-                tabletFoldersRow?.setValue(ctx.getString(if (it == "top") R.string.redesign_tablet_folders_top else R.string.redesign_tablet_folders_side))
-            }
         }
         owner.launch {
             isAdmin = runCatching { vm.api.adminSettings() }.isSuccess
@@ -252,16 +163,6 @@ class SettingsPane(private val owner: AppScreen, private val tablet: Boolean) {
         "ru" -> ctx.getString(R.string.language_ru)
         "en" -> ctx.getString(R.string.language_en)
         else -> ctx.getString(R.string.language_system)
-    }
-
-    private fun themeLabel(palette: String, mode: ThemeMode): String {
-        val name = when {
-            palette == ThemeIds.SPIRITUS -> "Spiritus"
-            palette == ThemeIds.DYNAMIC -> ctx.getString(R.string.theme_dynamic)
-            palette == ThemeIds.MATERIAL -> ctx.getString(R.string.theme_material)
-            else -> VimSchemes.firstOrNull { ThemeIds.vim(it.name) == palette }?.label ?: palette
-        }
-        return name + " · " + ctx.getString(themeModeLabel(mode))
     }
 }
 
