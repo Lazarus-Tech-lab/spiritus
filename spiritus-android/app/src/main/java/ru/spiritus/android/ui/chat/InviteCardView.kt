@@ -55,8 +55,9 @@ class InviteCardView(context: Context) : LinearLayout(context) {
         addView(status, LayoutParams(WRAP, WRAP).apply { topMargin = 6.dp })
         accept.isClickable = true
         decline.isClickable = true
-        accept.setOnClickListener { info?.let { i -> busy(true); onAccept?.invoke(i) { if (info == i) busy(false) } } }
-        decline.setOnClickListener { info?.let { i -> busy(true); onDecline?.invoke(i) { if (info == i) busy(false) } } }
+        // isEnabled не мешает performClick (доступность, двойной тап) — проверяем явно.
+        accept.setOnClickListener { if (accept.isEnabled) info?.let { i -> busy(true); onAccept?.invoke(i) { if (info == i) busy(false) } } }
+        decline.setOnClickListener { if (decline.isEnabled) info?.let { i -> busy(true); onDecline?.invoke(i) { if (info == i) busy(false) } } }
     }
 
     /** Пока запрос идёт — кнопки неактивны (повторное нажатие не шлёт второй запрос). */

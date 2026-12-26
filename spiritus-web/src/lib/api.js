@@ -316,7 +316,17 @@ class ApiClient {
 
   // --- Обои чатов (#544; UserController /me/backgrounds + ChatWallpaperController #405) ---
 
-  /** GET /api/users/me/backgrounds -> [{ chatId|null, spec, updatedAt }] — общий (chatId=null) и свои по чатам. */
+  /** #572: POST /api/chats/{chatId}/invite/accept -> ChatResponse (адресат вступает/подписывается). */
+  acceptInvite(chatId) {
+    return this.post(`/api/chats/${chatId}/invite/accept`);
+  }
+
+  /** #572: POST /api/chats/{chatId}/invite/decline -> 204. */
+  declineInvite(chatId) {
+    return this.post(`/api/chats/${chatId}/invite/decline`);
+  }
+
+  /** GET /api/users/me/backgrounds ->[{ chatId|null, spec, updatedAt }] — общий (chatId=null) и свои по чатам. */
   backgrounds() {
     return this.get('/api/users/me/backgrounds');
   }

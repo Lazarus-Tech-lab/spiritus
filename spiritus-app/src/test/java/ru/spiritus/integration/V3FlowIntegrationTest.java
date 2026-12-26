@@ -578,6 +578,20 @@ class V3FlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"POSTER\"}"))
                 .andExpect(status().isBadRequest());
 
+        // #53/#572: вступление по общей ссылке при PENDING-приглашении берёт роль из приглашения
+        Auth linked = register("v3invlinked");
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + linked.userId() + "\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk());
+        String linkToken = json(mockMvc.perform(post("/api/chats/{c}/invite-links", chatId)
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isCreated()).andReturn()).get("token").asText();
+        mockMvc.perform(post("/api/invite-links/{t}/join", linkToken).header("Authorization", bearer(linked.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
         // удаление чата с PENDING-приглашением проходит
         Auth other = register("v3invother");
         mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
