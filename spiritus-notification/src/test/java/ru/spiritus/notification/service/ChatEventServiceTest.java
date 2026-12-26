@@ -110,6 +110,35 @@ class ChatEventServiceTest {
     }
 
     @Test
+    void chatUpdatedReachesExplicitRecipientsWhenParticipantsGone() {
+        // #605: чат удалён — участников в БД нет, получатели пришли в событии; в SSE payload без recipientIds.
+        UUID deletedChat = UUID.randomUUID();
+        when(participantReader.findUserIdsByChatId(deletedChat)).thenReturn(List.of());
+        ChatEventMessage e = new ChatEventMessage("chat.updated", deletedChat, actor, null, Instant.now(), List.of(actor, other, offline));
+
+        assertEquals(2, service.dispatch(e));
+
+        var expected = e.withoutRecipients();
+        assertNull(expected.recipientIds());
+        verify(eventStreamService).publish(actor, "chat.updated", expected);
+        verify(eventStreamService).publish(other, "chat.updated", expected);
+        verify(eventStreamService, never()).publish(eq(offline), anyString(), any());
+    }
+
+    @Test
+    void explicitRecipientsAreMergedWithParticipantsWithoutDuplicates() {
+        // #605: вышедший пользователь получает событие вместе с оставшимися участниками, без дублей.
+        UUID leaver = UUID.randomUUID();
+        when(eventStreamService.isOnline(leaver)).thenReturn(true);
+        ChatEventMessage e = new ChatEventMessage("chat.updated", chatId, leaver, null, Instant.now(), List.of(leaver, other));
+
+        assertEquals(3, service.dispatch(e));
+
+        verify(eventStreamService, times(1)).publish(eq(other), anyString(), any());
+        verify(eventStreamService).publish(leaver, "chat.updated", e.withoutRecipients());
+    }
+
+    @Test
     void userUpdatedGoesToSelfAndCoParticipants() {
         // #48: user.updated без chatId — адресаты: сам пользователь + собеседники по общим чатам, только онлайн.
         UUID coParticipant = UUID.randomUUID();

@@ -51,6 +51,8 @@ public interface MessageRepository {
     long countUnread(UUID chatId, UUID readerId, Instant lastReadAt);
     /** Батч непрочитанных по чатам (lastReadAt берётся из участника). */
     Map<UUID, Long> countUnreadByChatIds(UUID readerId, Collection<UUID> chatIds);
+    /** #629: батч непрочитанных для форумов: после max(lastReadAt участника, прочтение темы; для General — её прочтение). */
+    Map<UUID, Long> countUnreadForumByChatIds(UUID readerId, Collection<UUID> chatIds);
     /** Истекшие SECRET-сообщения (expiresAt <= now) для cleanup. */
     List<Message> findExpiredSecretMessages(Instant now);
     /** #313: то же, не больше [limit] за раз (очистка порциями, без длинной транзакции). */

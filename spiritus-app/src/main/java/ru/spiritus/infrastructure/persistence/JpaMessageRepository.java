@@ -182,6 +182,25 @@ public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UU
             """)
     List<Object[]> countUnreadByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
 
+    /**
+     * #629: батч непрочитанных для форумов. Сообщение прочитано, если оно не новее lastReadAt участника
+     * или не новее прочтения своей темы (для topic_id null — General). Только подзапросы: без join-ов с ссылкой на m в ON.
+     */
+    @Query("""
+            select m.chatId, count(m) from MessageJpaEntity m, ChatParticipantJpaEntity p
+            where p.chatId = m.chatId and p.userId = :userId and m.chatId in :chatIds
+              and m.senderId <> :userId and m.deletedAt is null
+              and (p.lastReadAt is null or m.createdAt > p.lastReadAt)
+              and not exists (
+                select 1 from TopicReadJpaEntity r
+                where r.userId = :userId and r.lastReadAt >= m.createdAt
+                  and (r.topicId = m.topicId
+                       or (m.topicId is null and r.topicId in (
+                            select g.id from ChatTopicJpaEntity g where g.chatId = m.chatId and g.general = true))))
+            group by m.chatId
+            """)
+    List<Object[]> countUnreadForumByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
+
     /** Батч числа комментариев к постам. */
     @Query("select m.parentMessageId, count(m) from MessageJpaEntity m where m.parentMessageId in :postIds group by m.parentMessageId")
     List<Object[]> countCommentsByPostIds(@Param("postIds") Collection<UUID> postIds);

@@ -261,6 +261,15 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return result;
     }
 
+    @Override public Map<UUID, Long> countUnreadForumByChatIds(UUID readerId, Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadForumByChatIds(readerId, chatIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
+    }
+
     static String escapeLike(String value) {
         StringBuilder sb = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {

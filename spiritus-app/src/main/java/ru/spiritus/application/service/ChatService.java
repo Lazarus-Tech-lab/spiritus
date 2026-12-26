@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -78,6 +79,12 @@ public class ChatService {
     private void publishChatUpdated(UUID chatId, UUID actorId) {
         eventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now()));
+    }
+
+    /** #605: chat.updated с явными получателями — для удаления/выхода, когда участников в БД к публикации уже нет. */
+    private void publishChatUpdated(UUID chatId, UUID actorId, List<UUID> recipientIds) {
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now(), recipientIds));
     }
 
     /** Ровно один SELF-чат пользователя; создаётся при регистрации. */
@@ -355,7 +362,11 @@ public class ChatService {
         Map<UUID, List<ChatParticipant>> participantsByChat = chatRepository.findParticipantsByChatIds(chatIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(ChatParticipant::getChatId));
         Map<UUID, Message> lastByChat = messageRepository.findLastByChatIds(chatIds);
-        Map<UUID, Long> unreadByChat = messageRepository.countUnreadByChatIds(userId, chatIds);
+        Map<UUID, Long> unreadByChat = new HashMap<>(messageRepository.countUnreadByChatIds(userId,
+                allChats.stream().filter(c -> !c.isForum()).map(Chat::getId).toList()));
+        // #629: форум — сумма непрочитанных по темам (одним батч-запросом)
+        unreadByChat.putAll(messageRepository.countUnreadForumByChatIds(userId,
+                allChats.stream().filter(Chat::isForum).map(Chat::getId).toList()));
         Map<UUID, Message> pinnedByChat = messageRepository.findPinnedMessagesByChatIds(chatIds);
         List<UUID> mentionChatIds = allChats.stream()
                 .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
@@ -394,7 +405,9 @@ public class ChatService {
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
         Message last = messageRepository.findLastByChatId(chatId).orElse(null);
-        long unread = messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
+        long unread = chat.isForum()
+                ? messageRepository.countUnreadForumByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
+                : messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
         // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
         long mentions = (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
@@ -594,7 +607,7 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, currentUserId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        publishChatUpdated(chatId, currentUserId);
+        publishChatUpdated(chatId, currentUserId, List.of(currentUserId));
     }
 
     /** #72: удалить группу/канал (только OWNER) вместе с сообщениями, файлами и уведомлениями. */
@@ -641,7 +654,8 @@ public class ChatService {
             } else removeFiles.run();
         }
         // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
-        publishChatUpdated(chatId, currentUserId);
+        // #605: участников в БД уже нет — получателей передаём явно.
+        publishChatUpdated(chatId, currentUserId, memberIds);
     }
 
     private void deleteFileQuietly(String storageKey) {

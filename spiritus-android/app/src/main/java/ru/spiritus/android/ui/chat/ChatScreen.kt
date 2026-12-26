@@ -1442,12 +1442,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         if (c.type == "GROUP" || c.type == "CHANNEL") {
             if (c.role == "OWNER") items += MenuItem(string(R.string.chat_delete_chat), R.drawable.ic_trash, danger = true) {
                 app.overlays.confirm(context, string(R.string.chat_delete_chat), string(R.string.chat_delete_chat_confirm), string(R.string.common_delete), danger = true) {
-                    launch { runCatching { vm.api.deleteChat(chatId) }.onSuccess { close() }.onFailure { app.toast(apiErrorText(context, it)) } }
+                    launch { runCatching { vm.api.deleteChat(chatId) }.onSuccess { vm.repo.forgetChat(chatId); close() }.onFailure { app.toast(apiErrorText(context, it)) } }
                 }
             } else items += MenuItem(string(if (c.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group), R.drawable.ic_logout, danger = true) {
                 app.overlays.confirm(context, string(if (c.type == "CHANNEL") R.string.chat_leave_channel else R.string.chat_leave_group),
                     string(R.string.chat_leave_confirm), string(R.string.chat_leave_action), danger = true) {
-                    launch { runCatching { vm.api.leaveChat(chatId) }.onSuccess { close() }.onFailure { app.toast(apiErrorText(context, it)) } }
+                    launch { runCatching { vm.api.leaveChat(chatId) }.onSuccess { vm.repo.forgetChat(chatId); close() }.onFailure { app.toast(apiErrorText(context, it)) } }
                 }
             }
         }

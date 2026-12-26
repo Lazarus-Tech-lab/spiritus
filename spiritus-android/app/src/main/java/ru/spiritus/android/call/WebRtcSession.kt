@@ -17,6 +17,7 @@ import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpParameters
+import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -54,6 +55,8 @@ class WebRtcSession(
         fun onPeerCam(state: PeerCam)
         /** #469: DataChannel `ctl` открылся/закрылся; не открылся — у собеседника нет видео (старый клиент). */
         fun onCtlState(open: Boolean)
+        /** #604: пришёл удалённый видеотрек (из `onTrack`) — перепубликовать треки. */
+        fun onRemoteVideo() {}
     }
 
     private val appContext = context.applicationContext
@@ -68,12 +71,18 @@ class WebRtcSession(
     private val videoSender: org.webrtc.RtpSender
     /**
      * #469: видео собеседника. Трансивер заведён через addTrack (libwebrtc при входящем offer переиспользует
-     * только такие), поэтому брать трек нужно после применения remote description — см. [CallManager].
+     * только такие); трек приходит в [PeerConnection.Observer.onTrack] при применении remote description — см. [CallManager].
+     *
+     * #604: **не вызывать `pc.transceivers` / `pc.receivers` / `pc.senders`.** Каждый такой вызов делает `dispose()`
+     * Java-обёрткам, выданным прошлым вызовом, вместе с их треками: у `VideoTrack` при этом снимаются все sink'и,
+     * и рендерер собеседника гаснет (видео «не воспроизводится»). Удалённые треки держим сами — из `onTrack`.
      */
     val remoteVideo: VideoTrack?
-        get() = if (closed) null else runCatching {
-            pc.transceivers.firstOrNull { it.sender.id() == videoSender.id() }?.receiver?.track() as? VideoTrack
-        }.getOrNull()
+        get() = if (closed) null else remoteVideoTrack
+    @Volatile private var remoteVideoTrack: VideoTrack? = null
+    /** #584/#604: входящие audio-треки (из `onTrack`) для «Выключить звук собеседника». */
+    private val remoteAudio = java.util.concurrent.CopyOnWriteArrayList<AudioTrack>()
+    @Volatile private var remoteAudioMuted = false
     private val ctl: DataChannel
     private var capturer: CameraVideoCapturer? = null
     private var captureHelper: SurfaceTextureHelper? = null
@@ -112,6 +121,15 @@ class WebRtcSession(
         override fun onRemoveStream(stream: MediaStream) {}
         override fun onDataChannel(channel: DataChannel) {}
         override fun onRenegotiationNeeded() {}
+        override fun onTrack(transceiver: RtpTransceiver) {
+            if (closed) return
+            // Обёртку держит и освобождает нативный observer при pc.dispose() — сами dispose() не вызываем (двойной = abort).
+            when (val t = runCatching { transceiver.receiver.track() }.getOrNull()) {
+                is VideoTrack -> { remoteVideoTrack = t; listener.onRemoteVideo() }
+                is AudioTrack -> { remoteAudio += t; runCatching { t.setEnabled(!remoteAudioMuted) } }
+                else -> {}
+            }
+        }
     }
 
     init {
@@ -275,15 +293,11 @@ class WebRtcSession(
         if (!closed) track.setEnabled(!muted)
     }
 
-    /** #584: не слышать собеседника — отключаем входящие audio-треки (новые трансиверы подхватываются при следующем вызове). */
+    /** #584: не слышать собеседника — отключаем входящие audio-треки (пришедшие позже — в `onTrack`). */
     fun setRemoteAudioMuted(muted: Boolean) {
         if (closed) return
-        runCatching {
-            pc.transceivers.forEach { t ->
-                val tr = t.receiver.track()
-                if (tr is org.webrtc.AudioTrack) tr.setEnabled(!muted)
-            }
-        }
+        remoteAudioMuted = muted
+        remoteAudio.forEach { runCatching { it.setEnabled(!muted) } }
     }
 
     /** Звонящий: offer (при [iceRestart] — с перезапуском ICE); возвращает SDP для отправки. */
@@ -367,6 +381,8 @@ class WebRtcSession(
         runCatching { ctl.unregisterObserver() }
         runCatching { ctl.close() }
         runCatching { pc.close() }
+        remoteVideoTrack = null
+        remoteAudio.clear()
         runCatching { pc.dispose() }
         runCatching { ctl.dispose() }
         runCatching { localVideo.dispose() }

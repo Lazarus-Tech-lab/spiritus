@@ -132,8 +132,12 @@ public class ChatTopicService {
         Chat chat = requireChat(chatId);
         requireParticipant(chatId, userId);
         requireForum(chat);
-        requireTopic(chatId, topicId);
-        topics.saveReadAt(topicId, userId, Instant.now());
+        ChatTopic topic = requireTopic(chatId, topicId);
+        Instant now = Instant.now();
+        topics.saveReadAt(topicId, userId, now);
+        // #629: закрываем уведомления темы (SSE-снапшот) и будим другие устройства/участников
+        topics.markNotificationsRead(userId, chatId, topicId, topic.isGeneral(), now);
+        publish(ChatEvent.CHAT_READ, chatId, userId);
     }
 
     /**
