@@ -28,6 +28,7 @@ import ru.spiritus.android.core.call.IceServerSpec
 import ru.spiritus.android.core.call.PeerCam
 import ru.spiritus.android.core.call.encodeCam
 import ru.spiritus.android.core.call.parseCam
+import ru.spiritus.android.core.call.videoEncodingTuning
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
@@ -167,23 +168,23 @@ class WebRtcSession(
     private var lastBytes = 0L
     private var lastStatsAt = 0L
 
-    /** #584: потолок/пол битрейта видео, 30 к/с, стартовый битрейт выше дефолтного (иначе картинка долго мыльная). */
+    /** #584/#604: только потолок битрейта видео и 30 к/с. Пол битрейта и setBitrate убраны (#604): на слабом канале
+     *  энкодер переполнял его, у собеседника видео было чёрным/замёрзшим. Оценку полосы ведёт libwebrtc. */
     private fun tuneVideo() {
         if (closed) return
-        runCatching { pc.setBitrate(VIDEO_MIN_BPS, VIDEO_START_BPS, VIDEO_MAX_BPS) }
+        val t = videoEncodingTuning()
         runCatching {
             val p = videoSender.parameters
             p.degradationPreference = RtpParameters.DegradationPreference.BALANCED
             for (e in p.encodings) {
-                e.maxBitrateBps = VIDEO_MAX_BPS
-                e.minBitrateBps = VIDEO_MIN_BPS
-                e.maxFramerate = 30
+                e.maxBitrateBps = t.maxBitrateBps
+                e.maxFramerate = t.maxFramerate
             }
             videoSender.parameters = p
         }.onFailure { AppLog.i("call", "tuneVideo: $it") }
     }
 
-    /** #584: раз в 5 с пишет в лог разрешение и битрейт исходящего видео. */
+    /** #584/#604: раз в 5 с пишет в лог разрешение и битрейт исходящего видео и счётчики входящего (кадры, потери, кодек). */
     private fun startStats() {
         if (statsOn || closed) return
         statsOn = true
@@ -195,6 +196,12 @@ class WebRtcSession(
                         if (closed) return@getStats
                         runCatching {
                             val out = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
+                            val inc = report.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }
+                            if (inc != null) {
+                                val codec = (inc.members["codecId"] as? String)?.let { report.statsMap[it]?.members?.get("mimeType") }
+                                AppLog.i("call", "video in recv=${inc.members["framesReceived"]} dec=${inc.members["framesDecoded"]} " +
+                                    "lost=${inc.members["packetsLost"]} codec=$codec impl=${inc.members["decoderImplementation"]}")
+                            }
                             if (out != null) {
                                 val bytes = (out.members["bytesSent"] as? Number)?.toLong() ?: 0L
                                 val now = System.currentTimeMillis()
@@ -399,9 +406,6 @@ class WebRtcSession(
     private companion object {
         /** Не повторять offer, пока предыдущий ждёт answer меньше этого срока. */
         private const val OFFER_REPEAT_MS = 5_000L
-        private const val VIDEO_MAX_BPS = 2_000_000
-        private const val VIDEO_MIN_BPS = 300_000
-        private const val VIDEO_START_BPS = 1_200_000
         private var initialized = false
 
         @Synchronized
