@@ -6,6 +6,7 @@ import {
   formatDuration,
   MAX_VIDEO_MESSAGE_SEC,
 } from './lib/videoRecorder.js';
+import Icon from './Icon.jsx';
 
 /**
  * Компонент записи видеосообщения-«кружка» (#543).
@@ -197,7 +198,7 @@ export default function VideoRecorderUI({ onSend, onCancel, disabled = false }) 
         {isPreparing ? (
           <span className="video-preparing">⋯</span>
         ) : (
-          <span className="video-camera-icon">🎥</span>
+          <Icon name="videocam" size={20} />
         )}
       </button>
     </div>

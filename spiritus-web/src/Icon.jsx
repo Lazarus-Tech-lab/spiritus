@@ -69,6 +69,20 @@ const PATHS = {
     </>
   ),
   next: <path d="M9 5l7 7-7 7" />,
+  // #643: микрофон и камера для кнопок записи в композере (стиль Google Material Icons, outline).
+  mic: (
+    <>
+      <rect x="9" y="2.5" width="6" height="11.5" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21.5" />
+    </>
+  ),
+  videocam: (
+    <>
+      <rect x="2.5" y="6" width="14" height="12" rx="2.5" />
+      <path d="M16.5 10.5l5-3v9l-5-3" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 20, className = '', ...rest }) {
