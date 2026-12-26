@@ -707,24 +707,6 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .message-row { display: flex; gap: 6px; align-items: flex-end; margin: 3px 0; position: relative; }
 .message-row.own { justify-content: flex-end; }
 
-/* #538: кнопка действий с сообщением (появляется при наведении) */
-.message-more {
-  flex: 0 0 auto;
-  align-self: center;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  border-radius: 8px;
-  padding: 2px 6px;
-  font-size: 15px;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.message-row:hover .message-more,
-.message-more:focus-visible { opacity: 1; }
-.message-more:hover { background: var(--panel-alt); color: var(--text); }
-
 /* #538: контекстное меню сообщения */
 .menu-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(10, 12, 24, 0.55); }
 .context-menu {
@@ -1817,17 +1799,9 @@ button.settings-row:hover { background: var(--accent-soft); }
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
   }
-  /* Аватар 32 + ⋮ 36 + отступы: пузырь не вылезает за экран даже на 320px */
+  /* Аватар 32 + отступы: пузырь не вылезает за экран даже на 320px (запас под бывшую кнопку ⋮ сохранён) */
   .message-bubble { max-width: calc(100% - 92px); overflow-wrap: anywhere; }
-  .message-row.own .message-bubble { max-width: calc(100% - 44px); }
-  .message-more {
-    opacity: 1;
-    min-width: 36px;
-    min-height: 36px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  } /* #538: на тач-устройствах наведения нет — кнопка видна всегда */
+  .message-row.own .message-bubble { max-width: calc(100% - 44px); } /* #652: кнопка ⋮ убрана — действия по долгому нажатию/правому клику */
   .edit-form textarea { min-width: 0; }
 
   /* Композер-пилюля */
@@ -1900,11 +1874,6 @@ button.settings-row:hover { background: var(--accent-soft); }
   .chat-item { padding: 0 12px; }
   .emoji-cell { width: 34px; height: 34px; font-size: 20px; }
   .sticker-grid { grid-template-columns: repeat(3, 1fr); }
-}
-
-/* На сенсорных устройствах наведения нет — действия всегда доступны */
-@media (hover: none) {
-  .message-more { opacity: 1; }
 }
 
 /* #635: единая outline-иконка — базовые размер и выравнивание */

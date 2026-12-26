@@ -3608,17 +3608,6 @@ export default function App() {
                           </span>
                         </div>
                       )}
-                      {/* #538: кнопка действий при наведении (то же, что правый клик) */}
-                      {!message.deleted && (
-                        <button
-                          type="button"
-                          className="message-more"
-                          onClick={(e) => openMsgMenu(e, message)}
-                          aria-label="Действия с сообщением"
-                        >
-                          <Icon name="more" size={16} />
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
