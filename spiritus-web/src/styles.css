@@ -824,7 +824,7 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 /* #632: в своём пузыре цвет галочек наследует цвет мета-строки. */
 .message-meta .read-ticks, .bare-meta .read-ticks { color: inherit; }
 
-.edit-form textarea { min-width: 260px; }
+/* #658: инлайн-форма edit-form удалена — редактирование идёт в основном поле ввода. */
 
 .attachment-chip {
   display: flex;
@@ -1802,7 +1802,7 @@ button.settings-row:hover { background: var(--accent-soft); }
   /* Аватар 32 + отступы: пузырь не вылезает за экран даже на 320px (запас под бывшую кнопку ⋮ сохранён) */
   .message-bubble { max-width: calc(100% - 92px); overflow-wrap: anywhere; }
   .message-row.own .message-bubble { max-width: calc(100% - 44px); } /* #652: кнопка ⋮ убрана — действия по долгому нажатию/правому клику */
-  .edit-form textarea { min-width: 0; }
+  /* #658: правило .edit-form удалено (инлайн-формы больше нет). */
 
   /* Композер-пилюля */
   .composer { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }

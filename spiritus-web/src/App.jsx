@@ -1247,7 +1247,6 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [composerError, setComposerError] = useState(null);
   const [editingId, setEditingId] = useState(null);
-  const [editBody, setEditBody] = useState('');
   // #631: полноэкранный просмотр изображений — { items: [{id, fileName, src}], index }.
   const [lightbox, setLightbox] = useState(null);
   const openLightbox = useCallback((items, index = 0) => setLightbox({ items, index }), []);
@@ -2527,6 +2526,8 @@ export default function App() {
   };
 
   const sendMessage = async () => {
+    // #658: в режиме редактирования кнопка/Enter сохраняют изменение, а не шлют новое сообщение.
+    if (editingId) { await saveEdit(); return; }
     const body = draft.trim();
     const chatId = selectedChatId;
     // #645: вложение можно отправить и без текста (бэкенд это разрешает: пустая
@@ -2737,15 +2738,34 @@ export default function App() {
     topicAction(() => api.deleteTopic(selectedChatId, topic.id));
   };
 
-  const saveEdit = async (message) => {
-    const body = editBody.trim();
-    if (!body) return;
+  // #658: редактирование — текст уходит в основное поле ввода (как Telegram),
+  // а не в отдельную форму внутри пузыря; сохранение — кнопкой отправки композера.
+  const startEdit = (message) => {
+    setEditingId(message.id);
+    setDraft(message.body || '');
+    setReplyTo(null);
+    setCaret(0);
+    draftRef.current?.focus();
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setDraft('');
+    setCaret(0);
+  };
+
+  const saveEdit = async () => {
+    if (!editingId) return false;
+    const body = draft.trim();
+    if (!body) return false;
     try {
-      const updated = await api.editMessage(selectedChatId, message.id, body);
+      const updated = await api.editMessage(selectedChatId, editingId, body);
       applyMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-      setEditingId(null);
+      cancelEdit();
+      return true;
     } catch (err) {
       showToast(errorText(err));
+      return false;
     }
   };
 
@@ -2762,9 +2782,11 @@ export default function App() {
     });
   };
 
-  const startEdit = (message) => {
-    setEditingId(message.id);
-    setEditBody(message.body || '');
+  // #658: меню сообщений открывается тапом по строке (долгий тап/правый клик убраны).
+  // Клики по ссылкам/кнопкам внутри пузыря (цитата ответа, вложения, опросы) меню не вызывают.
+  const openMsgMenuTap = (e, message) => {
+    if (e.target.closest('a, button, video, audio, input, textarea, select')) return;
+    openMsgMenu(e, message);
   };
 
   const copyMessageText = async (message) => {
@@ -3465,7 +3487,7 @@ export default function App() {
                     {showDay && <div className="day-separator"><span>{formatDayLabel(message.createdAt)}</span></div>}
                     <div
                       className={`message-row ${own ? 'own' : ''}`}
-                      onContextMenu={(e) => openMsgMenu(e, message)}
+                      onClick={(e) => openMsgMenuTap(e, message)}
                     >
                       {!own && <Avatar profile={sender} sizeClass="small-avatar" />}
                       {bare ? (
@@ -3507,14 +3529,6 @@ export default function App() {
 
                           {message.deleted ? (
                             <span className="deleted-text">Сообщение удалено</span>
-                          ) : editingId === message.id ? (
-                            <span className="edit-form">
-                              <textarea value={editBody} onChange={(e) => setEditBody(e.target.value)} rows={2} autoFocus />
-                              <span className="row end">
-                                <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>Отмена</button>
-                                <button type="button" className="primary-button compact" onClick={() => saveEdit(message)}>Сохранить</button>
-                              </span>
-                            </span>
                           ) : (
                             <>
                               {message.quoteText && !message.poll && (
@@ -3593,18 +3607,7 @@ export default function App() {
                             {message.editedAt && !message.deleted ? 'изменено · ' : ''}
                             {formatTime(message.createdAt)}
                             {ticks && <ReadTicks state={ticks} />}
-                            {own && !message.deleted && editingId !== message.id && (
-                              <>
-                                {' · '}
-                                <button type="button" className="link-button" onClick={() => { setEditingId(message.id); setEditBody(message.body || ''); }}>
-                                  Изменить
-                                </button>
-                                {' · '}
-                                <button type="button" className="link-button danger" onClick={() => deleteMessage(message)}>
-                                  Удалить
-                                </button>
-                              </>
-                            )}
+                            {/* #658: «Изменить/Удалить» переехали в контекстное меню сообщения. */}
                           </span>
                         </div>
                       )}
@@ -3641,6 +3644,20 @@ export default function App() {
               )}
 
               {composerError && <div className="alert alert-error">{composerError}</div>}
+
+              {/* #658: редактирование — плашка над полем ввода (стиль как у reply-bar); текст в основном поле. */}
+              {editingId && (
+                <div className="reply-bar edit-bar">
+                  <span className="reply-bar-arrow"><Icon name="edit" size={16} /></span>
+                  <button type="button" className="reply-bar-text" onClick={() => jumpToMessage(editingId)} title="Показать сообщение">
+                    <strong>Редактирование</strong>
+                    <small>{messagePreviewText(messages.find((m) => m.id === editingId) || { body: draft })}</small>
+                  </button>
+                  <button type="button" className="icon-button" onClick={cancelEdit} aria-label="Отменить редактирование">
+                    <Icon name="close" />
+                  </button>
+                </div>
+              )}
 
               {/* #538: ответ на сообщение — плашка над полем ввода */}
               {replyTo && (
@@ -3715,7 +3732,12 @@ export default function App() {
                     }}
                     onSelect={(e) => setCaret(e.target.selectionStart)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape' && emojiOpen) { setEmojiOpen(false); return; }
+                      if (e.key === 'Escape') {
+                        if (emojiOpen) { setEmojiOpen(false); return; }
+                        // #658: Escape в режиме редактирования отменяет правку.
+                        if (editingId) { cancelEdit(); }
+                        return;
+                      }
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         sendMessage();
@@ -3941,7 +3963,7 @@ export default function App() {
 
       {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}
 
-      {/* #538: контекстное меню сообщения (правый клик / кнопка ⋮) */}
+      {/* #538/#658: контекстное меню сообщения — по тапу по строке сообщения. */}
       {msgMenu && (
         <>
           <div
@@ -3960,9 +3982,15 @@ export default function App() {
               Ответить
             </button>
             {msgMenu.message.senderId === meId && !msgMenu.message.deleted && (
-              <button type="button" onClick={() => { startEdit(msgMenu.message); setMsgMenu(null); }}>
-                Редактировать
-              </button>
+              <>
+                <button type="button" onClick={() => { startEdit(msgMenu.message); setMsgMenu(null); }}>
+                  Редактировать
+                </button>
+                {/* #658: удаление — тоже из контекстного меню (раньше было ссылкой под сообщением). */}
+                <button type="button" className="danger" onClick={() => { deleteMessage(msgMenu.message); setMsgMenu(null); }}>
+                  Удалить
+                </button>
+              </>
             )}
             <button type="button" onClick={() => { setForwardMsg(msgMenu.message); setMsgMenu(null); }}>
               Переслать
