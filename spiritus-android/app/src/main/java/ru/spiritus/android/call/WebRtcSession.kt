@@ -81,8 +81,6 @@ class WebRtcSession(
     /** #584/#604: входящие audio-треки (из `onTrack`) для «Выключить звук собеседника». */
     private val remoteAudio = java.util.concurrent.CopyOnWriteArrayList<AudioTrack>()
     @Volatile private var remoteAudioMuted = false
-    /** Обёртки из `onTrack` — освобождаем сами в [close] (PeerConnection их не отслеживает). */
-    private val trackTransceivers = java.util.concurrent.CopyOnWriteArrayList<RtpTransceiver>()
     private val ctl: DataChannel
     private var capturer: CameraVideoCapturer? = null
     private var captureHelper: SurfaceTextureHelper? = null
@@ -123,7 +121,7 @@ class WebRtcSession(
         override fun onRenegotiationNeeded() {}
         override fun onTrack(transceiver: RtpTransceiver) {
             if (closed) return
-            trackTransceivers += transceiver
+            // Обёртку держит и освобождает нативный observer при pc.dispose() — сами dispose() не вызываем (двойной = abort).
             when (val t = runCatching { transceiver.receiver.track() }.getOrNull()) {
                 is VideoTrack -> remoteVideoTrack = t
                 is AudioTrack -> { remoteAudio += t; runCatching { t.setEnabled(!remoteAudioMuted) } }
@@ -383,8 +381,6 @@ class WebRtcSession(
         runCatching { pc.close() }
         remoteVideoTrack = null
         remoteAudio.clear()
-        trackTransceivers.forEach { runCatching { it.dispose() } }
-        trackTransceivers.clear()
         runCatching { pc.dispose() }
         runCatching { ctl.dispose() }
         runCatching { localVideo.dispose() }
