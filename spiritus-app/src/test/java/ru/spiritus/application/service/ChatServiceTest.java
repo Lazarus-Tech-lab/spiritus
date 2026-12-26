@@ -267,6 +267,13 @@ class ChatServiceTest {
         var order = inOrder(chatInviteRepository, chatRepository);
         order.verify(chatInviteRepository).deleteByChatId(chatId);
         order.verify(chatRepository).deleteChat(chatId);
+
+        // #605: участников в БД к публикации уже нет — получатели chat.updated передаются явно.
+        var captor = org.mockito.ArgumentCaptor.forClass(ChatEvent.class);
+        verify(eventPublisher, atLeastOnce()).publishChatEvent(captor.capture());
+        var updates = captor.getAllValues().stream().filter(e -> ChatEvent.CHAT_UPDATED.equals(e.type())).toList();
+        assertEquals(List.of(bob), updates.get(0).recipientIds());
+        assertEquals(List.of(alice, bob), updates.get(updates.size() - 1).recipientIds());
     }
 
     private Chat channelOwnedByAlice(UUID chatId) {
