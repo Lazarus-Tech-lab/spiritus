@@ -30,6 +30,7 @@ import ImageLightbox from './ImageLightbox.jsx';
 import { attachmentsPreviewText, hasSticker, imageGridItems, isBareSticker, isStickerAttachment } from './lib/mediaPreview.js';
 import ReadTicks from './ReadTicks.jsx';
 import { bubbleTicks, chatListTicks } from './lib/receipts.js';
+import { pastedFiles } from './lib/pasteFiles.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -75,13 +76,6 @@ function formatDayLabel(iso) {
 
 function dayKey(iso) {
   return new Date(iso).toDateString();
-}
-
-function formatBytes(size) {
-  if (!size && size !== 0) return '';
-  if (size < 1024) return `${size} Б`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} КБ`;
-  return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
 function initials(name) {
@@ -306,17 +300,6 @@ function forwardedLabel(message, usersById) {
   return null;
 }
 
-function attachmentAllowed(file) {
-  const type = (file.type || '').toLowerCase();
-  return (
-    type.startsWith('image/') ||
-    type.startsWith('text/') ||
-    type === 'application/pdf' ||
-    type === 'application/zip' ||
-    type === 'application/x-zip-compressed'
-  );
-}
-
 function mergeMessages(prev, incoming) {
   const byId = new Map(prev.map((m) => [m.id, m]));
   for (const m of incoming) byId.set(m.id, m);
@@ -453,7 +436,6 @@ function AttachmentChip({ attachment, onError, compact = false, onOpenImage }) {
         )}
         <span className="attachment-meta">
           <span className="attachment-name">{attachment.fileName}</span>
-          <span className="attachment-size">{formatBytes(attachment.sizeBytes)}</span>
         </span>
         <button type="button" className="attachment-download" onClick={download} disabled={busy} title="Скачать файл">
           {busy ? '…' : 'Скачать'}
@@ -471,7 +453,7 @@ function AttachmentChip({ attachment, onError, compact = false, onOpenImage }) {
       )}
       <span className="attachment-meta">
         <span className="attachment-name">{attachment.fileName}</span>
-        <span className="attachment-size">{formatBytes(attachment.sizeBytes)}{busy ? ' · загрузка…' : ' · скачать'}</span>
+        {busy && <span className="attachment-size"> · загрузка…</span>}
       </span>
     </button>
   );
@@ -2403,27 +2385,18 @@ export default function App() {
     }
   };
 
+  // #634: клиент не фильтрует вложения по типу/размеру — ограничения задаёт сервер,
+  // его ошибки приходят в composerError и показываются пользователю.
   const addFiles = (fileList) => {
     const files = [...(fileList || [])];
     if (!files.length) return;
-    const accepted = [];
-    for (const file of files) {
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        showToast(`«${file.name}» больше 10 МБ — бэк такие не принимает`);
-        continue;
-      }
-      if (!attachmentAllowed(file)) {
-        showToast(`«${file.name}»: тип не разрешён (нужен image/*, text/*, pdf или zip)`);
-        continue;
-      }
-      accepted.push({
-        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        file,
-        attachmentId: null,
-        status: 'ready',
-      });
-    }
-    if (accepted.length) setPendingFiles((prev) => [...prev, ...accepted]);
+    const accepted = files.map((file) => ({
+      key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      file,
+      attachmentId: null,
+      status: 'ready',
+    }));
+    setPendingFiles((prev) => [...prev, ...accepted]);
   };
 
   const removePending = async (key) => {
@@ -3652,13 +3625,11 @@ export default function App() {
                     <span className="pending-file" key={pending.key}>
                       <span title={pending.file.name}>
                         {pending.file.name}
-                        <small>
-                          {pending.status === 'uploading'
-                            ? ' · загружаем…'
-                            : pending.attachmentId
-                              ? ' · прикреплён к отправке'
-                              : ` · ${formatBytes(pending.file.size)}`}
-                        </small>
+                        {(pending.status === 'uploading' || pending.attachmentId) && (
+                          <small>
+                            {pending.status === 'uploading' ? ' · загружаем…' : ' · прикреплён к отправке'}
+                          </small>
+                        )}
                       </span>
                       <button type="button" className="icon-button" onClick={() => removePending(pending.key)} aria-label="Убрать файл">×</button>
                     </span>
@@ -3732,6 +3703,13 @@ export default function App() {
                     aria-label="Сообщение"
                     value={draft}
                     onChange={onDraftChange}
+                    onPaste={(e) => {
+                      // #634: файлы/картинки из буфера идут как вложения, текст — обычной вставкой.
+                      const files = pastedFiles(e.clipboardData);
+                      if (!files.length) return;
+                      if (!e.clipboardData.getData('text/plain')) e.preventDefault();
+                      addFiles(files);
+                    }}
                     onSelect={(e) => setCaret(e.target.selectionStart)}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape' && emojiOpen) { setEmojiOpen(false); return; }
@@ -3762,7 +3740,7 @@ export default function App() {
                 <button type="submit" className="composer-send" disabled={sending || !draft.trim()} aria-label="Отправить" title="Отправить" />
               </div>
               <small className="muted composer-hint">
-                Enter — отправить, Shift+Enter — новая строка. Вложение: ≤10 МБ, image/*, text/*, pdf, zip.
+                Enter — отправить, Shift+Enter — новая строка. Файлы можно вставить из буфера (Ctrl+V).
               </small>
             </form>
           </>
