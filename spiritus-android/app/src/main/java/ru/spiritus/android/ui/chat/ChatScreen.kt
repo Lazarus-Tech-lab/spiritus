@@ -450,7 +450,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun start() {
         started = true
         // #258: черновик этого чата — в поле ввода (если там ничего не набрано).
-        if (input.markdown().isBlank()) Drafts.get(context, vm.api.server?.id, chatId)?.let { input.setMarkdown(it) }
+        if (input.markdown().isBlank()) Drafts.get(context, vm.api.server?.id, chatId, topicId)?.let { input.setMarkdown(it) }
         timeline.start()
         if (chat?.type != "SECRET") scheduled.refresh()
         voice.attachEffects()
@@ -889,7 +889,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         draftJob?.cancel()
         // #288: во время правки в поле — текст сообщения, черновиком остаётся набранное до неё.
         val md = if (timeline.isSecretChat) "" else if (editing != null) draftBeforeEdit else input.markdown()
-        Drafts.set(context, vm.api.server?.id, chatId, md)
+        Drafts.set(context, vm.api.server?.id, chatId, md, topicId)
     }
 
     private fun onInputChanged() {

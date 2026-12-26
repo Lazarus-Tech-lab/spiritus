@@ -13,6 +13,8 @@ import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
 import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.canManageTopic
+import ru.spiritus.android.ui.kit.tint
+import ru.spiritus.android.ui.isTopicMuted
 import ru.spiritus.android.ui.chats.chatPreview
 import ru.spiritus.android.ui.formatChatListTime
 import ru.spiritus.android.ui.kit.MATCH
@@ -105,16 +107,21 @@ class TopicsScreen(private val chatId: String) : AppScreen() {
                 append(t.title)
                 if (t.closed) append("  🔒")
             }
+            val muted = isTopicMuted(t.mutedUntil)
             col.text(label, Type.Body) { singleLine() }
             val preview = if (c != null && t.lastMessage != null) chatPreview(context, c.copy(lastMessage = t.lastMessage), selfId) else ""
             col.text(preview, Type.Subtitle) { singleLine(); color { it.muted }; margins(top = 2.dp) }
             val time = formatChatListTime(t.lastMessage?.createdAt, localeOf(context))
             text(time, Type.Subtitle) { color { it.muted }; margins(start = 8.dp) }
+            if (muted) {
+                val bell = android.widget.ImageView(context).apply { setImageResource(R.drawable.ic_bell_off); tint { it.muted } }
+                addView(bell, LinearLayout.LayoutParams(16.dp, 16.dp).apply { marginStart = 6.dp })
+            }
             if (t.unreadCount > 0) {
                 text(if (t.unreadCount > 999) "999+" else t.unreadCount.toString(), Type.Subtitle) {
                     pad(8.dp, 2.dp, 8.dp, 2.dp)
                     margins(start = 8.dp)
-                    themed { p -> background = roundRect(p.accent, 11f.dp); setTextColor(p.onAccent) }
+                    themed { p -> background = roundRect(if (muted) p.muted else p.accent, 11f.dp); setTextColor(p.onAccent) }
                 }
             }
             clickable(16f.dp) { open(Dest.Chat(chatId, null, t.id, t.general)) }
@@ -124,8 +131,14 @@ class TopicsScreen(private val chatId: String) : AppScreen() {
     }
 
     private fun topicMenu(t: TopicResponse) {
-        if (!canManageTopic(chat?.role, t.createdBy, selfId, t.general)) return
+        val muted = isTopicMuted(t.mutedUntil)
+        val muteItem = MenuItem(string(if (muted) R.string.topics_unmute else R.string.topics_mute), if (muted) R.drawable.ic_bell else R.drawable.ic_bell_off) { setMuted(t, !muted) }
+        if (!canManageTopic(chat?.role, t.createdBy, selfId, t.general)) {
+            app.overlays.show(Sheet(context, null, listOf(muteItem)))
+            return
+        }
         val items = mutableListOf(
+            muteItem,
             MenuItem(string(R.string.topics_rename), R.drawable.ic_edit) { renameTopic(t) },
             MenuItem(string(if (t.closed) R.string.topics_open else R.string.topics_close), if (t.closed) R.drawable.ic_lock_open else R.drawable.ic_lock) { setClosed(t, !t.closed) },
             MenuItem(string(R.string.topics_delete), R.drawable.ic_trash, danger = true) {
@@ -159,6 +172,8 @@ class TopicsScreen(private val chatId: String) : AppScreen() {
             true
         }
     }
+
+    private fun setMuted(t: TopicResponse, muted: Boolean) = call { vm.api.setTopicMuted(chatId, t.id, muted) }
 
     private fun setClosed(t: TopicResponse, closed: Boolean) = call { vm.api.updateTopic(chatId, t.id, closed = closed) }
 
