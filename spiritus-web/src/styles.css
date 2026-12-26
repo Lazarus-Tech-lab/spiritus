@@ -1815,7 +1815,7 @@ button.settings-row:hover { background: var(--accent-soft); }
   .attachment-chip { max-width: 100%; }
   .sticker-view, .sticker-loading { width: 150px; }
   .sticker-loading { height: 150px; }
-  .link-preview-card { width: 100%; }
+  /* #656: карточка превью держит фиксированную ширину min(300px, 100%) — не тянется на весь пузырь */
   .lightbox-stage { padding: 10px 8px; }
   .lightbox-nav { width: 34px; height: 34px; font-size: 22px; }
   .attachment-name { max-width: none; }
