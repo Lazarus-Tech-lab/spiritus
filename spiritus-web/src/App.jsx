@@ -3,7 +3,8 @@ import MessageBody from './MessageBody.jsx';
 import Poll from './Poll.jsx';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
-import { api, errorText, isUuid } from './lib/api.js';
+import { api, errorText } from './lib/api.js';
+import { SAVED_CHAT_TITLE, channelAvatar, displayChatTitle, isSavedChat } from './lib/chatView.js';
 import EmojiPanel, { useEmojiData } from './EmojiPanel.jsx';
 import { withTone } from './lib/emojiSearch.js';
 import { autoReplaceRanges, customEmojiToken, isSpaceTyped, rank as rankEmoji, triggerBeforeCursor } from './lib/emojiSuggest.js';
@@ -32,7 +33,8 @@ import { bubbleTicks, chatListTicks } from './lib/receipts.js';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
-//    регистра, до 20, без себя); UUID-ввод оставлен как запасной путь.
+//    регистра, до 20, без себя; #633 — единственный способ добавить пользователя).
+//  - Аватар GROUP/CHANNEL — chat.avatarUrl → /api/public/chats/{chatId}/avatar.
 //  - Профиль обогащён: avatarUrl (публичный /api/public/avatars/{id}), statusText,
 //    online (Redis presence, TTL 90 с + SSE-heartbeat 30 с), lastSeenAt (пишется
 //    при отключении последней SSE-подписки). Те же поля приходят в participants чатов.
@@ -102,9 +104,10 @@ function userLabel(user, userId) {
 }
 
 function chatTitle(chat, meId, usersById) {
-  if (!chat) return 'Чат';
-  if (chat.type === 'GROUP') return chat.title || 'Беседа';
-  const other = (chat.participants || []).find((p) => p.userId !== meId);
+  // #633: SELF — «Избранное», GROUP/CHANNEL — название чата; личные — по участнику.
+  const own = displayChatTitle(chat);
+  if (own) return own;
+  const other = otherParticipant(chat, meId);
   if (!other) return 'Личный чат';
   // ParticipantResponse уже обогащён профилем — предпочитаем его, кэш как запасной.
   const cached = usersById[other.userId];
@@ -112,7 +115,7 @@ function chatTitle(chat, meId, usersById) {
 }
 
 function otherParticipant(chat, meId) {
-  if (!chat || chat.type === 'GROUP') return null;
+  if (!chat || ['GROUP', 'CHANNEL', 'SELF'].includes(chat.type)) return null;
   return (chat.participants || []).find((p) => p.userId !== meId) || null;
 }
 
@@ -141,6 +144,15 @@ function otherProfile(chat, meId, usersById) {
     ...participantProfile(other),
     updatedAt: cached.updatedAt || null,
   };
+}
+
+/**
+ * #633: источник аватарки для списка чатов и шапки. У DIRECT/SECRET — профиль
+ * собеседника, у GROUP/CHANNEL — аватарка самого чата, у SELF — закладка (см. Avatar).
+ */
+function chatAvatarProfile(chat, meId, usersById) {
+  if (!chat || isSavedChat(chat)) return null;
+  return channelAvatar(chat) || otherProfile(chat, meId, usersById);
 }
 
 /** #539: имена печатающих по id — участники чата первичны, кэш профилей — запасной путь. */
@@ -182,16 +194,19 @@ function presenceText(profile) {
   return 'не в сети';
 }
 
-function Avatar({ profile, name, sizeClass = '', versionBump = '', showPresence = false }) {
+function Avatar({ profile, name, sizeClass = '', versionBump = '', showPresence = false, icon = null }) {
   const [imgError, setImgError] = useState(false);
   const src = avatarSrc(profile, versionBump);
   useEffect(() => {
     setImgError(false);
   }, [src]);
   const label = name || userLabel(profile, profile?.id);
+  const saved = icon === 'bookmark';
   return (
-    <span className={`avatar ${sizeClass}`}>
-      {src && !imgError ? (
+    <span className={`avatar ${sizeClass} ${saved ? 'avatar-bookmark' : ''}`} title={saved ? SAVED_CHAT_TITLE : undefined}>
+      {saved ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" /></svg>
+      ) : src && !imgError ? (
         <img className="avatar-img" src={src} alt="" onError={() => setImgError(true)} />
       ) : (
         initials(label)
@@ -579,7 +594,6 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
   const [directResults, setDirectResults] = useState([]);
   const [directSearching, setDirectSearching] = useState(false);
   const [directSearchError, setDirectSearchError] = useState(null);
-  const [directId, setDirectId] = useState('');
   const [directUser, setDirectUser] = useState(null);
   const [title, setTitle] = useState('');
   const [groupQuery, setGroupQuery] = useState('');
@@ -587,7 +601,6 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
   const [groupSearching, setGroupSearching] = useState(false);
   const [groupSearchError, setGroupSearchError] = useState(null);
   const [selectedGroupUsers, setSelectedGroupUsers] = useState([]);
-  const [groupUuid, setGroupUuid] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const directSearchSeqRef = useRef(0);
@@ -653,27 +666,8 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
     return () => clearTimeout(timer);
   }, [groupQuery, mode, onProfiles]);
 
-  const lookup = async (rawId) => {
-    const id = rawId.trim();
-    if (!isUuid(id)) throw new Error('Нужен корректный UUID пользователя');
-    return api.get(`/api/users/${id}`);
-  };
-
-  const checkDirect = async () => {
-    setError(null);
-    setDirectUser(null);
-    try {
-      const user = await lookup(directId);
-      setDirectUser(user);
-      onProfiles?.([user]);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
   const pickDirect = (user) => {
     setDirectUser(user);
-    setDirectId(user.id);
     setDirectQuery('');
     setDirectResults([]);
     setDirectSearchError(null);
@@ -690,17 +684,6 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
     onProfiles?.([user]);
   };
 
-  const addGroupByUuid = async () => {
-    setError(null);
-    try {
-      const user = await lookup(groupUuid);
-      addGroupUser(user);
-      setGroupUuid('');
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
   const create = async (e) => {
     e.preventDefault();
     setError(null);
@@ -708,14 +691,14 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
     try {
       let chat;
       if (mode === 'DIRECT') {
-        const id = isUuid(directId.trim()) ? directId.trim() : directUser?.id;
-        if (!id) throw new Error('Найдите собеседника по @nickname выше или вставьте его UUID');
+        const id = directUser?.id;
+        if (!id) throw new Error('Выберите собеседника поиском по @nickname выше');
         if (id === meId) throw new Error('Нельзя создать DIRECT-чат с самим собой');
         chat = await api.post('/api/chats', { type: 'DIRECT', participantIds: [id] });
       } else {
         if (!title.trim()) throw new Error('Для беседы нужно название');
         const ids = selectedGroupUsers.map((u) => u.id).filter((id) => id !== meId);
-        if (!ids.length) throw new Error('Добавьте хотя бы одного участника поиском по нику или по UUID');
+        if (!ids.length) throw new Error('Добавьте хотя бы одного участника поиском по @nickname');
         chat = await api.post('/api/chats', {
           type: 'GROUP',
           title: title.trim(),
@@ -745,8 +728,8 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
         </div>
 
         <p className="modal-note">
-          Собеседника можно найти по префиксу @username (без учёта регистра).
-          UUID — запасной способ, если знаете его точно.
+          Собеседника можно найти по префиксу @username (без учёта регистра)
+          и выбрать из результатов поиска.
         </p>
 
         <form onSubmit={create}>
@@ -769,13 +752,6 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
                 <UserSearchList users={directResults} onPick={pickDirect} />
               </div>
 
-              <div className="field">
-                <span className="field-caption">Или по UUID</span>
-                <div className="row">
-                  <input aria-label="UUID собеседника" value={directId} onChange={(e) => { setDirectId(e.target.value); if (directUser && e.target.value.trim() !== directUser.id) setDirectUser(null); }} placeholder="00000000-0000-…" />
-                  <button type="button" className="secondary-button" onClick={checkDirect}>Проверить</button>
-                </div>
-              </div>
               {directUser && (
                 <div className="found-user">
                   <Avatar profile={directUser} showPresence />
@@ -838,19 +814,6 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
                   </div>
                 </div>
               )}
-
-              <div className="field">
-                <span className="field-caption">Или добавить по UUID</span>
-                <div className="row">
-                  <input
-                    aria-label="UUID участника"
-                    value={groupUuid}
-                    onChange={(e) => setGroupUuid(e.target.value)}
-                    placeholder="UUID участника"
-                  />
-                  <button type="button" className="secondary-button" onClick={addGroupByUuid}>Добавить</button>
-                </div>
-              </div>
             </>
           )}
 
@@ -910,8 +873,9 @@ function ForwardModal({ chats, meId, usersById, message, onClose, onForward, bus
               disabled={busy}
             >
               <Avatar
-                profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
+                profile={chatAvatarProfile(chat, meId, usersById)}
                 name={chatTitle(chat, meId, usersById)}
+                icon={isSavedChat(chat) ? 'bookmark' : null}
               />
               <span className="chat-item-text">
                 <strong>{chatTitle(chat, meId, usersById)}</strong>
@@ -1313,6 +1277,8 @@ export default function App() {
   const typingSentAtRef = useRef({});
 
   const [profileOpen, setProfileOpen] = useState(false);
+  // #633: поп-ап профиля пользователя, открытый по аватару/имени собеседника.
+  const [contactProfile, setContactProfile] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   // #541: тема (system/light/dark; отсутствие ключа = system, старое 'dark' от #602 работает)
@@ -1327,7 +1293,6 @@ export default function App() {
   const [avatarError, setAvatarError] = useState(null);
   const [avatarBump, setAvatarBump] = useState(0);
 
-  const [addParticipantId, setAddParticipantId] = useState('');
   const [addParticipantBusy, setAddParticipantBusy] = useState(false);
   const [addParticipantQuery, setAddParticipantQuery] = useState('');
   const [addParticipantResults, setAddParticipantResults] = useState([]);
@@ -2875,7 +2840,6 @@ export default function App() {
       const updated = await api.post(`/api/chats/${selectedChatId}/participants`, { userId });
       setChatDetail(updated);
       setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      setAddParticipantId('');
       setAddParticipantQuery('');
       setAddParticipantResults([]);
       seedFromParticipants(updated.participants || []);
@@ -2885,15 +2849,6 @@ export default function App() {
     } finally {
       setAddParticipantBusy(false);
     }
-  };
-
-  const addParticipant = async () => {
-    const userId = addParticipantId.trim();
-    if (!isUuid(userId)) {
-      showToast('Нужен корректный UUID пользователя');
-      return;
-    }
-    return addParticipantById(userId);
   };
 
   const removeParticipant = async (participant) => {
@@ -3017,16 +2972,6 @@ export default function App() {
     }
   };
 
-  const copyMyId = async () => {
-    if (!meId) return;
-    try {
-      await navigator.clipboard.writeText(meId);
-      showToast('Мой UUID скопирован — отправьте его тому, кто создаёт чат с вами');
-    } catch {
-      showToast(`Мой UUID: ${meId}`);
-    }
-  };
-
   const handleChatCreated = (chat) => {
     rememberChatId(chat.id);
     setNewChatOpen(false);
@@ -3076,7 +3021,12 @@ export default function App() {
   });
 
   const currentChat = chatDetail || selectedChat;
-  const currentOtherProfile = currentChat?.type === 'DIRECT' ? otherProfile(currentChat, meId, usersById) : null;
+  // #633: аватарка GROUP/CHANNEL — из chat.avatarUrl; профиль собеседника — только у личных чатов.
+  const currentAvatarProfile = chatAvatarProfile(currentChat, meId, usersById);
+  const currentOtherProfile =
+    currentChat?.type === 'DIRECT' || currentChat?.type === 'SECRET'
+      ? otherProfile(currentChat, meId, usersById)
+      : null;
   // #539: «печатает…» в шапке открытого чата (в группах — с именами авторов из профилей).
   const headerTyping = (() => {
     const ids = Object.keys(typingMap[selectedChatId] || {}).filter((id) => id !== meId);
@@ -3090,6 +3040,30 @@ export default function App() {
     setProfileStatus(user.statusText || '');
     setAvatarError(null);
     setProfileOpen(true);
+  };
+
+  /** #633: поп-ап профиля другого пользователя (не информация о чате). */
+  const openContactProfile = (profile) => {
+    if (!profile?.id || profile.id === meId) return;
+    setContactProfile(profile);
+  };
+
+  /** Из поп-апа профиля — открыть существующий личный чат или создать новый по @nickname-профилю. */
+  const startDirectWith = async (profile) => {
+    if (!profile?.id || profile.id === meId) return;
+    setContactProfile(null);
+    const existing = chats.find(
+      (c) => c.type === 'DIRECT' && (c.participants || []).some((p) => p.userId === profile.id),
+    );
+    if (existing) {
+      openChat(existing.id);
+      return;
+    }
+    try {
+      handleChatCreated(await api.post('/api/chats', { type: 'DIRECT', participantIds: [profile.id] }));
+    } catch (err) {
+      showToast(errorText(err));
+    }
   };
 
   return (
@@ -3228,7 +3202,7 @@ export default function App() {
                 key={chat.id}
                 role="button"
                 tabIndex={0}
-                className={`chat-item ${chat.id === selectedChatId ? 'active' : ''}`}
+                className={`chat-item ${isSavedChat(chat) ? 'saved' : ''} ${chat.id === selectedChatId ? 'active' : ''}`}
                 onClick={() => openChat(chat.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -3241,9 +3215,10 @@ export default function App() {
                 {/* #632: закрепление — точка в начале строки (вместо 📌 справа). */}
                 {isPinned && <span className="chat-pin-dot" title="Закреплён чат" aria-label="Закреплён чат" />}
                 <Avatar
-                  profile={chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null}
+                  profile={chatAvatarProfile(chat, meId, usersById)}
                   name={title}
-                  showPresence={chat.type === 'DIRECT'}
+                  icon={isSavedChat(chat) ? 'bookmark' : null}
+                  showPresence={chat.type === 'DIRECT' || chat.type === 'SECRET'}
                 />
                 <span className="chat-item-text">
                   <span className="chat-item-top">
@@ -3299,8 +3274,19 @@ export default function App() {
           <>
             <header className="chat-header">
               <button type="button" className="icon-button back-button" onClick={closeChat} aria-label="К списку чатов">‹</button>
-              <button type="button" className="chat-title-block" onClick={() => setShowInfo((v) => !v)}>
-                <Avatar profile={currentOtherProfile} name={chatTitle(currentChat, meId, usersById)} showPresence={Boolean(currentOtherProfile)} />
+              {/* #633: аватар и имя собеседника открывают профиль пользователя;
+                  информация о чате — отдельной кнопкой (и по клику в беседе/канале). */}
+              <button
+                type="button"
+                className="chat-title-block"
+                onClick={() => (currentOtherProfile ? openContactProfile(currentOtherProfile) : setShowInfo(true))}
+              >
+                <Avatar
+                  profile={currentAvatarProfile}
+                  name={chatTitle(currentChat, meId, usersById)}
+                  icon={isSavedChat(currentChat) ? 'bookmark' : null}
+                  showPresence={Boolean(currentOtherProfile)}
+                />
                 <span>
                   <strong>{chatTitle(currentChat, meId, usersById)}</strong>
                   <small className={headerTyping ? 'typing-indicator' : ''} title={currentOtherProfile?.statusText || ''}>
@@ -3316,6 +3302,16 @@ export default function App() {
                             .join(' · ')}
                   </small>
                 </span>
+              </button>
+              <button
+                type="button"
+                className="icon-button chat-info-button"
+                title="Информация о чате"
+                aria-label="Информация о чате"
+                aria-expanded={Boolean(showInfo)}
+                onClick={() => setShowInfo((v) => !v)}
+              >
+                ⓘ
               </button>
               <span className={`sse-status ${sseConnected ? 'online' : 'offline'}`} title="SSE-подписка на notification.created">
                 {sseConnected ? '● live' : '● reconnect'}
@@ -3334,8 +3330,17 @@ export default function App() {
                         <Avatar profile={participantUser} sizeClass="small-avatar" showPresence />
                         <span className="participant-text">
                           <strong>
-                            {userLabel(participantUser, p.userId)}
-                            {p.userId === meId ? ' (вы)' : ''}
+                            {p.userId === meId ? (
+                              `${userLabel(participantUser, p.userId)} (вы)`
+                            ) : (
+                              <button
+                                type="button"
+                                className="link-button participant-name"
+                                onClick={() => openContactProfile(participantUser)}
+                              >
+                                {userLabel(participantUser, p.userId)}
+                              </button>
+                            )}
                           </strong>
                           <small>
                             {participantUser.username ? `@${participantUser.username} · ` : ''}
@@ -3374,18 +3379,6 @@ export default function App() {
                       )}
                       onPick={(u) => addParticipantById(u.id)}
                     />
-                    <div className="field-caption add-by-uuid-caption">Или по UUID</div>
-                    <div className="row">
-                      <input
-                        aria-label="UUID нового участника"
-                        value={addParticipantId}
-                        onChange={(e) => setAddParticipantId(e.target.value)}
-                        placeholder="UUID нового участника"
-                      />
-                      <button type="button" className="secondary-button" onClick={addParticipant} disabled={addParticipantBusy}>
-                        {addParticipantBusy ? '…' : 'Добавить'}
-                      </button>
-                    </div>
                   </div>
                 )}
                 {chatDetail.type === 'GROUP' && !isGroupOwner && (
@@ -3794,6 +3787,38 @@ export default function App() {
         </button>
       </nav>
 
+      {/* #633: профиль пользователя — по клику на аватар/имя собеседника в шапке. */}
+      {contactProfile && (
+        <div className="modal-backdrop" onClick={() => setContactProfile(null)}>
+          <div className="modal contact-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Профиль собеседника</h2>
+              <button type="button" className="icon-button" onClick={() => setContactProfile(null)} aria-label="Закрыть">×</button>
+            </div>
+            <div className="profile-card">
+              <Avatar
+                profile={contactProfile}
+                name={userLabel(contactProfile, contactProfile.id)}
+                sizeClass="large-avatar"
+                showPresence
+              />
+              <div>
+                <strong>{userLabel(contactProfile, contactProfile.id)}</strong>
+                <small>{contactProfile.username ? `@${contactProfile.username}` : ''}</small>
+                <small>{presenceText(contactProfile)}</small>
+                {contactProfile.statusText && <small className="status-line">«{contactProfile.statusText}»</small>}
+              </div>
+            </div>
+            <button type="button" className="primary-button" onClick={() => startDirectWith(contactProfile)}>
+              Написать
+            </button>
+            <p className="modal-note">
+              Информация о чате (участники, роли, форум) — по кнопке ⓘ в шапке.
+            </p>
+          </div>
+        </div>
+      )}
+
       {profileOpen && (
         <div className="modal-backdrop" onClick={() => setProfileOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -3867,18 +3892,11 @@ export default function App() {
               Пустой статус очищает его. Статус — обычный текст без HTML и управляющих символов, до 255 символов.
             </p>
 
-            <div className="field">
-              <span className="field-caption">Мой UUID (для создания чатов со мной)</span>
-              <div className="row">
-                <input aria-label="Мой UUID" readOnly value={meId || ''} />
-                <button type="button" className="secondary-button" onClick={copyMyId}>Копировать</button>
-              </div>
-            </div>
             <p className="modal-note">
               Собеседник может найти вас поиском по @nickname в диалоге «Новый чат» —
-              там же виден ваш онлайн. UUID выше — запасной способ точного добавления.
-              Статус «онлайн» держится, пока открыта SSE-подписка (heartbeat каждые ~30 с);
-              после закрытия вкладки собеседники видят «был(а)…» из БД.
+              там же виден ваш онлайн. Статус «онлайн» держится, пока открыта
+              SSE-подписка (heartbeat каждые ~30 с); после закрытия вкладки
+              собеседники видят «был(а)…» из БД.
             </p>
 
             <button type="button" className="secondary-button" onClick={() => { setProfileOpen(false); setEmojiManagerOpen(true); }}>

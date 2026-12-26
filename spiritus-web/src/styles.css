@@ -370,6 +370,11 @@ label input, label textarea { margin-top: 6px; font-weight: 400; color: var(--te
 .avatar.small-avatar { width: 32px; height: 32px; font-size: 12px; }
 .avatar.large-avatar { width: 58px; height: 58px; font-size: 20px; }
 
+/* #633: «Избранное» (SELF) — закладка вместо инициалов, как SAVED_AVATAR_COLOR в Android. */
+.avatar.avatar-bookmark { color: var(--accent); background: var(--accent-soft); }
+.avatar.avatar-bookmark svg { width: 52%; height: 52%; fill: currentColor; }
+.chat-item.saved .chat-item-top strong { color: var(--muted); }
+
 .avatar-img {
   position: absolute;
   inset: 0;
@@ -434,7 +439,6 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .selected-user small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 
 .add-participant { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
-.add-by-uuid-caption { margin-top: 12px; }
 
 .counter { display: block; text-align: right; font-size: 12px; margin: 4px 0 2px; }
 
@@ -651,6 +655,10 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .chat-title-block strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title-block small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* #633: информация о чате — отдельная явная кнопка, клик по имени — профиль собеседника. */
+.chat-info-button { flex: 0 0 auto; color: var(--muted); font-size: 20px; }
+.chat-info-button[aria-expanded='true'] { color: var(--accent); background: var(--accent-soft); }
+
 .sse-status { font-size: 12px; font-weight: 700; flex: 0 0 auto; }
 .sse-status.online { color: var(--success); }
 .sse-status.offline { color: var(--muted); }
@@ -670,6 +678,7 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 .participant-text { flex: 1; min-width: 0; }
 .participant-text strong, .participant-text small { display: block; }
 .participant-text small { color: var(--muted); font-size: 12px; }
+.link-button.participant-name { padding: 0; font: inherit; color: inherit; }
 
 .role-badge {
   font-size: 11px;
