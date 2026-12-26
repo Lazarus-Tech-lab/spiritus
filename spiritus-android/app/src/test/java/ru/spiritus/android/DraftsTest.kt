@@ -24,6 +24,19 @@ class DraftsTest {
         assertNull(Drafts.get(ctx, "s1", "c2"))
     }
 
+    @Test fun draftPerTopicDoesNotMixWithChat() {
+        assertEquals("s1|c1", Drafts.key("s1", "c1"))
+        assertEquals("s1|c1|t1", Drafts.key("s1", "c1", "t1"))
+        Drafts.set(ctx, "s1", "c9", "общий")
+        Drafts.set(ctx, "s1", "c9", "тема1", "t1")
+        assertEquals("общий", Drafts.get(ctx, "s1", "c9"))
+        assertEquals("тема1", Drafts.get(ctx, "s1", "c9", "t1"))
+        assertNull(Drafts.get(ctx, "s1", "c9", "t2"))
+        Drafts.clear(ctx, "s1", "c9", "t1")
+        assertNull(Drafts.get(ctx, "s1", "c9", "t1"))
+        assertEquals("общий", Drafts.get(ctx, "s1", "c9"))
+    }
+
     @Test fun blankRemovesAndBumpsVersion() {
         Drafts.set(ctx, "s1", "c1", "текст")
         val v = Drafts.changes.value

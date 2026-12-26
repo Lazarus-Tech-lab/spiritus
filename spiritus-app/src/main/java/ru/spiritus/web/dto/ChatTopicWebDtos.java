@@ -18,7 +18,7 @@ public final class ChatTopicWebDtos {
 
     /**
      * Тема. general=true — «General» (неудаляема, без темы в messages.topicId). lastMessage/unreadCount заполнены в списке
-     * (после create/update — null/0). lastMessageAt — время последнего сообщения темы (для сортировки).
+     * (после create/update — null/0); mutedUntil — mute темы текущим пользователем (null — уведомления включены; в create/update не заполняется). lastMessageAt — время последнего сообщения темы (для сортировки).
      */
     public record TopicResponse(
             UUID id,
@@ -30,5 +30,9 @@ public final class ChatTopicWebDtos {
             UUID createdBy,
             MessageWebDtos.MessageResponse lastMessage,
             long unreadCount,
-            Instant lastMessageAt) {}
+            Instant lastMessageAt,
+            Instant mutedUntil) {}
+
+    /** PATCH …/topics/{tid}/notifications (#621): muted=true - замьютить (mutedUntil null = навсегда), false - снять. */
+    public record TopicNotificationsRequest(Boolean muted, Instant mutedUntil) {}
 }

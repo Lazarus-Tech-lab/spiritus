@@ -14,4 +14,6 @@
     <string name="topics_switch">Темы</string>
     <string name="topics_switch_desc">Разделить группу на темы, как форум</string>
     <string name="topic_closed_hint">Тема закрыта</string>
+    <string name="topics_mute">Выключить уведомления</string>
+    <string name="topics_unmute">Включить уведомления</string>
 </resources>
