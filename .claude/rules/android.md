@@ -43,3 +43,4 @@ paths:
 - В `spiritus-android/gradle.properties` нельзя прописывать `org.gradle.java.home` — путь машинно-специфичный и ломает сборку на Windows и в CI.
 - `AppUpdater`: имя ассета `spiritus-<versionName>-<versionCode>.apk` — контракт между release.yml и приложением (тест `AppUpdaterNameTest`).
 - Чтобы раздать новую версию приложения, поднимать `versionCode` и `versionName` в `app/build.gradle.kts` — иначе релиз не создастся.
+- Звонки (libwebrtc): **не вызывать `pc.transceivers`/`receivers`/`senders`** — каждый вызов делает `dispose()` обёрткам прошлого вызова вместе с треками (видео собеседника гасло, #604). Удалённые треки — из `Observer.onTrack`; их обёртки не dispose'ить вручную (освобождает `pc.dispose()`).

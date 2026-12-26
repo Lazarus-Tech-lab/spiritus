@@ -553,6 +553,10 @@ class CallManager(
             }
         }
 
+        override fun onRemoteVideo() {
+            scope.launch { webrtc?.let { publishTracks(it) } }
+        }
+
         override fun onPeerCam(state: PeerCam) {
             scope.launch { if (webrtc != null) { peerCam = state; publish() } }
         }
