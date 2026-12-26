@@ -49,11 +49,7 @@ public class ChatService {
     private final ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
     private final ru.spiritus.application.port.out.FileStorage fileStorage;
     private final ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
-    private final ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository;
     private final MessageService messageService;
-
-    /** #53: срок действия одноразовой ссылки из приглашения. */
-    public static final java.time.Duration INVITE_LINK_TTL = java.time.Duration.ofDays(7);
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
                        MessageRepository messageRepository,
@@ -61,10 +57,8 @@ public class ChatService {
                        ru.spiritus.application.port.out.AttachmentRepository attachmentRepository,
                        ru.spiritus.application.port.out.FileStorage fileStorage,
                        ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository,
-                       ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository,
                        MessageService messageService) {
         this.chatInviteRepository = chatInviteRepository;
-        this.inviteLinkRepository = inviteLinkRepository;
         this.messageService = messageService;
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
@@ -241,19 +235,18 @@ public class ChatService {
         if (userId.equals(currentUserId) || chatRepository.findParticipant(chatId, userId).isPresent()) {
             throw ApiException.conflict("user is already a participant");
         }
-        // #53: участник не создаётся — приглашённому уходит личное сообщение со ссылкой; вступает он сам
-        Instant now = Instant.now();
+        // #53: участник не создаётся — вступает приглашённый сам.
+        // #572: приглашение адресное — карточка в личке (MessageResponse.invite), общая ссылка не создаётся;
+        // body — только название чата (запасной текст для пуша/превью/старых клиентов), подпись локализует клиент.
         var invite = chatInviteRepository.findByChatIdAndUserId(chatId, userId)
-                .map(existing -> { existing.refresh(role); return existing; })
+                .map(existing -> { existing.refresh(role, currentUserId); return existing; })
                 .orElseGet(() -> ru.spiritus.domain.ChatInvite.create(chatId, userId, currentUserId, role));
-        chatInviteRepository.save(invite);
-        ru.spiritus.domain.InviteLink link = inviteLinkRepository.save(
-                ru.spiritus.domain.InviteLink.create(chatId, currentUserId, now.plus(INVITE_LINK_TTL), 1, now));
         ChatView dm = createDirectChat(currentUserId, userId);
-        String title = chat.getTitle() == null ? "" : chat.getTitle();
-        messageService.sendMessage(currentUserId, dm.chat().getId(),
-                "Приглашение в «" + title + "»\nspiritus://join/" + link.getToken(),
+        String title = chat.getTitle() == null || chat.getTitle().isBlank() ? "—" : chat.getTitle();
+        Message card = messageService.sendMessage(currentUserId, dm.chat().getId(), title,
                 null, null, null, null);
+        invite.attachMessage(card.getId());
+        chatInviteRepository.save(invite);
         return getChatView(currentUserId, chatId);
     }
 

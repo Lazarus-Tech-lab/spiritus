@@ -16,6 +16,8 @@ public interface JpaChatInviteRepository extends JpaRepository<ChatInviteJpaEnti
     Optional<ChatInviteJpaEntity> findByChatIdAndUserId(UUID chatId, UUID userId);
     List<ChatInviteJpaEntity> findByUserIdAndStatus(UUID userId, InviteStatus status);
     List<ChatInviteJpaEntity> findByChatId(UUID chatId);
+    /** #572: карточки-приглашения страницы ленты — одним запросом. */
+    List<ChatInviteJpaEntity> findByMessageIdIn(java.util.Collection<UUID> messageIds);
 
     /** #53: при удалении чата удаляем и его приглашения. */
     @Modifying
