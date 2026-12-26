@@ -698,11 +698,6 @@ class ApiClient {
 
 export const api = new ApiClient();
 
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function isUuid(value) {
-  return UUID_RE.test(String(value || '').trim());
-}
-
 export function errorText(err) {
   if (!err) return 'Что-то пошло не так';
   if (err instanceof ApiError) {
