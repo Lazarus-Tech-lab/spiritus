@@ -4,9 +4,17 @@
 //   ChatResponse       { id, type, title, createdAt, updatedAt, participants:[ParticipantResponse], lastMessage, unreadCount }
 //   ParticipantResponse{ userId, username, displayName, avatarUrl, statusText, online, lastSeenAt, role, joinedAt }
 //   ChatPageResponse   { items, nextCursor }
-//   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted, attachments:[...] }
-//   MessagePageResponse{ items }
-//   AttachmentResponse { id, messageId, uploaderId, fileName, contentType, sizeBytes, createdAt }
+//   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted,
+//                        stickerId, stickerPackId, nonce, expiresAt, readByMe, readCount, isReadByAll,
+//                        parentMessageId, forwardedFrom*, replyTo: ReplyPreview|null, reactions:[...],
+//                        poll: PollResponse|null, linkPreview: LinkPreviewResponse|null,
+//                        call: CallInfo|null, quoteText, quoteOffset, topicId, attachments:[...] }
+//   ReplyPreview       { id, senderId, senderDisplayName, body, nonce, kind, deleted }
+//   LinkPreviewResponse{ url, title, description, siteName, imageUrl } — imageUrl: относительный путь (нужен Bearer)
+//   MessagePageResponse{ items, nextCursor }
+//   AttachmentResponse { id, messageId, uploaderId, kind, fileName, contentType, sizeBytes, durationSec,
+//                        stickerId, stickerPackId, processingStatus, processedContentType, processedSizeBytes,
+//                        createdAt, waveform, listenedByMe, listened, transcription, ... }
 //   UserResponse       { id, username, displayName, avatarUrl, statusText, online, lastSeenAt, nowPlaying ("Artist — Title"|null), updatedAt }
 //   UpdateProfileRequest { displayName?, statusText? } — statusText: null = без изменений, "" = очистить
 //   ErrorResponse      { code, message, details[], timestamp, path }
@@ -498,11 +506,6 @@ class ApiClient {
     return Array.isArray(result) ? result : [];
   }
 
-  /**
-   * GET /api/attachments/{id}/content нельзя открыть через <img>/<a>:
-   * эндпоинт требует Bearer, а EventSource/теги заголовок не ставят.
-   * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
-   */
   // #319: картинка своего смайлика / стикера — с токеном, как вложения.
   // #511: rev (из StickerResponse) в ?v= — кэш-бастинг при замене картинки.
   async downloadStickerBlob(packId, stickerId, rev) {
@@ -637,8 +640,25 @@ class ApiClient {
   getCallsPrivacy() { return this.get('/api/users/me/privacy/calls'); }
   setCallsPrivacy(mode) { return this.put('/api/users/me/privacy/calls', { mode }); }
 
+  /**
+   * GET /api/attachments/{id}/content и .../link-preview/image нельзя открыть через <img>/<a>:
+   * эндпоинты требуют Bearer, а теги заголовок не ставят.
+   * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
+   */
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
+    const res = await this._fetch(path, () => ({
+      method: 'GET',
+      headers: this._headers(false),
+      credentials: 'include',
+    }));
+    if (!res.ok) throw await parseError(res, path);
+    return res.blob();
+  }
+
+  /** #631: GET /api/chats/{chatId}/messages/{messageId}/link-preview/image — картинка превью ссылки (Bearer), 404 — нет. */
+  async downloadLinkPreviewImage(chatId, messageId) {
+    const path = `/api/chats/${chatId}/messages/${messageId}/link-preview/image`;
     const res = await this._fetch(path, () => ({
       method: 'GET',
       headers: this._headers(false),
