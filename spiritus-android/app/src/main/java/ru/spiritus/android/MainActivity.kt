@@ -172,6 +172,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_CHAT_ID)
             intent.removeExtra(EXTRA_OPEN_TOPIC_ID)
         }
+        if (intent?.getBooleanExtra(EXTRA_INSTALL_UPDATE, false) == true) {
+            intent.removeExtra(EXTRA_INSTALL_UPDATE)
+            ru.spiritus.android.data.AppUpdateWork.installReady(this)
+        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_CALL, false) == true) {
             // #467: нажатие на уведомление звонка — вернуться на экран звонка (App откроет Dest.Call).
             (application as SpiritusApp).container.calls.openScreenRequested.value = true
@@ -232,6 +236,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TOPIC_ID = "open_topic_id"
         const val EXTRA_OPEN_CALL = "open_call"
         const val EXTRA_CALL_ANSWER = "call_answer"
+        /** #597: тап по «Обновление готово» — запустить установку скачанного APK. */
+        const val EXTRA_INSTALL_UPDATE = "install_update"
         /** #533: id звонка, к которому относится «Ответить». */
         const val EXTRA_CALL_ID = "call_id"
 

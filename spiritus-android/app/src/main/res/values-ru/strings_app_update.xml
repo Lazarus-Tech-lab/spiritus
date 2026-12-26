@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_channel">Обновления</string>
+    <string name="update_notif_downloading">Скачивание обновления %1$s</string>
+    <string name="update_notif_ready">Обновление %1$s готово — установить</string>
+    <string name="update_notif_ready_hint">Нажмите, чтобы установить</string>
+    <string name="update_banner_downloading">Обновление скачивается… %1$d%%</string>
+    <string name="update_banner_downloading_unknown">Обновление скачивается…</string>
+    <string name="update_banner_ready">Обновить приложение</string>
+</resources>
