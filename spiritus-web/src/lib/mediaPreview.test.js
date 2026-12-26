@@ -50,5 +50,9 @@ test('сетка миниатюр ограничена и отдаёт скры�
   assert.equal(grid.hidden, 3);
   assert.equal(grid.extra.length, 3);
   assert.deepEqual(grid.extra.map((a) => a.id), ['a4', 'a5', 'a6']);
-  assert.equal(imageGridItems([img('a1')]).shown.length, 0);
+  // #645: одиночное фото тоже идёт в сетку (одна плитка, без чипа с именем)
+  const single = imageGridItems([img('a1')]);
+  assert.equal(single.shown.length, 1);
+  assert.equal(single.shown[0].id, 'a1');
+  assert.equal(imageGridItems([]).shown.length, 0);
 });

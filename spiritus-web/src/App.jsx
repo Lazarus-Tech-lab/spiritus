@@ -2529,7 +2529,10 @@ export default function App() {
   const sendMessage = async () => {
     const body = draft.trim();
     const chatId = selectedChatId;
-    if (!chatId || !body || sending) return;
+    // #645: вложение можно отправить и без текста (бэкенд это разрешает: пустая
+    // строка допустима, если есть attachments/sticker); пусто — по-прежнему нельзя.
+    if (!chatId || sending) return;
+    if (!body && !pendingFiles.length) return;
     // #578: в форуме писать можно только в открытую тему; закрытая — автору и OWNER/ADMIN.
     if (chatDetail?.forum) {
       const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
@@ -2555,7 +2558,7 @@ export default function App() {
         attachmentIds.push(attachmentId);
       }
       const message = await api.post(`/api/chats/${chatId}/messages`, {
-        body,
+        body: body || undefined, // #645: без текста поле не шлём (бэк accepts null)
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
         replyToMessageId: replyTo?.id, // #538: ответ на сообщение
         topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined, // #578: для General не шлём
@@ -3748,7 +3751,7 @@ export default function App() {
                   onCancel={handleVideoCancel}
                   disabled={sending || !selectedChatId}
                 />
-                <button type="submit" className="composer-send" disabled={sending || !draft.trim()} aria-label="Отправить" title="Отправить" />
+                <button type="submit" className="composer-send" disabled={sending || (!draft.trim() && !pendingFiles.length)} aria-label="Отправить" title="Отправить" />
               </div>
             </form>
           </>

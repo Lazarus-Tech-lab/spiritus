@@ -48,10 +48,12 @@ export function attachmentsPreviewText(attachments, singleLabel) {
 /**
  * Ограничивает сетку миниатюр [max] плитками, чтобы много фото не раздували сообщение.
  * Остальные ([extra]) открываются из лайтбокса (по клику на «+N» и стрелкам).
+ * #645: в сетку идёт и одиночное фото — одна плитка без имени файла и кнопок,
+ * как у группы; раньше одно фото выпадало в обычный чип с именем и скачиванием.
  */
 export function imageGridItems(attachments, max = MAX_GRID_PHOTOS) {
   const photos = (Array.isArray(attachments) ? attachments : []).filter(isImageAttachment);
-  if (photos.length < 2) return { shown: [], extra: [], hidden: 0 };
+  if (!photos.length) return { shown: [], extra: [], hidden: 0 };
   return {
     shown: photos.slice(0, max),
     extra: photos.slice(max),
