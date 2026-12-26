@@ -24,7 +24,9 @@ public final class MessageWebDtos {
             String quoteText,
             Integer quoteOffset,
             /** #424: тема форума, в которую отправить; null — «General» (в обычной группе должен быть null). */
-            UUID topicId) {}
+            UUID topicId,
+            /** #586: поделиться профилем — id пользователя; body сервер перезапишет на «@ник»; не для SECRET, без вложений/стикера/цитаты. */
+            UUID contactUserId) {}
 
     /**
      * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),
@@ -100,7 +102,13 @@ public final class MessageWebDtos {
             /** #424: тема форума (null — «General» или чат без форума). */
             UUID topicId,
             /** #572: карточка-приглашение в группу/канал (null — обычное сообщение); body — запасной текст (название чата). */
-            InviteInfo invite) {}
+            InviteInfo invite,
+            /** #586: карточка контакта (null — обычное сообщение); имя/аватар — для получателя; body — запасной «@ник». */
+            ContactInfo contact) {}
+
+    /** #586: inContacts — пользователь в контактах получателя; avatarUrl null — нет аватара или скрыт приватностью. */
+    public record ContactInfo(UUID userId, String username, String displayName, String avatarUrl,
+                              Instant updatedAt, boolean inContacts) {}
 
     /**
      * #572: адресное приглашение. chatType — GROUP | CHANNEL; status — PENDING | ACCEPTED | DECLINED | EXPIRED;

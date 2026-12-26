@@ -211,7 +211,8 @@ class ProfilePane(private val owner: AppScreen, private val tablet: Boolean) {
         val loc = IntArray(2).also { anchor.getLocationInWindow(it) }
         owner.app.overlays.show(PopupMenu(ctx, loc[0] - 200.dp, loc[1] + anchor.height, listOf(
             MenuItem(ctx.getString(R.string.profile_share_qr), R.drawable.ic_qr) { showQr() },
-            MenuItem(ctx.getString(R.string.redesign_share_profile), R.drawable.ic_share) { shareProfile() },
+            MenuItem(ctx.getString(R.string.contact_share_title), R.drawable.ic_share) { vm.selfUser.value?.let { owner.open(Dest.ContactShare(it.id)) } },
+            MenuItem(ctx.getString(R.string.profile_share_link), R.drawable.ic_share) { shareProfile() },
             MenuItem(ctx.getString(R.string.profile_status_text), R.drawable.ic_edit) { editStatus() },
         )))
     }

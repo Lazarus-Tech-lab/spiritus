@@ -693,6 +693,83 @@ class V3FlowIntegrationTest {
                 .andExpect(jsonPath("$.role").value("MEMBER"));
     }
 
+    private JsonNode sendContact(Auth from, String chatId, String contactUserId, int expectedStatus) throws Exception {
+        MvcResult r = mockMvc.perform(post("/api/chats/{c}/messages", chatId).header("Authorization", bearer(from.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"мусор\",\"contactUserId\":\"" + contactUserId + "\"}"))
+                .andExpect(status().is(expectedStatus)).andReturn();
+        return json(r);
+    }
+
+    /** #586: сообщение-контакт: body «@ник», имя/аватар для каждого получателя свои (override, приватность), пересылка, отказы. */
+    @Test
+    void contactCardFlow() throws Exception {
+        Auth a = register("ccarda");
+        Auth b = register("ccardb");
+        Auth c = register("ccardc");
+        String main = objectMapper.readTree(uploadPng("/api/users/me/avatar", c.token(), "CMAIN")).get("avatarUrl").asText();
+        String dmId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+
+        JsonNode sent = sendContact(a, dmId, c.userId(), 201);
+        assertEquals("@ccardc", sent.get("body").asText());
+        JsonNode card = sent.get("contact");
+        assertEquals(c.userId(), card.get("userId").asText());
+        assertEquals("ccardc", card.get("username").asText());
+        assertEquals("ccardc", card.get("displayName").asText());
+        assertEquals(main, card.get("avatarUrl").asText());
+        assertFalse(card.get("inContacts").asBoolean());
+        assertFalse(card.get("updatedAt").isNull());
+        JsonNode seenByB = lastMessage(b, dmId);
+        assertEquals("@ccardc", seenByB.get("body").asText());
+        assertEquals("ccardc", seenByB.get("contact").get("displayName").asText());
+
+        // у B свой override имени на C; A видит настоящее
+        mockMvc.perform(put("/api/users/{id}/contact/name", c.userId()).header("Authorization", bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"Сиси\"}"))
+                .andExpect(status().isOk());
+        assertEquals("Сиси", lastMessage(b, dmId).get("contact").get("displayName").asText());
+        assertEquals("ccardc", lastMessage(a, dmId).get("contact").get("displayName").asText());
+
+        // C прячет фото от всех, кроме A: B видит avatarUrl = null, A — фото
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(c.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowUserIds\":[\"" + a.userId() + "\"]}"))
+                .andExpect(status().isOk());
+        JsonNode hidden = lastMessage(b, dmId).get("contact");
+        assertTrue(hidden.get("avatarUrl") == null || hidden.get("avatarUrl").isNull(), hidden.toString());
+        assertEquals(main, lastMessage(a, dmId).get("contact").get("avatarUrl").asText());
+
+        // inContacts после добавления в контакты B
+        mockMvc.perform(put("/api/users/{id}/contact", c.userId()).header("Authorization", bearer(b.token())))
+                .andExpect(status().is2xxSuccessful());
+        assertTrue(lastMessage(b, dmId).get("contact").get("inContacts").asBoolean());
+
+        // пересылка копирует контакт
+        JsonNode copy = json(mockMvc.perform(post("/api/chats/{c}/messages/forward", dmId)
+                        .header("Authorization", bearer(a.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceMessageId\":\"" + sent.get("id").asText() + "\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals(c.userId(), copy.get("contact").get("userId").asText());
+        assertEquals("@ccardc", copy.get("body").asText());
+
+        // правка контакта — 400; несуществующий пользователь — 404
+        mockMvc.perform(patch("/api/chats/{c}/messages/{m}", dmId, sent.get("id").asText())
+                        .header("Authorization", bearer(a.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+        sendContact(a, dmId, java.util.UUID.randomUUID().toString(), 404);
+
+        // SECRET — 403
+        String secretId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+        sendContact(a, secretId, c.userId(), 403);
+    }
+
     private void invite(Auth owner, String chatId, Auth user, String role) throws Exception {
         String body = role == null ? "{\"userId\":\"" + user.userId() + "\"}"
                 : "{\"userId\":\"" + user.userId() + "\",\"role\":\"" + role + "\"}";

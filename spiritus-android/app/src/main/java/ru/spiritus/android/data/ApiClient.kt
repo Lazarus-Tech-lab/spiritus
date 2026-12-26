@@ -855,11 +855,13 @@ class ApiClient(
         quoteText: String? = null,
         quoteOffset: Int? = null,
         /** #424: тема форума; null — General / обычный чат. */
-        topicId: String? = null
+        topicId: String? = null,
+        /** #586: поделиться профилем (body сервер ставит сам). */
+        contactUserId: String? = null
     ): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages")
-                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset, topicId))).build(),
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset, topicId, contactUserId))).build(),
             "/api/chats/$chatId/messages"
         )
 

@@ -31,6 +31,8 @@ sealed interface Dest {
     data object Permissions : Dest
     data object ServerManage : Dest
     data class SearchInChat(val chatId: String, val query: String = "") : Dest
+    /** #586: выбор чата для отправки карточки-контакта (поделиться профилем). */
+    data class ContactShare(val userId: String) : Dest
     data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
     data object Stickers : Dest
     /** #460: раздел «Смайлики» — свои и установленные паки. */
@@ -100,6 +102,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.SearchInChat ->
         if (query.isBlank()) "SearchInChat$FIELD_SEP$chatId" else "SearchInChat$FIELD_SEP$chatId$FIELD_SEP$query"
     is Dest.ForwardPicker -> "ForwardPicker$FIELD_SEP$sourceChatId$FIELD_SEP${sourceMessageIds.joinToString(",")}"
+    is Dest.ContactShare -> "ContactShare$FIELD_SEP$userId"
     Dest.Stickers -> "Stickers"
     Dest.Emojis -> "Emojis"
     Dest.EmojiCatalog -> "EmojiCatalog"
@@ -164,6 +167,7 @@ fun destFromKey(s: String): Dest? {
         "ForwardPicker" -> if (parts.size == 3) {
             Dest.ForwardPicker(parts[1], parts[2].split(",").filter { it.isNotEmpty() })
         } else null
+        "ContactShare" -> if (parts.size == 2) Dest.ContactShare(parts[1]) else null
         "Stickers" -> Dest.Stickers
         "Emojis" -> Dest.Emojis
         "EmojiCatalog" -> Dest.EmojiCatalog

@@ -12,6 +12,7 @@ import ru.spiritus.android.data.UserResponse
 import ru.spiritus.android.ui.chat.showMediaViewer
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
+import ru.spiritus.android.ui.kit.choose
 import ru.spiritus.android.ui.Images
 import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.chat.ChatMediaPane
@@ -63,7 +64,7 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
         topBar("", onBack = { close() }) {
             // #333: своё имя и фото для этого пользователя (видно только мне).
             if (userId != vm.selfUser.value?.id) iconButton(R.drawable.ic_edit, string(R.string.contact_edit), { it.text }) { editContact() }
-            iconButton(R.drawable.ic_share, string(R.string.redesign_share_profile), { it.text }) { share() }
+            iconButton(R.drawable.ic_share, string(R.string.redesign_share_profile), { it.text }) { shareMenu() }
         }
         val scroll = ScrollView(context).apply { isFillViewport = true } // #582: вкладки вложений тянутся до низа
         addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -211,6 +212,15 @@ class UserProfileScreen(private val userId: String) : AppScreen() {
             val chat = vm.api.createChat(CreateChatRequest(type = "SECRET", participantIds = listOf(userId)))
             app.replaceRoot(Dest.Chat(chat.id))
         } catch (e: Exception) { app.toast(apiErrorText(context, e)) }
+    }
+
+    /** #586: карточкой в чат Spiritus (основное) или ссылкой через системное «Поделиться». */
+    private fun shareMenu() {
+        val u = user ?: return
+        app.overlays.choose(context, string(R.string.redesign_share_profile),
+            listOf(string(R.string.contact_share_title), string(R.string.profile_share_link)), -1) { i ->
+            if (i == 0) open(Dest.ContactShare(u.id)) else share()
+        }
     }
 
     private fun share() {

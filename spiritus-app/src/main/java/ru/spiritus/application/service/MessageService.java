@@ -140,9 +140,27 @@ public class MessageService {
     public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
                                String clientNonce, String quoteText, Integer quoteOffset, UUID topicId) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId,
+                clientNonce, quoteText, quoteOffset, topicId, null);
+    }
+
+    /**
+     * То же, с сообщением-контактом (#586): contactUserId — чей профиль отправить. Запрещено в SECRET (403),
+     * совместно с вложениями/стикером/цитатой/комментарием — 400, неизвестный пользователь — 404.
+     * body перезаписывается на «@username» (запасной текст для клиентов без поддержки контактов).
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
+                               String clientNonce, String quoteText, Integer quoteOffset, UUID topicId,
+                               UUID contactUserId) {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
+        if (contactUserId != null) {
+            return sendContact(senderId, chat, participant, attachmentIds, parentMessageId, stickerId,
+                    replyToMessageId, clientNonce, quoteText, topicId, contactUserId);
+        }
         validateParent(chat, parentMessageId);
         validateReplyTo(chat, parentMessageId, replyToMessageId);
 
@@ -221,6 +239,44 @@ public class MessageService {
         return message;
     }
 
+    private Message sendContact(UUID senderId, Chat chat, ChatParticipant participant, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, UUID replyToMessageId, String clientNonce,
+                               String quoteText, UUID topicId, UUID contactUserId) {
+        UUID chatId = chat.getId();
+        if (chat.isSecret()) {
+            throw ApiException.forbidden("contacts are not allowed in secret chats");
+        }
+        boolean hasAttachments = attachmentIds != null && attachmentIds.stream().anyMatch(Objects::nonNull);
+        if (hasAttachments || stickerId != null || (quoteText != null && !quoteText.isBlank())) {
+            throw ApiException.validation("contactUserId cannot be combined with attachments, sticker or quote");
+        }
+        if (parentMessageId != null) {
+            throw ApiException.validation("contactUserId is not allowed for comments");
+        }
+        validateReplyTo(chat, null, replyToMessageId);
+        String idempotencyKey = clientNonce == null || clientNonce.isBlank() ? null : clientNonce.trim();
+        if (idempotencyKey != null) {
+            java.util.Optional<Message> alreadySent = messageRepository.findByClientNonce(senderId, chatId, idempotencyKey);
+            if (alreadySent.isPresent()) return alreadySent.get();
+        }
+        var contact = userRepository.findById(contactUserId).orElseThrow(() -> ApiException.notFound("user"));
+        Message message = Message.createContact(chatId, senderId, "@" + contact.getUsername(), contactUserId);
+        if (chatTopics != null) {
+            chatTopics.routeMessage(chat, participant, topicId, message);
+        } else if (topicId != null) {
+            throw ApiException.validation("chat is not a forum");
+        }
+        message = messageRepository.save(message);
+        if (idempotencyKey != null) {
+            messageRepository.saveClientNonce(senderId, chatId, idempotencyKey, message.getId());
+        }
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
+        messageEventPublisher.publishMessageCreated(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
+        return message;
+    }
+
     private ru.spiritus.application.port.out.CallRepository calls;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -268,7 +324,7 @@ public class MessageService {
         String nickname = userRepository.findById(source.getSenderId())
                 .map(u -> u.getUsername()).orElse("unknown");
         Message copy = Message.createForward(targetChatId, senderId, source.getBody(),
-                source.getId(), source.getSenderId(), nickname);
+                source.getId(), source.getSenderId(), nickname, source.getContactUserId());
         copy = messageRepository.save(copy);
         for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
@@ -535,6 +591,9 @@ public class MessageService {
         requireAuthor(message, currentUserId);
         if (calls != null && calls.existsByMessageId(messageId)) {
             throw ApiException.conflict("call messages cannot be edited"); // #465: бабл звонка — служебный
+        }
+        if (message.getContactUserId() != null) {
+            throw ApiException.validation("contact messages cannot be edited"); // #586
         }
         Chat chat = requireChat(chatId);
         if (chat.isSecret()) {

@@ -36,6 +36,7 @@ class MainNavTest {
             Dest.SearchInChat("c1", "#tag"),
             Dest.ForwardPicker("c1", listOf("m1", "m2")),
             Dest.ForwardPicker("c1", emptyList()),
+            Dest.ContactShare("u1"),
             Dest.Stickers,
             Dest.GlobalSearch,
             Dest.Notifications,

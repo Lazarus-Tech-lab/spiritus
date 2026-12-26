@@ -213,6 +213,26 @@ class ForwardPickerScreen(private val sourceChatId: String, private val ids: Lis
     }
 }
 
+/** #586: поделиться профилем — выбор чата, отправка карточки-контакта, переход в чат. */
+class ContactSharePickerScreen(private val userId: String) : ListPickerScreen() {
+    override val dest: Dest get() = Dest.ContactShare(userId)
+    override val titleRes: Int get() = R.string.contact_share_title
+    private var busy = false
+
+    override fun onQuery(q: String) = show(matchChats(q).map { PickRow.Chat(it) }, string(R.string.chat_no_results))
+
+    override fun onPickChat(chat: ChatResponse) {
+        if (busy) return
+        busy = true
+        launch {
+            runCatching { vm.api.sendMessage(chat.id, null, null, null, contactUserId = userId) }
+                .onSuccess { app.toast(string(R.string.contact_share_sent)); app.replaceRoot(Dest.Chat(chat.id)) }
+                .onFailure { app.toast(apiErrorText(context, it)) }
+            busy = false
+        }
+    }
+}
+
 /** «Поделиться» в Spiritus из другого приложения: выбор чата → чат с окном отправки. */
 class SharePickerScreen : ListPickerScreen() {
     override val dest: Dest? get() = null
