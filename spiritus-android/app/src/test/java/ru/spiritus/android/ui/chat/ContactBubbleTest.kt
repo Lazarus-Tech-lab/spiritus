@@ -65,6 +65,20 @@ class ContactBubbleTest {
     }
 
     @Test
+    fun selfCardTapDoesNotWrite() {
+        val (v, a) = bind(false, "carol-id")
+        val loc = IntArray(2)
+        v.contactCard.getLocationOnScreen(loc)
+        val t = android.os.SystemClock.uptimeMillis()
+        v.bubble.let {
+            it.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, loc[0] + 5f, loc[1] + 5f, 0))
+            it.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 20, android.view.MotionEvent.ACTION_UP, loc[0] + 5f, loc[1] + 5f, 0))
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(0, a.written)
+    }
+
+    @Test
     fun existingContactHasNoAdd() {
         val (v, _) = bind(true, "bob")
         assertEquals(View.GONE, v.contactCard.add.visibility)

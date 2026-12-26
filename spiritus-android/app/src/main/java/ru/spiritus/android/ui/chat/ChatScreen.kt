@@ -1227,6 +1227,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         // #586: «Написать» — личка с пользователем (создаётся при необходимости).
         override fun onContactWrite(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo) {
+            if (selectedIds.isNotEmpty()) { setSelection(selectedIds.toggle(m.id)); return } // режим выделения
+            if (contact.userId == vm.selfUser.value?.id) return
             launch {
                 runCatching { vm.api.createChat(ru.spiritus.android.data.CreateChatRequest(type = "DIRECT", participantIds = listOf(contact.userId))) }
                     .onSuccess { open(Dest.Chat(it.id)) }

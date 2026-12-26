@@ -306,7 +306,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
                 val m = msg ?: return true
                 // #584: тап по карточке звонка — перезвон (ChatScreen в режиме выделения вместо этого переключает выбор).
                 if (m.call != null && !m.deleted && callCard.visibility == View.VISIBLE && hitView(callCard, e)) actions.onCallBack(m)
-                else if (m.contact != null && !m.deleted && contactCard.visibility == View.VISIBLE && hitView(contactCard, e)) actions.onContactWrite(m, m.contact)
+                else if (m.contact != null && !m.deleted && contactCard.visibility == View.VISIBLE && hitView(contactCard, e) && contactCard.model?.showWrite == true) actions.onContactWrite(m, m.contact)
                 else actions.onTap(m, bubble)
                 return true
             }
