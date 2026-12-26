@@ -1206,6 +1206,25 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         override fun onPollToggle(m: MessageResponse, optionId: String) {
             launch { runCatching { vm.api.togglePollItem(chatId, m.id, optionId) }.onSuccess { timeline.replace(it) }.onFailure { app.toast(apiErrorText(context, it)) } }
         }
+        // #572: адресная карточка-приглашение — после ответа карточку перечитываем (у собеседника — message.updated).
+        override fun onInviteAccept(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) {
+            launch {
+                runCatching { vm.api.acceptChatInvite(invite.chatId) }
+                    .onSuccess { joined ->
+                        refreshInviteCard(m)
+                        done()
+                        open(Dest.Chat(joined.id))
+                    }
+                    .onFailure { onInviteError(m, it); done() }
+            }
+        }
+        override fun onInviteDecline(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) {
+            launch {
+                runCatching { vm.api.declineChatInvite(invite.chatId) }
+                    .onSuccess { refreshInviteCard(m); done() }
+                    .onFailure { onInviteError(m, it); done() }
+            }
+        }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
@@ -1214,6 +1233,20 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
         override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
         override fun onVoicePlay(attId: String) {}
+    }
+
+    /** #572: перечитать карточку-приглашение после ответа (статус меняет сервер). */
+    private suspend fun refreshInviteCard(m: MessageResponse) {
+        runCatching { vm.api.message(chatId, m.id) }.onSuccess { timeline.replace(it) }
+    }
+
+    private suspend fun onInviteError(m: MessageResponse, e: Throwable) {
+        val status = (e as? ru.spiritus.android.data.ApiException)?.status
+        app.toast(when (status) {
+            404, 409, 410 -> context.getString(R.string.invite_error_gone)
+            else -> apiErrorText(context, e)
+        })
+        refreshInviteCard(m) // карточка может быть уже в итоговом состоянии (отклонено/истекло)
     }
 
     private fun canReply(m: MessageResponse) = chat?.canPost != false && !m.deleted && voice.state == "idle" && selectedIds.isEmpty()

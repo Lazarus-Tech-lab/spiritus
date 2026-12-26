@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_invite_sent">Invitation sent</string>
+    <!-- #572: карточка-приглашение в личке -->
+    <string name="invite_type_channel">Channel invitation</string>
+    <string name="invite_type_group">Group invitation</string>
+    <string name="invite_as_admin">as administrator</string>
+    <string name="invite_action_subscribe">Subscribe</string>
+    <string name="invite_action_join">Join</string>
+    <string name="invite_action_decline">Decline</string>
+    <string name="invite_status_waiting">Waiting for a reply</string>
+    <string name="invite_status_accepted">Accepted</string>
+    <string name="invite_status_subscribed">You subscribed</string>
+    <string name="invite_status_joined">You joined</string>
+    <string name="invite_status_declined">Declined</string>
+    <string name="invite_status_expired">Expired</string>
+    <string name="invite_error_gone">The invitation is no longer valid</string>
+    <string name="invite_error_failed">Couldn\'t respond to the invitation</string>
 </resources>

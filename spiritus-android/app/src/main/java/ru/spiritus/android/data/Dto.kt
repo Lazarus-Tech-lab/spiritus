@@ -225,14 +225,16 @@ data class MessageResponse(
     /** #465: итог звонка 1:1 (служебный бабл); body — запасной текст. */
     val call: CallInfo? = null,
     /** #424: тема форума-группы (null — General и обычные чаты). */
-    val topicId: String? = null
+    val topicId: String? = null,
+    /** #572: карточка-приглашение в группу/канал; body — запасной текст (название). */
+    val invite: InviteInfo? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
      * показать (новый тип от более свежего сервера/клиента) — рисуем заглушку (#153).
      */
     val isUnsupported: Boolean
-        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null
+        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null && invite == null
 
     /** Моя реакция на сообщение, если есть (у пользователя она одна). */
     val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
@@ -779,6 +781,22 @@ data class CallInfo(
     val reason: String? = null,
     val video: Boolean = false,
     val durationSec: Long = 0
+)
+
+/**
+ * #572: адресное приглашение в группу/канал. chatType GROUP|CHANNEL; status PENDING|ACCEPTED|DECLINED|EXPIRED;
+ * принять/отклонить может только [inviteeId].
+ */
+@Serializable
+data class InviteInfo(
+    val chatId: String,
+    val chatType: String,
+    val title: String? = null,
+    val avatarUrl: String? = null,
+    val role: String? = null,
+    val status: String = "PENDING",
+    val expiresAt: String? = null,
+    val inviteeId: String? = null
 )
 
 /** #465: звонок 1:1. direction IN|OUT; peer — профиль собеседника (в истории и GET, в ответах переходов null). */
