@@ -128,6 +128,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private lateinit var env: BubbleEnv
     private lateinit var adapter: ChatAdapter
     private lateinit var list: RecyclerView
+    private lateinit var widthTracker: ListWidthTracker
     private lateinit var lm: LinearLayoutManager
     private lateinit var composer: ComposerView
     private lateinit var header: LinearLayout
@@ -221,7 +222,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         env.onOpenVideo = { path -> app.overlays.show(VideoPlayerOverlay(context, scope, path)) }
         adapter = ChatAdapter(env, messageActions, outboxActions) { m, item ->
             MessageBindState(chat, selfId, item.highlighted, item.selected, selectedIds.isNotEmpty(), m.id == textSelectId,
-                list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels,
+                widthTracker.width(),
                 !timeline.isSecretChat && (chat?.type == "SELF" || chat?.type == "CHANNEL"),
                 quoteText = if (item.highlighted) highlightedQuote?.first else null,
                 quoteOffset = if (item.highlighted) highlightedQuote?.second else null)
@@ -369,6 +370,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
                 override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean { tapDetector.onTouchEvent(e); return false }
             })
+            widthTracker = ListWidthTracker(this).also { it.attach() }
             // #71/#211: открылась клавиатура (лента сжалась ≥120 dp) — к последнему сообщению.
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 val h = bottom - top; val old = oldBottom - oldTop

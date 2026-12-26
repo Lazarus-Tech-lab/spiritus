@@ -419,7 +419,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
                 if (images.isNotEmpty()) {
                     grid.visibility = View.VISIBLE
                     grid.bind(images, maxW - (if (bare) 0 else padH * 2))
-                    (grid.layoutParams as LinearLayout.LayoutParams).width = maxW - padH * 2
+                    (grid.layoutParams as LinearLayout.LayoutParams).width = LinearLayout.LayoutParams.WRAP_CONTENT
                 }
                 val videos = m.attachments.filter { it.isVideo && !it.isImage }
                 videos.firstOrNull()?.let { v ->
