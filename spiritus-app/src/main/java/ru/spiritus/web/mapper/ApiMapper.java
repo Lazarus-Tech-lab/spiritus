@@ -147,7 +147,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         long unreadComments = viewer == null ? 0
                 : messageService.unreadCommentsByPostIds(viewer, List.of(message.getId())).getOrDefault(message.getId(), 0L);
-        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null, null);
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null, null, null);
     }
 
     /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
@@ -172,6 +172,9 @@ public class ApiMapper {
         if (polls != null) polls.forMessages(ids, viewer);
         if (callService != null) callService.prefetch(ids); // #465: баблы звонков страницы — одним запросом
         if (chatInvites != null) chatInvites.prefetch(ids); // #572: карточки-приглашения — одним запросом
+        // #586: пользователи карточек-контактов страницы — одним батчем
+        java.util.Map<UUID, UserService.ProfileView> contactViews = userService.getProfileViews(messages.stream()
+                .map(Message::getContactUserId).filter(java.util.Objects::nonNull).distinct().toList());
         java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previewsByMessage = linkPreviews == null ? java.util.Map.of() : linkPreviews.findAll(ids);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
@@ -187,7 +190,7 @@ public class ApiMapper {
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(message, participants, viewer);
-            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies, previewsByMessage);
+            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies, previewsByMessage, contactViews);
         }).toList();
     }
 
@@ -195,7 +198,8 @@ public class ApiMapper {
                                                              long commentCount, long unreadCommentCount, MessageService.ReadStats stats,
                                                              List<MessageWebDtos.ReactionResponse> reactions,
                                                              java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies,
-                                                             java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previews) {
+                                                             java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previews,
+                                                             java.util.Map<UUID, UserService.ProfileView> contactViews) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
         List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
@@ -224,7 +228,20 @@ public class ApiMapper {
                 deleted ? null : message.getQuoteText(),
                 deleted ? null : message.getQuoteOffset(),
                 message.getTopicId(),
-                deleted ? null : inviteInfo(message));
+                deleted ? null : inviteInfo(message),
+                deleted ? null : contactInfo(message, contactViews));
+    }
+
+    /** #586: карточка контакта; имя/аватар/inContacts — глазами текущего зрителя (override, приватность аватара). */
+    private MessageWebDtos.ContactInfo contactInfo(Message message, java.util.Map<UUID, UserService.ProfileView> views) {
+        UUID target = message.getContactUserId();
+        if (target == null || message.getNonce() != null) return null;
+        UserService.ProfileView view = views != null ? views.get(target)
+                : userService.getProfileViews(List.of(target)).get(target);
+        if (view == null) return null;
+        User u = view.user();
+        return new MessageWebDtos.ContactInfo(u.getId(), u.getUsername(), displayName(u), avatarUrl(u), u.getUpdatedAt(),
+                userContacts != null && userContacts.inContactsFor(currentUserId(), u.getId()));
     }
 
     private ru.spiritus.application.service.ChatInviteService chatInvites;
@@ -414,7 +431,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null);
+                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null, null);
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -513,7 +530,7 @@ public class ApiMapper {
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
             // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
-            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null);
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null, null);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }

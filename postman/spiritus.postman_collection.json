@@ -638,6 +638,35 @@
       }
     },
     {
+      "name": "Send contact card (#586)",
+      "request": {
+        "name": "Send contact card (#586)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/chats/{chatId}/messages"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"contactUserId\":\"{{userId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "Set reaction (#9)",
       "request": {
         "name": "Set reaction (#9)",

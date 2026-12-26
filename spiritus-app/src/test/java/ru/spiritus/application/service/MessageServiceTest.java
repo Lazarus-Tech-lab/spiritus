@@ -323,6 +323,65 @@ class MessageServiceTest {
         return captor.getValue();
     }
 
+    private void contactChat(ru.spiritus.domain.ChatType type) {
+        when(chatRepository.findChatById(chatId)).thenReturn(Optional.of(chat(type)));
+        when(chatRepository.findParticipant(chatId, alice)).thenReturn(Optional.of(participant(alice)));
+    }
+
+    /** #586: сообщение-контакт — body перезаписывается на «@ник», contactUserId сохраняется. */
+    @Test
+    void contactMessageStoresUserIdAndOverwritesBody() {
+        contactChat(ru.spiritus.domain.ChatType.DIRECT);
+        var carol = ru.spiritus.domain.User.create("carol", "Carol", "x");
+        when(userRepository.findById(carol.getId())).thenReturn(Optional.of(carol));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Message m = service.sendMessage(alice, chatId, "игнорируется", null, null, null, null, null, null, null, null,
+                null, carol.getId());
+
+        assertEquals("@carol", m.getBody());
+        assertEquals(carol.getId(), m.getContactUserId());
+    }
+
+    @Test
+    void contactInSecretChatIsForbidden() {
+        contactChat(ru.spiritus.domain.ChatType.SECRET);
+        ApiException ex = assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, null, null, null,
+                null, "n", null, null, null, null, null, UUID.randomUUID()));
+        assertEquals(403, ex.getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void contactWithStickerAttachmentsOrQuoteIsRejected() {
+        contactChat(ru.spiritus.domain.ChatType.DIRECT);
+        UUID target = UUID.randomUUID();
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, null, null, null,
+                UUID.randomUUID(), null, null, null, null, null, null, target)).getHttpStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, null,
+                List.of(UUID.randomUUID()), null, null, null, null, null, null, null, null, target)).getHttpStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, null, null, null,
+                null, null, null, null, "цитата", 0, null, target)).getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
+    @Test
+    void contactOfUnknownUserIsNotFound() {
+        contactChat(ru.spiritus.domain.ChatType.DIRECT);
+        UUID ghost = UUID.randomUUID();
+        when(userRepository.findById(ghost)).thenReturn(Optional.empty());
+        assertEquals(404, assertThrows(ApiException.class, () -> service.sendMessage(alice, chatId, null, null, null,
+                null, null, null, null, null, null, null, ghost)).getHttpStatus());
+    }
+
+    @Test
+    void contactMessageCannotBeEdited() {
+        Message m = Message.createContact(chatId, alice, "@carol", UUID.randomUUID());
+        when(messageRepository.findById(m.getId())).thenReturn(Optional.of(m));
+        assertEquals(400, assertThrows(ApiException.class, () -> service.editOwn(alice, chatId, m.getId(), "x")).getHttpStatus());
+        verify(messageRepository, never()).save(any());
+    }
+
     @Test
     void editPublishesMessageUpdated() {
         Message message = new Message(UUID.randomUUID(), chatId, alice, "hi", null, null, null, null, null, null, Instant.now(), null, null);
