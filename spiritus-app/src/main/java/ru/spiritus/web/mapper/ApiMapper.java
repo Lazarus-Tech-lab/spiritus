@@ -490,9 +490,13 @@ public class ApiMapper {
         // #204: превью ответов последних сообщений и профили всех участников — пачкой на весь список.
         java.util.Map<UUID, MessageWebDtos.ReplyPreview> replies = replyPreviews(views.stream().map(ChatService.ChatView::lastMessage)
                 .filter(java.util.Objects::nonNull).toList());
-        java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(views.stream()
+        // #586: пользователи карточек-контактов в lastMessage идут в тот же батч.
+        java.util.Set<UUID> profileIds = views.stream()
                 .flatMap(v -> v.participants().stream()).map(ChatParticipant::getUserId)
-                .collect(java.util.stream.Collectors.toSet()));
+                .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
+        views.stream().map(ChatService.ChatView::lastMessage).filter(java.util.Objects::nonNull)
+                .map(Message::getContactUserId).filter(java.util.Objects::nonNull).forEach(profileIds::add);
+        java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(profileIds);
         // #313: закреплённые сообщения всего списка — одним батчем (раньше полный одиночный маппинг на каждый пин).
         List<Message> pins = views.stream().map(ChatService.ChatView::pinnedMessage).filter(java.util.Objects::nonNull).toList();
         java.util.Map<UUID, MessageWebDtos.MessageResponse> pinned = pins.isEmpty() ? java.util.Map.of()
@@ -530,7 +534,7 @@ public class ApiMapper {
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
             // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
-            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null, null);
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null, preloadedProfiles);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }
