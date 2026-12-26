@@ -10,6 +10,7 @@ import ru.spiritus.notification.messaging.MessageCreatedEvent;
 import ru.spiritus.notification.port.out.ChatParticipantReader;
 import ru.spiritus.notification.port.out.MentionReader;
 import ru.spiritus.notification.port.out.NotificationRepository;
+import ru.spiritus.notification.port.out.TopicMuteReader;
 import ru.spiritus.notification.web.dto.NotificationResponse;
 
 import java.time.Duration;
@@ -28,12 +29,15 @@ public class NotificationService {
     private final EventStreamService eventStreamService;
     private final MentionReader mentionReader;
     private final PushDispatcher pushDispatcher;
+    private final TopicMuteReader topicMuteReader;
 
     public NotificationService(NotificationRepository notificationRepository,
                                ChatParticipantReader participantReader,
                                EventStreamService eventStreamService,
                                MentionReader mentionReader,
-                               PushDispatcher pushDispatcher) {
+                               PushDispatcher pushDispatcher,
+                               TopicMuteReader topicMuteReader) {
+        this.topicMuteReader = topicMuteReader;
         this.notificationRepository = notificationRepository;
         this.participantReader = participantReader;
         this.eventStreamService = eventStreamService;
@@ -67,7 +71,10 @@ public class NotificationService {
                 catch (DataIntegrityViolationException dup) { log.debug("duplicate notification skipped for message {} recipient {}", event.id(), n.getRecipientId()); }
             }
         }
-        java.util.Map<UUID, Instant> mutedByUser = participantReader.mutedUntilByUserId(event.chatId());
+        // mute чата + mute темы форума (#621): у кого действует любой из них - пуш подавляется, notification.created несёт muted=true
+        java.util.Map<UUID, Instant> mutedByUser = new java.util.HashMap<>(participantReader.mutedUntilByUserId(event.chatId()));
+        topicMuteReader.mutedUntilByUserId(event.id(), event.chatId())
+                .forEach((user, until) -> mutedByUser.merge(user, until, (a, b) -> a.isAfter(b) ? a : b));
         java.util.Set<UUID> mentioned = mentionReader.mentionedUserIds(event.id());
         List<Notification> toSend = List.copyOf(created);
         Runnable send = () -> toSend.forEach(n -> dispatch(n, mutedByUser, mentioned.contains(n.getRecipientId())));

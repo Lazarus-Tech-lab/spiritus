@@ -3674,6 +3674,16 @@
       }
     },
     {
+      "name": "Topics — mute/unmute (#621)",
+      "request": {
+        "method": "PATCH",
+        "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
+        "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/topics/{{topicId}}/notifications", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "topics", "{{topicId}}", "notifications"]},
+        "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+        "body": {"mode": "raw", "raw": "{\"muted\": true, \"mutedUntil\": null}"}
+      }
+    },
+    {
       "name": "Messages — send into topic (#424)",
       "request": {
         "method": "POST",
