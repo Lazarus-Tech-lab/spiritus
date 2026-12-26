@@ -69,6 +69,36 @@ class NotificationFlowIntegrationTest {
                 .andExpect(request().asyncStarted());
     }
 
+    @Test
+    void sseSnapshotBatchedOnlyWithSnapshotParam() throws Exception {
+        UUID chatId = UUID.randomUUID();
+        UUID sender = UUID.randomUUID();
+        UUID reader = UUID.randomUUID();
+        insertParticipant(chatId, sender);
+        insertParticipant(chatId, reader);
+        for (int i = 0; i < 2; i++) {
+            notificationService.onMessageCreated(
+                    new MessageCreatedEvent(UUID.randomUUID(), chatId, sender, "hi" + i, Instant.now(), null));
+        }
+        String token = ru.spiritus.notification.security.JwtVerifierTestSupport.token(reader, "bob");
+
+        // старый клиент: отдельные notification.created, без snapshot
+        String legacy = mockMvc.perform(get("/api/events/stream").header("Authorization", "Bearer " + token))
+                .andExpect(request().asyncStarted())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(2, legacy.split("event:notification.created", -1).length - 1);
+        assertFalse(legacy.contains("notification.snapshot"));
+
+        // новый клиент: один массив
+        String batched = mockMvc.perform(get("/api/events/stream").param("snapshot", "1")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(request().asyncStarted())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(1, batched.split("event:notification.snapshot", -1).length - 1);
+        assertFalse(batched.contains("notification.created"));
+        assertTrue(batched.contains("data:[{"));
+    }
+
     private void insertParticipant(UUID chatId, UUID userId) {
         jdbcTemplate.update(
                 "insert into chat_participants(id, chat_id, user_id, role, joined_at, last_read_at) values (?,?,?,?,?,?)",

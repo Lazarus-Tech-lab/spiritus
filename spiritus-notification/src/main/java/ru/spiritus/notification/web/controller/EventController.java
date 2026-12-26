@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import ru.spiritus.notification.security.AuthenticatedUser;
@@ -37,16 +38,28 @@ public class EventController {
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "Подписка SSE: message.created / notification.created")
-    public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal AuthenticatedUser principal) {
+    public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal AuthenticatedUser principal,
+                                             @RequestParam(name = "snapshot", defaultValue = "0") String snapshot) {
+        boolean batch = "1".equals(snapshot) || "true".equalsIgnoreCase(snapshot);
         SseEmitter emitter = eventStreamService.subscribe(principal.userId(), principal.sessionId());
         eventStreamService.sendToEmitter(emitter, "connected", Map.of("userId", principal.userId().toString()));
         // Сразу отправить снимок непрочитанных; офлайн-получатели получают их при следующем заходе.
         try {
             var unread = notificationService.listUnread(principal.userId());
             var mentionedIds = notificationService.mentionedMessageIds(unread, principal.userId());
-            unread.forEach(notification ->
-                    eventStreamService.sendToEmitter(emitter, "notification.created",
-                            NotificationResponse.from(notification, mentionedIds.contains(notification.getMessageId()))));
+            if (batch) {
+                // Один массив вместо до 100 отдельных событий (#576); пустой снапшот не шлём.
+                if (!unread.isEmpty()) {
+                    var items = unread.stream()
+                            .map(n -> NotificationResponse.from(n, mentionedIds.contains(n.getMessageId())))
+                            .toList();
+                    eventStreamService.sendToEmitter(emitter, "notification.snapshot", items);
+                }
+            } else {
+                unread.forEach(notification ->
+                        eventStreamService.sendToEmitter(emitter, "notification.created",
+                                NotificationResponse.from(notification, mentionedIds.contains(notification.getMessageId()))));
+            }
         } catch (RuntimeException e) {
             log.warn("failed to send unread snapshot for user {}: {}", principal.userId(), e.getMessage());
         }
