@@ -107,6 +107,8 @@ class StartupTest {
         Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.ReactionSettings,
         Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CallsPrivacy, Dest.Calls, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"),
         Dest.InviteLinks("c1"), Dest.Call, Dest.CallSettings,
+        Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.CHATS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.PRIVACY),
+        Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.NOTIFICATIONS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.DATA),
     )
 
     private fun openAll(qualifiers: String?) {

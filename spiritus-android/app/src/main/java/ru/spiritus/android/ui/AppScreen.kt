@@ -89,4 +89,5 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
     Dest.Calls -> ru.spiritus.android.ui.home.CallsScreen()
     Dest.CallSettings -> ru.spiritus.android.ui.settings.CallSettingsScreen()
+    is Dest.SettingsSection -> ru.spiritus.android.ui.settings.SettingsSectionScreen(dest.kind)
 }

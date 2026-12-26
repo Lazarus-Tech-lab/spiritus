@@ -67,7 +67,11 @@ sealed interface Dest {
     data object Calls : Dest
     /** #468: рингтон и вибрация входящего звонка. */
     data object CallSettings : Dest
+    /** #625: вложенный экран секции «Настроек» (Чаты, Приватность, Уведомления, Данные). */
+    data class SettingsSection(val kind: SettingsSectionKind) : Dest
 }
+
+enum class SettingsSectionKind { CHATS, PRIVACY, NOTIFICATIONS, DATA }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
 // Поворот экрана пересоздаёт Activity, и без этого стек навигации сбрасывался к [Dest.Main].
@@ -117,10 +121,15 @@ fun Dest.encode(): String = when (this) {
     Dest.Call -> "Call"
     Dest.Calls -> "Calls"
     Dest.CallSettings -> "CallSettings"
+    is Dest.SettingsSection -> "SettingsSection:${kind.name}"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
 fun destFromKey(s: String): Dest? {
+    if (s.startsWith("SettingsSection:")) {
+        val k = runCatching { SettingsSectionKind.valueOf(s.substringAfter(':')) }.getOrNull()
+        return k?.let { Dest.SettingsSection(it) }
+    }
     val parts = s.split(FIELD_SEP)
     return when (parts[0]) {
         "Main" -> Dest.Main
