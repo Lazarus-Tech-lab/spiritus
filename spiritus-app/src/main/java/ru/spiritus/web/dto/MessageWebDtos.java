@@ -98,7 +98,16 @@ public final class MessageWebDtos {
             String quoteText,
             Integer quoteOffset,
             /** #424: тема форума (null — «General» или чат без форума). */
-            UUID topicId) {}
+            UUID topicId,
+            /** #572: карточка-приглашение в группу/канал (null — обычное сообщение); body — запасной текст (название чата). */
+            InviteInfo invite) {}
+
+    /**
+     * #572: адресное приглашение. chatType — GROUP | CHANNEL; status — PENDING | ACCEPTED | DECLINED | EXPIRED;
+     * принять/отклонить может только inviteeId.
+     */
+    public record InviteInfo(UUID chatId, String chatType, String title, String avatarUrl, String role,
+                             String status, Instant expiresAt, UUID inviteeId) {}
 
     /** #465: состояние звонка в бабле чата. state — RINGING | ACTIVE | ENDED; reason — DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
     public record CallInfo(UUID callId, String state, String reason, boolean video, long durationSec) {}

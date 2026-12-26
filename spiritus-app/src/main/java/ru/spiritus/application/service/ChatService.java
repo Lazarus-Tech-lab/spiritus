@@ -245,8 +245,14 @@ public class ChatService {
         String title = chat.getTitle() == null || chat.getTitle().isBlank() ? "—" : chat.getTitle();
         Message card = messageService.sendMessage(currentUserId, dm.chat().getId(), title,
                 null, null, null, null);
+        UUID previousCard = invite.getMessageId();
         invite.attachMessage(card.getId());
         chatInviteRepository.save(invite);
+        // Повторное приглашение: у старой карточки invite становится null — обновляем её у обоих.
+        if (previousCard != null && !previousCard.equals(card.getId())) {
+            eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.MESSAGE_UPDATED, dm.chat().getId(),
+                    currentUserId, previousCard, Instant.now()));
+        }
         return getChatView(currentUserId, chatId);
     }
 
