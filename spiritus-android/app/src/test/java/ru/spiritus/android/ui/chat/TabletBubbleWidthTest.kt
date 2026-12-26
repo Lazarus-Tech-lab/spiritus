@@ -68,9 +68,41 @@ class TabletBubbleWidthTest {
     @Test fun trackerUsesParentWidthBeforeLayout() {
         val parent = FrameLayout(ctx)
         val list = RecyclerView(ctx).apply { layoutManager = LinearLayoutManager(ctx) }
-        parent.addView(list, FrameLayout.LayoutParams(-1, -1))
-        parent.measure(View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY))
+        // Лента ещё без ширины (0), родитель уже разложен.
+        parent.addView(list, FrameLayout.LayoutParams(0, 0))
         parent.layout(0, 0, 700, 500)
+        assertEquals(0, list.width)
         assertEquals(700, ListWidthTracker(list).width())
+    }
+
+    @Test fun trackerRebindsWhenWidthChangesDuringBind() {
+        val tracker = arrayOfNulls<ListWidthTracker>(1)
+        val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = 3
+            override fun onCreateViewHolder(p: ViewGroup, t: Int) = object : RecyclerView.ViewHolder(View(p.context)) {}
+            override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+                tracker[0]!!.width() // как bindState: перезаписывает ширину привязки новой шириной
+                h.itemView.layoutParams = RecyclerView.LayoutParams(-1, 50)
+            }
+        }
+        var changed = 0
+        adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int) { changed++ }
+        })
+        // post() у вью без окна не выполняется — кладём ленту в настоящее окно.
+        val act = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val list = RecyclerView(act).apply { layoutManager = LinearLayoutManager(act); this.adapter = adapter }
+        act.addContentView(list, FrameLayout.LayoutParams(620, 500))
+        tracker[0] = ListWidthTracker(list).also { it.attach() }
+        fun layoutAt(w: Int) {
+            list.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY))
+            list.layout(0, 0, w, 500)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+        layoutAt(620)
+        val before = changed
+        adapter.notifyDataSetChanged() // строки привязываются прямо в проходе с новой шириной
+        layoutAt(940)
+        assertTrue("после смены ширины строки должны перепривязаться", changed > before)
     }
 }

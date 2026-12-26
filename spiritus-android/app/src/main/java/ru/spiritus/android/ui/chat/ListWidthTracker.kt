@@ -20,9 +20,13 @@ class ListWidthTracker(private val list: RecyclerView) {
     }
 
     fun attach() {
-        list.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        list.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             val w = right - left
-            if (w > 0 && w != boundWidth) {
+            val oldW = oldRight - oldLeft
+            // Строки в этом же проходе уже могли привязаться к новой ширине (boundWidth == w), поэтому
+            // сравниваем с прошлой шириной layout; при первом layout — с шириной, по которой привязывали.
+            val changed = if (oldW > 0) w != oldW else w != boundWidth
+            if (w > 0 && changed) {
                 boundWidth = w
                 list.post {
                     val n = list.adapter?.itemCount ?: 0
