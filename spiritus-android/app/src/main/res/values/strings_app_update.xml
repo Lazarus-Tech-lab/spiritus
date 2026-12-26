@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_channel">Updates</string>
+    <string name="update_notif_downloading">Downloading update %1$s</string>
+    <string name="update_notif_ready">Update %1$s is ready</string>
+    <string name="update_notif_ready_hint">Tap to install</string>
+    <string name="update_banner_downloading">Downloading update… %1$d%%</string>
+    <string name="update_banner_downloading_unknown">Downloading update…</string>
+    <string name="update_banner_ready">Update the app</string>
+</resources>

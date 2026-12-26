@@ -129,6 +129,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- #597: foreground-воркер скачивания обновления (WorkManager) — тип dataSync обязателен на targetSdk 34 -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <!-- #334: «Сейчас слушаю» — читает только активные медиасессии -->
         <service
             android:name=".nowplaying.NowPlayingListenerService"
