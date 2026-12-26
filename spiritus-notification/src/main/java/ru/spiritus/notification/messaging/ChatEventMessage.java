@@ -11,7 +11,9 @@ import java.util.UUID;
  * recipientIds (#605) — необязательные явные получатели chat.updated при удалении чата/выходе.
  * Формат совпадает с ru.spiritus.application.port.out.ChatEvent основного приложения; в SSE уходит как есть.
  */
-public record ChatEventMessage(String type, UUID chatId, UUID actorId, UUID messageId, Instant at, List<UUID> recipientIds) {
+public record ChatEventMessage(String type, UUID chatId, UUID actorId, UUID messageId, Instant at,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               List<UUID> recipientIds) {
     public ChatEventMessage(String type, UUID chatId, UUID actorId, UUID messageId, Instant at) {
         this(type, chatId, actorId, messageId, at, null);
     }
