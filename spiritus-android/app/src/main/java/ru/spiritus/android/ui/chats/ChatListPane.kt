@@ -150,6 +150,8 @@ class ChatListPane(
             add(View(context), MATCH, 1) { themed { p -> setBackgroundColor(p.line) } }
         }
         column.addView(tabsBox, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #597: плашка фонового скачивания обновления — вне списка, свайп папок не затрагивает.
+        column.addView(ru.spiritus.android.ui.UpdateBanner(context), LinearLayout.LayoutParams(MATCH, WRAP))
 
         list.layoutManager = LinearLayoutManager(context)
         list.adapter = adapter

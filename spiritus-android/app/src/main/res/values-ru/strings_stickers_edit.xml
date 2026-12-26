@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stickers_selected_count">Выбрано: %1$d</string>
+    <string name="stickers_delete_selected_confirm">Убрать выбранные стикеры (%1$d) из пака?</string>
+    <string name="stickers_action_emoji">Эмодзи</string>
+    <string name="sticker_editor_animated_locked">Стикер анимированный: картинку здесь править нельзя, только эмодзи. Чтобы заменить, выберите новый файл.</string>
+    <string name="stickers_emoji_title">Эмодзи стикера</string>
+</resources>

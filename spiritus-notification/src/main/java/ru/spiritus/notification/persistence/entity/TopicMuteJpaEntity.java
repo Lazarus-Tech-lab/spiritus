@@ -1,0 +1,45 @@
+package ru.spiritus.notification.persistence.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.persistence.Table;
+
+import java.io.Serializable;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+/** #621: mute темы пользователем (таблица chat_topic_mutes, V20261226_1); маппинг нужен обоим модулям. */
+@Entity
+@Table(name = "chat_topic_mutes")
+@IdClass(TopicMuteJpaEntity.Key.class)
+public class TopicMuteJpaEntity {
+    public static class Key implements Serializable {
+        private UUID topicId;
+        private UUID userId;
+        public Key() {}
+        @Override public boolean equals(Object o) {
+            return o instanceof Key k && Objects.equals(topicId, k.topicId) && Objects.equals(userId, k.userId);
+        }
+        @Override public int hashCode() { return Objects.hash(topicId, userId); }
+    }
+
+    @Id
+    @Column(name = "topic_id", nullable = false)
+    private UUID topicId;
+
+    @Id
+    @Column(name = "user_id", nullable = false)
+    private UUID userId;
+
+    @Column(name = "muted_until", nullable = false)
+    private Instant mutedUntil;
+
+    protected TopicMuteJpaEntity() {}
+
+    public UUID getTopicId() { return topicId; }
+    public UUID getUserId() { return userId; }
+    public Instant getMutedUntil() { return mutedUntil; }
+}

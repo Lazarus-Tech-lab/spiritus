@@ -170,6 +170,22 @@ class ChatTopicServiceTest {
     }
 
     @Test
+    void setMuteAnyParticipantPastDateRejectedNoEvent() {
+        // #621: любой участник (не автор) мьютит; прошлая дата - 400; без даты - надолго; unmute = null; событий нет
+        ChatTopic t = topic();
+        var view = service.setMute(otherId, chatId, t.getId(), true, null);
+        assertTrue(view.mutedUntil().isAfter(Instant.now().plusSeconds(86400L * 365)));
+        verify(topics).setMute(eq(t.getId()), eq(otherId), eq(view.mutedUntil()));
+        assertEquals(400, assertThrows(ApiException.class,
+                () -> service.setMute(otherId, chatId, t.getId(), true, Instant.now().minusSeconds(5))).getHttpStatus());
+        assertNull(service.setMute(otherId, chatId, t.getId(), false, null).mutedUntil());
+        verify(topics).setMute(t.getId(), otherId, null);
+        assertEquals(403, assertThrows(ApiException.class,
+                () -> service.setMute(UUID.randomUUID(), chatId, t.getId(), true, null)).getHttpStatus());
+        verifyNoInteractions(publisher);
+    }
+
+    @Test
     void feedScopeResolution() {
         ChatTopic t = topic();
         ChatTopic g = ChatTopic.createGeneral(chatId, ownerId);

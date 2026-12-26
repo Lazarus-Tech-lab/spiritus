@@ -298,6 +298,7 @@ class SseDaemonService : Service() {
             }.getOrNull()
         }
 
+        // TODO(#126): быстрый ответ слать в message.topicId.
         val intent = PendingIntent.getActivity(
             this, chatId.hashCode(),
             Intent(this, MainActivity::class.java).apply {

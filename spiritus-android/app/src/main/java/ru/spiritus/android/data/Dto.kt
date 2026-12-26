@@ -483,8 +483,13 @@ data class TopicResponse(
     val createdBy: String? = null,
     val lastMessage: MessageResponse? = null,
     val unreadCount: Long = 0,
-    val lastMessageAt: String? = null
+    val lastMessageAt: String? = null,
+    /** #621: ISO Instant до которого тема замьючена для меня; null — уведомления включены. */
+    val mutedUntil: String? = null
 )
+
+@Serializable
+data class TopicNotificationsRequest(val muted: Boolean, val mutedUntil: String? = null)
 
 @Serializable
 data class CreateTopicRequest(val title: String, val iconColor: String? = null, val iconEmoji: String? = null)
@@ -628,6 +633,9 @@ data class StickerPackDetailResponse(
 
 @Serializable
 data class ReorderPacksRequest(val packIds: List<String>)
+
+@Serializable
+data class ReorderStickersRequest(val stickerIds: List<String>)
 
 @Serializable
 data class CreateStickerPackRequest(

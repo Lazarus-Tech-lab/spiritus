@@ -913,6 +913,13 @@ class ApiClient(
             "/api/chats/$chatId/topics/{id}"
         )
 
+    /** #621: mute темы для себя; muted=true без даты — «навсегда». */
+    suspend fun setTopicMuted(chatId: String, topicId: String, muted: Boolean, mutedUntil: String? = null): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics/$topicId/notifications").patch(jsonBody(TopicNotificationsRequest(muted, mutedUntil))).build(),
+            "/api/chats/$chatId/topics/{id}/notifications"
+        )
+
     suspend fun deleteTopic(chatId: String, topicId: String) {
         val path = "/api/chats/$chatId/topics/$topicId"
         execute(builder(path).delete().build()).requireSuccess(path).close()
@@ -1374,6 +1381,22 @@ class ApiClient(
                 .patch(jsonBody(UpdateStickerRequest(name, emojis, keywords))).build(),
             "/api/sticker-packs/$packId/stickers/$stickerId"
         )
+
+    /** #603: порядок стикеров своего пака (PUT …/stickers/order → 204). */
+    suspend fun reorderStickers(packId: String, stickerIds: List<String>) {
+        val path = "/api/sticker-packs/$packId/stickers/order"
+        execute(builder(path).put(jsonBody(ReorderStickersRequest(stickerIds))).build()).requireSuccess(path).close()
+    }
+
+    /** #603: замена картинки готового стикера (rev+1). */
+    suspend fun replaceStickerBytes(packId: String, stickerId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val path = "/api/sticker-packs/$packId/stickers/$stickerId/content"
+        return requestJson(builder(path).put(multipart).build(), path)
+    }
 
     suspend fun deleteSticker(packId: String, stickerId: String) {
         execute(builder("/api/sticker-packs/$packId/stickers/$stickerId").delete().build())

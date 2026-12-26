@@ -24,6 +24,17 @@ fun canManageTopic(role: String?, createdBy: String?, self: String?, general: Bo
     return self != null && createdBy == self
 }
 
+/** #621: тема замьючена, если mutedUntil — ISO Instant в будущем (нет/битая/прошедшая дата — нет). */
+fun isTopicMuted(mutedUntil: String?, now: java.time.Instant = java.time.Instant.now()): Boolean {
+    if (mutedUntil.isNullOrBlank()) return false
+    val until = runCatching { java.time.Instant.parse(mutedUntil) }.getOrNull() ?: return false
+    return until.isAfter(now)
+}
+
+/** #621: пункты long-press темы — mute доступен всем, управление (rename/close/delete) — по правам. */
+fun topicMenuActions(canManage: Boolean): List<String> =
+    if (canManage) listOf("mute", "rename", "close", "delete") else listOf("mute")
+
 /** Писать в тему: в открытой — любой участник, в закрытой — те, кто ей управляет (автор, OWNER/ADMIN). */
 fun canPostInTopic(role: String?, createdBy: String?, self: String?, general: Boolean, closed: Boolean): Boolean =
     !closed || canManageTopic(role, createdBy, self, general)

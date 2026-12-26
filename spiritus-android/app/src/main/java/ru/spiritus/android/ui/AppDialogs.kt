@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ru.spiritus.android.R
 import ru.spiritus.android.core.ServerConfig
+import ru.spiritus.android.data.AppUpdateWork
 import ru.spiritus.android.data.AppUpdater
 import ru.spiritus.android.data.CertMonitor
 import ru.spiritus.android.ui.kit.Dialog
@@ -37,7 +38,6 @@ class AppUpdates(private val app: App) {
     private val updater = AppUpdater(ctx.applicationContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var showing = false
-    private var downloaded: File? = null
 
     fun manualCheck() = scope.launch {
         when (val r = updater.checkDetailed(respectPostpone = false)) {
@@ -49,8 +49,22 @@ class AppUpdates(private val app: App) {
 
     /** Возврат в приложение: авто-проверка и продолжение установки после выдачи разрешения. */
     fun onResume() {
-        downloaded?.let { apk -> if (updater.canInstall()) { downloaded = null; updater.install(apk) } }
+        updater.cleanupInstalled()
+        if (AppUpdateWork.pendingInstall && updater.canInstall()) {
+            AppUpdateWork.pendingInstall = false
+            AppUpdateWork.readyApk(ctx.applicationContext, updater.installedVersionCode)?.let { updater.install(it) }
+        }
         if (!showing && updater.shouldAutoCheck()) scope.launch { updater.check()?.let { show(it) } }
+    }
+
+    /** Уведомление о прогрессе (Android 13+) запрашиваем при нажатии «Обновить»; отказ не мешает — видна плашка. */
+    private fun startDownload(info: AppUpdater.UpdateInfo) {
+        val appCtx = ctx.applicationContext
+        val ready = updater.readyFile(info)
+        if (ready != null) { AppUpdateWork.install(updater, ready); return }
+        if (Build.VERSION.SDK_INT >= 33 && !AppPermissions.has(ctx, Manifest.permission.POST_NOTIFICATIONS)) {
+            app.launch(ActivityResultContracts.RequestPermission(), Manifest.permission.POST_NOTIFICATIONS) { AppUpdateWork.start(appCtx, info) }
+        } else AppUpdateWork.start(appCtx, info)
     }
 
     private fun toast(res: Int) = Toast.makeText(ctx, ctx.getString(res), Toast.LENGTH_SHORT).show()
@@ -58,38 +72,12 @@ class AppUpdates(private val app: App) {
     private fun show(info: AppUpdater.UpdateInfo) {
         if (showing) return
         showing = true
-        lateinit var bar: ProgressBar
-        lateinit var error: TextView
-        var busy = false
-        val d = Dialog(ctx, ctx.getString(R.string.update_title, info.versionName), info.notes, body = {
-            bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000; visibility = android.view.View.GONE
-                progressTintList = android.content.res.ColorStateList.valueOf(Theme.palette.accent)
-            }
-            addView(bar, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp })
-            error = text(null, Type.Preview, MATCH) { color { it.danger }; visibility = android.view.View.GONE; margins(top = 8.dp) }
-        }, buttons = listOf(
-            ctx.getString(R.string.update_later) to { if (!busy) updater.postpone(info.versionCode); !busy },
+        val d = Dialog(ctx, ctx.getString(R.string.update_title, info.versionName), info.notes, buttons = listOf(
+            ctx.getString(R.string.update_later) to { updater.postpone(info.versionCode); true },
             ctx.getString(R.string.update_install) to {
-                if (!busy) {
-                    busy = true
-                    bar.visibility = android.view.View.VISIBLE
-                    error.visibility = android.view.View.GONE
-                    scope.launch {
-                        try {
-                            val apk = updater.download(info) { p -> bar.progress = (p * 1000).toInt() }
-                            busy = false
-                            bar.visibility = android.view.View.GONE
-                            if (updater.canInstall()) updater.install(apk) else { downloaded = apk; updater.openInstallPermissionSettings() }
-                        } catch (e: Exception) {
-                            busy = false
-                            bar.visibility = android.view.View.GONE
-                            error.text = ctx.getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
-                            error.visibility = android.view.View.VISIBLE
-                        }
-                    }
-                }
-                false
+                // #597: скачивание идёт в фоне (WorkManager), диалог закрывается; прогресс — в плашке и уведомлении.
+                startDownload(info)
+                true
             },
         ), cancelable = true, scrollMessage = true)
         d.onDismiss = { showing = false }

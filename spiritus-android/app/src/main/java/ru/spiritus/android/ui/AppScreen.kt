@@ -86,7 +86,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.EmojiCatalog -> ru.spiritus.android.ui.stickers.EmojiCatalogScreen()
     is Dest.StickerPack -> ru.spiritus.android.ui.stickers.StickerPackScreen(dest.packId)
     is Dest.ChannelComments -> ru.spiritus.android.ui.chat.ChannelCommentsScreen(dest.chatId)
-    is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
+    is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId, dest.stickerId)
     Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
     Dest.Calls -> ru.spiritus.android.ui.home.CallsScreen()
     Dest.CallSettings -> ru.spiritus.android.ui.settings.CallSettingsScreen()

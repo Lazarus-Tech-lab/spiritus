@@ -14,4 +14,6 @@
     <string name="topics_switch">Topics</string>
     <string name="topics_switch_desc">Split the group into topics, like a forum</string>
     <string name="topic_closed_hint">The topic is closed</string>
+    <string name="topics_mute">Mute notifications</string>
+    <string name="topics_unmute">Unmute notifications</string>
 </resources>

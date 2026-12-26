@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -139,29 +140,80 @@ class AppUpdater(private val context: Context) {
         )
     }
 
-    /** Скачать APK в кэш; onProgress(0f..1f). */
-    suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "spiritus-${info.versionName}-${info.versionCode}.apk")
-        http.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { resp ->
+    private val updatesDir: File get() = File(context.cacheDir, "updates")
+
+    /** Готовый `.apk` этой версии с верным размером (если уже скачан — повторно не качаем). */
+    fun readyFile(info: UpdateInfo): File? {
+        val f = File(updatesDir, UpdateDownloadLogic.targetName(info.versionName, info.versionCode))
+        return f.takeIf { it.isFile && UpdateDownloadLogic.isComplete(it.length(), info.sizeBytes) }
+    }
+
+    /** Удалить весь кэш обновлений (и `.part`). */
+    fun clearUpdates() { updatesDir.listFiles()?.forEach { it.delete() } }
+
+    /** При старте: если установлена версия не старее скачанного файла — чистим `cacheDir/updates`. */
+    fun cleanupInstalled() {
+        val installed = installedVersionCode
+        val files = updatesDir.listFiles() ?: return
+        if (files.any { f -> UpdateDownloadLogic.fileVersionCode(f.name)?.let { UpdateDownloadLogic.isStale(it, installed) } == true }) {
+            files.forEach { it.delete() }
+            AppUpdateNotifier.cancelReady(context)
+        }
+    }
+
+    /**
+     * Скачать APK в кэш: пишем в `.part`, при обрыве докачиваем по `Range`, по готовности
+     * переименовываем в `.apk`, только если размер сошёлся. IOException — можно повторить.
+     * onProgress(0f..1f).
+     */
+    suspend fun download(info: UpdateInfo, onProgress: suspend (Float) -> Unit): File = withContext(Dispatchers.IO) {
+        val dir = updatesDir.apply { mkdirs() }
+        val targetName = UpdateDownloadLogic.targetName(info.versionName, info.versionCode)
+        val partName = UpdateDownloadLogic.partName(info.versionName, info.versionCode)
+        // Чужие версии в кэше не нужны.
+        dir.listFiles()?.forEach { if (it.name != targetName && it.name != partName) it.delete() }
+        readyFile(info)?.let { onProgress(1f); return@withContext it }
+        val target = File(dir, targetName)
+        val part = File(dir, partName)
+        val have = UpdateDownloadLogic.resumeFrom(if (part.isFile) part.length() else 0L)
+        val req = Request.Builder().url(info.apkUrl).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code == 416) { part.delete(); throw IOException("HTTP 416") }
             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("empty body")
-            val total = body.contentLength().takeIf { it > 0 } ?: info.sizeBytes
+            val offset = UpdateDownloadLogic.appendOffset(have, resp.code, resp.header("Content-Range"))
+            val total = UpdateDownloadLogic.expectedTotal(offset, body.contentLength(), info.sizeBytes)
             body.byteStream().use { input ->
-                target.outputStream().use { out ->
+                java.io.FileOutputStream(part, offset > 0).use { out ->
                     val buf = ByteArray(64 * 1024)
-                    var read = 0L
+                    var read = offset
+                    var lastPct = -1
                     while (true) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         read += n
-                        if (total > 0) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+                        if (total > 0) {
+                            val pct = (read * 1000 / total).toInt()
+                            if (pct != lastPct) { lastPct = pct; onProgress((read.toFloat() / total).coerceIn(0f, 1f)) }
+                        }
                     }
                 }
             }
+            val expected = if (info.sizeBytes > 0) info.sizeBytes else total
+            // Размер неизвестен нигде (нет sizeBytes и Content-Length) — принимаем непустой файл, как раньше.
+            val unknownSize = expected <= 0 && part.length() > 0
+            if (!unknownSize && !UpdateDownloadLogic.isComplete(part.length(), expected)) {
+                val len = part.length()
+                // Недокачано при чистом EOF — повторим (Range допишет); перекос размера — файл битый.
+                if (expected > 0 && len < expected) throw IOException("incomplete $len/$expected")
+                part.delete()
+                throw UpdateSizeException("size $len != $expected")
+            }
         }
+        target.delete()
+        if (!part.renameTo(target)) throw IOException("rename failed")
         target
     }
 

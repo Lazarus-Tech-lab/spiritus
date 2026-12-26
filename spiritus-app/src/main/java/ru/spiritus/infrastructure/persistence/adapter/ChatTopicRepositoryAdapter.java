@@ -10,6 +10,7 @@ import ru.spiritus.infrastructure.persistence.JpaMessageRepository;
 import ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository;
 import ru.spiritus.infrastructure.persistence.JpaTopicReadRepository;
 import ru.spiritus.infrastructure.persistence.entity.ChatTopicJpaEntity;
+import ru.spiritus.infrastructure.persistence.entity.TopicMuteJpaEntity;
 import ru.spiritus.infrastructure.persistence.entity.TopicReadJpaEntity;
 
 import java.time.Instant;
@@ -25,15 +26,18 @@ import java.util.UUID;
 public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
     private final JpaChatTopicRepository topics;
     private final JpaTopicReadRepository reads;
+    private final ru.spiritus.infrastructure.persistence.JpaTopicMuteRepository mutes;
     private final JpaMessageRepository messages;
     private final JpaPinnedMessageRepository pinned;
     private final ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications;
 
     public ChatTopicRepositoryAdapter(JpaChatTopicRepository topics, JpaTopicReadRepository reads,
+                                      ru.spiritus.infrastructure.persistence.JpaTopicMuteRepository mutes,
                                       JpaMessageRepository messages, JpaPinnedMessageRepository pinned,
                                       ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications) {
         this.topics = topics;
         this.reads = reads;
+        this.mutes = mutes;
         this.messages = messages;
         this.pinned = pinned;
         this.notifications = notifications;
@@ -67,6 +71,7 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
                 .ifPresent(m -> pinned.deleteById(topic.getChatId()));
         messages.softDeleteTopicMessages(tid, now);
         reads.deleteByTopicId(tid);
+        mutes.deleteByTopicId(tid);
         // Тема помечается удалённой, а не удаляется физически: FK SET NULL отвязал бы мягко удалённые сообщения в General.
         topics.findById(tid).ifPresent(e -> { e.markDeleted(now); topics.save(e); });
     }
@@ -87,6 +92,23 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
         Map<UUID, Instant> out = new HashMap<>();
         for (TopicReadJpaEntity r : reads.findByUserIdAndTopicIdIn(userId, topicIds)) out.put(r.getTopicId(), r.getLastReadAt());
         return out;
+    }
+
+    @Override public Map<UUID, Instant> mutedUntilByTopic(Collection<UUID> topicIds, UUID userId) {
+        if (topicIds == null || topicIds.isEmpty()) return Map.of();
+        Map<UUID, Instant> out = new HashMap<>();
+        for (var m : mutes.findByUserIdAndTopicIdIn(userId, topicIds)) out.put(m.getTopicId(), m.getMutedUntil());
+        return out;
+    }
+
+    @Override @Transactional
+    public void setMute(UUID topicId, UUID userId, Instant mutedUntil) {
+        var key = new TopicMuteJpaEntity.Key(topicId, userId);
+        if (mutedUntil == null) {
+            if (mutes.existsById(key)) mutes.deleteById(key);
+        } else {
+            mutes.save(new TopicMuteJpaEntity(topicId, userId, mutedUntil));
+        }
     }
 
     @Override public Map<UUID, Message> findLastMessages(UUID chatId, List<ChatTopic> chatTopics) {
