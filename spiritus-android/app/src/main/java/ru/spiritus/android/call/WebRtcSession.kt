@@ -55,6 +55,8 @@ class WebRtcSession(
         fun onPeerCam(state: PeerCam)
         /** #469: DataChannel `ctl` открылся/закрылся; не открылся — у собеседника нет видео (старый клиент). */
         fun onCtlState(open: Boolean)
+        /** #604: пришёл удалённый видеотрек (из `onTrack`) — перепубликовать треки. */
+        fun onRemoteVideo() {}
     }
 
     private val appContext = context.applicationContext
@@ -123,7 +125,7 @@ class WebRtcSession(
             if (closed) return
             // Обёртку держит и освобождает нативный observer при pc.dispose() — сами dispose() не вызываем (двойной = abort).
             when (val t = runCatching { transceiver.receiver.track() }.getOrNull()) {
-                is VideoTrack -> remoteVideoTrack = t
+                is VideoTrack -> { remoteVideoTrack = t; listener.onRemoteVideo() }
                 is AudioTrack -> { remoteAudio += t; runCatching { t.setEnabled(!remoteAudioMuted) } }
                 else -> {}
             }
