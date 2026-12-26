@@ -107,6 +107,13 @@ interface CacheDao {
     @Query("DELETE FROM chats")
     suspend fun clearChats()
 
+    /** #605: убрать один чат (удалён / вышли). */
+    @Query("DELETE FROM chats WHERE id = :id")
+    suspend fun deleteChat(id: String)
+
+    @Query("DELETE FROM chat_info WHERE id = :id")
+    suspend fun deleteChatInfo(id: String)
+
     @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY seq")
     suspend fun messages(chatId: String): List<CachedMessage>
 

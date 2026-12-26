@@ -77,6 +77,12 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
             loadHead()
         }
         scope.launch {
+            vm.repo.removedChats.collect { id ->
+                chats = withoutChat(chats, id)
+                loadHead()
+            }
+        }
+        scope.launch {
             SseHub.events.collect { event ->
                 if (event is SseHub.SseEvent.Chat && event.payload.type == ChatEventPayload.CHAT_TYPING) {
                     val chatId = event.payload.chatId
@@ -88,7 +94,12 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
                     return@collect
                 }
                 delay(400)
+                val updatedId = (event as? SseHub.SseEvent.Chat)?.payload
+                    ?.takeIf { it.type == ChatEventPayload.CHAT_UPDATED }?.chatId
+                val had = updatedId != null && chats.any { it.id == updatedId }
                 loadHead()
+                // #605: бывший участник — чата в полной ленте больше нет, чистим и кэш.
+                if (had && updatedId != null && nextCursor == null && chats.none { it.id == updatedId }) vm.repo.forgetChat(updatedId)
             }
         }
         scope.launch {
@@ -195,3 +206,6 @@ class ChatListState(private val vm: MainViewModel, private val context: Context,
         const val NO_FOLDER = "none"
     }
 }
+
+/** #605: список без чата [id]. */
+fun withoutChat(chats: List<ChatResponse>, id: String): List<ChatResponse> = chats.filter { it.id != id }

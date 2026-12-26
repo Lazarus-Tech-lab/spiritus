@@ -15,6 +15,7 @@ import java.util.UUID;
  *   <li>{@code message.created} — только автору: получатели уже узнали через notification.created
  *       (с записью в БД и системным уведомлением), а другие устройства автора иначе не обновят ленту/список;</li>
  *   <li>{@code user.updated} — самому пользователю и всем его собеседникам по общим чатам;</li>
+ *   <li>chat.updated с recipientIds (#605) — участникам и явным получателям;</li>
  *   <li>остальные события чата — всем участникам, включая автора (его другие устройства обновят ленту и счётчик непрочитанных).</li>
  * </ul>
  */
@@ -60,10 +61,15 @@ public class ChatEventService {
             return sent;
         }
         boolean typing = ChatEventMessage.CHAT_TYPING.equals(event.type());
-        for (UUID userId : participantReader.findUserIdsByChatId(event.chatId())) {
+        // #605: участники из БД ∪ явные получатели (чат удалён / пользователь вышел — в БД их уже нет)
+        java.util.Set<UUID> recipients = new java.util.LinkedHashSet<>(participantReader.findUserIdsByChatId(event.chatId()));
+        boolean explicit = event.recipientIds() != null && !event.recipientIds().isEmpty();
+        if (explicit) recipients.addAll(event.recipientIds());
+        ChatEventMessage payload = explicit ? event.withoutRecipients() : event;
+        for (UUID userId : recipients) {
             if (typing && userId.equals(event.actorId())) continue;
             if (!eventStreamService.isOnline(userId)) continue;
-            eventStreamService.publish(userId, event.type(), event);
+            eventStreamService.publish(userId, event.type(), payload);
             sent++;
         }
         return sent;
