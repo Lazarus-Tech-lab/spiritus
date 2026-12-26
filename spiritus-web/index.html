@@ -17,6 +17,17 @@
         document.documentElement.style.setProperty('--font-scale', fs === 'compact' ? '0.9' : fs === 'large' ? '1.1' : '1');
       } catch (e) { /* приватный режим */ }
     </script>
+    <script type="module">
+      // #641: минимальная ширина вьюпорта 320px. meta viewport не умеет min-width,
+      // поэтому на узких экранах подменяем width=device-width на width=320 + масштаб вписания.
+      import { viewportContent } from './src/lib/viewport.js';
+      const viewportMeta = document.querySelector('meta[name="viewport"]');
+      const applyViewport = () => {
+        viewportMeta.setAttribute('content', viewportContent(window.screen && window.screen.width));
+      };
+      applyViewport();
+      window.addEventListener('orientationchange', applyViewport);
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- #635: PWA — манифест и иконка для установки на домашний экран -->
     <link rel="manifest" href="/manifest.webmanifest" />

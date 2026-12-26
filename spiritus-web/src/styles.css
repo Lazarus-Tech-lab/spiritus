@@ -51,7 +51,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body, #root { height: 100%; }
-#root { height: 100dvh; }
+/* #641: минимальная ширина вёрстки 320px (fallback, если meta viewport не подменился) */
+#root { height: 100dvh; min-width: 320px; }
 
 body {
   margin: 0;
@@ -634,7 +635,8 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 }
 
 .back-button { display: none; color: var(--text); font-size: 24px; }
-.chat-header .avatar { width: 40px; height: 40px; font-size: 15px; }
+/* #641: аватар в шапке строго 40×40 (не должен растягиваться как текстовый span) */
+.chat-header .avatar { width: 40px; height: 40px; flex: 0 0 40px; font-size: 15px; }
 .chat-header .chat-title-block strong { font-size: 17px; font-weight: 600; }
 .chat-header .chat-title-block small { font-size: 13px; color: var(--muted-2); }
 
@@ -651,7 +653,8 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
   min-width: 0;
 }
 
-.chat-title-block > span { flex: 1; min-width: 0; }
+/* #641: только текстовый блок тянется; span аватара — фиксированный 40×40 */
+.chat-title-block > span:not(.avatar) { flex: 1; min-width: 0; }
 .chat-title-block strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title-block small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
