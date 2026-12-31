@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: spiritus-bot-api
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:spiritus}
+    username: ${DB_USERNAME:spiritus}
+    password: ${DB_PASSWORD:spiritus}
+  jpa:
+    hibernate:
+      ddl-auto: none
+  flyway:
+    enabled: false
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:spiritus}
+    password: ${RABBITMQ_PASSWORD:spiritus}
+server:
+  port: 8083
+spiritus:
+  bot-api:
+    # Записи bot_updates старше этого срока удаляет CleanupJob (Telegram хранит 24 ч).
+    retention-hours: 24
+    cleanup-interval-ms: 600000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

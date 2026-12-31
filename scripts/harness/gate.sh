@@ -4,7 +4,7 @@
 #
 #   gate.sh                 — авто: по затронутым слоям (changed-scope.sh)
 #   gate.sh all             — все гейты
-#   gate.sh android web …   — перечисленные: backend notification media android web llmflow
+#   gate.sh android web …   — перечисленные: backend notification media botapi android web llmflow
 #   gate.sh --dry-run …     — только показать, что запустится
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -15,7 +15,7 @@ DRY=0; GATES=()
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
-    all) GATES=(backend notification media android web llmflow llmflow-required) ;;
+    all) GATES=(backend notification media botapi android web llmflow llmflow-required) ;;
     *) GATES+=("$a") ;;
   esac
 done
@@ -25,6 +25,7 @@ if [ ${#GATES[@]} -eq 0 ]; then
   echo "$scope" | grep -q '^layer=backend' && GATES+=(backend)
   echo "$scope" | grep -q '^layer=notification' && GATES+=(notification)
   echo "$scope" | grep -q '^layer=media' && GATES+=(media)
+  echo "$scope" | grep -q '^layer=botapi' && GATES+=(botapi)
   echo "$scope" | grep -q '^layer=android' && GATES+=(android)
   echo "$scope" | grep -q '^layer=web' && GATES+=(web)
   echo "$scope" | grep -q '^llmflow_changed=1' && GATES+=(llmflow)
@@ -38,6 +39,7 @@ cmd_for() {
     backend)      echo "mvn -B -ntp -q -pl spiritus-app -am test" ;;
     notification) echo "mvn -B -ntp -q -pl spiritus-notification -am test" ;;
     media)        echo "mvn -B -ntp -q -pl spiritus-media -am test" ;;
+    botapi)       echo "mvn -B -ntp -q -pl spiritus-bot-api -am test" ;;
     android)      echo "bash scripts/harness/gradle.sh --no-daemon -q testDebugUnitTest assembleDebug" ;;  # очередь Gradle (#474)
     web)          echo "cd spiritus-web && { [ -d node_modules ] || npm ci --silent; } && npm test --silent && npm run build --silent" ;;
     llmflow)      echo "python3 scripts/harness/llmflow.py check" ;;

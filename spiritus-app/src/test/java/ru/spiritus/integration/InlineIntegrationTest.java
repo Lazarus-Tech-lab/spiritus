@@ -52,6 +52,7 @@ class InlineIntegrationTest {
         final List<InlineQuery> queries = new CopyOnWriteArrayList<>();
         final List<ChosenInlineResult> chosen = new CopyOnWriteArrayList<>();
         @Override public void publishCallbackQuery(CallbackQuery update) { }
+        @Override public void publishMessage(MessageUpdate update) { }
         @Override public void publishInlineQuery(InlineQuery update) { queries.add(update); }
         @Override public void publishChosenInlineResult(ChosenInlineResult update) { chosen.add(update); }
     }

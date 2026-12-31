@@ -34,4 +34,7 @@ public interface BotRepository {
     List<Bot> findAll(int page, int size);
 
     long countAll();
+
+    /** #695: пользователь — бот? Ответ из кеша id ботов в памяти (без запроса в БД; сбрасывается в save/delete). */
+    boolean isBot(UUID userId);
 }

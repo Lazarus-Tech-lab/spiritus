@@ -9,7 +9,7 @@
   </parent>
   <groupId>ru.spiritus</groupId>
   <artifactId>spiritus-parent</artifactId>
-  <version>1.36.30</version>
+  <version>1.36.31</version>
   <packaging>pom</packaging>
   <name>spiritus-parent</name>
   <properties>
@@ -21,6 +21,7 @@
     <module>spiritus-app</module>
     <module>spiritus-notification</module>
     <module>spiritus-media</module>
+    <module>spiritus-bot-api</module>
   </modules>
   <dependencyManagement>
     <dependencies>

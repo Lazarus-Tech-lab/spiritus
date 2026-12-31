@@ -238,6 +238,7 @@ public class MessageService {
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
         notifyIfWroteToSystem(chat, senderId, message.getId());
+        publishToBotAfterCommit(chat, message, senderId);
         return message;
     }
 
@@ -324,6 +325,62 @@ public class MessageService {
         UUID system = systemPeer(chat, senderId);
         if (!NONE.equals(system)) {
             appEvents.publishEvent(new ru.spiritus.application.event.UserWroteToSystem(senderId, chat.getId(), system, messageId));
+        }
+    }
+
+    private ru.spiritus.application.port.out.BotRepository botRepository;
+    private ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBotUpdates(ru.spiritus.application.port.out.BotRepository botRepository,
+                       ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher) {
+        this.botRepository = botRepository;
+        this.botUpdatePublisher = botUpdatePublisher;
+    }
+
+    /** #695: личный чат → id собеседника отправителя (или NONE). Состав DIRECT не меняется — кешируем, с потолком. */
+    private final java.util.Map<UUID, UUID> directPeerCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int DIRECT_PEER_CACHE_MAX = 50_000;
+
+    /**
+     * #695: новое сообщение человека в DIRECT с ботом → bot.update.message после коммита. Проверка «собеседник — бот»
+     * не ходит в БД на каждое сообщение: собеседник чата кешируется (один запрос на чат), id ботов — в памяти
+     * ({@code BotRepository.isBot}). Системные аккаунты (@spiritus, @botfather) обслуживает app, им не публикуем.
+     * Сбой брокера только в лог — отправка сообщения не падает.
+     */
+    private void publishToBotAfterCommit(Chat chat, Message message, UUID senderId) {
+        ru.spiritus.application.port.out.BotRepository bots = botRepository;
+        ru.spiritus.application.port.out.BotUpdatePublisher publisher = botUpdatePublisher;
+        if (bots == null || publisher == null || !chat.isDirect()) return;
+        if (bots.isBot(senderId)) return;
+        UUID chatId = chat.getId();
+        UUID peer = directPeerCache.computeIfAbsent(chatId, id -> chatRepository.findParticipants(id).stream()
+                .map(ChatParticipant::getUserId).filter(u -> !u.equals(senderId)).findFirst().orElse(NONE));
+        if (directPeerCache.size() > DIRECT_PEER_CACHE_MAX) directPeerCache.clear();
+        if (NONE.equals(peer) || !bots.isBot(peer)) return;
+        for (UUID sid : SYSTEM_IDS) if (sid.equals(peer)) return;
+        Long seq = message.getChatSeq();
+        if (seq == null) return;
+        Long replySeq = null;
+        if (message.getReplyToMessageId() != null) {
+            replySeq = messageRepository.findById(message.getReplyToMessageId()).map(Message::getChatSeq).orElse(null);
+        }
+        var update = new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
+                peer, senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt());
+        Runnable task = () -> {
+            try {
+                publisher.publishMessage(update);
+            } catch (RuntimeException e) {
+                log.warn("failed to publish bot.update.message for chat {}: {}", chatId, e.getMessage());
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { task.run(); }
+                    });
+        } else {
+            task.run();
         }
     }
 

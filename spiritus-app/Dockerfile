@@ -4,6 +4,7 @@ COPY pom.xml .
 COPY spiritus-app/pom.xml spiritus-app/pom.xml
 COPY spiritus-notification/pom.xml spiritus-notification/pom.xml
 COPY spiritus-media/pom.xml spiritus-media/pom.xml
+COPY spiritus-bot-api/pom.xml spiritus-bot-api/pom.xml
 COPY spiritus-app/src spiritus-app/src
 RUN mvn -q -pl spiritus-app -am package -DskipTests
 # #691: офлайн-GeoIP, DB-IP City Lite (CC BY 4.0, https://db-ip.com). Не скачалась — образ собирается без базы.

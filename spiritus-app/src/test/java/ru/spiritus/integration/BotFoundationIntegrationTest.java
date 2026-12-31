@@ -48,6 +48,7 @@ class BotFoundationIntegrationTest {
     static class RecordingPublisher implements BotUpdatePublisher {
         final List<CallbackQuery> sent = new CopyOnWriteArrayList<>();
         @Override public void publishCallbackQuery(CallbackQuery update) { sent.add(update); }
+        @Override public void publishMessage(MessageUpdate update) { }
         @Override public void publishInlineQuery(InlineQuery update) { }
         @Override public void publishChosenInlineResult(ChosenInlineResult update) { }
     }

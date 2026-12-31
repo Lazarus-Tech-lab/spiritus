@@ -11,6 +11,12 @@ public interface BotUpdatePublisher {
 
     void publishCallbackQuery(CallbackQuery update);
 
+    /** #695: новое сообщение человека в личном чате с ботом (bot.update.message). replyMarkup — JSON или null. */
+    record MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
+                         String replyMarkup, Long replyToSeq, Instant createdAt) {}
+
+    void publishMessage(MessageUpdate update);
+
     /** #700: inline-запрос «@bot запрос»; chatId/chatType — null, если запрос не из чата. */
     record InlineQuery(UUID queryId, UUID botUserId, UUID fromUserId, String query, String offset,
                        UUID chatId, String chatType, Instant createdAt) {}

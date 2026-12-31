@@ -24,7 +24,43 @@ public class BotRepositoryAdapter implements BotRepository {
         this.commands = commands;
     }
 
+    /** #695: id всех ботов в памяти; null — нужно перечитать (после save/delete). */
+    private volatile java.util.Set<UUID> botIds;
+    /** Поколение кеша: перечитанный список кладём, только если за время чтения не было сброса. */
+    private final java.util.concurrent.atomic.AtomicLong botIdsGen = new java.util.concurrent.atomic.AtomicLong();
+
+    @Override public boolean isBot(UUID userId) {
+        java.util.Set<UUID> ids = botIds;
+        if (ids == null) {
+            long gen = botIdsGen.get();
+            ids = java.util.Set.copyOf(bots.findAllUserIds());
+            synchronized (botIdsGen) {
+                if (botIdsGen.get() == gen) botIds = ids;
+            }
+        }
+        return userId != null && ids.contains(userId);
+    }
+
+    /** Сброс кеша сейчас и после коммита TX (иначе параллельное чтение закешировало бы состояние до коммита). */
+    private void invalidateBotIds() {
+        resetBotIds();
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { resetBotIds(); }
+                    });
+        }
+    }
+
+    private void resetBotIds() {
+        synchronized (botIdsGen) {
+            botIdsGen.incrementAndGet();
+            botIds = null;
+        }
+    }
+
     @Override public Bot save(Bot b) {
+        invalidateBotIds();
         return toDomain(bots.save(new BotJpaEntity(b.getUserId(), b.getOwnerId(), b.getTokenHash(), b.getDescription(),
                 b.getCreatedAt(), b.getUpdatedAt(), b.isInlineEnabled(), b.getInlinePlaceholder())
                 .withBotFatherFields(b.getTokenPrefix(), b.getAbout(), b.isPrivacyMode(), b.isCanJoinGroups(), b.getRevokedAt())));
@@ -55,6 +91,7 @@ public class BotRepositoryAdapter implements BotRepository {
     }
 
     @Override public void delete(Bot bot) {
+        invalidateBotIds();
         commands.deleteByBot(bot.getUserId());
         bots.deleteById(bot.getUserId());
     }
