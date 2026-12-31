@@ -29,6 +29,15 @@ import { clampDurationSec, videoMessageFileName } from './lib/videoRecorder.js';
 import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFolder, ensureSelectionAlive, normalizeFolderTitle } from './lib/folders.js';
 import { DEFAULT_ANGLE, MAX_BLUR_PX, PRESET_COLORS, PRESET_GRADIENTS, backgroundStyle, hexToCss, parseBackgroundSpec, resolveChatBackground, specToString } from './lib/backgroundSpec.js';
 import ForumTopics from './ForumTopics.jsx';
+import { InlineButtons, ReplyKeyboard } from './BotKeyboard.jsx';
+import BotCommands from './BotCommands.jsx';
+import BotStartCard from './BotStartCard.jsx';
+import InlineResults from './InlineResults.jsx';
+import { botPresence, isBotUser, isSystemUser } from './lib/botUi.js';
+import { activeReplyMarkup, callbackOutcome, filterCommands, formatCommand, commandTrigger } from './lib/botMarkup.js';
+import { parseBotPath, rememberPendingBot, readPendingBot, clearPendingBot, startText } from './lib/botLink.js';
+import { parseInlineTrigger, inlineText } from './lib/inlineQuery.js';
+import { safeUrl } from './lib/textStyles.js';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
 import { applyOverride, applyOverridesToChat, overridesMap } from './lib/contactOverrides.js';
 import StickerImage from './StickerImage.jsx';
@@ -189,8 +198,17 @@ function formatLastSeen(iso) {
   return `${day} в ${time}`;
 }
 
+// #693: значок «бот» / галочка служебного у имени (kind приходит только от сервера с ботами).
+function botBadge(profile) {
+  if (isSystemUser(profile)) return <span className="bot-badge system" title="Служебный аккаунт">✓</span>;
+  if (isBotUser(profile)) return <span className="bot-badge" title="Бот">бот</span>;
+  return null;
+}
+
 function presenceText(profile) {
   if (!profile) return '';
+  const bp = botPresence(profile); // #693: у ботов нет «был в сети»
+  if (bp) return bp;
   if (profile.nowPlaying) return `🎵 ${profile.nowPlaying}`;
   if (profile.online) return 'в сети';
   if (profile.lastSeenAt) return `был(а) ${formatLastSeen(profile.lastSeenAt)}`;
@@ -822,7 +840,7 @@ function NewChatModal({ meId, onClose, onCreated, onError, onProfiles }) {
 // ---------------- Пересылка (#538) ----------------
 
 /** Модалка выбора чатов для пересылки: список чатов с поиском по названию/превью. */
-function ForwardModal({ chats, meId, usersById, message, onClose, onForward, busy }) {
+function ForwardModal({ chats, meId, usersById, message, onClose, onForward, busy, title = 'Переслать сообщение' }) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const filtered = chats.filter((chat) => {
@@ -832,12 +850,12 @@ function ForwardModal({ chats, meId, usersById, message, onClose, onForward, bus
       .toLowerCase();
     return haystack.includes(q);
   });
-  const preview = messagePreviewText(message);
+  const preview = message ? messagePreviewText(message) : '';
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Переслать сообщение</h2>
+          <h2>{title}</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         </div>
         {preview && (
@@ -2530,6 +2548,246 @@ export default function App() {
     notifyTyping(selectedChatIdRef.current, value); // #539: троттлинг — внутри notifyTyping
   };
 
+  // --- #693: боты (значки, inline-кнопки, reply-клавиатура, команды, inline-режим, deep-link) ---
+  // Всё включается только при features().bots; при false — запросов к bot-commands/inline нет.
+  const [botsEnabled, setBotsEnabled] = useState(false);
+  const [botBusy, setBotBusy] = useState(null); // { messageId, key } — спиннер callback-кнопки
+  const [pendingBot, setPendingBot] = useState(() => {
+    const link = parseBotPath(window.location.pathname, window.location.search);
+    if (link) rememberPendingBot(link);
+    return link || readPendingBot();
+  });
+  const [startPayload, setStartPayload] = useState(null); // { chatId, payload } из deep-link
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [cmdHintClosed, setCmdHintClosed] = useState(false); // Esc закрыл подсказки по «/»
+  const [botsKnown, setBotsKnown] = useState(false);
+  const [cmdVersion, setCmdVersion] = useState(0);
+  const cmdCacheRef = useRef(new Map()); // chatId -> команды
+  const [kbHiddenFor, setKbHiddenFor] = useState(null); // messageId скрытой клавиатуры
+  const [inlineClosed, setInlineClosed] = useState(false);
+  const [inlinePicker, setInlinePicker] = useState(null); // { botUsername, query } — выбор чата для switch_inline_query
+
+  useEffect(() => {
+    let dead = false;
+    api.features().then((f) => { if (!dead) { setBotsEnabled(!!f.bots); setBotsKnown(true); } });
+    return () => { dead = true; };
+  }, []);
+
+  const hasBotPeer = (chat) => (chat?.participants || []).some((p) => p.userId !== meId && isBotUser(usersById[p.userId] || p));
+  const chatIsPrivateBot = chatDetail?.type === 'DIRECT' && hasBotPeer(chatDetail);
+  const chatHasBot = botsEnabled && (chatDetail?.type === 'DIRECT' || chatDetail?.type === 'GROUP') && hasBotPeer(chatDetail);
+
+  const ensureCommands = useCallback(async (chatId) => {
+    if (cmdCacheRef.current.has(chatId)) return;
+    cmdCacheRef.current.set(chatId, []);
+    try {
+      const list = await api.botCommands(chatId);
+      cmdCacheRef.current.set(chatId, Array.isArray(list) ? list : []);
+    } catch {
+      cmdCacheRef.current.delete(chatId);
+    }
+    setCmdVersion((v) => v + 1);
+  }, []);
+
+  const cmdTrigger = chatHasBot && !editingId ? commandTrigger(draft) : null;
+  useEffect(() => { if (cmdTrigger === null) setCmdHintClosed(false); }, [cmdTrigger]);
+  useEffect(() => {
+    if (chatHasBot && selectedChatId && (commandsOpen || cmdTrigger !== null)) ensureCommands(selectedChatId);
+  }, [chatHasBot, selectedChatId, commandsOpen, cmdTrigger, ensureCommands]);
+  useEffect(() => { setCommandsOpen(false); }, [selectedChatId]);
+
+  const commandItems = (() => {
+    if (!chatHasBot) return null;
+    void cmdVersion;
+    const all = cmdCacheRef.current.get(selectedChatId) || [];
+    if (commandsOpen) return all;
+    return cmdTrigger !== null && !cmdHintClosed ? filterCommands(all, cmdTrigger) : null;
+  })();
+
+  const pickCommand = (cmd) => {
+    setCommandsOpen(false);
+    setDraft(`${formatCommand(cmd, chatDetail?.type)} `);
+    draftRef.current?.focus();
+  };
+
+  const inlineTrig = botsEnabled && !editingId ? parseInlineTrigger(draft) : null;
+  const inlineActive = !!inlineTrig;
+  useEffect(() => { if (!inlineActive) setInlineClosed(false); }, [inlineActive]);
+
+  const activeKb = useMemo(
+    () => (chatHasBot ? activeReplyMarkup(messages, (m) => isBotUser(usersById[m.senderId])) : null),
+    [chatHasBot, messages, usersById],
+  );
+  const kbShown = !!activeKb && activeKb.kind === 'keyboard' && kbHiddenFor !== activeKb.messageId;
+  const toggleKeyboard = () => setKbHiddenFor(kbShown ? activeKb.messageId : null);
+
+  const showStartCard = botsEnabled && !messagesLoading && !messagesError && chatIsPrivateBot
+    && (!messages.length || startPayload?.chatId === selectedChatId);
+
+  /** Отправка готового текста (кнопка reply-клавиатуры, «Начать») — черновик композера не трогает. */
+  const sendBotText = async (text) => {
+    const chatId = selectedChatId;
+    if (!chatId || sending || !text) return false;
+    if (chatDetail?.forum) {
+      const role = (chatDetail.participants || []).find((p) => p.userId === meId)?.role;
+      if (!activeTopic || !canPostInTopic(activeTopic, role, meId)) {
+        setComposerError('Тема закрыта: писать могут только автор темы и администраторы');
+        return false;
+      }
+    }
+    setSending(true);
+    setComposerError(null);
+    try {
+      const message = await api.post(`/api/chats/${chatId}/messages`, {
+        body: text,
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined,
+      });
+      playSound('send', chatsRef.current.find((c) => c.id === chatId)?.notifySound);
+      clearChatTyping(chatId);
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      if (!chatDetail?.forum) markRead(chatId);
+      return true;
+    } catch (err) {
+      const t = errorText(err);
+      setComposerError(t);
+      showToast(t);
+      return false;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const pressReplyKey = async (text) => {
+    const ok = await sendBotText(text);
+    if (ok && activeKb?.oneTime) setKbHiddenFor(activeKb.messageId);
+  };
+
+  const openBotLink = useCallback((link) => {
+    rememberPendingBot(link);
+    setPendingBot(link);
+  }, []);
+
+  const openExternalUrl = (url) => {
+    let parsed = null;
+    try { parsed = new URL(url); } catch { /* не абсолютный URL */ }
+    const link = parsed && parsed.host === window.location.host ? parseBotPath(parsed.pathname, parsed.search) : null;
+    if (link) { openBotLink(link); return; }
+    const href = safeUrl(url);
+    if (!href) { showToast('Ссылка не поддерживается'); return; }
+    if (window.confirm(`Открыть внешнюю ссылку?\n${href}`)) window.open(href, '_blank', 'noopener,noreferrer');
+  };
+
+  const pressInlineButton = async (message, action, key) => {
+    if (!action) return;
+    if (action.type === 'url') { openExternalUrl(action.url); return; }
+    if (action.type === 'copy') {
+      try { await navigator.clipboard.writeText(action.text); showToast('Скопировано'); } catch { showToast('Не удалось скопировать'); }
+      return;
+    }
+    if (action.type === 'switchInline') {
+      const botUsername = usersById[message.senderId]?.username || message.viaBot?.username;
+      if (!botUsername) return;
+      if (action.currentChat) {
+        setDraft(inlineText(botUsername, action.query));
+        draftRef.current?.focus();
+      } else {
+        setInlinePicker({ botUsername, query: action.query });
+      }
+      return;
+    }
+    if (action.type !== 'callback' || botBusy) return;
+    setBotBusy({ messageId: message.id, key });
+    try {
+      const out = callbackOutcome(await api.messageCallback(message.chatId || selectedChatId, message.id, action.data));
+      if (out.kind === 'toast') showToast(out.text);
+      else if (out.kind === 'alert') window.alert(out.text);
+      else if (out.kind === 'url') openExternalUrl(out.url);
+    } catch (err) {
+      showToast(errorText(err));
+    } finally {
+      setBotBusy(null);
+    }
+  };
+
+  const pickInlineResult = async (result, queryId) => {
+    const chatId = selectedChatId;
+    if (!chatId || sending || !queryId) return;
+    setSending(true);
+    setComposerError(null);
+    try {
+      const message = await api.inlineSend({
+        queryId,
+        resultId: result.id,
+        chatId,
+        topicId: chatDetail?.forum ? topicIdForSend(activeTopic) : undefined,
+        replyToMessageId: replyTo?.id,
+      });
+      setDraft('');
+      setReplyTo(null);
+      playSound('send', chatsRef.current.find((c) => c.id === chatId)?.notifySound);
+      clearChatTyping(chatId);
+      applyMessages((prev) => mergeMessages(prev, [message]));
+      scrollMessagesToBottom();
+      loadChats().catch(() => {});
+      if (!chatDetail?.forum) markRead(chatId);
+    } catch (err) {
+      const t = errorText(err);
+      setComposerError(t);
+      showToast(t);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Deep-link /bot/<username>?start=<payload>: найти бота, открыть/создать DIRECT, «Начать» подставит payload.
+  useEffect(() => {
+    if (!pendingBot || !user || !botsKnown) return undefined;
+    if (!botsEnabled) {
+      // сервер без ботов: ссылку не обрабатываем, чистим и сообщаем
+      clearPendingBot();
+      setPendingBot(null);
+      if (window.location.pathname.startsWith('/bot/')) window.history.replaceState(null, '', '/');
+      showToast('Боты на этом сервере недоступны');
+      return undefined;
+    }
+    let dead = false;
+    (async () => {
+      try {
+        let bot = null;
+        try { bot = await api.inlineBot(pendingBot.username); } catch { /* бот без inline — ищем поиском */ }
+        let botId = bot?.botId;
+        if (!botId) {
+          const found = await api.searchUsers(pendingBot.username);
+          botId = (found || []).find((u) => (u.username || '').toLowerCase() === pendingBot.username.toLowerCase() && isBotUser(u))?.id;
+          if (found?.length) seedUsers(found);
+        }
+        if (dead) return;
+        if (!botId) { showToast(`Бот @${pendingBot.username} не найден`); return; }
+        const existing = chatsRef.current.find((c) => c.type === 'DIRECT' && (c.participants || []).some((p) => p.userId === botId));
+        if (existing) {
+          await openChat(existing.id);
+          setStartPayload({ chatId: existing.id, payload: pendingBot.payload });
+        } else {
+          const chat = await api.post('/api/chats', { type: 'DIRECT', participantIds: [botId] });
+          handleChatCreated(chat);
+          setStartPayload({ chatId: chat.id, payload: pendingBot.payload });
+        }
+      } catch (err) {
+        if (!dead) showToast(errorText(err));
+      } finally {
+        if (!dead) {
+          clearPendingBot();
+          setPendingBot(null);
+          if (window.location.pathname.startsWith('/bot/')) window.history.replaceState(null, '', '/');
+        }
+      }
+    })();
+    return () => { dead = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingBot, user?.id, botsEnabled, botsKnown]);
+
   // Стикер уходит отдельным сообщением: POST messages { stickerId } (как Android ApiClient.sendMessage).
   const sendSticker = async (packId, sticker) => {
     const chatId = selectedChatId;
@@ -3330,7 +3588,7 @@ export default function App() {
                 />
                 <span className="chat-item-text">
                   <span className="chat-item-top">
-                    <strong>{title}</strong>
+                    <strong>{title}{botBadge(chat.type === 'DIRECT' ? otherProfile(chat, meId, usersById) : null)}</strong>
                     {/* #649: значок закреплённого чата — слева от времени, как в Telegram. */}
                     <span className="chat-item-top-meta">
                       {isPinned && <span className="chat-pin-dot" title="Закреплён чат" aria-label="Закреплён чат" />}
@@ -3400,7 +3658,7 @@ export default function App() {
                   showPresence={Boolean(currentOtherProfile)}
                 />
                 <span>
-                  <strong>{chatTitle(currentChat, meId, usersById)}</strong>
+                  <strong>{chatTitle(currentChat, meId, usersById)}{botBadge(currentOtherProfile)}</strong>
                   <small className={headerTyping ? 'typing-indicator' : ''} title={currentOtherProfile?.statusText || ''}>
                     {headerTyping
                       ? headerTyping
@@ -3450,6 +3708,7 @@ export default function App() {
                                 {userLabel(participantUser, p.userId)}
                               </button>
                             )}
+                            {botBadge(participantUser)}
                           </strong>
                           <small>
                             {participantUser.username ? `@${participantUser.username} · ` : ''}
@@ -3602,8 +3861,9 @@ export default function App() {
                       ) : (
                         <div className={`message-bubble ${message.deleted ? 'deleted' : ''} ${own ? 'own' : ''}`}>
                           {!own && chatDetail?.type === 'GROUP' && (
-                            <div className="message-sender">{userLabel(sender, message.senderId)}</div>
+                            <div className="message-sender">{userLabel(sender, message.senderId)}{botBadge(sender)}</div>
                           )}
+                          {message.viaBot && <div className="via-bot">via @{message.viaBot.username}</div>}
 
                           {/* #538: «Переслано от …» — indication исходного автора */}
                           {forwarded && (
@@ -3644,7 +3904,14 @@ export default function App() {
                                               .catch(() => {})}
                                             onAccepted={(chatId) => { loadChats().catch(() => {}); openChat(chatId); }} />
                               ) : message.body && (
-                                <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} />
+                                <MessageBody body={message.body} raw={!!message.nonce} onHashtag={(tag) => setHashtagFilter(tag)} onBotLink={botsEnabled ? openBotLink : undefined} />
+                              )}
+                              {botsEnabled && message.replyMarkup && (
+                                <InlineButtons
+                                  markup={message.replyMarkup}
+                                  busyKey={botBusy?.messageId === message.id ? botBusy.key : null}
+                                  onPress={(action, key) => pressInlineButton(message, action, key)}
+                                />
                               )}
                               {!!message.attachments?.length && (() => {
                                 // #163/#631: до 4 фото плиткой, остальные — из лайтбокса по «+N»;
@@ -3721,7 +3988,14 @@ export default function App() {
                   </div>
                 );
               })}
-              {!messagesLoading && !messages.length && !messagesError && (
+              {showStartCard && (
+                <BotStartCard
+                  name={chatTitle(currentChat, meId, usersById)}
+                  busy={sending}
+                  onStart={() => { sendBotText(startText(startPayload?.chatId === selectedChatId ? startPayload.payload : '')); setStartPayload(null); }}
+                />
+              )}
+              {!messagesLoading && !messages.length && !messagesError && !showStartCard && (
                 <p className="muted center">Сообщений пока нет. Напишите первое.</p>
               )}
             </section>
@@ -3812,6 +4086,21 @@ export default function App() {
                 </div>
               )}
 
+              {botsEnabled && inlineTrig && !inlineClosed && !editingId && (
+                <InlineResults
+                  botUsername={inlineTrig.botUsername}
+                  query={inlineTrig.query}
+                  chatId={selectedChatId}
+                  disabled={sending}
+                  onPick={pickInlineResult}
+                  onClose={() => setInlineClosed(true)}
+                />
+              )}
+              <BotCommands items={commandItems} onPick={pickCommand} />
+              {kbShown && (
+                <ReplyKeyboard markup={activeKb} disabled={sending} onPress={pressReplyKey} />
+              )}
+
               <div className={`composer-row ${draft.trim() || pendingFiles.length ? 'has-draft' : ''}`}>
                 <input
                   ref={fileInputRef}
@@ -3840,8 +4129,18 @@ export default function App() {
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') {
                         if (emojiOpen) { setEmojiOpen(false); return; }
+                        // #693: Esc закрывает панели ботов только когда они открыты
+                        if (commandsOpen) { setCommandsOpen(false); return; }
+                        if (commandItems?.length) { setCmdHintClosed(true); return; }
+                        if (inlineTrig && !inlineClosed) { setInlineClosed(true); return; }
                         // #658: Escape в режиме редактирования отменяет правку.
                         if (editingId) { cancelEdit(); }
+                        return;
+                      }
+                      // #693: Tab при видимых подсказках «/» подставляет первую команду; Enter отправляет набранное
+                      if (e.key === 'Tab' && !e.shiftKey && !commandsOpen && cmdTrigger !== null && commandItems?.length) {
+                        e.preventDefault();
+                        pickCommand(commandItems[0]);
                         return;
                       }
                       if (e.key === 'Enter' && !e.shiftKey) {
@@ -3850,8 +4149,14 @@ export default function App() {
                       }
                     }}
                     rows={1}
-                    placeholder="Сообщение"
+                    placeholder={activeKb?.placeholder || 'Сообщение'}
                   />
+                  {chatHasBot && (
+                    <button type="button" className="composer-tool bot-tool" onClick={() => setCommandsOpen((v) => !v)} aria-label="Команды бота" aria-expanded={commandsOpen} title="Команды">/</button>
+                  )}
+                  {activeKb?.kind === 'keyboard' && (
+                    <button type="button" className="composer-tool bot-tool" onClick={toggleKeyboard} aria-label="Клавиатура бота" aria-pressed={kbShown} title="Клавиатура бота">⌨</button>
+                  )}
                   <button type="button" className="composer-tool" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файл" title="Прикрепить файл">
                     <Icon name="attach" size={22} />
                   </button>
@@ -4269,6 +4574,25 @@ export default function App() {
           busy={forwardBusy}
           onClose={() => setForwardMsg(null)}
           onForward={forwardMessageAction}
+        />
+      )}
+
+      {inlinePicker && (
+        <ForwardModal
+          chats={chats}
+          meId={meId}
+          usersById={usersById}
+          message={null}
+          title="Выберите чат"
+          busy={false}
+          onClose={() => setInlinePicker(null)}
+          onForward={async (chatId) => {
+            const text = inlineText(inlinePicker.botUsername, inlinePicker.query);
+            setInlinePicker(null);
+            await openChat(chatId);
+            setDraft(text);
+            draftRef.current?.focus();
+          }}
         />
       )}
 
