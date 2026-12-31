@@ -20,13 +20,19 @@ public class RedisRateLimiter implements RateLimiter {
         this.redis = redis;
     }
 
+    private boolean isPersistent(String k) {
+        Long ttl = redis.getExpire(k);
+        return ttl != null && ttl == -1L;
+    }
+
     @Override
     public boolean tryAcquire(String key, int limit, Duration window) {
         String k = "rl:" + key;
         try {
             Long n = redis.opsForValue().increment(k);
             if (n == null) return true;
-            if (n == 1L) redis.expire(k, window);
+            // expire мог упасть после INCR на прошлом запросе — тогда ключ бессрочный (вечный 429): чиним TTL
+            if (n == 1L || isPersistent(k)) redis.expire(k, window);
             return n <= limit;
         } catch (RuntimeException e) {
             log.warn("rate limiter unavailable for {}: {}", k, e.getMessage());

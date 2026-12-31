@@ -1,5 +1,6 @@
 package ru.spiritus.application.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -49,7 +50,7 @@ public class InlineService {
     public static final int MAX_OFFSET_LENGTH = 64;
     public static final int DEFAULT_CACHE_TIME = 300;
     public static final int MAX_CACHE_TIME = 3600;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new ObjectMapper().setSerializationInclusion(JsonInclude.Include.NON_NULL);
     private static final Pattern START_PARAMETER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     /** Сырой ответ бота (внутренний формат результатов, см. {@link InlineResultNormalizer}). */
@@ -236,7 +237,9 @@ public class InlineService {
             Optional<String> json = store.getCache(botId, query, offset, owner);
             if (json.isEmpty()) continue;
             try {
-                return JSON.readValue(json.get(), Normalized.class);
+                Normalized n = JSON.readValue(json.get(), Normalized.class);
+                return new Normalized(n.results().stream().map(InlineResultNormalizer.Result::withoutNullNodes).toList(),
+                        n.nextOffset(), n.cacheTime(), n.switchPm());
             } catch (Exception e) {
                 log.warn("bad inline cache entry of bot {}: {}", botId, e.getMessage());
             }
@@ -276,7 +279,10 @@ public class InlineService {
             Optional<String> json = store.find(queryId);
             if (json.isPresent()) {
                 try {
-                    reg = JSON.readValue(json.get(), Registered.class);
+                    Registered r = JSON.readValue(json.get(), Registered.class);
+                    Map<String, InlineResultNormalizer.Result> clean = new LinkedHashMap<>();
+                    r.results().forEach((k, v) -> clean.put(k, v.withoutNullNodes()));
+                    reg = new Registered(r.botId(), r.userId(), r.query(), clean);
                 } catch (Exception e) {
                     log.warn("bad inline query entry {}: {}", queryId, e.getMessage());
                 }

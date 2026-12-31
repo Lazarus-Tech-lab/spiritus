@@ -37,4 +37,17 @@ class RedisRateLimiterTest {
 
         assertTrue(new RedisRateLimiter(redis).tryAcquire("k", 1, Duration.ofSeconds(1)));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void repairsKeyWithoutTtl() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.increment("rl:k")).thenReturn(7L);
+        when(redis.getExpire("rl:k")).thenReturn(-1L);
+
+        assertFalse(new RedisRateLimiter(redis).tryAcquire("k", 5, Duration.ofSeconds(1)));
+        verify(redis).expire("rl:k", Duration.ofSeconds(1));
+    }
 }

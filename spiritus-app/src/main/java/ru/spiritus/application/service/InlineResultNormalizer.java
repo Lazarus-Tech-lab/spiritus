@@ -41,6 +41,15 @@ public final class InlineResultNormalizer {
             return thumbAttachmentId != null || stickerId != null || type.equals("photo") || type.equals("gif");
         }
 
+        /** #715: после чтения из JSON-хранилища явный null у JsonNode приходит как NullNode — приводим к Java null. */
+        public Result withoutNullNodes() {
+            boolean a = replyMarkup != null && replyMarkup.isNull();
+            boolean b = messageReplyMarkup != null && messageReplyMarkup.isNull();
+            if (!a && !b) return this;
+            return new Result(type, id, title, description, a ? null : replyMarkup, text, b ? null : messageReplyMarkup,
+                    attachmentId, thumbAttachmentId, stickerId, width, height, caption, fileName, mimeType, sizeBytes);
+        }
+
         public Result withThumb(UUID thumb) {
             return new Result(type, id, title, description, replyMarkup, text, messageReplyMarkup, attachmentId, thumb,
                     stickerId, width, height, caption, fileName, mimeType, sizeBytes);

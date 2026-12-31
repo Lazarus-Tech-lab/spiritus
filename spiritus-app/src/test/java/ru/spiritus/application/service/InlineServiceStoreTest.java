@@ -168,4 +168,32 @@ class InlineServiceStoreTest {
         assertEquals("err_rate_limited", e.getCode());
         verify(publisher1, times(2)).publishInlineQuery(any());
     }
+
+    @Test
+    void nullMarkupsSurviveRoundTrip() throws Exception {
+        UUID alice = UUID.randomUUID(), chat = UUID.randomUUID();
+        List<JsonNode> list = new ArrayList<>();
+        list.add(M.readTree("{\"type\":\"article\",\"id\":\"plain\",\"title\":\"T\",\"message\":{\"text\":\"x\"}}"));
+        list.add(M.readTree("{\"type\":\"article\",\"id\":\"kb\",\"title\":\"T\",\"message\":{\"text\":\"y\"},"
+                + "\"replyMarkup\":{\"inline_keyboard\":[[{\"text\":\"Нет\",\"callback_data\":\"no\"}]]}}"));
+        InlineService.Answer a = ask(s1, publisher1, alice, "nulls", new InlineService.RawAnswer(list, 300, false, null, null));
+        assertEquals(2, a.results().size());
+
+        InlineService.Answer cached = s2.query(alice, "storebot", "nulls", null, null).get();
+        InlineResultNormalizer.Result plain = cached.results().get(0), kb = cached.results().get(1);
+        assertNull(plain.replyMarkup());
+        assertNull(plain.messageReplyMarkup());
+        assertNotNull(kb.replyMarkup());
+        assertTrue(kb.replyMarkup().has("inline_keyboard"));
+        assertNull(kb.messageReplyMarkup());
+
+        // send по реестру другого экземпляра: клавиатура на месте, у «plain» разметки нет (не строка "null")
+        when(messages.sendInlineResult(any(), any(), any(), any(), any(), anyList(), any(), any(), any()))
+                .thenReturn(Message.create(chat, alice, "y"));
+        s2.send(alice, a.queryId(), "kb", chat, null, null);
+        s2.send(alice, a.queryId(), "plain", chat, null, null);
+        verify(messages).sendInlineResult(eq(alice), eq(chat), any(), eq("y"),
+                org.mockito.ArgumentMatchers.argThat(m -> m != null && m.contains("inline_keyboard")), anyList(), any(), any(), any());
+        verify(messages).sendInlineResult(eq(alice), eq(chat), any(), eq("x"), isNull(), anyList(), any(), any(), any());
+    }
 }
