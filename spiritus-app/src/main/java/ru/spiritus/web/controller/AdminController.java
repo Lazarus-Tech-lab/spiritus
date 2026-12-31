@@ -23,8 +23,12 @@ import ru.spiritus.web.dto.AdminWebDtos;
 public class AdminController {
     private final AdminSettingsService settingsService;
 
-    public AdminController(AdminSettingsService settingsService) {
+    private final ru.spiritus.application.service.SystemAnnounceService announceService;
+
+    public AdminController(AdminSettingsService settingsService,
+                           ru.spiritus.application.service.SystemAnnounceService announceService) {
         this.settingsService = settingsService;
+        this.announceService = announceService;
     }
 
     @GetMapping("/settings")
@@ -38,6 +42,14 @@ public class AdminController {
     public AdminWebDtos.AdminSettingsResponse updateSettings(@AuthenticationPrincipal AuthenticatedUser principal,
                                                              @Valid @RequestBody AdminWebDtos.UpdateAdminSettingsRequest request) {
         return toResponse(settingsService.updateUploadLimit(principal.userId(), request.maxUploadSizeMb()));
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/announce")
+    @Operation(summary = "#691: объявление от @spiritus всем пользователям; повтор с тем же key — created=false, без рассылки")
+    public AdminWebDtos.AnnounceResponse announce(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                  @Valid @RequestBody AdminWebDtos.AnnounceRequest request) {
+        var r = announceService.announce(principal.userId(), request.text(), request.key());
+        return new AdminWebDtos.AnnounceResponse(r.created(), r.recipients());
     }
 
     private AdminWebDtos.AdminSettingsResponse toResponse(SystemSetting setting) {

@@ -12,6 +12,7 @@ import java.util.UUID;
 public interface SystemCallbackHandler {
     boolean supports(User systemUser, Message message);
 
-    /** Возвращает ответ; null — ничего показывать не нужно. */
-    BotCallbackService.Answer handle(UUID fromUserId, User systemUser, Message message, String data);
+    /** #691: currentSessionId — сессия нажавшего (из JWT), может быть null. Возвращает ответ; null — ничего показывать не нужно. */
+    BotCallbackService.Answer handle(UUID fromUserId, User systemUser, Message message, String data,
+                                     UUID currentSessionId);
 }

@@ -30,12 +30,13 @@ class AuthServiceTest {
     @Mock PasswordHasherPort passwordHasher;
     @Mock TokenPort tokenPort;
     @Mock ChatService chatService;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
 
     AuthService service;
 
     @BeforeEach
     void setUp() {
-        service = new AuthService(userRepository, sessionRepository, passwordHasher, tokenPort, chatService, 7, "");
+        service = new AuthService(userRepository, sessionRepository, passwordHasher, tokenPort, chatService, 7, "", events);
         lenient().when(tokenPort.createAccessToken(any(), anyString(), any(), any())).thenReturn("access.jwt");
         lenient().when(tokenPort.accessTokenTtlSeconds()).thenReturn(900L);
         lenient().when(passwordHasher.hash(anyString())).thenReturn("bcrypt-hash");
@@ -87,6 +88,41 @@ class AuthServiceTest {
                 () -> service.login(new AuthService.LoginCommand("alice", "wrong", null, null, null)));
         assertEquals("err_unauthorized", ex.getCode());
         assertEquals(401, ex.getHttpStatus());
+    }
+
+    @Test
+    void loginPublishesNewSessionEventOnlyThere() {
+        when(userRepository.existsByUsername("alice")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(sessionRepository.save(any(UserSession.class))).thenAnswer(inv -> inv.getArgument(0));
+        service.register(new AuthService.RegisterCommand("alice", "Alice", "password123", "phone", "UA", "1.2.3.4"));
+        verify(events, never()).publishEvent(any(ru.spiritus.application.event.NewSessionCreated.class));
+
+        User user = new User(UUID.randomUUID(), "alice", "Alice", "hash", SystemRole.USER, null, null, null, Instant.now(), Instant.now());
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(passwordHasher.matches("password123", "hash")).thenReturn(true);
+        var result = service.login(new AuthService.LoginCommand("alice", "password123", "phone", "UA", "1.2.3.4"));
+        ArgumentCaptor<ru.spiritus.application.event.NewSessionCreated> cap =
+                ArgumentCaptor.forClass(ru.spiritus.application.event.NewSessionCreated.class);
+        verify(events).publishEvent(cap.capture());
+        assertEquals(result.sessionId(), cap.getValue().sessionId());
+        assertEquals(user.getId(), cap.getValue().userId());
+        assertEquals("1.2.3.4", cap.getValue().ipAddress());
+    }
+
+    @Test
+    void registerRejectsSystemUsernameAndLoginRejectsSystemKind() {
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.register(new AuthService.RegisterCommand("Spiritus", "X", "password123", null, null, null)));
+        assertEquals(400, ex.getHttpStatus());
+        User sys = new User(ru.spiritus.domain.SystemAccount.ID, "spiritus", "Spiritus", "!", SystemRole.USER,
+                null, null, null, Instant.now(), Instant.now()).withKind(ru.spiritus.domain.UserKind.SYSTEM);
+        when(userRepository.findByUsername("spiritus")).thenReturn(Optional.of(sys));
+        when(passwordHasher.matches("!", "!")).thenReturn(true);
+        ApiException login = assertThrows(ApiException.class,
+                () -> service.login(new AuthService.LoginCommand("spiritus", "!", null, null, null)));
+        assertEquals(401, login.getHttpStatus());
+        verify(sessionRepository, never()).save(any());
     }
 
     @Test
