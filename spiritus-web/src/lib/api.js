@@ -333,6 +333,16 @@ class ApiClient {
 
   // --- Обои чатов (#544; UserController /me/backgrounds + ChatWallpaperController #405) ---
 
+  /** #549/#30: GET /api/invite-links/{token} -> {chatId, type, title, avatarUrl, participantsCount, alreadyMember}. */
+  previewInviteLink(token) {
+    return this.get(`/api/invite-links/${encodeURIComponent(token)}`);
+  }
+
+  /** #549/#30: POST /api/invite-links/{token}/join -> ChatResponse. */
+  joinByInviteLink(token) {
+    return this.post(`/api/invite-links/${encodeURIComponent(token)}/join`);
+  }
+
   /** #572: POST /api/chats/{chatId}/invite/accept -> ChatResponse (адресат вступает/подписывается). */
   acceptInvite(chatId) {
     return this.post(`/api/chats/${chatId}/invite/accept`);
