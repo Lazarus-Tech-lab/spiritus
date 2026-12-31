@@ -38,6 +38,7 @@ interface ComposerActions {
     fun onAttach()
     /** #692: кнопка «/» — подсказки команд ботов. */
     fun onCommands() {}
+    fun onBotKeyboard() {}
     fun onSend()
     /** #28: долгое нажатие «Отправить» — отложенная отправка (в SECRET-чате ничего не делает). */
     fun onSendLater() {}
@@ -76,6 +77,13 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         gravity = Gravity.CENTER; visibility = View.GONE
         contentDescription = context.getString(R.string.bot_commands_button)
         themed { p -> setTextColor(p.muted) }
+    }
+    /** #708: переключатель клавиатуры бота ↔ системной; виден, пока у бота активна reply-клавиатура. */
+    private val botKb = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER; visibility = View.GONE
+        setImageResource(R.drawable.ic_bot_keyboard)
+        contentDescription = context.getString(R.string.bot_keyboard_button)
+        themed { p -> imageTintList = android.content.res.ColorStateList.valueOf(p.muted) }
     }
     val button = RecordButton(context, actions)
     private val voicePanel = VoicePanel(context, actions)
@@ -126,6 +134,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         attach.clickableBorderless { actions.onAttach() }
         commands.clickableBorderless { actions.onCommands() }
         pill.addView(commands, LayoutParams(40.dp, 48.dp))
+        botKb.clickableBorderless { actions.onBotKeyboard() }
+        pill.addView(botKb, LayoutParams(40.dp, 48.dp))
         pill.addView(attach, LayoutParams(46.dp, 48.dp))
         row.addView(button, LayoutParams(48.dp, 48.dp).apply { marginStart = 8.dp })
         voicePanel.visibility = View.GONE
@@ -154,6 +164,12 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
             input.restyle()
         }
         setPanelOpen(false)
+    }
+
+    /** #708: кнопка клавиатуры бота; [showingBot] — клавиатура бота открыта (иконка «системная клавиатура»). */
+    fun setBotKeyboardButton(visible: Boolean, showingBot: Boolean) {
+        botKb.visibility = if (visible) View.VISIBLE else View.GONE
+        botKb.setImageResource(if (showingBot) R.drawable.ic_keyboard else R.drawable.ic_bot_keyboard)
     }
 
     fun setCommandsVisible(v: Boolean) { commands.visibility = if (v) View.VISIBLE else View.GONE }
