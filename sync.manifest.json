@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 449,
+      "spec_version": 462,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -67,7 +67,7 @@
       "arch_ctrl_admin": {
         "element_id": "arch_ctrl_admin",
         "kind": "controller",
-        "expected_version": 3,
+        "expected_version": 4,
         "expected_files": []
       },
       "arch_svc_auth": {
@@ -79,7 +79,7 @@
       "arch_svc_user": {
         "element_id": "arch_svc_user",
         "kind": "service",
-        "expected_version": 13,
+        "expected_version": 15,
         "expected_files": []
       },
       "arch_svc_chat": {
@@ -103,7 +103,7 @@
       "arch_svc_settings": {
         "element_id": "arch_svc_settings",
         "kind": "service",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_svc_stickerpack": {
@@ -115,7 +115,7 @@
       "arch_dom_user": {
         "element_id": "arch_dom_user",
         "kind": "domain",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "arch_dom_chat": {
@@ -181,7 +181,7 @@
       "arch_repo_settings": {
         "element_id": "arch_repo_settings",
         "kind": "repository",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_repo_stickerpack": {
@@ -193,7 +193,7 @@
       "arch_auth": {
         "element_id": "arch_auth",
         "kind": "auth",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "arch_db": {
@@ -799,13 +799,13 @@
       "arch_dom_bot": {
         "element_id": "arch_dom_bot",
         "kind": "domain",
-        "expected_version": 1,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_repo_bot": {
         "element_id": "arch_repo_bot",
         "kind": "repository",
-        "expected_version": 1,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_svc_bot": {
@@ -817,13 +817,13 @@
       "arch_svc_system": {
         "element_id": "arch_svc_system",
         "kind": "service",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_svc_botfather": {
         "element_id": "arch_svc_botfather",
         "kind": "service",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_ext_geoip": {

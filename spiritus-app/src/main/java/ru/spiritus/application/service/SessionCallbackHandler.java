@@ -7,6 +7,7 @@ import ru.spiritus.application.event.SessionRevoked;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.UserSessionRepository;
 import ru.spiritus.domain.Message;
+import ru.spiritus.domain.SystemAccount;
 import ru.spiritus.domain.User;
 import ru.spiritus.domain.UserSession;
 
@@ -31,7 +32,8 @@ public class SessionCallbackHandler implements SystemCallbackHandler {
     @Override
     public boolean supports(User systemUser, Message message) {
         String m = message.getReplyMarkup();
-        return m != null && (m.contains("\"ok:") || m.contains("\"revoke:"));
+        // #694: только сообщения @spiritus — кнопки других системных аккаунтов (bf:…) сюда не попадают
+        return SystemAccount.ID.equals(systemUser.getId()) && m != null && (m.contains("\"ok:") || m.contains("\"revoke:"));
     }
 
     @Override

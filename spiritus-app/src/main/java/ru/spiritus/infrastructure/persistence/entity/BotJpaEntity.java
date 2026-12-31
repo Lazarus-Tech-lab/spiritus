@@ -37,7 +37,34 @@ public class BotJpaEntity {
     @Column(name = "inline_placeholder", length = 64)
     private String inlinePlaceholder;
 
+    @Column(name = "token_prefix", length = 32)
+    private String tokenPrefix;
+
+    @Column(length = 120)
+    private String about;
+
+    @Column(name = "privacy_mode", nullable = false)
+    private boolean privacyMode = true;
+
+    @Column(name = "can_join_groups", nullable = false)
+    private boolean canJoinGroups = true;
+
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
+
     protected BotJpaEntity() {}
+
+    public BotJpaEntity withBotFatherFields(String tokenPrefix, String about, boolean privacyMode, boolean canJoinGroups,
+                                            Instant revokedAt) {
+        this.tokenPrefix = tokenPrefix; this.about = about; this.privacyMode = privacyMode;
+        this.canJoinGroups = canJoinGroups; this.revokedAt = revokedAt;
+        return this;
+    }
+    public String getTokenPrefix() { return tokenPrefix; }
+    public String getAbout() { return about; }
+    public boolean isPrivacyMode() { return privacyMode; }
+    public boolean isCanJoinGroups() { return canJoinGroups; }
+    public Instant getRevokedAt() { return revokedAt; }
 
     public BotJpaEntity(UUID userId, UUID ownerId, String tokenHash, String description, Instant createdAt, Instant updatedAt,
                         boolean inlineEnabled, String inlinePlaceholder) {

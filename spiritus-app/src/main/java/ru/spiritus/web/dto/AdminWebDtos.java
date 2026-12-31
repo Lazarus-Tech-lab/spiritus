@@ -2,7 +2,6 @@ package ru.spiritus.web.dto;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -15,7 +14,14 @@ public final class AdminWebDtos {
             String key,
             Integer maxUploadSizeMb,
             UUID updatedBy,
-            Instant updatedAt) {}
+            Instant updatedAt,
+            boolean botsCreationEnabled) {}
+
+    /** #694: бот в админском списке. */
+    public record AdminBotResponse(UUID userId, String username, UUID ownerId, String ownerUsername,
+                                   Instant createdAt, Instant revokedAt) {}
+
+    public record AdminBotsPage(java.util.List<AdminBotResponse> items, long total, int page, int size) {}
 
     /** #691: объявление от @spiritus всем пользователям; key — идемпотентность рассылки. */
     public record AnnounceRequest(
@@ -25,5 +31,6 @@ public final class AdminWebDtos {
     public record AnnounceResponse(boolean created, long recipients) {}
 
     public record UpdateAdminSettingsRequest(
-            @NotNull @Min(1) @Max(4096) Integer maxUploadSizeMb) {}
+            @Min(1) @Max(4096) Integer maxUploadSizeMb,
+            Boolean botsCreationEnabled) {}
 }

@@ -302,7 +302,10 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
 | AdminController | POST | /api/admin/announce | #691: объявление от @spiritus всем людям. Тело `{text 1..4096, key 1..128}` -> `{created, recipients}`; повтор с тем же `key` — `created=false`, рассылки нет; не ADMIN — 403 |
-| AdminController | PUT | /api/admin/settings | Задать максимальный размер загрузки в МБ (1–4096, по умолчанию 4096) |
+| AdminController | PUT | /api/admin/settings | Задать максимальный размер загрузки в МБ (1–4096, по умолчанию 4096) и/или `botsCreationEnabled` (#694; оба поля необязательны, пустое тело — 400). Ответ дополнен `botsCreationEnabled` |
+| AdminController | GET | /api/admin/bots | #694: боты с владельцем, страницы `?page&size` (size ≤ 100) -> `{items:[{userId,username,ownerId,ownerUsername,createdAt,revokedAt}],total,page,size}`; не ADMIN — 403 |
+| AdminController | POST | /api/admin/bots/{userId}/revoke | #694: отозвать токен бота (хеш обнуляется, `revokedAt`; владелец после этого может перевыпустить токен через `/revoke` у @botfather — отзыв не блокировка бота) -> элемент списка; нет бота — 404; не ADMIN — 403 |
+| ServerCertController | GET | /api/server-cert.pem | #694: публичный сертификат сервера (`application/x-pem-file`), без авторизации; не настроен — 404 |
 
 **Контроллеры (авторизация):**
 | Контроллер | Требуется авторизация |

@@ -24,6 +24,18 @@ public class SystemSetting {
         this.updatedAt = updatedAt;
     }
 
+    /** #694: можно ли создавать ботов через @botfather. */
+    private boolean botsCreationEnabled = true;
+
+    public boolean isBotsCreationEnabled() { return botsCreationEnabled; }
+    public SystemSetting withBotsCreationEnabled(boolean v) { this.botsCreationEnabled = v; return this; }
+
+    public void updateBotsCreationEnabled(boolean enabled, UUID updatedBy, Instant now) {
+        this.botsCreationEnabled = enabled;
+        this.updatedBy = updatedBy;
+        this.updatedAt = Objects.requireNonNull(now, "now");
+    }
+
     public static SystemSetting createDefault() {
         return new SystemSetting(UUID.randomUUID(), PLATFORM_KEY, DEFAULT_MAX_UPLOAD_SIZE_MB, null, null);
     }

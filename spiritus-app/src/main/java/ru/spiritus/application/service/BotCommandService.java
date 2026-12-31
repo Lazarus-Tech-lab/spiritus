@@ -39,7 +39,7 @@ public class BotCommandService {
         chats.findParticipant(chatId, userId).orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         List<UUID> memberIds = chats.findParticipants(chatId).stream().map(ChatParticipant::getUserId).toList();
         Map<UUID, User> botUsers = new LinkedHashMap<>();
-        for (User u : users.findAllById(memberIds)) if (u.isBot()) botUsers.put(u.getId(), u);
+        for (User u : users.findAllById(memberIds)) if (u.isBot() || u.isSystem()) botUsers.put(u.getId(), u);
         if (botUsers.isEmpty()) return List.of();
         String lang = primaryLanguage(acceptLanguage);
         // на (бот, команда) — лучший вариант: с совпавшим языком лучше безъязыкового; CHAT-scope перекрывает DEFAULT

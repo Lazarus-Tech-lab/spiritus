@@ -31,6 +31,7 @@
 |---|---|
 | Регистрация, вход, refresh-токены, выход со всех устройств | 🤖 `AuthServiceTest`, интеграционные |
 | Системный аккаунт `@spiritus` (`kind=SYSTEM`, id `…0001`, вход под ним закрыт, имя зарезервировано): уведомление о новом входе (устройство, IP, место по офлайн-GeoIP DB-IP, время) с кнопками «Это я» / «Завершить этот сеанс», сообщение о выходе на всех устройствах, объявления `POST /api/admin/announce`, справка на ответ раз в сутки (#691) | 🤖 `SystemAccountIntegrationTest`, `AuthServiceTest`, `MaxMindGeoIpAdapterTest` |
+| `@botfather` (`kind=SYSTEM`, id `…0002`): `/newbot` (username `…bot`, до 20 ботов, флаг `botsCreationEnabled`), токен формата Telegram `<tg_num>:<35>` (в БД только хеш), `/mybots` с кнопками, `/token`, `/revoke`, `/set*`, `/deletebot`, `/cancel`, `/help`; отпечаток и `GET /api/server-cert.pem`; админ — `GET /api/admin/bots`, отзыв (#694) | 🤖 `BotFatherIntegrationTest`, `BotTokenServiceTest`, `ServerCertControllerTest` |
 | Сессии устройств, завершение чужой сессии действует сразу (#252, кэш 30 с) | 🤖 `V3FlowIntegrationTest.sessionsAndSelfFlow` |
 | Выбор сервера, приветствие, тихий TOFU-пиннинг сертификата (первое подключение — молча, подмена — обрыв) | 🤖 `ServerUrlTest`, `CertMonitorTest`, `StartupTest` |
 | Запрет скриншотов в секретных чатах (FLAG_SECURE) | 🤖 `SecureChatTest` |
@@ -172,6 +173,9 @@
 
 ### Уведомления от `@spiritus` (#691)
 Каждый `login` после коммита создаёт DIRECT-чат с `@spiritus` и непрочитанное (тесты отключают флагом `spiritus.system.login-notice.enabled=false`). Ошибка уведомления на вход не влияет. Объявления (`/api/admin/announce`) идут фоном, батчами по 500, по одному чату на пользователя — на больших базах нагрузка на БД и push; не проверено на PG под нагрузкой. GeoIP — база DB-IP Lite из образа (`DBIP_MONTH`), без неё место просто не указывается. Смены пароля в API нет: `SystemNotifier.passwordChanged()` заготовлен без вызова.
+
+### @botfather и токены ботов (#694)
+В таблице `bots` — только SHA-256 токена и префикс, но открытый токен остаётся в тексте сообщения @botfather и в `copy_text` кнопки (как в Telegram): он проходит через `messages.body`, RabbitMQ/SSE и, вероятно, превью push-уведомления. `/token` токен не показывает — только `/revoke`. Админский отзыв (`POST /api/admin/bots/{id}/revoke`) не блокирует бота: владелец может перевыпустить токен. `/deletebot` удаляет строку `bots`, а пользователь-бот остаётся с ником `deleted<N>bot` (FK сообщений). Сертификат для `/api/server-cert.pem` монтируется в `spiritus-app` одним файлом `nginx/certs/server.crt`; нет файла — ссылка и отпечаток в ответах опускаются. Callback-кнопки botfather — префикс `bf:`; `SessionCallbackHandler` берёт только кнопки `@spiritus`.
 
 ### Ленивый touch `chats.updated_at` (#575)
 

@@ -76,6 +76,14 @@ public class User {
     /** #690: BOT/SYSTEM — не человек: без присутствия, поиска, контактов и звонков. */
     public boolean isHuman() { return kind == UserKind.USER; }
 
+    /** #694: удалённый бот — освобождает username (остаётся оканчиваться на «bot»), имя и аватар сбрасываются. */
+    public void anonymizeDeletedBot() {
+        this.username = "deleted" + (tgNum == null ? id.toString().substring(0, 8) : tgNum.toString()) + "bot";
+        this.displayName = "Удалённый бот";
+        this.avatarStorageKey = null;
+        this.updatedAt = Instant.now();
+    }
+
     public void rename(String newDisplayName) {
         this.displayName = requireNonBlank(newDisplayName, "displayName");
         this.updatedAt = Instant.now();

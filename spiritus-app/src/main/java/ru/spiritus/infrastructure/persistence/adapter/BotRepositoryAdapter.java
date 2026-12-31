@@ -26,7 +26,8 @@ public class BotRepositoryAdapter implements BotRepository {
 
     @Override public Bot save(Bot b) {
         return toDomain(bots.save(new BotJpaEntity(b.getUserId(), b.getOwnerId(), b.getTokenHash(), b.getDescription(),
-                b.getCreatedAt(), b.getUpdatedAt(), b.isInlineEnabled(), b.getInlinePlaceholder())));
+                b.getCreatedAt(), b.getUpdatedAt(), b.isInlineEnabled(), b.getInlinePlaceholder())
+                .withBotFatherFields(b.getTokenPrefix(), b.getAbout(), b.isPrivacyMode(), b.isCanJoinGroups(), b.getRevokedAt())));
     }
 
     @Override public Optional<Bot> findByUserId(UUID botUserId) {
@@ -43,9 +44,38 @@ public class BotRepositoryAdapter implements BotRepository {
         return commands.findVisible(botUserIds, chatId).stream().map(BotRepositoryAdapter::toDomain).toList();
     }
 
+    @Override public List<Bot> findByOwner(UUID ownerId) {
+        return bots.findByOwnerIdOrderByCreatedAtAsc(ownerId).stream().map(BotRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override public long countByOwner(UUID ownerId) { return bots.countByOwnerId(ownerId); }
+
+    @Override public Optional<Bot> findByTokenHash(String tokenHash) {
+        return tokenHash == null ? Optional.empty() : bots.findByTokenHash(tokenHash).map(BotRepositoryAdapter::toDomain);
+    }
+
+    @Override public void delete(Bot bot) {
+        commands.deleteByBot(bot.getUserId());
+        bots.deleteById(bot.getUserId());
+    }
+
+    @Override public void replaceCommands(UUID botUserId, List<BotCommand> list) {
+        commands.deleteByBot(botUserId);
+        for (BotCommand c : list) saveCommand(c);
+    }
+
+    @Override public List<Bot> findAll(int page, int size) {
+        return bots.findByOwnerIdIsNotNull(org.springframework.data.domain.PageRequest.of(page, size,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt")))
+                .stream().map(BotRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override public long countAll() { return bots.findByOwnerIdIsNotNull(org.springframework.data.domain.PageRequest.of(0, 1)).getTotalElements(); }
+
     static Bot toDomain(BotJpaEntity e) {
         return new Bot(e.getUserId(), e.getOwnerId(), e.getTokenHash(), e.getDescription(), e.getCreatedAt(), e.getUpdatedAt(),
-                e.isInlineEnabled(), e.getInlinePlaceholder());
+                e.isInlineEnabled(), e.getInlinePlaceholder())
+                .withBotFatherFields(e.getTokenPrefix(), e.getAbout(), e.isPrivacyMode(), e.isCanJoinGroups(), e.getRevokedAt());
     }
 
     static BotCommand toDomain(BotCommandJpaEntity e) {

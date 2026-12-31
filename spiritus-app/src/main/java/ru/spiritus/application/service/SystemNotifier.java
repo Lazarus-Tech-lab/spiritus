@@ -96,6 +96,7 @@ public class SystemNotifier {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onUserWrote(UserWroteToSystem e) {
+        if (!SystemAccount.ID.equals(e.systemUserId())) return; // #694: чат с @botfather ведёт BotFatherService
         try {
             Instant now = Instant.now();
             if (helpReplies.tryAcquire(e.userId(), now, now.minus(Duration.ofDays(1)))) {

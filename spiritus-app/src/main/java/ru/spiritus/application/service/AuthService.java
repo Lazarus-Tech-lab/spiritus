@@ -75,7 +75,7 @@ public class AuthService {
             throw ApiException.validation("username ending with \"bot\" is reserved for bots");
         }
         // #691: имя системного аккаунта
-        if (SystemAccount.isReservedUsername(username)) {
+        if (SystemAccount.isReservedUsername(username) || ru.spiritus.domain.BotFather.isReservedUsername(username)) {
             throw ApiException.validation("username is reserved");
         }
         if (userRepository.existsByUsername(username)) {

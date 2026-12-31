@@ -22,9 +22,11 @@ public class SystemSettingRepositoryAdapter implements SystemSettingRepository {
     }
 
     static SystemSettingJpaEntity toEntity(SystemSetting s) {
-        return new SystemSettingJpaEntity(s.getId(), s.getKey(), s.getMaxUploadSizeMb(), s.getUpdatedBy(), s.getUpdatedAt());
+        return new SystemSettingJpaEntity(s.getId(), s.getKey(), s.getMaxUploadSizeMb(), s.getUpdatedBy(), s.getUpdatedAt())
+                .withBotsCreationEnabled(s.isBotsCreationEnabled());
     }
     static SystemSetting toDomain(SystemSettingJpaEntity e) {
-        return new SystemSetting(e.getId(), e.getKey(), e.getMaxUploadSizeMb(), e.getUpdatedBy(), e.getUpdatedAt());
+        return new SystemSetting(e.getId(), e.getKey(), e.getMaxUploadSizeMb(), e.getUpdatedBy(), e.getUpdatedAt())
+                .withBotsCreationEnabled(e.isBotsCreationEnabled());
     }
 }
