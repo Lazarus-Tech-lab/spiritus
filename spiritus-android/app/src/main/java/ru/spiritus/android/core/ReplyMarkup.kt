@@ -40,3 +40,51 @@ private fun parseButton(e: JsonElement): BotButton? {
     if (!copy.isNullOrEmpty()) return BotButton.Copy(text, copy)
     return BotButton.Inert(text)
 }
+
+/** #708: reply-разметка бота — клавиатура вместо системной, скрытие, force_reply. */
+sealed interface ReplyMarkup
+data class ReplyKeyboard(
+    val rows: List<List<String>>, val resize: Boolean, val oneTime: Boolean, val placeholder: String,
+) : ReplyMarkup
+data object RemoveKeyboard : ReplyMarkup
+/** Как в вебе: только placeholder, без автоответа. */
+data class ForceReply(val placeholder: String) : ReplyMarkup
+
+private fun JsonElement?.flag(): Boolean = (this as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true"
+
+/** Кнопки reply-клавиатуры — строки или `{text}`; пустое и мусор отбрасываются. null — разметки нет. */
+fun parseReplyKeyboard(markup: JsonElement?): ReplyMarkup? {
+    val o = markup as? JsonObject ?: return null
+    if (o["remove_keyboard"].flag()) return RemoveKeyboard
+    val placeholder = o["input_field_placeholder"].str().orEmpty()
+    if (o["force_reply"].flag()) return ForceReply(placeholder)
+    val rows = (o["keyboard"] as? JsonArray)?.mapNotNull { row ->
+        (row as? JsonArray)?.mapNotNull { b -> (b.str() ?: (b as? JsonObject)?.get("text").str())?.takeIf { it.isNotBlank() } }
+            ?.takeIf { it.isNotEmpty() }
+    }.orEmpty()
+    if (rows.isEmpty()) return null
+    return ReplyKeyboard(rows, o["resize_keyboard"].flag(), o["one_time_keyboard"].flag(), placeholder)
+}
+
+/** Активная разметка и индекс её сообщения в списке. */
+data class ActiveReply(val index: Int, val markup: ReplyMarkup)
+
+/**
+ * Активная разметка: последнее неудалённое сообщение бота с keyboard/remove/force_reply
+ * (remove даёт null). [messages] — по возрастанию времени.
+ */
+fun <M> activeReplyMarkup(messages: List<M>, isBot: (M) -> Boolean, deleted: (M) -> Boolean, markupOf: (M) -> JsonElement?): ActiveReply? {
+    for (i in messages.indices.reversed()) {
+        val m = messages[i]
+        if (deleted(m) || !isBot(m)) continue
+        when (val r = parseReplyKeyboard(markupOf(m))) {
+            null -> continue
+            RemoveKeyboard -> return null
+            else -> return ActiveReply(i, r)
+        }
+    }
+    return null
+}
+
+/** Что показывать в слоте панели: эмодзи/стикеры или клавиатура бота. */
+enum class PanelMode { EMOJI, BOT }
