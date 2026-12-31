@@ -22,6 +22,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:spiritus}
     password: ${RABBITMQ_PASSWORD:spiritus}
+    listener:
+      simple:
+        # #690: битое сообщение из очереди ответов ботов не должно зацикливаться
+        default-requeue-rejected: false
   servlet:
     multipart:
       max-file-size: 100MB

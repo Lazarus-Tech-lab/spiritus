@@ -3,6 +3,8 @@
 //                      (профильные поля тут нет — полный профиль даёт GET /api/users/me)
 //   ChatResponse       { id, type, title, createdAt, updatedAt, participants:[ParticipantResponse], lastMessage, unreadCount }
 //   ParticipantResponse{ userId, username, displayName, avatarUrl, statusText, online, lastSeenAt, role, joinedAt }
+//   Боты (#690): UserResponse/ParticipantResponse несут kind ('USER'|'BOT'|'SYSTEM'), isBot, isSystem;
+//                MessageResponse — replyMarkup (inline-клавиатура|null), chatSeq (сквозной номер в чате).
 //   ChatPageResponse   { items, nextCursor }
 //   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted,
 //                        stickerId, stickerPackId, nonce, expiresAt, readByMe, readCount, isReadByAll,
@@ -773,18 +775,30 @@ class ApiClient {
   }
 
   /**
-   * GET /api/features — возможности сервера: { transcription } (расшифровка настроена,
+   * GET /api/features — возможности сервера: { transcription, bots } (расшифровка настроена,
    * TRANSCRIBE_API_URL). Кэшируется один раз на загрузку страницы; при недоступности
    * сервера/старом бэкенде — { transcription: false } (функция выключена, без ошибок в UI).
    */
   features() {
     if (!this._featuresPromise) {
       this._featuresPromise = this.get('/api/features').then(
-        (f) => ({ transcription: !!f?.transcription }),
-        () => ({ transcription: false }),
+        (f) => ({ transcription: !!f?.transcription, bots: !!f?.bots }),
+        () => ({ transcription: false, bots: false }),
       );
     }
     return this._featuresPromise;
+  }
+
+  // --- Боты (#690) ---
+
+  /** POST /api/chats/{chatId}/messages/{messageId}/callback { data } — нажатие inline-кнопки бота. */
+  messageCallback(chatId, messageId, data) {
+    return this.post(`/api/chats/${chatId}/messages/${messageId}/callback`, { data });
+  }
+
+  /** GET /api/chats/{chatId}/bot-commands — команды ботов чата. */
+  botCommands(chatId) {
+    return this.get(`/api/chats/${chatId}/bot-commands`);
   }
 }
 

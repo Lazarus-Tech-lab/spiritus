@@ -16,6 +16,10 @@ import java.util.UUID;
 
 public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UUID> {
 
+    /** #690: запасной путь выдачи chat_seq, если строки чата нет. */
+    @Query("select coalesce(max(m.chatSeq), 0) from MessageJpaEntity m where m.chatId = :chatId")
+    long maxChatSeq(@org.springframework.data.repository.query.Param("chatId") UUID chatId);
+
     @Query("""
             select m from MessageJpaEntity m
             where m.chatId = :chatId and m.createdAt > :after

@@ -26,6 +26,7 @@ public interface JpaUserRepository extends JpaRepository<UserJpaEntity, UUID> {
             select u from UserJpaEntity u
             where lower(u.username) like :pattern escape '\\'
               and u.id <> :excludeId
+              and u.kind = ru.spiritus.domain.UserKind.USER
             order by lower(u.username) asc, u.id asc
             """)
     List<UserJpaEntity> searchByPrefix(@Param("pattern") String pattern,

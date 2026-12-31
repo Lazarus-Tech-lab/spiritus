@@ -35,6 +35,10 @@ public class UserService {
 
     /** Профиль, обогащённый вычисляемым online (Redis presence EXISTS). */
     public record ProfileView(User user, boolean online, String nowPlaying) {
+        /** #690: у BOT/SYSTEM нет присутствия и «слушаю». */
+        public ProfileView {
+            if (user != null && !user.isHuman()) { online = false; nowPlaying = null; }
+        }
         public ProfileView(User user, boolean online) { this(user, online, null); }
     }
     public record PublicAvatar(InputStream input, String contentType) {}
@@ -267,7 +271,11 @@ public class UserService {
             throw ApiException.validation("search query must be at least 1 character");
         }
         String prefix = normalized.toLowerCase(Locale.ROOT);
-        var found = userRepository.searchByPrefix(prefix, currentUserId, 20);
+        var found = new java.util.ArrayList<>(userRepository.searchByPrefix(prefix, currentUserId, 20));
+        // #690: бота находим только по точному username (BOT/SYSTEM в префиксный поиск не попадают)
+        userRepository.findByUsernameIgnoreCase(prefix)
+                .filter(u -> u.isBot() && !u.getId().equals(currentUserId))
+                .ifPresent(b -> found.add(0, b));
         // #313: присутствие пачкой (MGET), а не hasKey на каждого найденного
         var online = presencePort.onlineAmong(found.stream().map(u -> u.getId()).toList());
         var music = presencePort.musicAmong(found.stream().map(u -> u.getId()).toList());

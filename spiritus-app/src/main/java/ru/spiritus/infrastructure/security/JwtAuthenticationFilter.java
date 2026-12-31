@@ -24,6 +24,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.sessionStatus = sessionStatus;
     }
 
+    /** #690: асинхронные ответы (CompletableFuture, callback кнопок бота) повторно проходят цепочку безопасности — аутентифицируем и на ASYNC-диспетчеризации. */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {

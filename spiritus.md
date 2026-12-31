@@ -255,6 +255,8 @@ _Группы, помеченные как микросервисы, реали�
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
 | MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; `?topicId=` (#424) — лента одной темы форума (id General — сообщения без темы; не форум/чужая тема — 400), без параметра — вся лента группы (совместимость); в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
+| MessageController | POST | /api/chats/{chatId}/messages/{messageId}/callback | Нажатие inline-кнопки сообщения бота/системы (#690): `{data ≤ 64}` → 200 `{text?, showAlert, url?}` или `{}`. 403 — не участник, 404 — нет сообщения, 400 — автор не BOT/SYSTEM, у сообщения нет кнопки с таким `callback_data` или `data` длиннее 64. Обрабатывается асинхронно (поток Tomcat не держится). Автор SYSTEM — обработчик `SystemCallbackHandler` в app; автор BOT — событие `bot.update.callback_query` `{callbackId, botUserId, fromUserId, chatId, messageId, chatSeq, data, createdAt}` в RabbitMQ (очередь `bot-updates`), ответ бота приходит в очередь `bot-callback-answers` `{callbackId, text, showAlert, url}`; нет ответа за 10 с (`spiritus.bots.callback-timeout-ms`) — 200 `{}` |
+| BotController | GET | /api/chats/{chatId}/bot-commands | Команды ботов-участников чата для подсказок «/» (#690): `[{botUserId, botUsername, command, description}]`; команды scope DEFAULT плюс CHAT этого чата; язык — из `Accept-Language` (основной тег), при отсутствии перевода — команда без языка; не участник — 403 |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
 | MessageController | POST | /api/chats/{chatId}/messages/{postId}/comments/read | Отметить тред комментариев прочитанным (#83): пишет серверный маркер (user, post) → read_at, виден со всех устройств; 204, нет тела |
 | ChannelCommentsController | GET | /api/chats/comment-threads | #253: строки «Комментарии канала» для каналов, где пользователь OWNER/ADMIN: `[{chatId, title, lastComment, unreadCount}]`; `lastComment` = null, если комментариев нет |
@@ -665,6 +667,8 @@ _Сценариев нет._
 **Поля:**
 | Поле | Тип |
 | --- | --- |
+| kind | USER \| BOT \| SYSTEM (колонка kind, #690, default USER; BOT — username оканчивается на «bot», регистрация обычных имён на «bot» без учёта регистра — 400 `username ending with "bot" is reserved for bots`; у BOT/SYSTEM нет присутствия/lastSeenAt, они не попадают в префиксный поиск (бот находится по точному username), в контакты и звонки (403)). В UserResponse/ParticipantResponse/ContactInfo: `kind`, `isBot`, `isSystem` |
+| tgNum | BIGINT UNIQUE NOT NULL (колонка tg_num, #690: числовой id из последовательности users_tg_num_seq, выдаётся один раз при создании; в API пока не отдаётся) |
 | id | UUID |
 | username | String |
 | displayName | String |
@@ -697,6 +701,8 @@ _Сценариев нет._
 **Поля:**
 | Поле | Тип |
 | --- | --- |
+| tgNum | BIGINT UNIQUE NOT NULL (колонка tg_num, #690: числовой id из chats_tg_num_seq; для GROUP/CHANNEL во внешнем представлении `-(1_000_000_000_000 + tg_num)`, см. TgIdService) |
+| messageSeq | BIGINT NOT NULL DEFAULT 0 (колонка message_seq, #690: счётчик сообщений чата; растёт на 1 при каждом новом сообщении) |
 | id | UUID |
 | type | ChatType (DIRECT\|GROUP\|SELF\|CHANNEL\|SECRET) |
 | title | String |
@@ -742,6 +748,36 @@ _Сценариев нет._
 | quoteOffset | INT NULL (колонка quote_offset: смещение фрагмента в plain-тексте оригинала) |
 | topicId | UUID NULL (колонка topic_id, #424: тема форума, FK `chat_topics` ON DELETE SET NULL; null — «General» и все сообщения обычных чатов) |
 | contactUserId | UUID NULL (колонка contact_user_id, #586: сообщение-контакт, FK `users` ON DELETE SET NULL; body — запасной текст «@username») |
+| chatSeq | BIGINT NOT NULL (колонка chat_seq, #690: сквозной номер сообщения в чате 1, 2, 3 … из chats.message_seq; UNIQUE(chat_id, chat_seq); не меняется при правке; в MessageResponse.chatSeq) |
+| replyMarkup | TEXT NULL (колонка reply_markup, #690: JSON разметки кнопок как есть — `{"inline_keyboard":[[{"text","callback_data"\|"url"\|"copy_text":{"text"}}]]}`, `{"keyboard":[[{"text"}]],"resize_keyboard","one_time_keyboard","input_field_placeholder"}`, `{"remove_keyboard":true}`, `{"force_reply":true,"input_field_placeholder"}`; неизвестные поля сохраняются; ставит только серверный код BOT/SYSTEM, `SendMessageRequest` его не принимает; в MessageResponse.replyMarkup — JSON-объект или null) |
+
+### Сущность: Bot (#690)
+
+**Поля:**
+| Поле | Тип |
+| --- | --- |
+| userId | UUID PK, FK `users` (kind=BOT, username оканчивается на «bot») |
+| ownerId | UUID NULL, FK `users` ON DELETE SET NULL (null — системный бот) |
+| tokenHash | TEXT NULL (токен хранится только хешем) |
+| description | VARCHAR(512) NULL |
+| createdAt / updatedAt | Instant |
+
+Таблица `bots`. API управления ботами — в следующих задачах эпика #689; сейчас — домен `Bot` и порт `BotRepository`.
+
+### Сущность: BotCommand (#690)
+
+**Поля:**
+| Поле | Тип |
+| --- | --- |
+| id | UUID PK |
+| botUserId | UUID, FK `bots` ON DELETE CASCADE |
+| scope | DEFAULT \| CHAT (CHAT требует chatId) |
+| chatId | UUID NULL, FK `chats` ON DELETE CASCADE |
+| language | VARCHAR(8) NULL (основной языковой тег; null — запасной вариант для любого языка) |
+| command | VARCHAR(32), `[a-z0-9_]{1,32}` |
+| description | VARCHAR(256) |
+
+Таблица `bot_commands`; отдаётся через `GET /api/chats/{chatId}/bot-commands`.
 
 ### Сущность: MessageReaction (#9)
 
@@ -929,6 +965,7 @@ _Генерация артефактов не требуется._
 
 ## 7. История изменений
 
+- 2026-12-31 — #690 (эпик #689, фаза 0): фундамент ботов. users.kind (USER/BOT/SYSTEM), таблицы bots/bot_commands, числовые id users.tg_num/chats.tg_num (последовательности), messages.chat_seq (+ chats.message_seq) и messages.reply_markup; UserResponse/ParticipantResponse/ContactInfo получают kind/isBot/isSystem, MessageResponse — replyMarkup/chatSeq; POST /api/chats/{c}/messages/{m}/callback, GET /api/chats/{c}/bot-commands, /api/features → bots; username на «bot» зарезервированы за ботами (регистрация — 400). Миграции V20261231_1…4.
 - 2026-12-22 18:00:00 — backend 1.24.0 (#253): лента «Комментарии канала» — GET /api/chats/comment-threads, GET /api/chats/{chatId}/comments, POST /api/chats/{chatId}/comments/read (только OWNER/ADMIN); исправлена запись маркера прочтения комментариев (#83). Android 1.24.0: новый интерфейс для телефона и планшета, UI на Android View без Compose.
 - 2026-12-21 21:00:00 — backend 1.23.0: стикеры принимают WebM (видеостикеры VP9/VP8, сигнатура EBML или video/webm) — конвертируются в анимированный WebP 512 px ≤ 6 с (#240).
 - 2026-12-21 18:00:00 — backend 1.21.0: лимит длины body сообщения (#156, 4096 / 24576 для SECRET, при отправке и правке) и GIF для аватарок пользователя и чата (#173, image/gif хранится как есть).
@@ -1050,7 +1087,7 @@ relay 49160–49200 UDP; relay в приватные сети и multicast за�
 
 Включается переменной `TRANSCRIBE_API_URL` — адрес OpenAI-совместимого сервиса распознавания (Whisper, faster-whisper-server,
 LocalAI, OpenAI): сервер шлёт `POST {url}/audio/transcriptions` (multipart `file`, `model` = `TRANSCRIBE_MODEL`, опционально
-`language` = `TRANSCRIBE_LANGUAGE`, `Authorization: Bearer TRANSCRIBE_API_KEY`). `GET /api/features` (без токена) → `{transcription}`.
+`language` = `TRANSCRIBE_LANGUAGE`, `Authorization: Bearer TRANSCRIBE_API_KEY`). `GET /api/features` (без токена) → `{transcription, bots}` (`bots: true` — сервер знает ботов, #690).
 `POST /api/attachments/{id}/transcription` — поставить голосовое/кружок в очередь (один поток; участник чата; SECRET — 400;
 готовое не пересчитывается, после сбоя — повтор) → `{status: PENDING|DONE|FAILED, text}`. Результат — в
 `AttachmentResponse.transcription` (одна расшифровка на вложение, общая для участников), готовность — `message.updated`.

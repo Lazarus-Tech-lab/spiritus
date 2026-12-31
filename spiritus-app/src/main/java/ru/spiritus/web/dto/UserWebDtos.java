@@ -30,7 +30,11 @@ public final class UserWebDtos {
             /** #504: этот пользователь в моих контактах (для себя и без зрителя — false). */
             boolean inContacts,
             /** #334: «Исполнитель — Трек», если пользователь включил и зритель видит его фото (иначе null). */
-            String nowPlaying) {}
+            String nowPlaying,
+            /** #690: USER | BOT | SYSTEM. */
+            String kind,
+            boolean isBot,
+            boolean isSystem) {}
 
     /** #334: PUT /api/users/me/presence/music. */
     public record NowPlayingRequest(

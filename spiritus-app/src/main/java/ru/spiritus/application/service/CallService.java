@@ -116,6 +116,8 @@ public class CallService {
         UUID calleeId = chats.findParticipants(chatId).stream().map(ChatParticipant::getUserId)
                 .filter(id -> !id.equals(callerId)).findFirst().orElseThrow(() -> ApiException.notFound("chat"));
         User callee = users.findById(calleeId).orElseThrow(() -> ApiException.notFound("user"));
+        // #690: ботам и системным аккаунтам звонить нельзя
+        if (!callee.isHuman()) throw ApiException.forbidden("calls to bots and system accounts are not allowed");
         requireMayCall(callerId, callee);
 
         users.lockForUpdate(List.of(callerId, calleeId));

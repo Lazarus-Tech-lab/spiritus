@@ -50,4 +50,25 @@ class DomainInvariantsTest {
         assertEquals("Alicia", u.getDisplayName());
         assertThrows(IllegalArgumentException.class, () -> User.create(" ", "Alice", "hash"));
     }
+
+    @Test
+    void botUsernameMustEndWithBot() {
+        assertThrows(IllegalArgumentException.class, () -> User.createOfKind(UserKind.BOT, "helper", "Helper", "h"));
+        User bot = User.createOfKind(UserKind.BOT, "HelperBot", "Helper", "h");
+        assertTrue(bot.isBot());
+        assertFalse(bot.isHuman());
+        assertEquals(UserKind.USER, User.create("alice", "Alice", "h").getKind());
+        assertTrue(User.createOfKind(UserKind.SYSTEM, "spiritus", "Spiritus", "h").isSystem());
+        Bot rec = Bot.create(bot, null, null, "d");
+        assertEquals(bot.getId(), rec.getUserId());
+        assertThrows(IllegalArgumentException.class, () -> Bot.create(User.create("humanbot", "H", "h"), null, null, null));
+    }
+
+    @Test
+    void botCommandValidation() {
+        UUID bot = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> new BotCommand(UUID.randomUUID(), bot, BotCommand.Scope.DEFAULT, null, null, "Bad Cmd", "d"));
+        assertThrows(IllegalArgumentException.class, () -> new BotCommand(UUID.randomUUID(), bot, BotCommand.Scope.CHAT, null, null, "ok", "d"));
+        assertEquals("ru", new BotCommand(UUID.randomUUID(), bot, BotCommand.Scope.DEFAULT, null, " RU ", "ok", "d").getLanguage());
+    }
 }

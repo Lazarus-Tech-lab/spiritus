@@ -35,7 +35,8 @@ public class UserContactService {
     @Transactional
     public void add(UUID ownerId, UUID contactId, String name) {
         if (ownerId.equals(contactId)) throw ApiException.validation("cannot add yourself to contacts");
-        userService.getProfile(contactId); // 404, если нет
+        // 404, если нет; #690: бот/системный аккаунт в контакты не добавляется
+        if (!userService.getProfile(contactId).isHuman()) throw ApiException.validation("bots and system accounts cannot be contacts");
         repo.add(ownerId, contactId);
         if (name != null && !name.isBlank()) overrides.setName(ownerId, contactId, name);
         else userService.publishUserUpdated(ownerId);
@@ -71,6 +72,7 @@ public class UserContactService {
             catch (NumberFormatException e) { throw ApiException.validation("invalid cursor"); }
         }
         List<UserService.ProfileView> sorted = userService.getProfileViews(repo.findContactIds(ownerId)).values().stream()
+                .filter(v -> v.user().isHuman())
                 .sorted(Comparator.comparing((UserService.ProfileView v) -> overrides.nameFor(ownerId, v.user()).toLowerCase())
                         .thenComparing(v -> v.user().getId()))
                 .toList();

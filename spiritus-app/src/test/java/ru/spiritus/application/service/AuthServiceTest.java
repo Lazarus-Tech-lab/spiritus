@@ -42,6 +42,17 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerRejectsBotSuffix() {
+        for (String name : new String[]{"newsbot", "NewsBOT", " helperBot "}) {
+            ApiException ex = assertThrows(ApiException.class,
+                    () -> service.register(new AuthService.RegisterCommand(name, "X", "password123", null, null, null)));
+            assertEquals(400, ex.getHttpStatus());
+            assertEquals("username ending with \"bot\" is reserved for bots", ex.getMessage());
+        }
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void registerConflictWhenUsernameTaken() {
         when(userRepository.existsByUsername("alice")).thenReturn(true);
         ApiException ex = assertThrows(ApiException.class,

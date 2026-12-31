@@ -36,6 +36,7 @@ import java.util.UUID;
 public class MessageController {
     private final MessageService messageService;
     private final ApiMapper mapper;
+    private final ru.spiritus.application.service.BotCallbackService botCallbacks;
 
     private final ru.spiritus.application.service.ReactionService reactionService;
 
@@ -43,11 +44,24 @@ public class MessageController {
 
     public MessageController(MessageService messageService, ApiMapper mapper,
                              ru.spiritus.application.service.ReactionService reactionService,
-                             ru.spiritus.application.service.LinkPreviewService linkPreviewService) {
+                             ru.spiritus.application.service.LinkPreviewService linkPreviewService,
+                             ru.spiritus.application.service.BotCallbackService botCallbacks) {
+        this.botCallbacks = botCallbacks;
         this.linkPreviewService = linkPreviewService;
         this.messageService = messageService;
         this.mapper = mapper;
         this.reactionService = reactionService;
+    }
+
+    @PostMapping("/{messageId}/callback")
+    @Operation(summary = "#690: нажатие inline-кнопки сообщения бота/системы; ответ бота или {} через 10 с (асинхронно)")
+    public java.util.concurrent.CompletableFuture<MessageWebDtos.CallbackAnswerResponse> callback(
+            @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId, @PathVariable UUID messageId,
+            @Valid @RequestBody MessageWebDtos.CallbackRequest request) {
+        return botCallbacks.callback(principal.userId(), chatId, messageId, request.data()).thenApply(a ->
+                a.text() == null && a.url() == null && !a.showAlert()
+                        ? new MessageWebDtos.CallbackAnswerResponse(null, null, null)
+                        : new MessageWebDtos.CallbackAnswerResponse(a.text(), a.showAlert(), a.url()));
     }
 
     @PostMapping

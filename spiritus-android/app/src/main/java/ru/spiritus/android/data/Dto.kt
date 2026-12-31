@@ -2,6 +2,7 @@ package ru.spiritus.android.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 // Wire DTOs mirroring spiritus-app/web/dto and spiritus-notification web DTOs.
 // Ids and timestamps stay Strings (UUID / ISO-8601 Instant on the server):
@@ -98,6 +99,10 @@ data class UserResponse(
     val inContacts: Boolean = false,
     /** #334: «Исполнитель — Трек», если пользователь слушает музыку и мне видно. */
     val nowPlaying: String? = null,
+    /** #690: USER / BOT / SYSTEM; isBot/isSystem — производные флаги сервера. */
+    val kind: String = "USER",
+    val isBot: Boolean = false,
+    val isSystem: Boolean = false,
 )
 
 /** #334: тело PUT /api/users/me/presence/music. */
@@ -152,6 +157,10 @@ data class ParticipantResponse(
     val lastReadAt: String? = null,
     /** #334: «Исполнитель — Трек», если участник слушает музыку и мне видно. */
     val nowPlaying: String? = null,
+    /** #690: USER / BOT / SYSTEM. */
+    val kind: String = "USER",
+    val isBot: Boolean = false,
+    val isSystem: Boolean = false,
 )
 
 @Serializable
@@ -231,7 +240,11 @@ data class MessageResponse(
     /** #572: карточка-приглашение в группу/канал; body — запасной текст (название). */
     val invite: InviteInfo? = null,
     /** #586: сообщение-контакт (имя/аватар уже с учётом приватности и моих переименований); body — «@ник». */
-    val contact: ContactInfo? = null
+    val contact: ContactInfo? = null,
+    /** #690: inline-клавиатура бота (сырой JSON, разбирается в UI). */
+    val replyMarkup: JsonObject? = null,
+    /** #690: сквозной номер сообщения в чате. */
+    val chatSeq: Long? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -821,7 +834,11 @@ data class ContactInfo(
     val displayName: String,
     val avatarUrl: String? = null,
     val updatedAt: String? = null,
-    val inContacts: Boolean = false
+    val inContacts: Boolean = false,
+    /** #690: USER / BOT / SYSTEM. */
+    val kind: String = "USER",
+    val isBot: Boolean = false,
+    val isSystem: Boolean = false
 )
 
 /** #465: звонок 1:1. direction IN|OUT; peer — профиль собеседника (в истории и GET, в ответах переходов null). */
@@ -886,5 +903,26 @@ data class CallEvent(
 
 /** #371: возможности сервера. */
 @Serializable
-data class FeaturesResponse(val transcription: Boolean = false)
+data class FeaturesResponse(val transcription: Boolean = false, val bots: Boolean = false)
+
+/** #690: нажатие callback-кнопки бота. */
+@Serializable
+data class CallbackRequest(val data: String)
+
+/** #690: ответ бота на нажатие кнопки (всплывашка/алерт/ссылка). */
+@Serializable
+data class CallbackAnswerResponse(
+    val text: String? = null,
+    val showAlert: Boolean = false,
+    val url: String? = null
+)
+
+/** #690: команда бота для подсказки по «/». */
+@Serializable
+data class BotCommandResponse(
+    val botUserId: String,
+    val botUsername: String? = null,
+    val command: String,
+    val description: String? = null
+)
 

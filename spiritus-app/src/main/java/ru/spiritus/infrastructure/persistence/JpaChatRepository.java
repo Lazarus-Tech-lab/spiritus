@@ -11,6 +11,15 @@ import java.util.UUID;
 
 public interface JpaChatRepository extends JpaRepository<ChatJpaEntity, UUID> {
 
+    /** #690: +1 к счётчику сообщений чата (нативно: bulk-JPQL по non-updatable колонке ненадёжен); блокирует строку до коммита. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query(value = "update chats set message_seq = message_seq + 1 where id = :id", nativeQuery = true)
+    int bumpMessageSeq(@Param("id") UUID id);
+
+    @Query(value = "select message_seq from chats where id = :id", nativeQuery = true)
+    Long currentMessageSeq(@Param("id") UUID id);
+
     /** #575: условный UPDATE одним запросом, без SELECT FOR UPDATE; строка не трогается, если updated_at свежее порога. */
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.transaction.annotation.Transactional

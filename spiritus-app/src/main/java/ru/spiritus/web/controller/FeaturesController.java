@@ -14,9 +14,9 @@ public class FeaturesController {
 
     public FeaturesController(TranscriptionService transcription) { this.transcription = transcription; }
 
-    public record FeaturesResponse(boolean transcription) {}
+    public record FeaturesResponse(boolean transcription, boolean bots) {}
 
     @GetMapping("/api/features")
-    @Operation(summary = "Возможности сервера: transcription — расшифровка голосовых настроена (TRANSCRIBE_API_URL)")
-    public FeaturesResponse features() { return new FeaturesResponse(transcription.enabled()); }
+    @Operation(summary = "Возможности сервера: transcription — расшифровка голосовых настроена (TRANSCRIBE_API_URL); bots — сервер знает ботов (#690)")
+    public FeaturesResponse features() { return new FeaturesResponse(transcription.enabled(), true); }
 }

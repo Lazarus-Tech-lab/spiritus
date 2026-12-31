@@ -76,6 +76,27 @@ public class RabbitConfig {
         return BindingBuilder.bind(callEventsQueue()).to(spiritusEventsExchange()).with(CALL_ROUTING_PREFIX + "#");
     }
 
+    /** Боты (#690): обновления боту (ключ bot.update.<тип>) и ответы ботов на нажатия кнопок; очереди только в app. */
+    public static final String BOT_UPDATE_PREFIX = "bot.update.";
+    public static final String BOT_UPDATES_QUEUE = "bot-updates";
+    public static final String BOT_CALLBACK_ANSWERS_QUEUE = "bot-callback-answers";
+    public static final int BOT_QUEUE_TTL_MS = 60_000;
+
+    @Bean
+    public Queue botUpdatesQueue() {
+        return QueueBuilder.durable(BOT_UPDATES_QUEUE).withArgument("x-message-ttl", BOT_QUEUE_TTL_MS).build();
+    }
+
+    @Bean
+    public Binding botUpdatesBinding() {
+        return BindingBuilder.bind(botUpdatesQueue()).to(spiritusEventsExchange()).with(BOT_UPDATE_PREFIX + "#");
+    }
+
+    @Bean
+    public Queue botCallbackAnswersQueue() {
+        return QueueBuilder.durable(BOT_CALLBACK_ANSWERS_QUEUE).withArgument("x-message-ttl", BOT_QUEUE_TTL_MS).build();
+    }
+
     @Bean
     public Queue notificationsDlq() {
         return QueueBuilder.durable(DLQ).build();

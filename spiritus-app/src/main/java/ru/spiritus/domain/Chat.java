@@ -18,6 +18,11 @@ public class Chat {
     private UUID createdBy;
     private Instant createdAt;
     private Instant updatedAt;
+    /** #690: числовой id (выдаёт хранилище при первом insert; null у ещё не сохранённого). */
+    private Long tgNum;
+
+    public Long getTgNum() { return tgNum; }
+    public Chat withTgNum(Long tgNum) { this.tgNum = tgNum; return this; }
 
     public Chat(UUID id, ChatType type, String title, boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
         this(id, type, title, null, null, allowComments, createdBy, createdAt, updatedAt);
