@@ -91,7 +91,7 @@ class SseClient(
             try {
                 val token = accessTokenProvider()
                 val url = server.sseUrl.trimEnd('/') +
-                    "/api/events/stream?access_token=" +
+                    "/api/events/stream?snapshot=1&access_token=" +
                     URLEncoder.encode(token ?: "", "UTF-8")
                 val request = Request.Builder()
                     .url(url)
@@ -133,6 +133,11 @@ class SseClient(
                                     runCatching {
                                         json.decodeFromString<NotificationPayload>(payloadText)
                                     }.onSuccess { emit(SseHub.SseEvent.Notification(it)) }
+                                } else if (name == "notification.snapshot" && payloadText.isNotBlank()) {
+                                    // #576: снапшот непрочитанных одним массивом → те же события по одному.
+                                    runCatching {
+                                        json.decodeFromString<List<NotificationPayload>>(payloadText)
+                                    }.onSuccess { list -> list.forEach { emit(SseHub.SseEvent.Notification(it)) } }
                                 } else if (name in CallSse.NAMES) {
                                     CallSse.parse(name, payloadText)?.let { emit(it) }
                                 } else if (name in ChatEventPayload.ALL && payloadText.isNotBlank()) {

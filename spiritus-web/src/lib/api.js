@@ -4,9 +4,17 @@
 //   ChatResponse       { id, type, title, createdAt, updatedAt, participants:[ParticipantResponse], lastMessage, unreadCount }
 //   ParticipantResponse{ userId, username, displayName, avatarUrl, statusText, online, lastSeenAt, role, joinedAt }
 //   ChatPageResponse   { items, nextCursor }
-//   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted, attachments:[...] }
-//   MessagePageResponse{ items }
-//   AttachmentResponse { id, messageId, uploaderId, fileName, contentType, sizeBytes, createdAt }
+//   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted,
+//                        stickerId, stickerPackId, nonce, expiresAt, readByMe, readCount, isReadByAll,
+//                        parentMessageId, forwardedFrom*, replyTo: ReplyPreview|null, reactions:[...],
+//                        poll: PollResponse|null, linkPreview: LinkPreviewResponse|null,
+//                        call: CallInfo|null, quoteText, quoteOffset, topicId, attachments:[...] }
+//   ReplyPreview       { id, senderId, senderDisplayName, body, nonce, kind, deleted }
+//   LinkPreviewResponse{ url, title, description, siteName, imageUrl } — imageUrl: относительный путь (нужен Bearer)
+//   MessagePageResponse{ items, nextCursor }
+//   AttachmentResponse { id, messageId, uploaderId, kind, fileName, contentType, sizeBytes, durationSec,
+//                        stickerId, stickerPackId, processingStatus, processedContentType, processedSizeBytes,
+//                        createdAt, waveform, listenedByMe, listened, transcription, ... }
 //   UserResponse       { id, username, displayName, avatarUrl, statusText, online, lastSeenAt, nowPlaying ("Artist — Title"|null), updatedAt }
 //   UpdateProfileRequest { displayName?, statusText? } — statusText: null = без изменений, "" = очистить
 //   ErrorResponse      { code, message, details[], timestamp, path }
@@ -24,6 +32,12 @@
 // Авторизация: access JWT (Bearer, 15 мин) хранится в localStorage, refresh — httpOnly cookie.
 // При 401 один раз вызываем POST /api/auth/refresh (single-flight) и повторяем запрос.
 // Logout-эндпоинта в бэке нет: выход — только локальная очистка токена.
+
+// Base URL API. По умолчанию пусто — запросы идут на тот же origin (/api/...),
+// а адрес API-сервера задаёт прокси в vite.config.js (proxy['/api'].target).
+// Прямое подключение — через переменную окружения VITE_API_BASE_URL (тогда
+// нужен CORS на стороне API).
+const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
 
 const TOKEN_KEY = 'spiritus.accessToken';
 const USER_KEY = 'spiritus.user';
@@ -116,7 +130,7 @@ class ApiClient {
   refresh() {
     if (!this._refreshPromise) {
       this._refreshPromise = (async () => {
-        const res = await fetch('/api/auth/refresh', {
+        const res = await fetch(baseUrl + '/api/auth/refresh', {
           method: 'POST',
           credentials: 'include',
         });
@@ -147,7 +161,22 @@ class ApiClient {
   }
 
   async _fetch(path, makeInit) {
-    let res = await fetch(path, makeInit());
+    // Для абсолютных путей (http/https) — как раньше, без префикса baseUrl.
+    if (/^https?:\/\//i.test(path)) {
+      let res = await fetch(path, makeInit());
+      if (res.status === 401 && !isAuthPath(path)) {
+        try {
+          await this.refresh();
+        } catch {
+          this.onAuthExpired?.();
+          throw new ApiError(401, 'err_unauthorized', 'Сессия истекла. Войдите снова.', []);
+        }
+        res = await fetch(path, makeInit());
+      }
+      return res;
+    }
+    // Для относительных путей — преpendнем baseUrl.
+    let res = await fetch(baseUrl + path, makeInit());
     if (res.status === 401 && !isAuthPath(path)) {
       try {
         await this.refresh();
@@ -155,7 +184,7 @@ class ApiClient {
         this.onAuthExpired?.();
         throw new ApiError(401, 'err_unauthorized', 'Сессия истекла. Войдите снова.', []);
       }
-      res = await fetch(path, makeInit());
+      res = await fetch(baseUrl + path, makeInit());
     }
     return res;
   }
@@ -191,6 +220,23 @@ class ApiClient {
 
   del(path) {
     return this.request(path, { method: 'DELETE' });
+  }
+
+  // --- Сессии устройств (#550, бэк #252) ---
+
+  /** Активные сессии: [{id, deviceName, userAgent, ipAddress, lastActivityAt, expiresAt, createdAt, current}]. */
+  listSessions() {
+    return this.get('/api/auth/sessions');
+  }
+
+  /** Завершить свою сессию (204); если это текущая — бэк чистит refresh-cookie. */
+  revokeSession(sessionId) {
+    return this.del(`/api/auth/sessions/${sessionId}`);
+  }
+
+  /** Завершить все сессии, включая текущую (204). */
+  logoutAll() {
+    return this.post('/api/auth/logout-all');
   }
 
   // --- Presence (#93) ---
@@ -237,6 +283,136 @@ class ApiClient {
   /** DELETE /api/chats/{chatId}/pinned-messages — снять закрепление сообщения, 204. */
   unpinMessage(chatId) {
     return this.del(`/api/chats/${chatId}/pinned-messages`);
+  }
+
+  // --- Закрепление чатов (#540, по образцу Android: закреплённые сверху списка) ---
+
+  /** PUT /api/chats/{chatId}/pin — закрепить чат у себя -> ChatResponse. Лимит: err_pin_limit. */
+  pinChat(chatId) {
+    return this.put(`/api/chats/${chatId}/pin`);
+  }
+
+  /** DELETE /api/chats/{chatId}/pin — открепить чат -> ChatResponse. */
+  unpinChat(chatId) {
+    return this.del(`/api/chats/${chatId}/pin`);
+  }
+
+  // --- Папки чатов (#540; UserController + PATCH /api/chats/{chatId}/folder) ---
+
+  /** GET /api/users/me/chat-folders -> ChatFolderResponse[] { id, title, color, sortOrder, chatCount, … }. */
+  chatFolders() {
+    return this.get('/api/users/me/chat-folders');
+  }
+
+  /** POST /api/users/me/chat-folders { title, color?, sortOrder? } -> ChatFolderResponse (201). До 10 папок. */
+  createChatFolder({ title, color, sortOrder } = {}) {
+    const body = { title };
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.post('/api/users/me/chat-folders', body);
+  }
+
+  /** PATCH /api/users/me/chat-folders/{folderId} — переименовать/перекрасить/пересортировать -> ChatFolderResponse. */
+  updateChatFolder(folderId, { title, color, sortOrder } = {}) {
+    const body = {};
+    if (title !== undefined) body.title = title;
+    if (color !== undefined) body.color = color;
+    if (sortOrder !== undefined) body.sortOrder = sortOrder;
+    return this.patch(`/api/users/me/chat-folders/${folderId}`, body);
+  }
+
+  /** DELETE /api/users/me/chat-folders/{folderId} — удалить папку, 204 (чаты остаются без папки). */
+  deleteChatFolder(folderId) {
+    return this.del(`/api/users/me/chat-folders/${folderId}`);
+  }
+
+  /** PATCH /api/chats/{chatId}/folder { folderId|null } — перенести чат в папку/«Без папки» -> ChatResponse. */
+  assignChatFolder(chatId, folderId) {
+    return this.patch(`/api/chats/${chatId}/folder`, { folderId: folderId ?? null });
+  }
+
+  // --- Обои чатов (#544; UserController /me/backgrounds + ChatWallpaperController #405) ---
+
+  /** #549/#30: GET /api/invite-links/{token} -> {chatId, type, title, avatarUrl, participantsCount, alreadyMember}. */
+  previewInviteLink(token) {
+    return this.get(`/api/invite-links/${encodeURIComponent(token)}`);
+  }
+
+  /** #549/#30: POST /api/invite-links/{token}/join -> ChatResponse. */
+  joinByInviteLink(token) {
+    return this.post(`/api/invite-links/${encodeURIComponent(token)}/join`);
+  }
+
+  /** #572: POST /api/chats/{chatId}/invite/accept -> ChatResponse (адресат вступает/подписывается). */
+  acceptInvite(chatId) {
+    return this.post(`/api/chats/${chatId}/invite/accept`);
+  }
+
+  /** #572: POST /api/chats/{chatId}/invite/decline -> 204. */
+  declineInvite(chatId) {
+    return this.post(`/api/chats/${chatId}/invite/decline`);
+  }
+
+  /** GET /api/users/me/backgrounds ->[{ chatId|null, spec, updatedAt }] — общий (chatId=null) и свои по чатам. */
+  backgrounds() {
+    return this.get('/api/users/me/backgrounds');
+  }
+
+  /** PUT /api/users/me/backgrounds/{target} { spec } — target = 'default' (общий) или UUID чата; spec ≤2000 симв. */
+  setBackground(target, spec) {
+    return this.put(`/api/users/me/backgrounds/${target}`, { spec });
+  }
+
+  /** DELETE /api/users/me/backgrounds/{target} → 204 — сброс (для чата — вернуть общий). */
+  resetBackground(target) {
+    return this.del(`/api/users/me/backgrounds/${target}`);
+  }
+
+  /** PUT /api/chats/{chatId}/wallpaper { spec } — фон чата для всех (OWNER/ADMIN), #405. */
+  setChatWallpaper(chatId, spec) {
+    return this.put(`/api/chats/${chatId}/wallpaper`, { spec });
+  }
+
+  /** DELETE /api/chats/{chatId}/wallpaper — убрать фон чата (OWNER/ADMIN), 204. */
+  resetChatWallpaper(chatId) {
+    return this.del(`/api/chats/${chatId}/wallpaper`);
+  }
+
+  /** PUT /api/chats/{chatId}/wallpaper/hidden { hidden } — отключить/вернуть админский фон у себя, 204. */
+  setChatWallpaperHidden(chatId, hidden) {
+    return this.put(`/api/chats/${chatId}/wallpaper/hidden`, { hidden });
+  }
+
+  // --- Темы (форум) в группах (#424/#578) ---
+
+  /** PATCH /api/chats/{chatId}/forum { enabled } — OWNER/ADMIN; возвращает ChatResponse (forum). */
+  setForum(chatId, enabled) {
+    return this.patch(`/api/chats/${chatId}/forum`, { enabled });
+  }
+
+  /** GET /api/chats/{chatId}/topics — [TopicResponse], General первой. */
+  listTopics(chatId) {
+    return this.get(`/api/chats/${chatId}/topics`);
+  }
+
+  /** POST /api/chats/{chatId}/topics { title, iconColor?, iconEmoji? } → 201 TopicResponse. */
+  createTopic(chatId, { title, iconColor, iconEmoji } = {}) {
+    return this.post(`/api/chats/${chatId}/topics`, { title, iconColor, iconEmoji });
+  }
+
+  /** PATCH /api/chats/{chatId}/topics/{topicId} { title?, iconColor?, iconEmoji?, closed? }. */
+  updateTopic(chatId, topicId, fields = {}) {
+    return this.patch(`/api/chats/${chatId}/topics/${topicId}`, fields);
+  }
+
+  /** DELETE /api/chats/{chatId}/topics/{topicId} → 204 (General нельзя). */
+  deleteTopic(chatId, topicId) {
+    return this.del(`/api/chats/${chatId}/topics/${topicId}`);
+  }
+
+  /** POST /api/chats/{chatId}/topics/{topicId}/read → 204 (граница прочтения темы). */
+  readTopic(chatId, topicId) {
+    return this.post(`/api/chats/${chatId}/topics/${topicId}/read`, {});
   }
 
   // --- Auth (без Bearer, refresh-cookie ставит сервер) ---
@@ -286,6 +462,49 @@ class ApiClient {
     return this._uploadFile('/api/attachments', file);
   }
 
+  /**
+   * POST /api/attachments с поддержкой голосовых сообщений (#542).
+   * @param {File} file - аудио файл
+   * @param {Object} options - опции загрузки
+   * @param {string} options.kind - тип вложения (VOICE, VIDEO_MESSAGE и т.д.)
+   * @param {number} options.durationSec - длительность в секундах (обязательно для VOICE/VIDEO_MESSAGE)
+   * @param {string} options.waveform - base64 закодированная волна (опционально)
+   * @returns {Promise<Object>} AttachmentResponse
+   */
+  async uploadVoiceAttachment(file, { kind = 'VOICE', durationSec, waveform } = {}) {
+    const res = await this._fetch('/api/attachments', () => {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('kind', kind);
+      if (durationSec !== undefined && durationSec !== null) {
+        form.append('durationSec', String(durationSec));
+      }
+      if (waveform) {
+        form.append('waveform', waveform);
+      }
+      const headers = {};
+      if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+      return { method: 'POST', headers, credentials: 'include', body: form };
+    });
+    if (!res.ok) throw await parseError(res, '/api/attachments');
+    return res.json();
+  }
+
+  /**
+   * POST /api/attachments для видеосообщений-«кружков» (#543).
+   * Тот же multipart, что и у голосовых: file + kind + durationSec;
+   * waveform НЕ отправляем — бэкенд принимает его только для VOICE
+   * (Attachment.setWaveform). durationSec обязателен, диапазон 1-180
+   * (Attachment.java).
+   * @param {File} file - видео файл (webm/mp4)
+   * @param {Object} options
+   * @param {number} options.durationSec - длительность в секундах (1-180)
+   * @returns {Promise<Object>} AttachmentResponse
+   */
+  uploadVideoAttachment(file, { durationSec } = {}) {
+    return this.uploadVoiceAttachment(file, { kind: 'VIDEO_MESSAGE', durationSec });
+  }
+
   /** POST /api/users/me/avatar multipart "file" (JPEG/PNG/WebP ≤10 МБ). Возвращает UserResponse. */
   uploadAvatar(file) {
     return this._uploadFile('/api/users/me/avatar', file);
@@ -294,6 +513,61 @@ class ApiClient {
   /** DELETE /api/users/me/avatar. Возвращает UserResponse с avatarUrl=null. */
   deleteAvatar() {
     return this.del('/api/users/me/avatar');
+  }
+
+  /** #331: GET /api/users/{id}/photos -> [{ id, url, createdAt }], новые первыми (первое — текущее). */
+  userPhotos(userId) {
+    return this.get(`/api/users/${userId}/photos`);
+  }
+
+  /** #331: PUT /api/users/me/photos/{photoId}/main — сделать фото основным -> UserResponse. */
+  setMainPhoto(photoId) {
+    return this.put(`/api/users/me/photos/${photoId}/main`);
+  }
+
+  /** #331: DELETE /api/users/me/photos/{photoId} -> UserResponse. */
+  deletePhoto(photoId) {
+    return this.del(`/api/users/me/photos/${photoId}`);
+  }
+
+  /** #332: GET /api/users/me/privacy/avatar -> { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds, publicPhotoUrl }. */
+  getAvatarPrivacy() {
+    return this.get('/api/users/me/privacy/avatar');
+  }
+
+  /** #332: PUT /api/users/me/privacy/avatar — { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds }. */
+  setAvatarPrivacy(body) {
+    return this.put('/api/users/me/privacy/avatar', body);
+  }
+
+  /** #332: POST /api/users/me/public-photo multipart `file` — публичное фото для тех, кому основное не видно. */
+  uploadPublicPhoto(file) {
+    return this._uploadFile('/api/users/me/public-photo', file);
+  }
+
+  /** #332: DELETE /api/users/me/public-photo. */
+  deletePublicPhoto() {
+    return this.del('/api/users/me/public-photo');
+  }
+
+  /** #548: GET /api/users/me/contact-overrides -> [{ userId, displayName, avatarUrl, updatedAt }]. */
+  contactOverrides() {
+    return this.get('/api/users/me/contact-overrides');
+  }
+
+  /** #548: PUT /api/users/{id}/contact/name { displayName } — своё имя («» — сброс) -> UserResponse. */
+  setContactName(userId, displayName) {
+    return this.put(`/api/users/${userId}/contact/name`, { displayName });
+  }
+
+  /** #548: POST /api/users/{id}/contact/avatar multipart `file` — своё фото -> UserResponse. */
+  setContactAvatar(userId, file) {
+    return this._uploadFile(`/api/users/${userId}/contact/avatar`, file);
+  }
+
+  /** #548: DELETE /api/users/{id}/contact/avatar — сброс своего фото -> UserResponse. */
+  resetContactAvatar(userId) {
+    return this.del(`/api/users/${userId}/contact/avatar`);
   }
 
   /** #504: PUT /api/users/{id}/contact — добавить в контакты (name необязателен), 204. */
@@ -324,11 +598,6 @@ class ApiClient {
     return Array.isArray(result) ? result : [];
   }
 
-  /**
-   * GET /api/attachments/{id}/content нельзя открыть через <img>/<a>:
-   * эндпоинт требует Bearer, а EventSource/теги заголовок не ставят.
-   * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
-   */
   // #319: картинка своего смайлика / стикера — с токеном, как вложения.
   // #511: rev (из StickerResponse) в ?v= — кэш-бастинг при замене картинки.
   async downloadStickerBlob(packId, stickerId, rev) {
@@ -463,6 +732,11 @@ class ApiClient {
   getCallsPrivacy() { return this.get('/api/users/me/privacy/calls'); }
   setCallsPrivacy(mode) { return this.put('/api/users/me/privacy/calls', { mode }); }
 
+  /**
+   * GET /api/attachments/{id}/content и .../link-preview/image нельзя открыть через <img>/<a>:
+   * эндпоинты требуют Bearer, а теги заголовок не ставят.
+   * Поэтому качаем blob с токеном (Blob для превью и скачивания делает UI).
+   */
   async downloadAttachmentBlob(attachmentId) {
     const path = `/api/attachments/${attachmentId}/content`;
     const res = await this._fetch(path, () => ({
@@ -473,14 +747,48 @@ class ApiClient {
     if (!res.ok) throw await parseError(res, path);
     return res.blob();
   }
+
+  /** #631: GET /api/chats/{chatId}/messages/{messageId}/link-preview/image — картинка превью ссылки (Bearer), 404 — нет. */
+  async downloadLinkPreviewImage(chatId, messageId) {
+    const path = `/api/chats/${chatId}/messages/${messageId}/link-preview/image`;
+    const res = await this._fetch(path, () => ({
+      method: 'GET',
+      headers: this._headers(false),
+      credentials: 'include',
+    }));
+    if (!res.ok) throw await parseError(res, path);
+    return res.blob();
+  }
+
+  // --- Расшифровка голосовых (#545; эндпоинты — #371) ---
+
+  /**
+   * POST /api/attachments/{id}/transcription — поставить голосовое в очередь расшифровки.
+   * Возвращает { status, text } (PENDING|DONE|FAILED); готовность приходит по SSE
+   * message.updated — App.jsx перечитывает сообщение, transcription приедет в AttachmentResponse.
+   * Ошибки: 400 — сервис не настроен на сервере или SECRET-чат.
+   */
+  requestTranscription(attachmentId) {
+    return this.post(`/api/attachments/${attachmentId}/transcription`);
+  }
+
+  /**
+   * GET /api/features — возможности сервера: { transcription } (расшифровка настроена,
+   * TRANSCRIBE_API_URL). Кэшируется один раз на загрузку страницы; при недоступности
+   * сервера/старом бэкенде — { transcription: false } (функция выключена, без ошибок в UI).
+   */
+  features() {
+    if (!this._featuresPromise) {
+      this._featuresPromise = this.get('/api/features').then(
+        (f) => ({ transcription: !!f?.transcription }),
+        () => ({ transcription: false }),
+      );
+    }
+    return this._featuresPromise;
+  }
 }
 
 export const api = new ApiClient();
-
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function isUuid(value) {
-  return UUID_RE.test(String(value || '').trim());
-}
 
 export function errorText(err) {
   if (!err) return 'Что-то пошло не так';

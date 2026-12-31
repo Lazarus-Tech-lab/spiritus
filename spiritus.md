@@ -222,11 +222,20 @@ _Группы, помеченные как микросервисы, реали�
 | InviteLinkController | POST | /api/invite-links/{token}/join | #30: вступить → `ChatResponse` (группа — MEMBER, канал — SUBSCRIBER), рассылает `chat.updated`; уже участник — 200 без роста `usageCount`; 410 как у превью; лимит держит условный UPDATE |
 | ChatWallpaperController | DELETE | /api/chats/{chatId}/wallpaper | #405: убрать фон чата (OWNER/ADMIN) → 204 |
 | ChatWallpaperController | PUT | /api/chats/{chatId}/wallpaper/hidden | #405: `{hidden}` — участник отключает/возвращает фон чата у себя → 204; `ChatResponse.wallpaperHidden`; рассылает `user.updated` своим устройствам. Картинку фона (`GET /api/attachments/{id}/content`) отдаём участникам этого чата |
+| ChatTopicController | PATCH | /api/chats/{chatId}/forum | #424: `{enabled}` — включить/выключить режим тем в GROUP (OWNER/ADMIN; участник — 403, канал/личка/SECRET — 400); при включении создаётся «General» (`general=true`); возвращает `ChatResponse` (`forum`); рассылает `chat.topics` + `chat.updated`. Выключение сохраняет темы и `topicId` сообщений, лента снова общая |
+| ChatTopicController | GET | /api/chats/{chatId}/topics | #424: `[TopicResponse{id, title, iconColor, iconEmoji, general, closed, createdBy, lastMessage, unreadCount, lastMessageAt, mutedUntil}]` (#621: `mutedUntil` — личный mute темы, null — уведомления включены), General первой, затем по давности; `unreadCount` — чужие живые сообщения после max(общий `lastReadAt`, граница темы `chat_topic_reads`); не форум — 400 |
+| ChatTopicController | POST | /api/chats/{chatId}/topics | #424: `{title 1..128, iconColor?, iconEmoji? ≤32}` → 201 `TopicResponse`; любой участник; рассылает `chat.topics` |
+| ChatTopicController | PATCH | /api/chats/{chatId}/topics/{topicId} | #424: `{title?, iconColor?, iconEmoji?, closed?}` (null — не менять, `iconEmoji=""` очищает); автор темы и OWNER/ADMIN, прочие — 403; «General» — 400; рассылает `chat.topics` |
+| ChatTopicController | PATCH | /api/chats/{chatId}/topics/{topicId}/notifications | #621: `{muted, mutedUntil?}` → 200 `TopicResponse` (с `mutedUntil`); личный mute темы, любой участник форума (General тоже); `muted=true` без даты — «навсегда» (+3650 дн.), дата в прошлом — 400, не участник — 403, нет темы — 404, не форум — 400; `muted=false` снимает. Событий не рассылает. Сервер уведомлений: сообщение в замьюченной теме → `notification.created` с `muted=true` и без пуша (объединяется с mute чата) |
+| ChatTopicController | DELETE | /api/chats/{chatId}/topics/{topicId} | #424: → 204; автор темы и OWNER/ADMIN; «General» — 400. Сообщения темы удаляются мягко (`deletedAt`, `topic_id` обнуляется — FK `ON DELETE SET NULL`), закреп из темы снимается; рассылает `chat.topics` |
+| ChatTopicController | POST | /api/chats/{chatId}/topics/{topicId}/read | #424: граница прочтения темы (до now) → 204; общий `lastReadAt` чата не меняется. #629: закрывает уведомления темы (General — сообщения без темы) и публикует `chat.read`; `unreadCount` форума в `GET /api/chats` и `/api/chats/{chatId}` — сумма непрочитанных по темам (граница — max(`lastReadAt`, чтение своей темы; без темы — чтение General)) |
 | UserController | GET | /api/users/{userId} | Профиль пользователя |
 | ChatController | POST | /api/chats | Создать чат: DIRECT (идемпотентно по паре), SECRET (только пара, E2EE), GROUP или CHANNEL (с ролями участников); SELF создаётся сам при регистрации |
 | ChatController | GET | /api/chats | Мои чаты, включая SELF и CHANNEL (курсорная пагинация; в ответе своя папка и роль, отдельный счётчик непрочитанных упоминаний mentionUnreadCount — #25); DIRECT без единого сообщения в список не попадает ни у одного из участников — #57 |
 | ChatController | GET | /api/chats/{chatId} | Чат и участники (аватарка, статус, online; для канала — роли и allowComments) |
-| ChatController | POST | /api/chats/{chatId}/participants | #53: пригласить в группу/канал — участник НЕ создаётся; в личку приглашённому уходит сообщение со ссылкой `spiritus://join/<token>` (одноразовая, 7 дней); роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | POST | /api/chats/{chatId}/participants | #53/#572: пригласить в группу/канал — участник НЕ создаётся, ссылка `InviteLink` НЕ создаётся; в личку приглашённому уходит сообщение-карточка (`body` = название чата, `MessageResponse.invite`), PENDING-приглашение на 7 дней хранит `message_id`; повторное приглашение — новое сообщение, статус снова PENDING, у старого бабла `invite=null`; роль канала ADMIN\|SUBSCRIBER (POSTER → 400); уже участник → 409; ответ — ChatResponse без нового участника |
+| ChatController | POST | /api/chats/{chatId}/invite/accept | #572: принять адресное приглашение → `ChatResponse` (роль из приглашения), рассылает `chat.updated` и `message.updated` карточки; уже участник — 200 без изменений; 404 — нет приглашения для меня; 410 — отклонено/истекло/уже использовано |
+| ChatController | POST | /api/chats/{chatId}/invite/decline | #572: отклонить → 204, статус DECLINED, `message.updated` карточки; 404 — нет приглашения; 409 — уже принято |
 | ChatController | PATCH | /api/chats/{chatId}/participants/{userId} | Сменить роль участника (канал: OWNER/ADMIN/SUBSCRIBER; группа: OWNER/MEMBER; POSTER → 400) |
 | ChatController | DELETE | /api/chats/{chatId}/participants/{userId} | Удалить участника из беседы/канала |
 | ChatController | PATCH | /api/chats/{chatId}/settings | Настройки канала: allowComments (только OWNER) |
@@ -242,9 +251,9 @@ _Группы, помеченные как микросервисы, реали�
 | ChatController | DELETE | /api/chats/{chatId}/messages | Очистить историю чата (мягко удалить все сообщения; GROUP/CHANNEL — OWNER/ADMIN) |
 | ChatController | POST | /api/chats/{chatId}/leave | Выйти из группы/канала (владелец сначала передаёт владение или удаляет чат) |
 | ChatController | DELETE | /api/chats/{chatId} | Удалить группу/канал (только OWNER): сообщения, файлы, уведомления, участники |
-| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156)) |
+| MessageController | POST | /api/chats/{chatId}/messages | Отправить сообщение (+ attachmentIds \| stickerId; body может быть пустым при вложениях; parentMessageId — комментарий к посту канала; replyToMessageId — ответ на сообщение этого чата и той же ветки, в ответе — цитата replyTo; quoteText (≤ 1024, нужен replyToMessageId, для SECRET — 400) + quoteOffset (≥ 0, смещение в plain-тексте оригинала) — цитата фрагмента (#160), в MessageResponse приходят как есть; clientNonce — ключ идемпотентности для повторов из офлайн-очереди (#31): повтор с тем же значением возвращает уже созданное сообщение; для SECRET — шифротекст и nonce; длина body ≤ 4096 символов, для SECRET-шифротекста ≤ 24576 — иначе 400 err_validation, клиент делит длинный текст на несколько сообщений (#156); topicId — тема форума-группы (#424): без него в форуме сообщение уходит в «General» (`MessageResponse.topicId=null`), чужая тема / не форум — 400, закрытая тема — только автор темы и OWNER/ADMIN (403); contactUserId — сообщение-контакт «поделиться профилем» (#586): сервер сам ставит body = «@username», в ответе `contact` = {userId, username, displayName, avatarUrl, updatedAt, inContacts} с именем и аватаром глазами получателя (ContactOverride, приватность фото); в SECRET — 403 `contacts are not allowed in secret chats`, вместе с attachmentIds/stickerId/quoteText/parentMessageId — 400, неизвестный userId — 404; правка такого сообщения — 400; пересылка копирует контакт) |
 | MessageController | POST | /api/chats/{targetChatId}/messages/forward | Переслать сообщение в другой диалог (sourceMessageId; пометка «Переслано от @nickname»; из/в секретный чат запрещено) |
-| MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; в ответе readByMe/readCount/isReadByAll |
+| MessageController | GET | /api/chats/{chatId}/messages | История (after/before + limit); фильтр ?type=MEDIA\|LINKS\|DOCUMENTS; `?topicId=` (#424) — лента одной темы форума (id General — сообщения без темы; не форум/чужая тема — 400), без параметра — вся лента группы (совместимость); в ответе readByMe/readCount/isReadByAll |
 | MessageController | GET | /api/chats/{chatId}/messages/search | Поиск по тексту сообщений в чате (?query=&cursor=&limit=; для SECRET недоступен — только локально на устройстве) |
 | MessageController | GET | /api/chats/{chatId}/messages/{postId}/comments | Комментарии к посту канала (курсорная пагинация) |
 | MessageController | POST | /api/chats/{chatId}/messages/{postId}/comments/read | Отметить тред комментариев прочитанным (#83): пишет серверный маркер (user, post) → read_at, виден со всех устройств; 204, нет тела |
@@ -268,7 +277,7 @@ _Группы, помеченные как микросервисы, реали�
 | AttachmentController | DELETE | /api/attachments/uploads/{uploadId} | Отменить дозагрузку |
 | AttachmentController | GET | /api/attachments/{attachmentId}/content | Скачать файл (проверка прав на чат); `?variant=thumb\|preview\|original` для изображений (#84): thumb — миниатюра ~320 px, preview (по умолчанию) — оптимизированный вариант, original — исходный файл; отсутствующий вариант откатывается к следующему. Заголовок `Range: bytes=…` (одиночный: `start-end`, `start-`, `-suffix`) → **206** + `Content-Range` и `Accept-Ranges: bytes` — пауза/дозагрузка на клиенте; Range вне файла → **416** + `Content-Range: bytes */total`; невалидный/мульти-Range игнорируется (200 с `Accept-Ranges`) |
 | AttachmentController | DELETE | /api/attachments/{attachmentId} | Удалить неподключённое вложение |
-| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
+| EventController (SSE) | GET | /api/events/stream | Подписка SSE: notification.created; при подписке — снапшот непрочитанных (до 100): без параметра `snapshot=1` отдельными notification.created (старые клиенты), с `?snapshot=1` одним событием notification.snapshot (массив элементов того же формата, пустой не шлётся, #576); лёгкие события без записи в БД — message.updated, message.deleted, message.reactions, chat.read, chat.typing, chat.updated; message.created — только автору (его другие устройства, #48); user.updated — самому пользователю и собеседникам, chatId=null (#48). Payload {type, chatId, actorId, messageId, at} (очередь chat-events, ключи chat.# и user.#, TTL 30 с) |
 | StickerPackController | GET | /api/sticker-packs | Каталог публичных стикерпаков (?search= по названию, ?kind=STICKER\|EMOJI) |
 | StickerPackController | POST | /api/sticker-packs | Создать стикерпак (title до 64, description до 512; сразу установлен себе) |
 | StickerPackController | GET | /api/sticker-packs/{packId} | Стикерпак со стикерами (публичный, свой или установленный) |
@@ -278,6 +287,8 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers | StickerResponse содержит rev (int, 0 по умолчанию; фоновая починка анимированных WebP ставит ≥1, #511): клиенты кладут в ключ кэша и в ?v=rev URL контента |
 | StickerPackController | PATCH | /api/sticker-packs/{packId}/stickers/{stickerId} | Изменить name/emojis/keywords стикера (JSON, null = не менять; только владелец) |
 | StickerPackController | DELETE | /api/sticker-packs/{packId}/stickers/{stickerId} | Убрать стикер из своего пака (уже отправленные снапшоты остаются) |
+| StickerPackController | PUT | /api/sticker-packs/{packId}/stickers/order | Порядок стикеров своего пака (#603): тело {stickerIds:[uuid,...]} → 204; только владелец (403); без дублей и только неудалённые стикеры этого пака (иначе 400); не вошедшие — после, в прежнем порядке; sortOrder = 0..n-1. Новый стикер получает sortOrder = max+1 |
+| StickerPackController | PUT | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Заменить картинку своего стикера (#603): multipart `file`, конвертация как при добавлении (512, EMOJI 160) → StickerResponse; новый storageKey, rev+1, старый файл не удаляется (снапшоты в сообщениях остаются); только владелец |
 | StickerPackController | POST | /api/sticker-packs/{packId}/install | Добавить стикерпак себе в профиль |
 | StickerPackController | GET | /api/users/me/sticker-packs | Сохранённые стикерпаки моего профиля (?kind=STICKER\|EMOJI) |
 | StickerPackController | PUT | /api/sticker-packs/order | Порядок установленных паков одного kind: ?kind=STICKER\|EMOJI (обязателен), тело {packIds:[uuid,...]} (без дублей, только установленные паки этого kind, иначе 400) → 204; не вошедшие в список идут после, в прежнем порядке. Новый/установленный пак встаёт в начало (#482) |
@@ -318,7 +329,7 @@ _Ошибок не описано._
 | AttachmentService | Загрузка контента: картинка, аудио, видео, голосовые и видеосообщения (до 3 минут), документы. Размер — по текущему админ-лимиту (по умолчанию 10 МБ); сохранение через порт FileStorage, метаданные с видом и длительностью; после загрузки — постановка в очередь медиа-обработки (skip для секретных шифрованных файлов). |
 | AdminSettingsService | Системные настройки платформы (только ADMIN): максимальный размер загружаемого контента в МБ (по умолчанию 10). |
 | StickerPackService | Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG/WebP/GIF с синхронной конвертацией в WebP с альфой (GIF — в анимированный WebP), каталог, установка пака в профиль и снапшоты отправленных стикеров. |
-| NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку; payload notification.created несёт флаг mentioned (#25 — получатель упомянут в сообщении). Лёгкие события (#48): message.created рассылает только автору, chat.updated — участникам чата, user.updated — пользователю и его собеседникам по общим чатам. |
+| NotificationService | Отдельный процесс: по событию message.created создаёт Notification каждому участнику чата, кроме отправителя, и запрашивает SSE-доставку; payload notification.created несёт флаг mentioned (#25 — получатель упомянут в сообщении). Лёгкие события (#48): message.created рассылает только автору, chat.updated — участникам чата ∪ необязательным `recipientIds` из события (#605: удаление чата / выход, когда участников в БД уже нет; в SSE payload без `recipientIds`), user.updated — пользователю и его собеседникам по общим чатам. |
 | EventStreamService (SSE-хаб) | Реестр SSE-подписок по userId (SseEmitter на устройство), heartbeat каждые ~25 c, публикация событий подписчикам. Presence не держит (#93): online ставит только клиент на переднем плане через /api/users/me/presence. При отключении последней подписки пишет User.lastSeenAt (страховка, если приложение убили). In-memory для минимальной реализации, без SSE-пушей о смене онлайна. |
 
 **Методы сервисов:**
@@ -690,6 +701,7 @@ _Сценариев нет._
 | type | ChatType (DIRECT\|GROUP\|SELF\|CHANNEL\|SECRET) |
 | title | String |
 | allowComments | Boolean |
+| forum | Boolean (колонка is_forum, #424: GROUP в режиме тем; по умолчанию false) |
 | createdBy | UUID |
 | createdAt | Instant |
 | updatedAt | Instant |
@@ -728,6 +740,8 @@ _Сценариев нет._
 | replyToMessageId | UUID (ответ на сообщение, #8; null, если цель физически удалена) |
 | quoteText | TEXT NULL (колонка quote_text, #160: цитата фрагмента чужого сообщения; не для SECRET) |
 | quoteOffset | INT NULL (колонка quote_offset: смещение фрагмента в plain-тексте оригинала) |
+| topicId | UUID NULL (колонка topic_id, #424: тема форума, FK `chat_topics` ON DELETE SET NULL; null — «General» и все сообщения обычных чатов) |
+| contactUserId | UUID NULL (колонка contact_user_id, #586: сообщение-контакт, FK `users` ON DELETE SET NULL; body — запасной текст «@username») |
 
 ### Сущность: MessageReaction (#9)
 
@@ -984,7 +998,7 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 | Контроллер | Метод | Путь | Описание |
 |---|---|---|---|
-| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
+| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?, topicId? (тема форума, #682; не форум/чужая тема — 400; null — General)}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, topicId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
 | ScheduledMessageController | GET | /api/chats/{chatId}/scheduled-messages | мои PENDING в чате по `sendAt` |
 | ScheduledMessageController | PATCH | /api/chats/{chatId}/scheduled-messages/{id} | `{body?, sendAt?}`; чужое — 404, не PENDING — 409 |
 | ScheduledMessageController | DELETE | /api/chats/{chatId}/scheduled-messages/{id} | отмена → 204; чужое — 404, не PENDING — 409 |
@@ -1030,6 +1044,8 @@ relay 49160–49200 UDP; relay в приватные сети и multicast за�
   («📞 Звонок · 12:34», «📹 Видеозвонок · 12:34», «📞 Пропущенный звонок», «📞 Звонок отклонён», «📞 Звонок отменён», «📞 Звонок не удался»); правка — 409.
 - `PUT /api/users/{id}/contact` безопасен при параллельных запросах (оба 204).
 
+**Карточка-приглашение (#572).** `MessageResponse.invite = {chatId, chatType: GROUP|CHANNEL, title, avatarUrl, role, status: PENDING|ACCEPTED|DECLINED|EXPIRED, expiresAt, inviteeId}` (null — не приглашение или устаревший бабл). EXPIRED вычисляется: PENDING и `now > expiresAt`; REJECTED отдаётся как DECLINED. Кнопки «Вступить/Подписаться» и «Отклонить» клиент показывает только `inviteeId == я` при PENDING. Таблица `chat_invites` (V20261225_3): `message_id` (FK messages, ON DELETE SET NULL), `expires_at`. Пересланная копия — обычный текст без `invite`.
+
 ### Расшифровка голосовых (#371)
 
 Включается переменной `TRANSCRIBE_API_URL` — адрес OpenAI-совместимого сервиса распознавания (Whisper, faster-whisper-server,
@@ -1039,3 +1055,10 @@ LocalAI, OpenAI): сервер шлёт `POST {url}/audio/transcriptions` (multi
 готовое не пересчитывается, после сбоя — повтор) → `{status: PENDING|DONE|FAILED, text}`. Результат — в
 `AttachmentResponse.transcription` (одна расшифровка на вложение, общая для участников), готовность — `message.updated`.
 
+### Темы (форум) в группах (#424, часть A — бэкенд)
+
+Группа (`GROUP`) может работать как форум: `chats.is_forum`, таблицы `chat_topics(id, chat_id, title, icon_color, icon_emoji, created_by, created_at, closed_at, is_general, last_message_at)` и
+`chat_topic_reads(topic_id, user_id, last_read_at)`, колонка `messages.topic_id` (миграция `V20261225_2__forum_topics.sql`). Права: форум включают OWNER/ADMIN; темы создаёт любой участник;
+правят/закрывают/удаляют автор темы и OWNER/ADMIN; «General» (одна на чат, `general=true`) не удаляется и не правится; в неё попадают сообщения без темы и все старые. Совместимость: старые клиенты
+не передают `topicId` — видят всю ленту группы, отправка уходит в General. `MessageResponse.topicId` и `ChatResponse.forum` — аддитивные поля. Реалтайм: событие `chat.topics`
+(`ChatEvent.CHAT_TOPICS`, chatId, actorId) на create/update/delete/включение-выключение форума; `message.created` как прежде (клиент читает `topicId` из сообщения).

@@ -16,19 +16,21 @@ object Drafts {
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
 
-    fun key(serverId: String?, chatId: String) = "${serverId ?: "_"}|$chatId"
+    /** #621: с темой — `server|chat|topic`; без темы ключ прежний `server|chat` (старые черновики не теряем). */
+    fun key(serverId: String?, chatId: String, topicId: String? = null) =
+        "${serverId ?: "_"}|$chatId" + (if (topicId != null) "|$topicId" else "")
 
     /** Что сохраняем: хвостовые пробелы и переводы строк не считаются текстом. */
     fun normalize(markdown: String): String = markdown.trimEnd()
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun get(context: Context, serverId: String?, chatId: String): String? =
-        prefs(context).getString(key(serverId, chatId), null)?.takeIf { it.isNotBlank() }
+    fun get(context: Context, serverId: String?, chatId: String, topicId: String? = null): String? =
+        prefs(context).getString(key(serverId, chatId, topicId), null)?.takeIf { it.isNotBlank() }
 
-    fun set(context: Context, serverId: String?, chatId: String, markdown: String) {
+    fun set(context: Context, serverId: String?, chatId: String, markdown: String, topicId: String? = null) {
         val value = normalize(markdown)
-        val k = key(serverId, chatId)
+        val k = key(serverId, chatId, topicId)
         val p = prefs(context)
         val old = p.getString(k, null).orEmpty()
         if (old == value) return
@@ -36,5 +38,5 @@ object Drafts {
         _changes.value += 1
     }
 
-    fun clear(context: Context, serverId: String?, chatId: String) = set(context, serverId, chatId, "")
+    fun clear(context: Context, serverId: String?, chatId: String, topicId: String? = null) = set(context, serverId, chatId, "", topicId)
 }

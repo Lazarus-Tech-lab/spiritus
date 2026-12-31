@@ -20,6 +20,9 @@ public final class StickerWebDtos {
     /** #482: новый порядок установленных паков одного kind (первый — в начале списка). */
     public record ReorderPacksRequest(@jakarta.validation.constraints.NotNull List<UUID> packIds) {}
 
+    /** #603: новый порядок стикеров своего пака (первый — в начале). */
+    public record StickerOrderRequest(@jakarta.validation.constraints.NotNull List<UUID> stickerIds) {}
+
     public record UpdateStickerPackRequest(
             @Size(max = 64) String title,
             @Size(max = 512) String description,

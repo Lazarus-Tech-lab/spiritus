@@ -86,7 +86,9 @@ run_one() {
     && echo "✔ #$n — итог: .harness/logs/run-$n.json" || echo "✘ #$n — см. .harness/logs/run-$n.err"
   # #513: страховка — если PR влит, а automerge не успел убрать дерево, удаляем его (finish сам проверяет merged/чистоту)
   local br; br=$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
-  [ -n "$br" ] && bash scripts/harness/worktree.sh finish "$br" || true
+  # #616: finish не должен ронять итог (и не зависит от cwd — дерево могло исчезнуть)
+  if [ -n "$br" ]; then bash "$ROOT/scripts/harness/worktree.sh" finish "$br" || true; fi
+  return 0
 }
 
 running=0

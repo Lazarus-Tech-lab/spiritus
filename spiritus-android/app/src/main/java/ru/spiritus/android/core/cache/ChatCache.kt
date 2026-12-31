@@ -30,7 +30,12 @@ internal object ChatCacheCodec {
         json.encodeToString(ChatResponse.serializer(), chat)
 
     fun decodeChat(raw: String): ChatResponse =
-        json.decodeFromString(ChatResponse.serializer(), raw)
+        json.decodeFromString(ChatResponse.serializer(), raw).withoutNowPlaying()
+
+    /** #573: «что слушает» эфемерно (TTL 60 с) — из кэша не восстанавливаем, иначе офлайн висит старый трек. */
+    private fun ChatResponse.withoutNowPlaying(): ChatResponse =
+        if (participants.none { it.nowPlaying != null }) this
+        else copy(participants = participants.map { it.copy(nowPlaying = null) })
 
     fun encodeMessage(message: MessageResponse): String =
         json.encodeToString(MessageResponse.serializer(), message)
@@ -42,7 +47,7 @@ internal object ChatCacheCodec {
         json.encodeToString(ListSerializer(ChatResponse.serializer()), chats)
 
     fun decodeChats(raw: String): List<ChatResponse> =
-        json.decodeFromString(ListSerializer(ChatResponse.serializer()), raw)
+        json.decodeFromString(ListSerializer(ChatResponse.serializer()), raw).map { it.withoutNowPlaying() }
 
     fun encodeFolders(folders: List<ChatFolderResponse>): String =
         json.encodeToString(ListSerializer(ChatFolderResponse.serializer()), folders)
@@ -54,7 +59,7 @@ internal object ChatCacheCodec {
         json.encodeToString(UserResponse.serializer(), user)
 
     fun decodeUser(raw: String): UserResponse =
-        json.decodeFromString(UserResponse.serializer(), raw)
+        json.decodeFromString(UserResponse.serializer(), raw).copy(nowPlaying = null)
 }
 
 /**
@@ -126,6 +131,21 @@ object ChatCache {
                 .groupBy({ it.first }, { it.second })
         }
     }.getOrDefault(emptyMap())
+
+    /** #605: чат удалён или мы из него вышли — убрать из ленты, шапки и сообщений кэша. */
+    suspend fun forgetChat(context: Context, chatId: String) {
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val db = CacheDatabase.get(context)
+                db.withTransaction {
+                    val dao = db.cacheDao()
+                    dao.deleteChat(chatId)
+                    dao.deleteChatInfo(chatId)
+                    dao.clearMessages(chatId)
+                }
+            }
+        }
+    }
 
     suspend fun loadChatInfo(context: Context, chatId: String): ChatResponse? = runCatching {
         withContext(Dispatchers.IO) {
@@ -204,7 +224,8 @@ object ChatCache {
                 online = p.online,
                 lastSeenAt = p.lastSeenAt,
                 updatedAt = p.updatedAt,
-                nowPlaying = p.nowPlaying
+                // #573: «что слушает» эфемерно (TTL 60 с) — в офлайн-кэш не кладём, иначе в шапке висит старый трек.
+                nowPlaying = null
             )
         }
         saveUsers(context, users)

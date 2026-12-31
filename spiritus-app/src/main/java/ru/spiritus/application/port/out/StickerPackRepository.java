@@ -18,6 +18,8 @@ public interface StickerPackRepository {
     Sticker saveSticker(Sticker sticker);
     Optional<Sticker> findStickerById(UUID stickerId);
     List<Sticker> findStickersByPackId(UUID packId);
+    /** #603: сохранить стикеры пачкой (порядок). */
+    default void saveStickers(List<Sticker> stickers) { stickers.forEach(this::saveSticker); }
     long countStickersByPackId(UUID packId);
     /** #313: число неудалённых стикеров по пакам — одним group by. */
     default java.util.Map<UUID, Long> countStickersByPackIds(java.util.Collection<UUID> packIds) {

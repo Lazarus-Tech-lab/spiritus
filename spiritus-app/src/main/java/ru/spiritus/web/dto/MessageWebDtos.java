@@ -22,7 +22,11 @@ public final class MessageWebDtos {
             String clientNonce,
             /** #160: фрагмент цитируемого сообщения (нужен replyToMessageId; ≤ 1024; не для SECRET) и смещение в его plain-тексте. */
             String quoteText,
-            Integer quoteOffset) {}
+            Integer quoteOffset,
+            /** #424: тема форума, в которую отправить; null — «General» (в обычной группе должен быть null). */
+            UUID topicId,
+            /** #586: поделиться профилем — id пользователя; body сервер перезапишет на «@ник»; не для SECRET, без вложений/стикера/цитаты. */
+            UUID contactUserId) {}
 
     /**
      * Цитата сообщения, на которое ответили (#8). body — null у удалённого; в SECRET — шифротекст (+nonce),
@@ -94,7 +98,24 @@ public final class MessageWebDtos {
             CallInfo call,
             /** #160: цитата фрагмента ответа (null — цитаты нет; в SECRET всегда null). */
             String quoteText,
-            Integer quoteOffset) {}
+            Integer quoteOffset,
+            /** #424: тема форума (null — «General» или чат без форума). */
+            UUID topicId,
+            /** #572: карточка-приглашение в группу/канал (null — обычное сообщение); body — запасной текст (название чата). */
+            InviteInfo invite,
+            /** #586: карточка контакта (null — обычное сообщение); имя/аватар — для получателя; body — запасной «@ник». */
+            ContactInfo contact) {}
+
+    /** #586: inContacts — пользователь в контактах получателя; avatarUrl null — нет аватара или скрыт приватностью. */
+    public record ContactInfo(UUID userId, String username, String displayName, String avatarUrl,
+                              Instant updatedAt, boolean inContacts) {}
+
+    /**
+     * #572: адресное приглашение. chatType — GROUP | CHANNEL; status — PENDING | ACCEPTED | DECLINED | EXPIRED;
+     * принять/отклонить может только inviteeId.
+     */
+    public record InviteInfo(UUID chatId, String chatType, String title, String avatarUrl, String role,
+                             String status, Instant expiresAt, UUID inviteeId) {}
 
     /** #465: состояние звонка в бабле чата. state — RINGING | ACTIVE | ENDED; reason — DECLINED|CANCELLED|MISSED|BUSY|COMPLETED|FAILED. */
     public record CallInfo(UUID callId, String state, String reason, boolean video, long durationSec) {}
@@ -112,14 +133,14 @@ public final class MessageWebDtos {
     /** #26: POST /api/chats/{chatId}/scheduled-messages. */
     public record ScheduledMessageRequest(@jakarta.validation.constraints.NotBlank String body,
                                           @jakarta.validation.constraints.NotNull java.time.Instant sendAt,
-                                          UUID replyToMessageId) {}
+                                          UUID replyToMessageId, UUID topicId) {}
 
     /** #26: PATCH …/scheduled-messages/{id} — любое из полей. */
     public record ScheduledMessageUpdateRequest(String body, java.time.Instant sendAt) {}
 
     /** #26: отложенное сообщение. status: PENDING/SENDING/SENT/CANCELLED/FAILED. */
     public record ScheduledMessageResponse(UUID id, UUID chatId, String body, UUID replyToMessageId,
-                                           java.time.Instant sendAt, String status, UUID messageId,
+                                           UUID topicId, java.time.Instant sendAt, String status, UUID messageId,
                                            java.time.Instant createdAt) {}
 
     /** #327: POST /api/chats/{chatId}/polls. */

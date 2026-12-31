@@ -32,6 +32,16 @@ class ChatCacheCodecTest {
         assertEquals(chat, decoded)
     }
 
+    /** #573: «что слушает» эфемерно — из кэша (чат, список, пользователь) не восстанавливается. */
+    @Test
+    fun nowPlayingIsNotRestoredFromCache() {
+        val raw = """{"id":"c1","type":"DIRECT","participants":[{"userId":"u2","username":"bob","displayName":"Bob","nowPlaying":"Muse — Uprising"}]}"""
+        assertEquals(null, ChatCacheCodec.decodeChat(raw).participants.single().nowPlaying)
+        assertEquals(null, ChatCacheCodec.decodeChats("[$raw]").single().participants.single().nowPlaying)
+        val user = ChatCacheCodec.decodeUser("""{"id":"u2","username":"bob","displayName":"Bob","nowPlaying":"Muse — Uprising"}""")
+        assertEquals(null, user.nowPlaying)
+    }
+
     @Test
     fun chatListRoundTripKeepsOrder() {
         val chats = listOf(

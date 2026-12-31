@@ -92,6 +92,8 @@ class ChatListPane(
 
     interface Callbacks {
         fun openChat(chatId: String)
+        /** #424: форум-группа открывается списком тем. */
+        fun openTopics(chatId: String) = openChat(chatId)
         fun openChannelComments(chatId: String)
         fun newChat()
         fun search()
@@ -148,6 +150,8 @@ class ChatListPane(
             add(View(context), MATCH, 1) { themed { p -> setBackgroundColor(p.line) } }
         }
         column.addView(tabsBox, LinearLayout.LayoutParams(MATCH, WRAP))
+        // #597: плашка фонового скачивания обновления — вне списка, свайп папок не затрагивает.
+        column.addView(ru.spiritus.android.ui.UpdateBanner(context), LinearLayout.LayoutParams(MATCH, WRAP))
 
         list.layoutManager = LinearLayoutManager(context)
         list.adapter = adapter
@@ -471,7 +475,7 @@ class ChatListPane(
         row.badge.setTextColor(if (muted) p.bg else p.onAccent)
         row.pinIcon.visible = chat.isPinned && badgeText == null
         row.avatar.setBadge(if (mode == ChatListMode.COLLAPSED) unread else 0)
-        row.setOnClickListener { callbacks.openChat(chat.id) }
+        row.setOnClickListener { if (chat.forum) callbacks.openTopics(chat.id) else callbacks.openChat(chat.id) }
         row.setOnLongClickListener { showMenu(chat); true }
         row.contentDescription = row.title.text
     }

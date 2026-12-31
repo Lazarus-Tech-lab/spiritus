@@ -313,7 +313,9 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         val id = activity.pendingChatId.value
         if (id.isNullOrBlank() || phase != Phase.MAIN) return
         activity.pendingChatId.value = null
-        replaceRoot(Dest.Chat(id))
+        val topicId = activity.pendingTopicId.value
+        activity.pendingTopicId.value = null
+        replaceRoot(Dest.Chat(id, null, topicId))
     }
 
     private fun consumePendingShare() {

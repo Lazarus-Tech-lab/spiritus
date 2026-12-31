@@ -16,6 +16,8 @@ import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
+import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -27,6 +29,7 @@ import ru.spiritus.android.core.call.IceServerSpec
 import ru.spiritus.android.core.call.PeerCam
 import ru.spiritus.android.core.call.encodeCam
 import ru.spiritus.android.core.call.parseCam
+import ru.spiritus.android.core.call.videoEncodingTuning
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
@@ -52,6 +55,8 @@ class WebRtcSession(
         fun onPeerCam(state: PeerCam)
         /** #469: DataChannel `ctl` открылся/закрылся; не открылся — у собеседника нет видео (старый клиент). */
         fun onCtlState(open: Boolean)
+        /** #604: пришёл удалённый видеотрек (из `onTrack`) — перепубликовать треки. */
+        fun onRemoteVideo() {}
     }
 
     private val appContext = context.applicationContext
@@ -66,12 +71,18 @@ class WebRtcSession(
     private val videoSender: org.webrtc.RtpSender
     /**
      * #469: видео собеседника. Трансивер заведён через addTrack (libwebrtc при входящем offer переиспользует
-     * только такие), поэтому брать трек нужно после применения remote description — см. [CallManager].
+     * только такие); трек приходит в [PeerConnection.Observer.onTrack] при применении remote description — см. [CallManager].
+     *
+     * #604: **не вызывать `pc.transceivers` / `pc.receivers` / `pc.senders`.** Каждый такой вызов делает `dispose()`
+     * Java-обёрткам, выданным прошлым вызовом, вместе с их треками: у `VideoTrack` при этом снимаются все sink'и,
+     * и рендерер собеседника гаснет (видео «не воспроизводится»). Удалённые треки держим сами — из `onTrack`.
      */
     val remoteVideo: VideoTrack?
-        get() = if (closed) null else runCatching {
-            pc.transceivers.firstOrNull { it.sender.id() == videoSender.id() }?.receiver?.track() as? VideoTrack
-        }.getOrNull()
+        get() = if (closed) null else remoteVideoTrack
+    @Volatile private var remoteVideoTrack: VideoTrack? = null
+    /** #584/#604: входящие audio-треки (из `onTrack`) для «Выключить звук собеседника». */
+    private val remoteAudio = java.util.concurrent.CopyOnWriteArrayList<AudioTrack>()
+    @Volatile private var remoteAudioMuted = false
     private val ctl: DataChannel
     private var capturer: CameraVideoCapturer? = null
     private var captureHelper: SurfaceTextureHelper? = null
@@ -90,8 +101,11 @@ class WebRtcSession(
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             AppLog.i("call", "ice $state")
             when (state) {
-                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED ->
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
+                    tuneVideo()
+                    startStats()
                     listener.onLinkState(IceLinkState.CONNECTED)
+                }
                 PeerConnection.IceConnectionState.DISCONNECTED -> listener.onLinkState(IceLinkState.DISCONNECTED)
                 PeerConnection.IceConnectionState.FAILED -> listener.onLinkState(IceLinkState.FAILED)
                 else -> {}
@@ -107,6 +121,15 @@ class WebRtcSession(
         override fun onRemoveStream(stream: MediaStream) {}
         override fun onDataChannel(channel: DataChannel) {}
         override fun onRenegotiationNeeded() {}
+        override fun onTrack(transceiver: RtpTransceiver) {
+            if (closed) return
+            // Обёртку держит и освобождает нативный observer при pc.dispose() — сами dispose() не вызываем (двойной = abort).
+            when (val t = runCatching { transceiver.receiver.track() }.getOrNull()) {
+                is VideoTrack -> { remoteVideoTrack = t; listener.onRemoteVideo() }
+                is AudioTrack -> { remoteAudio += t; runCatching { t.setEnabled(!remoteAudioMuted) } }
+                else -> {}
+            }
+        }
     }
 
     init {
@@ -156,6 +179,61 @@ class WebRtcSession(
                 parseCam(String(bytes, Charsets.UTF_8))?.let { listener.onPeerCam(it) }
             }
         })
+    }
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var statsOn = false
+    private var lastBytes = 0L
+    private var lastStatsAt = 0L
+
+    /** #584/#604: только потолок битрейта видео и 30 к/с. Пол битрейта и setBitrate убраны (#604): на слабом канале
+     *  энкодер переполнял его, у собеседника видео было чёрным/замёрзшим. Оценку полосы ведёт libwebrtc. */
+    private fun tuneVideo() {
+        if (closed) return
+        val t = videoEncodingTuning()
+        runCatching {
+            val p = videoSender.parameters
+            p.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            for (e in p.encodings) {
+                e.maxBitrateBps = t.maxBitrateBps
+                e.maxFramerate = t.maxFramerate
+            }
+            videoSender.parameters = p
+        }.onFailure { AppLog.i("call", "tuneVideo: $it") }
+    }
+
+    /** #584/#604: раз в 5 с пишет в лог разрешение и битрейт исходящего видео и счётчики входящего (кадры, потери, кодек). */
+    private fun startStats() {
+        if (statsOn || closed) return
+        statsOn = true
+        mainHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (closed) return
+                runCatching {
+                    pc.getStats { report ->
+                        if (closed) return@getStats
+                        runCatching {
+                            val out = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
+                            val inc = report.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }
+                            if (inc != null) {
+                                val codec = (inc.members["codecId"] as? String)?.let { report.statsMap[it]?.members?.get("mimeType") }
+                                AppLog.i("call", "video in recv=${inc.members["framesReceived"]} dec=${inc.members["framesDecoded"]} " +
+                                    "lost=${inc.members["packetsLost"]} codec=$codec impl=${inc.members["decoderImplementation"]}")
+                            }
+                            if (out != null) {
+                                val bytes = (out.members["bytesSent"] as? Number)?.toLong() ?: 0L
+                                val now = System.currentTimeMillis()
+                                val kbps = if (lastStatsAt > 0 && now > lastStatsAt) (bytes - lastBytes) * 8 / (now - lastStatsAt) else 0
+                                lastBytes = bytes; lastStatsAt = now
+                                AppLog.i("call", "video out ${out.members["frameWidth"]}x${out.members["frameHeight"]} " +
+                                    "${out.members["framesPerSecond"]}fps ${kbps}kbps")
+                            }
+                        }
+                    }
+                }
+                if (!closed) mainHandler.postDelayed(this, 5000)
+            }
+        }, 5000)
     }
 
     private fun sendCam() {
@@ -213,6 +291,13 @@ class WebRtcSession(
     /** Микрофон выключен — собеседник слышит тишину. */
     fun setMuted(muted: Boolean) {
         if (!closed) track.setEnabled(!muted)
+    }
+
+    /** #584: не слышать собеседника — отключаем входящие audio-треки (пришедшие позже — в `onTrack`). */
+    fun setRemoteAudioMuted(muted: Boolean) {
+        if (closed) return
+        remoteAudioMuted = muted
+        remoteAudio.forEach { runCatching { it.setEnabled(!muted) } }
     }
 
     /** Звонящий: offer (при [iceRestart] — с перезапуском ICE); возвращает SDP для отправки. */
@@ -290,11 +375,14 @@ class WebRtcSession(
     fun close() {
         if (closed) return
         closed = true
+        mainHandler.removeCallbacksAndMessages(null) // таймер статистики — до pc.dispose()
         runCatching { track.setEnabled(false) }
         runCatching { stopCamera() }
         runCatching { ctl.unregisterObserver() }
         runCatching { ctl.close() }
         runCatching { pc.close() }
+        remoteVideoTrack = null
+        remoteAudio.clear()
         runCatching { pc.dispose() }
         runCatching { ctl.dispose() }
         runCatching { localVideo.dispose() }

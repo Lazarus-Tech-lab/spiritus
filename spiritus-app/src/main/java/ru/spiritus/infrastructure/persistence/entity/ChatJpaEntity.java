@@ -35,6 +35,10 @@ public class ChatJpaEntity {
     @Column(name = "allow_comments", nullable = false)
     private boolean allowComments;
 
+    /** #424: режим тем (форум) группы. */
+    @Column(name = "is_forum", nullable = false)
+    private boolean forum;
+
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 
@@ -52,6 +56,12 @@ public class ChatJpaEntity {
 
     public ChatJpaEntity(UUID id, ChatType type, String title, String description, String avatarStorageKey,
                          boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this(id, type, title, description, avatarStorageKey, allowComments, false, createdBy, createdAt, updatedAt);
+    }
+
+    public ChatJpaEntity(UUID id, ChatType type, String title, String description, String avatarStorageKey,
+                         boolean allowComments, boolean forum, UUID createdBy, Instant createdAt, Instant updatedAt) {
+        this.forum = forum;
         this.id = id; this.type = type; this.title = title;
         this.description = description; this.avatarStorageKey = avatarStorageKey;
         this.allowComments = allowComments;
@@ -63,6 +73,7 @@ public class ChatJpaEntity {
     public String getDescription() { return description; }
     public String getAvatarStorageKey() { return avatarStorageKey; }
     public boolean isAllowComments() { return allowComments; }
+    public boolean isForum() { return forum; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

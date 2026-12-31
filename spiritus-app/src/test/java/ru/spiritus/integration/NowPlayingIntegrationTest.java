@@ -116,4 +116,44 @@ class NowPlayingIntegrationTest {
         assertNull(nowPlayingSeenBy(alice.userId(), carol));
         assertNull(nowPlayingSeenBy(alice.userId(), alice));
     }
+
+    /** nowPlaying участника alice в ответе GET /api/chats/{id} глазами bob (путь ApiMapper → ParticipantResponse). */
+    private String participantNowPlaying(String chatId, Auth viewer, String ownerId) throws Exception {
+        JsonNode chat = objectMapper.readTree(mockMvc.perform(get("/api/chats/{id}", chatId).header("Authorization", bearer(viewer)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        for (JsonNode p : chat.get("participants")) {
+            if (ownerId.equals(p.get("userId").asText())) {
+                JsonNode n = p.get("nowPlaying");
+                return n == null || n.isNull() ? null : n.asText();
+            }
+        }
+        throw new AssertionError("participant not found");
+    }
+
+    /** #573: приватность на пути участника чата (шапка DIRECT-чата), не только GET /users/{id}. */
+    @Test
+    void nowPlayingPrivacyOnParticipantPath() throws Exception {
+        Auth alice = register("npa");
+        Auth bob = register("npb");
+        String chatId = objectMapper.readTree(mockMvc.perform(post("/api/chats").header("Authorization", bearer(bob))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + alice.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(put("/api/users/me/presence/music").header("Authorization", bearer(alice))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"artist\":\"Muse\",\"title\":\"Uprising\"}"))
+                .andExpect(status().isNoContent());
+        assertEquals("Muse — Uprising", participantNowPlaying(chatId, bob, alice.userId()));
+
+        setPrivacy(alice, "{\"visibility\":\"NOBODY\"}");
+        assertNull(participantNowPlaying(chatId, bob, alice.userId()));
+        assertEquals("Muse — Uprising", participantNowPlaying(chatId, alice, alice.userId()));
+
+        setPrivacy(alice, "{\"visibility\":\"EVERYBODY\",\"denyUserIds\":[\"" + bob.userId() + "\"]}");
+        assertNull(participantNowPlaying(chatId, bob, alice.userId()));
+
+        setPrivacy(alice, "{\"visibility\":\"EVERYBODY\"}");
+        mockMvc.perform(delete("/api/users/me/presence/music").header("Authorization", bearer(alice))).andExpect(status().isNoContent());
+        assertNull(participantNowPlaying(chatId, bob, alice.userId()));
+    }
 }

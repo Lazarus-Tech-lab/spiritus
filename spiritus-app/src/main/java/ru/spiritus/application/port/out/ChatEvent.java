@@ -1,6 +1,7 @@
 package ru.spiritus.application.port.out;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -13,8 +14,13 @@ import java.util.UUID;
  * @param actorId   инициатор изменения (для user.updated — сам пользователь)
  * @param messageId для message.* — изменённое сообщение, иначе null
  * @param at        момент события; для chat.read — граница прочтения (lastReadAt)
+ * @param recipientIds #605: явные получатели в дополнение к участникам чата (удаление чата/выход: участников в БД уже нет); null — как раньше
  */
-public record ChatEvent(String type, UUID chatId, UUID actorId, UUID messageId, Instant at) {
+public record ChatEvent(String type, UUID chatId, UUID actorId, UUID messageId, Instant at, List<UUID> recipientIds) {
+    public ChatEvent(String type, UUID chatId, UUID actorId, UUID messageId, Instant at) {
+        this(type, chatId, actorId, messageId, at, null);
+    }
+
     /** Новое сообщение (#48): получателям — через notification.created, автору — сюда (его другие устройства). */
     public static final String MESSAGE_CREATED = "message.created";
     public static final String MESSAGE_UPDATED = "message.updated";
@@ -27,4 +33,6 @@ public record ChatEvent(String type, UUID chatId, UUID actorId, UUID messageId, 
     public static final String CHAT_UPDATED = "chat.updated";
     /** Профиль пользователя изменён (#48): displayName/statusText/аватарка/папки; chatId=null, actorId — сам пользователь. */
     public static final String USER_UPDATED = "user.updated";
+    /** #424: темы форума изменились (создание/правка/закрытие/удаление, включение форума) — клиент перечитывает список тем. */
+    public static final String CHAT_TOPICS = "chat.topics";
 }

@@ -110,17 +110,47 @@ class ImageGridView(context: Context, private val env: BubbleEnv) : ViewGroup(co
     private val cells = ArrayList<ImageView>()
     private val gap = 2.dp
     private var maxWidth = 0
+    private var key = ""
+
+    /** «+N» на последней плитке (свёрнуто) или «Свернуть» внизу (развёрнуто, #587). */
+    private val more = android.widget.TextView(context).apply {
+        gravity = android.view.Gravity.CENTER
+        setTextColor(0xFFFFFFFF.toInt())
+        setBackgroundColor(0x99000000.toInt())
+        setOnClickListener { toggle() }
+        setOnLongClickListener { env.onLongClick(it); true }
+    }
+
+    init { addView(more) }
+
+    private val expanded get() = key in expandedKeys
+    private val shown get() = if (images.size > MAX_COLLAPSED && !expanded) MAX_COLLAPSED else images.size
+
+    private fun toggle() {
+        if (!expanded) expandedKeys += key else expandedKeys -= key
+        updateMore()
+        requestLayout()
+    }
+
+    private fun updateMore() {
+        cells.forEachIndexed { i, v -> v.visibility = if (i < shown) View.VISIBLE else View.GONE }
+        when {
+            images.size <= MAX_COLLAPSED -> more.visibility = View.GONE
+            expanded -> { more.visibility = View.VISIBLE; more.text = context.getString(R.string.chat_media_collapse); more.textSize = 14f }
+            else -> { more.visibility = View.VISIBLE; more.text = context.getString(R.string.chat_media_more, images.size - MAX_COLLAPSED); more.textSize = 22f }
+        }
+    }
 
     fun bind(list: List<AttachmentResponse>, maxW: Int) {
         images = list
         maxWidth = maxW
+        key = list.firstOrNull()?.id.orEmpty()
         while (cells.size < list.size) cells += ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(withAlpha(Theme.palette.muted, 0.15f))
-            addView(this)
+            addView(this, childCount - 1)
         }
         cells.forEachIndexed { i, v ->
-            v.visibility = if (i < list.size) View.VISIBLE else View.GONE
             if (i < list.size) {
                 val att = list[i]
                 v.loadRemote(env.scope, "/api/attachments/${att.id}/content?variant=thumb", true,
@@ -132,6 +162,7 @@ class ImageGridView(context: Context, private val env: BubbleEnv) : ViewGroup(co
                 v.contentDescription = context.getString(R.string.chat_preview_photo)
             }
         }
+        updateMore()
         roundClip(12f.dp)
         requestLayout()
     }
@@ -146,23 +177,32 @@ class ImageGridView(context: Context, private val env: BubbleEnv) : ViewGroup(co
             setMeasuredDimension(w, h)
             return
         }
-        val rows = imageGridRows(images.size)
         var total = 0
         var idx = 0
-        for (n in rows) {
+        for (n in imageGridRows(shown)) {
             val rowH = if (n == 1) (w * 0.6f).toInt() else (w - gap * (n - 1)) / n
             val cw = (w - gap * (n - 1)) / n
             repeat(n) { cells[idx++].measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(rowH, MeasureSpec.EXACTLY)) }
             total += rowH + gap
         }
-        setMeasuredDimension(w, (total - gap).coerceAtLeast(0))
+        var h = (total - gap).coerceAtLeast(0)
+        if (more.visibility == View.VISIBLE) {
+            if (expanded) {
+                more.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(36.dp, MeasureSpec.EXACTLY))
+                h += gap + 36.dp
+            } else {
+                val c = cells[shown - 1]
+                more.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(c.measuredHeight, MeasureSpec.EXACTLY))
+            }
+        }
+        setMeasuredDimension(w, h)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         if (images.size == 1) { cells[0].layout(0, 0, cells[0].measuredWidth, cells[0].measuredHeight); return }
         var y = 0
         var idx = 0
-        for (n in imageGridRows(images.size)) {
+        for (n in imageGridRows(shown)) {
             var x = 0
             var rowH = 0
             repeat(n) {
@@ -173,6 +213,16 @@ class ImageGridView(context: Context, private val env: BubbleEnv) : ViewGroup(co
             }
             y += rowH + gap
         }
+        if (more.visibility == View.VISIBLE) {
+            if (expanded) more.layout(0, y, more.measuredWidth, y + more.measuredHeight)
+            else cells[shown - 1].let { more.layout(it.left, it.top, it.right, it.bottom) }
+        }
+    }
+
+    companion object {
+        const val MAX_COLLAPSED = 10
+        /** Развёрнутые сетки (по id первого вложения): переживают переиспользование View. */
+        private val expandedKeys = HashSet<String>()
     }
 }
 

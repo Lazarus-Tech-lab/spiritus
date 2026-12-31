@@ -132,7 +132,7 @@ class CallVideoLayer(
     }
 
     private fun insets(): PipInsets {
-        val bars = ViewCompat.getRootWindowInsets(thumb)?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val bars = ViewCompat.getRootWindowInsets(thumb)?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.tappableElement() or WindowInsetsCompat.Type.displayCutout())
         return PipInsets(bars?.left ?: 0, bars?.top ?: 0, bars?.right ?: 0, (bars?.bottom ?: 0) + bottomReserve)
     }
 

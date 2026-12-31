@@ -2,8 +2,36 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f4f9" />
+    <script>
+      // #541: тема и размер текста до первой отрисовки (без мигания).
+      // Режим: 'light'/'dark' из localStorage, absence/'system' → prefers-color-scheme.
+      // Логика синхронна с src/lib/theme.js.
+      try {
+        var mode = localStorage.getItem('spiritus-theme');
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#15161c' : '#f4f4f9');
+        var fs = localStorage.getItem('spiritus-font-size');
+        document.documentElement.style.setProperty('--font-scale', fs === 'compact' ? '0.9' : fs === 'large' ? '1.1' : '1');
+      } catch (e) { /* приватный режим */ }
+    </script>
+    <script type="module">
+      // #641: минимальная ширина вьюпорта 320px. meta viewport не умеет min-width,
+      // поэтому на узких экранах подменяем width=device-width на width=320 + масштаб вписания.
+      import { viewportContent } from './src/lib/viewport.js';
+      const viewportMeta = document.querySelector('meta[name="viewport"]');
+      const applyViewport = () => {
+        viewportMeta.setAttribute('content', viewportContent(window.screen && window.screen.width));
+      };
+      applyViewport();
+      window.addEventListener('orientationchange', applyViewport);
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- #635: PWA — манифест и иконка для установки на домашний экран -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Spiritus — мессенджер</title>
   </head>
   <body>

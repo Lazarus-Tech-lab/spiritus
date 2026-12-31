@@ -6,7 +6,10 @@ package ru.spiritus.android.ui
  */
 sealed interface Dest {
     data object Main : Dest
-    data class Chat(val chatId: String, val highlightId: String? = null) : Dest
+    /** #424: [topicId] — лента одной темы форума (null — вся лента / General). */
+    data class Chat(val chatId: String, val highlightId: String? = null, val topicId: String? = null, val topicGeneral: Boolean = false) : Dest
+    /** #424: список тем форума-группы. */
+    data class Topics(val chatId: String) : Dest
     data object SharePicker : Dest
     data class ChatInfo(val chatId: String) : Dest
     data class Comments(val chatId: String, val postId: String, val postPreview: String?) : Dest
@@ -28,6 +31,8 @@ sealed interface Dest {
     data object Permissions : Dest
     data object ServerManage : Dest
     data class SearchInChat(val chatId: String, val query: String = "") : Dest
+    /** #586: выбор чата для отправки карточки-контакта (поделиться профилем). */
+    data class ContactShare(val userId: String) : Dest
     data class ForwardPicker(val sourceChatId: String, val sourceMessageIds: List<String>) : Dest
     data object Stickers : Dest
     /** #460: раздел «Смайлики» — свои и установленные паки. */
@@ -42,7 +47,7 @@ sealed interface Dest {
     data object EditProfile : Dest
     data class StickerPack(val packId: String) : Dest
     /** #13: редактор стикера — обрезка, ластик, обводка, подпись, экспорт в 512×512 WebP. */
-    data class StickerEditor(val packId: String) : Dest
+    data class StickerEditor(val packId: String, val stickerId: String? = null) : Dest
     /** #261: выбор реакций быстрого ряда. */
     data object ReactionSettings : Dest
     /** #318: фон чата; chatId null — общий фон для всех чатов. */
@@ -64,7 +69,11 @@ sealed interface Dest {
     data object Calls : Dest
     /** #468: рингтон и вибрация входящего звонка. */
     data object CallSettings : Dest
+    /** #625: вложенный экран секции «Настроек» (Чаты, Приватность, Уведомления, Данные). */
+    data class SettingsSection(val kind: SettingsSectionKind) : Dest
 }
+
+enum class SettingsSectionKind { CHATS, PRIVACY, NOTIFICATIONS, DATA }
 
 // #41: сериализация Dest в строку для rememberSaveable — «Имя\u001Fполе1\u001Fполе2».
 // Поворот экрана пересоздаёт Activity, и без этого стек навигации сбрасывался к [Dest.Main].
@@ -72,7 +81,8 @@ private const val FIELD_SEP = "\u001F"
 
 fun Dest.encode(): String = when (this) {
     Dest.Main -> "Main"
-    is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}"
+    is Dest.Chat -> "Chat$FIELD_SEP$chatId$FIELD_SEP${highlightId.orEmpty()}" + (if (topicId != null) "$FIELD_SEP$topicId" else "") + (if (topicGeneral) "${FIELD_SEP}G" else "")
+    is Dest.Topics -> "Topics$FIELD_SEP$chatId"
     Dest.SharePicker -> "SharePicker"
     is Dest.ChatInfo -> "ChatInfo$FIELD_SEP$chatId"
     is Dest.Comments -> "Comments$FIELD_SEP$chatId$FIELD_SEP$postId$FIELD_SEP${postPreview.orEmpty()}"
@@ -92,6 +102,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.SearchInChat ->
         if (query.isBlank()) "SearchInChat$FIELD_SEP$chatId" else "SearchInChat$FIELD_SEP$chatId$FIELD_SEP$query"
     is Dest.ForwardPicker -> "ForwardPicker$FIELD_SEP$sourceChatId$FIELD_SEP${sourceMessageIds.joinToString(",")}"
+    is Dest.ContactShare -> "ContactShare$FIELD_SEP$userId"
     Dest.Stickers -> "Stickers"
     Dest.Emojis -> "Emojis"
     Dest.EmojiCatalog -> "EmojiCatalog"
@@ -102,7 +113,7 @@ fun Dest.encode(): String = when (this) {
     Dest.EditProfile -> "EditProfile"
     is Dest.StickerPack -> "StickerPack$FIELD_SEP$packId"
     is Dest.ChannelComments -> "ChannelComments$FIELD_SEP$chatId"
-    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId"
+    is Dest.StickerEditor -> "StickerEditor$FIELD_SEP$packId" + (stickerId?.let { FIELD_SEP + it } ?: "")
     Dest.ReactionSettings -> "ReactionSettings"
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
@@ -113,14 +124,25 @@ fun Dest.encode(): String = when (this) {
     Dest.Call -> "Call"
     Dest.Calls -> "Calls"
     Dest.CallSettings -> "CallSettings"
+    is Dest.SettingsSection -> "SettingsSection:${kind.name}"
 }
 
 // Обратный encode; при неизвестном имени или неверном количестве полей — null (не бросать).
 fun destFromKey(s: String): Dest? {
+    if (s.startsWith("SettingsSection:")) {
+        val k = runCatching { SettingsSectionKind.valueOf(s.substringAfter(':')) }.getOrNull()
+        return k?.let { Dest.SettingsSection(it) }
+    }
     val parts = s.split(FIELD_SEP)
     return when (parts[0]) {
         "Main" -> Dest.Main
-        "Chat" -> if (parts.size == 3) Dest.Chat(parts[1], parts[2].ifEmpty { null }) else null
+        "Chat" -> when (parts.size) {
+            3 -> Dest.Chat(parts[1], parts[2].ifEmpty { null })
+            4 -> Dest.Chat(parts[1], parts[2].ifEmpty { null }, parts[3].ifEmpty { null })
+            5 -> Dest.Chat(parts[1], parts[2].ifEmpty { null }, parts[3].ifEmpty { null }, parts[4] == "G")
+            else -> null
+        }
+        "Topics" -> if (parts.size == 2) Dest.Topics(parts[1]) else null
         "SharePicker" -> Dest.SharePicker
         "ChatInfo" -> if (parts.size == 2) Dest.ChatInfo(parts[1]) else null
         "Comments" -> if (parts.size == 4) Dest.Comments(parts[1], parts[2], parts[3].ifEmpty { null }) else null
@@ -145,6 +167,7 @@ fun destFromKey(s: String): Dest? {
         "ForwardPicker" -> if (parts.size == 3) {
             Dest.ForwardPicker(parts[1], parts[2].split(",").filter { it.isNotEmpty() })
         } else null
+        "ContactShare" -> if (parts.size == 2) Dest.ContactShare(parts[1]) else null
         "Stickers" -> Dest.Stickers
         "Emojis" -> Dest.Emojis
         "EmojiCatalog" -> Dest.EmojiCatalog
@@ -155,7 +178,7 @@ fun destFromKey(s: String): Dest? {
         "EditProfile" -> Dest.EditProfile
         "StickerPack" -> if (parts.size == 2) Dest.StickerPack(parts[1]) else null
         "ChannelComments" -> if (parts.size == 2) Dest.ChannelComments(parts[1]) else null
-        "StickerEditor" -> if (parts.size == 2) Dest.StickerEditor(parts[1]) else null
+        "StickerEditor" -> if (parts.size == 2 || parts.size == 3) Dest.StickerEditor(parts[1], parts.getOrNull(2)) else null
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CallsPrivacy" -> Dest.CallsPrivacy

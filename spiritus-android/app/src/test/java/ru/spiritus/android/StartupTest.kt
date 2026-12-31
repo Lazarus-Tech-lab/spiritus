@@ -49,7 +49,7 @@ class StartupTest {
             }
             crash?.let { throw AssertionError("падение при запуске", it) }
             if (expectMain) assertTrue("главный экран не построен", lists > 0)
-            if (expectMain && qualifiers != null && !System.getProperty("snapshots").isNullOrBlank()) {
+            if (expectMain && !System.getProperty("snapshots").isNullOrBlank()) {
                 // #292: разделы планшета — без списка чатов.
                 val app = MainActivity::class.java.getDeclaredField("app").apply { isAccessible = true }.get(controller.get())
                 val shell = app.javaClass.getDeclaredField("shell").apply { isAccessible = true }.get(app) as ru.spiritus.android.ui.Shell
@@ -60,7 +60,7 @@ class StartupTest {
                     val bmp = android.graphics.Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
                     root.draw(android.graphics.Canvas(bmp))
                     val dir = java.io.File(System.getProperty("snapshotsDir") ?: "build/snapshots").apply { mkdirs() }
-                    java.io.File(dir, "tablet_$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    java.io.File(dir, "${if (qualifiers != null) "tablet" else "phone"}_$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                 }
                 shell.home?.section = 0
             }
@@ -99,14 +99,16 @@ class StartupTest {
 
     /** Все экраны поверх главного: ни один не должен падать при создании (сеть недоступна). */
     private val allDests = listOf(
-        Dest.Chat("c1"), Dest.Chat("c1", "m1"), Dest.SharePicker, Dest.ChatInfo("c1"), Dest.Comments("c1", "p1", "пост"),
+        Dest.Chat("c1"), Dest.Chat("c1", "m1"), Dest.Chat("c1", null, "t1"), Dest.Topics("c1"), Dest.SharePicker, Dest.ChatInfo("c1"), Dest.Comments("c1", "p1", "пост"),
         Dest.ChannelComments("c1"), Dest.UserProfile("u1"), Dest.NewChat, Dest.Contacts, Dest.CreateGroup, Dest.CreateChannel,
         Dest.Folders, Dest.Sessions, Dest.Accounts, Dest.Admin, Dest.ThemePicker, Dest.LanguagePicker, Dest.Permissions,
-        Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")),
+        Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")), Dest.ContactShare("u1"),
         Dest.Stickers, Dest.Emojis, Dest.EmojiCatalog, Dest.GlobalSearch, Dest.Notifications, Dest.DataStorage, Dest.AutoDownload, Dest.EditProfile,
-        Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.ReactionSettings,
+        Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.StickerEditor("sp1", "st1"), Dest.ReactionSettings,
         Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CallsPrivacy, Dest.Calls, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"),
         Dest.InviteLinks("c1"), Dest.Call, Dest.CallSettings,
+        Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.CHATS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.PRIVACY),
+        Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.NOTIFICATIONS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.DATA),
     )
 
     private fun openAll(qualifiers: String?) {

@@ -17,14 +17,16 @@ data class ScheduledMessageResponse(
     val sendAt: String,
     val status: String? = null,
     val messageId: String? = null,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    val topicId: String? = null
 )
 
 @Serializable
 data class ScheduledMessageRequest(
     val body: String,
     val sendAt: String,
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    val topicId: String? = null
 )
 
 @Serializable
@@ -223,14 +225,20 @@ data class MessageResponse(
     /** #19: превью первой ссылки (приходит позже, по message.updated). */
     val linkPreview: LinkPreviewResponse? = null,
     /** #465: итог звонка 1:1 (служебный бабл); body — запасной текст. */
-    val call: CallInfo? = null
+    val call: CallInfo? = null,
+    /** #424: тема форума-группы (null — General и обычные чаты). */
+    val topicId: String? = null,
+    /** #572: карточка-приглашение в группу/канал; body — запасной текст (название). */
+    val invite: InviteInfo? = null,
+    /** #586: сообщение-контакт (имя/аватар уже с учётом приватности и моих переименований); body — «@ник». */
+    val contact: ContactInfo? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
      * показать (новый тип от более свежего сервера/клиента) — рисуем заглушку (#153).
      */
     val isUnsupported: Boolean
-        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null
+        get() = !deleted && body.isNullOrBlank() && attachments.isEmpty() && stickerId == null && call == null && invite == null && contact == null
 
     /** Моя реакция на сообщение, если есть (у пользователя она одна). */
     val myReaction: String? get() = reactions.firstOrNull { it.mine }?.emoji
@@ -354,7 +362,9 @@ data class ChatResponse(
     val notifySound: Boolean = true,
     val notifyVibrate: Boolean = true,
     /** #7: закреплённое сообщение в шапке (одно на чат). */
-    val pinnedMessage: MessageResponse? = null
+    val pinnedMessage: MessageResponse? = null,
+    /** #424: группа работает как форум (темы). */
+    val forum: Boolean = false
 ) {
     fun isMuted(now: java.time.Instant = java.time.Instant.now()): Boolean =
         mutedUntil?.let { runCatching { java.time.Instant.parse(it) }.getOrNull()?.isAfter(now) } == true
@@ -456,8 +466,46 @@ data class SendMessageRequest(
     val clientNonce: String? = null,
     /** #160: цитируемый фрагмент чужого сообщения (нужен replyToMessageId; в SECRET не отправляется). */
     val quoteText: String? = null,
-    val quoteOffset: Int? = null
+    val quoteOffset: Int? = null,
+    /** #424: тема форума (null — General / обычный чат). */
+    val topicId: String? = null,
+    /** #586: поделиться профилем — сервер сам ставит body = «@ник». */
+    val contactUserId: String? = null
 )
+
+/** #424: тема форума-группы. */
+@Serializable
+data class TopicResponse(
+    val id: String,
+    val title: String,
+    val iconColor: String? = null,
+    val iconEmoji: String? = null,
+    val general: Boolean = false,
+    val closed: Boolean = false,
+    val createdBy: String? = null,
+    val lastMessage: MessageResponse? = null,
+    val unreadCount: Long = 0,
+    val lastMessageAt: String? = null,
+    /** #621: ISO Instant до которого тема замьючена для меня; null — уведомления включены. */
+    val mutedUntil: String? = null
+)
+
+@Serializable
+data class TopicNotificationsRequest(val muted: Boolean, val mutedUntil: String? = null)
+
+@Serializable
+data class CreateTopicRequest(val title: String, val iconColor: String? = null, val iconEmoji: String? = null)
+
+@Serializable
+data class UpdateTopicRequest(
+    val title: String? = null,
+    val iconColor: String? = null,
+    val iconEmoji: String? = null,
+    val closed: Boolean? = null
+)
+
+@Serializable
+data class ForumRequest(val enabled: Boolean)
 
 @Serializable
 data class ForwardMessageRequest(val sourceMessageId: String)
@@ -523,7 +571,9 @@ data class ChatEventPayload(
         const val CHAT_UPDATED = "chat.updated"
         /** Профиль изменён (#48): свой — перечитать /users/me; собеседника — перечитать чаты с ним. */
         const val USER_UPDATED = "user.updated"
-        val ALL = setOf(MESSAGE_CREATED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING, CHAT_UPDATED, USER_UPDATED)
+        /** #424: темы форума изменились — перечитать список тем. */
+        const val CHAT_TOPICS = "chat.topics"
+        val ALL = setOf(CHAT_TOPICS, MESSAGE_CREATED, MESSAGE_UPDATED, MESSAGE_DELETED, MESSAGE_REACTIONS, CHAT_READ, CHAT_TYPING, CHAT_UPDATED, USER_UPDATED)
     }
 }
 
@@ -585,6 +635,9 @@ data class StickerPackDetailResponse(
 
 @Serializable
 data class ReorderPacksRequest(val packIds: List<String>)
+
+@Serializable
+data class ReorderStickersRequest(val stickerIds: List<String>)
 
 @Serializable
 data class CreateStickerPackRequest(
@@ -742,6 +795,33 @@ data class CallInfo(
     val reason: String? = null,
     val video: Boolean = false,
     val durationSec: Long = 0
+)
+
+/**
+ * #572: адресное приглашение в группу/канал. chatType GROUP|CHANNEL; status PENDING|ACCEPTED|DECLINED|EXPIRED;
+ * принять/отклонить может только [inviteeId].
+ */
+@Serializable
+data class InviteInfo(
+    val chatId: String,
+    val chatType: String,
+    val title: String? = null,
+    val avatarUrl: String? = null,
+    val role: String? = null,
+    val status: String = "PENDING",
+    val expiresAt: String? = null,
+    val inviteeId: String? = null
+)
+
+/** #586: карточка контакта в сообщении. inContacts — для получателя (после добавления перечитывается). */
+@Serializable
+data class ContactInfo(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val updatedAt: String? = null,
+    val inContacts: Boolean = false
 )
 
 /** #465: звонок 1:1. direction IN|OUT; peer — профиль собеседника (в истории и GET, в ответах переходов null). */

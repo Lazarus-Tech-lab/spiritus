@@ -28,6 +28,7 @@ class V3FlowIntegrationTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private record Auth(String token, String refreshCookie, String userId) {}
 
@@ -282,6 +283,14 @@ class V3FlowIntegrationTest {
                 .andExpect(jsonPath("$[0].userId").value(sub.userId()));
         // просмотр: подписчик прочитал — у поста readCount 1
         mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(1));
+        // #678: повторное прочтение тем же подписчиком и прочтение автором счётчик не меняют
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(owner.token())))
                 .andExpect(status().is2xxSuccessful());
         mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk())
@@ -560,22 +569,8 @@ class V3FlowIntegrationTest {
                         .content("{\"userId\":\"" + guest.userId() + "\",\"role\":\"ADMIN\"}"))
                 .andExpect(status().isOk());
 
-        // в личке гостя — последнее сообщение со ссылкой
-        String dmId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(guest.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + owner.userId() + "\"]}"))
-                .andReturn()).get("id").asText();
-        JsonNode items = json(mockMvc.perform(get("/api/chats/{c}/messages", dmId)
-                        .header("Authorization", bearer(guest.token())))
-                .andExpect(status().isOk()).andReturn()).get("items");
-        String all = items.toString();
-        assertTrue(all.contains("inv-news") && all.contains("spiritus://join/"), all);
-        String body = items.get(0).get("body").asText();
-        for (JsonNode m : items) if (m.get("body").asText().contains("spiritus://join/")) body = m.get("body").asText();
-        String token = body.substring(body.indexOf("spiritus://join/") + "spiritus://join/".length()).trim();
-
-        // вступление по ссылке — роль ADMIN из (обновлённого) приглашения
-        mockMvc.perform(post("/api/invite-links/{t}/join", token).header("Authorization", bearer(guest.token())))
+        // #572: принятие карточки — роль ADMIN из (обновлённого) приглашения
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(guest.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ADMIN"));
 
@@ -591,6 +586,20 @@ class V3FlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"POSTER\"}"))
                 .andExpect(status().isBadRequest());
 
+        // #53/#572: вступление по общей ссылке при PENDING-приглашении берёт роль из приглашения
+        Auth linked = register("v3invlinked");
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"" + linked.userId() + "\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk());
+        String linkToken = json(mockMvc.perform(post("/api/chats/{c}/invite-links", chatId)
+                        .header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isCreated()).andReturn()).get("token").asText();
+        mockMvc.perform(post("/api/invite-links/{t}/join", linkToken).header("Authorization", bearer(linked.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
         // удаление чата с PENDING-приглашением проходит
         Auth other = register("v3invother");
         mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
@@ -599,6 +608,195 @@ class V3FlowIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/chats/{c}", chatId).header("Authorization", bearer(owner.token())))
                 .andExpect(status().isNoContent());
+    }
+
+    /** #572: адресная карточка-приглашение: invite в MessageResponse, чужой — 404, decline → 410, повторное приглашение, просрочка, без ссылок. */
+    @Test
+    void chatInviteCardFlow() throws Exception {
+        Auth owner = register("v3cardowner");
+        Auth guest = register("v3cardguest");
+        Auth stranger = register("v3cardstranger");
+        String chatId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"CHANNEL\",\"title\":\"card-news\"}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        invite(owner, chatId, guest, "SUBSCRIBER");
+
+        String dmId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(guest.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + owner.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+        JsonNode card = lastMessage(guest, dmId);
+        assertEquals("card-news", card.get("body").asText());
+        assertFalse(card.get("body").asText().contains("spiritus://join/"));
+        JsonNode inv = card.get("invite");
+        assertEquals(chatId, inv.get("chatId").asText());
+        assertEquals("CHANNEL", inv.get("chatType").asText());
+        assertEquals("card-news", inv.get("title").asText());
+        assertEquals("SUBSCRIBER", inv.get("role").asText());
+        assertEquals("PENDING", inv.get("status").asText());
+        assertEquals(guest.userId(), inv.get("inviteeId").asText());
+        assertFalse(inv.get("expiresAt").isNull());
+        // отправитель видит ту же карточку
+        assertEquals("PENDING", lastMessage(owner, dmId).get("invite").get("status").asText());
+
+        // общих ссылок не создано
+        mockMvc.perform(get("/api/chats/{c}/invite-links", chatId).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // чужой не может ни принять, ни отклонить
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(stranger.token())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/chats/{c}/invite/decline", chatId).header("Authorization", bearer(stranger.token())))
+                .andExpect(status().isNotFound());
+
+        // отклонение → карточка DECLINED, принять уже нельзя
+        mockMvc.perform(post("/api/chats/{c}/invite/decline", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isNoContent());
+        assertEquals("DECLINED", lastMessage(guest, dmId).get("invite").get("status").asText());
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isGone());
+
+        // повторное приглашение: новая карточка PENDING, у старой invite=null
+        String oldCardId = card.get("id").asText();
+        invite(owner, chatId, guest, "ADMIN");
+        JsonNode fresh = lastMessage(guest, dmId);
+        assertNotEquals(oldCardId, fresh.get("id").asText());
+        assertEquals("PENDING", fresh.get("invite").get("status").asText());
+        JsonNode old = json(mockMvc.perform(get("/api/chats/{c}/messages/{m}", dmId, oldCardId)
+                        .header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk()).andReturn());
+        assertTrue(old.get("invite") == null || old.get("invite").isNull(), old.toString());
+
+        // просрочка → EXPIRED, accept 410
+        jdbc.update("UPDATE chat_invites SET expires_at = ? WHERE chat_id = ?",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)), java.util.UUID.fromString(chatId));
+        assertEquals("EXPIRED", lastMessage(guest, dmId).get("invite").get("status").asText());
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isGone());
+
+        // новое приглашение → принятие, роль ADMIN, повторный accept идемпотентен, decline — 409
+        invite(owner, chatId, guest, "ADMIN");
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+        assertEquals("ACCEPTED", lastMessage(owner, dmId).get("invite").get("status").asText());
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/chats/{c}/invite/decline", chatId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/chats/{c}/invite-links", chatId).header("Authorization", bearer(owner.token())))
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // группа: вступление с ролью MEMBER
+        String groupId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"GROUP\",\"title\":\"card-group\",\"participantIds\":[\"" + stranger.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        invite(owner, groupId, guest, null);
+        assertEquals("GROUP", lastMessage(guest, dmId).get("invite").get("chatType").asText());
+        mockMvc.perform(post("/api/chats/{c}/invite/accept", groupId).header("Authorization", bearer(guest.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("MEMBER"));
+    }
+
+    private JsonNode sendContact(Auth from, String chatId, String contactUserId, int expectedStatus) throws Exception {
+        MvcResult r = mockMvc.perform(post("/api/chats/{c}/messages", chatId).header("Authorization", bearer(from.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"мусор\",\"contactUserId\":\"" + contactUserId + "\"}"))
+                .andExpect(status().is(expectedStatus)).andReturn();
+        return json(r);
+    }
+
+    /** #586: сообщение-контакт: body «@ник», имя/аватар для каждого получателя свои (override, приватность), пересылка, отказы. */
+    @Test
+    void contactCardFlow() throws Exception {
+        Auth a = register("ccarda");
+        Auth b = register("ccardb");
+        Auth c = register("ccardc");
+        String main = objectMapper.readTree(uploadPng("/api/users/me/avatar", c.token(), "CMAIN")).get("avatarUrl").asText();
+        String dmId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+
+        JsonNode sent = sendContact(a, dmId, c.userId(), 201);
+        assertEquals("@ccardc", sent.get("body").asText());
+        JsonNode card = sent.get("contact");
+        assertEquals(c.userId(), card.get("userId").asText());
+        assertEquals("ccardc", card.get("username").asText());
+        assertEquals("ccardc", card.get("displayName").asText());
+        assertEquals(main, card.get("avatarUrl").asText());
+        assertFalse(card.get("inContacts").asBoolean());
+        assertFalse(card.get("updatedAt").isNull());
+        JsonNode seenByB = lastMessage(b, dmId);
+        assertEquals("@ccardc", seenByB.get("body").asText());
+        assertEquals("ccardc", seenByB.get("contact").get("displayName").asText());
+
+        // у B свой override имени на C; A видит настоящее
+        mockMvc.perform(put("/api/users/{id}/contact/name", c.userId()).header("Authorization", bearer(b.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"Сиси\"}"))
+                .andExpect(status().isOk());
+        assertEquals("Сиси", lastMessage(b, dmId).get("contact").get("displayName").asText());
+        assertEquals("ccardc", lastMessage(a, dmId).get("contact").get("displayName").asText());
+
+        // C прячет фото от всех, кроме A: B видит avatarUrl = null, A — фото
+        mockMvc.perform(put("/api/users/me/privacy/avatar").header("Authorization", bearer(c.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"visibility\":\"NOBODY\",\"allowUserIds\":[\"" + a.userId() + "\"]}"))
+                .andExpect(status().isOk());
+        JsonNode hidden = lastMessage(b, dmId).get("contact");
+        assertTrue(hidden.get("avatarUrl") == null || hidden.get("avatarUrl").isNull(), hidden.toString());
+        assertEquals(main, lastMessage(a, dmId).get("contact").get("avatarUrl").asText());
+
+        // inContacts после добавления в контакты B
+        mockMvc.perform(put("/api/users/{id}/contact", c.userId()).header("Authorization", bearer(b.token())))
+                .andExpect(status().is2xxSuccessful());
+        assertTrue(lastMessage(b, dmId).get("contact").get("inContacts").asBoolean());
+
+        // пересылка копирует контакт
+        JsonNode copy = json(mockMvc.perform(post("/api/chats/{c}/messages/forward", dmId)
+                        .header("Authorization", bearer(a.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceMessageId\":\"" + sent.get("id").asText() + "\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals(c.userId(), copy.get("contact").get("userId").asText());
+        assertEquals("@ccardc", copy.get("body").asText());
+
+        // правка контакта — 400; несуществующий пользователь — 404
+        mockMvc.perform(patch("/api/chats/{c}/messages/{m}", dmId, sent.get("id").asText())
+                        .header("Authorization", bearer(a.token())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+        sendContact(a, dmId, java.util.UUID.randomUUID().toString(), 404);
+
+        // SECRET — 403
+        String secretId = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(a.token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + b.userId() + "\"]}"))
+                .andReturn()).get("id").asText();
+        sendContact(a, secretId, c.userId(), 403);
+    }
+
+    private void invite(Auth owner, String chatId, Auth user, String role) throws Exception {
+        String body = role == null ? "{\"userId\":\"" + user.userId() + "\"}"
+                : "{\"userId\":\"" + user.userId() + "\",\"role\":\"" + role + "\"}";
+        mockMvc.perform(post("/api/chats/{c}/participants", chatId).header("Authorization", bearer(owner.token()))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
+    /** Самое новое сообщение лички (лента — от новых к старым). */
+    private JsonNode lastMessage(Auth viewer, String dmId) throws Exception {
+        JsonNode items = json(mockMvc.perform(get("/api/chats/{c}/messages", dmId)
+                        .header("Authorization", bearer(viewer.token())))
+                .andExpect(status().isOk()).andReturn()).get("items");
+        JsonNode newest = items.get(0);
+        for (JsonNode m : items) {
+            if (java.time.Instant.parse(m.get("createdAt").asText())
+                    .isAfter(java.time.Instant.parse(newest.get("createdAt").asText()))) newest = m;
+        }
+        return newest;
     }
 
     @Test

@@ -171,4 +171,29 @@ class UserServiceTest {
         ApiException ex = assertThrows(ApiException.class, () -> service.searchByNickname(aliceId, "@"));
         assertEquals("err_validation", ex.getCode());
     }
+
+    /** #573: user.updated — только при смене трека и при снятии существующего; продление тихое. */
+    @Test
+    void nowPlayingPublishesUserUpdatedOnlyOnChange() {
+        when(presencePort.musicAmong(any())).thenReturn(java.util.Map.of());
+        service.setNowPlaying(aliceId, "Muse", "Uprising");
+        verify(eventPublisher, times(1)).publishChatEvent(any());
+
+        clearInvocations(eventPublisher);
+        when(presencePort.musicAmong(any())).thenReturn(java.util.Map.of(aliceId, "Muse — Uprising"));
+        service.setNowPlaying(aliceId, "Muse", "Uprising"); // продление
+        verify(eventPublisher, never()).publishChatEvent(any());
+
+        service.setNowPlaying(aliceId, "Muse", "Hysteria"); // смена трека
+        verify(eventPublisher, times(1)).publishChatEvent(any());
+
+        clearInvocations(eventPublisher);
+        service.clearNowPlaying(aliceId); // снятие существующего
+        verify(eventPublisher, times(1)).publishChatEvent(any());
+
+        clearInvocations(eventPublisher);
+        when(presencePort.musicAmong(any())).thenReturn(java.util.Map.of());
+        service.clearNowPlaying(aliceId); // снимать нечего
+        verify(eventPublisher, never()).publishChatEvent(any());
+    }
 }

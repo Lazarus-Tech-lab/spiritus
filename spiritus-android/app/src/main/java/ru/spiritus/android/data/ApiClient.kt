@@ -702,6 +702,19 @@ class ApiClient(
             "/api/invite-links/{token}/join"
         )
 
+    /** #572: принять адресное приглашение (404 — не мне, 410 — отклонено/истекло). */
+    suspend fun acceptChatInvite(chatId: String): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/invite/accept").post(ByteArray(0).toRequestBody(null)).build(),
+            "/api/chats/{chatId}/invite/accept"
+        )
+
+    /** #572: отклонить адресное приглашение. */
+    suspend fun declineChatInvite(chatId: String) {
+        execute(builder("/api/chats/$chatId/invite/decline").post(ByteArray(0).toRequestBody(null)).build())
+            .requireSuccess("/api/chats/{chatId}/invite/decline").close()
+    }
+
     suspend fun setParticipantRole(chatId: String, userId: String, role: String): ChatResponse =
         requestJson(
             builder("/api/chats/$chatId/participants/$userId").patch(jsonBody(SetParticipantRoleRequest(role))).build(),
@@ -789,9 +802,9 @@ class ApiClient(
         return requestJson(builder(path).get().build(), path)
     }
 
-    suspend fun scheduleMessage(chatId: String, body: String, sendAt: String, replyToMessageId: String?): ScheduledMessageResponse {
+    suspend fun scheduleMessage(chatId: String, body: String, sendAt: String, replyToMessageId: String?, topicId: String? = null): ScheduledMessageResponse {
         val path = "/api/chats/$chatId/scheduled-messages"
-        return requestJson(builder(path).post(jsonBody(ScheduledMessageRequest(body, sendAt, replyToMessageId))).build(), path)
+        return requestJson(builder(path).post(jsonBody(ScheduledMessageRequest(body, sendAt, replyToMessageId, topicId))).build(), path)
     }
 
     suspend fun updateScheduledMessage(chatId: String, id: String, body: String?, sendAt: String?): ScheduledMessageResponse {
@@ -840,11 +853,15 @@ class ApiClient(
         /** #31: ключ идемпотентности — повтор из очереди не создаёт дубль на сервере. */
         clientNonce: String? = null,
         quoteText: String? = null,
-        quoteOffset: Int? = null
+        quoteOffset: Int? = null,
+        /** #424: тема форума; null — General / обычный чат. */
+        topicId: String? = null,
+        /** #586: поделиться профилем (body сервер ставит сам). */
+        contactUserId: String? = null
     ): MessageResponse =
         requestJson(
             builder("/api/chats/$chatId/messages")
-                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset))).build(),
+                .post(jsonBody(SendMessageRequest(body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId, clientNonce, quoteText, quoteOffset, topicId, contactUserId))).build(),
             "/api/chats/$chatId/messages"
         )
 
@@ -866,17 +883,51 @@ class ApiClient(
         before: String? = null,
         after: String? = null,
         type: String? = null,
-        limit: Int = 50
+        limit: Int = 50,
+        topicId: String? = null
     ): List<MessageResponse> {
-        val path = buildString {
-            append("/api/chats/$chatId/messages?limit=$limit")
-            fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
-            if (before != null) append("&before=${enc(before)}")
-            if (after != null) append("&after=${enc(after)}")
-            if (!type.isNullOrBlank()) append("&type=$type")
-        }
+        val path = historyPath(chatId, before, after, type, limit, topicId)
         val page = requestJson<MessagePageResponse>(builder(path).get().build(), "/api/chats/$chatId/messages")
         return page.items
+    }
+
+    /** #424: включить/выключить режим тем в группе. */
+    suspend fun setForum(chatId: String, enabled: Boolean): ChatResponse =
+        requestJson(
+            builder("/api/chats/$chatId/forum").patch(jsonBody(ForumRequest(enabled))).build(),
+            "/api/chats/$chatId/forum"
+        )
+
+    suspend fun topics(chatId: String): List<TopicResponse> =
+        requestJson(builder("/api/chats/$chatId/topics").get().build(), "/api/chats/$chatId/topics")
+
+    suspend fun createTopic(chatId: String, title: String): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics").post(jsonBody(CreateTopicRequest(title))).build(),
+            "/api/chats/$chatId/topics"
+        )
+
+    suspend fun updateTopic(chatId: String, topicId: String, title: String? = null, closed: Boolean? = null): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics/$topicId").patch(jsonBody(UpdateTopicRequest(title = title, closed = closed))).build(),
+            "/api/chats/$chatId/topics/{id}"
+        )
+
+    /** #621: mute темы для себя; muted=true без даты — «навсегда». */
+    suspend fun setTopicMuted(chatId: String, topicId: String, muted: Boolean, mutedUntil: String? = null): TopicResponse =
+        requestJson(
+            builder("/api/chats/$chatId/topics/$topicId/notifications").patch(jsonBody(TopicNotificationsRequest(muted, mutedUntil))).build(),
+            "/api/chats/$chatId/topics/{id}/notifications"
+        )
+
+    suspend fun deleteTopic(chatId: String, topicId: String) {
+        val path = "/api/chats/$chatId/topics/$topicId"
+        execute(builder(path).delete().build()).requireSuccess(path).close()
+    }
+
+    suspend fun markTopicRead(chatId: String, topicId: String) {
+        val path = "/api/chats/$chatId/topics/$topicId/read"
+        execute(builder(path).post(jsonBody(MarkReadRequest())).build()).requireSuccess(path).close()
     }
 
     suspend fun searchMessages(chatId: String, query: String, cursor: String? = null, limit: Int = 50): MessagePageResponse {
@@ -1331,6 +1382,22 @@ class ApiClient(
             "/api/sticker-packs/$packId/stickers/$stickerId"
         )
 
+    /** #603: порядок стикеров своего пака (PUT …/stickers/order → 204). */
+    suspend fun reorderStickers(packId: String, stickerIds: List<String>) {
+        val path = "/api/sticker-packs/$packId/stickers/order"
+        execute(builder(path).put(jsonBody(ReorderStickersRequest(stickerIds))).build()).requireSuccess(path).close()
+    }
+
+    /** #603: замена картинки готового стикера (rev+1). */
+    suspend fun replaceStickerBytes(packId: String, stickerId: String, bytes: ByteArray, fileName: String, mime: String): StickerResponse {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .build()
+        val path = "/api/sticker-packs/$packId/stickers/$stickerId/content"
+        return requestJson(builder(path).put(multipart).build(), path)
+    }
+
     suspend fun deleteSticker(packId: String, stickerId: String) {
         execute(builder("/api/sticker-packs/$packId/stickers/$stickerId").delete().build())
             .requireSuccess("/api/sticker-packs/$packId/stickers/$stickerId").close()
@@ -1490,3 +1557,14 @@ private class ProgressRequestBody(
         }
     }
 }
+
+/** Путь запроса истории (#424: `topicId` — лента темы). */
+internal fun historyPath(chatId: String, before: String?, after: String?, type: String?, limit: Int, topicId: String?): String =
+    buildString {
+        append("/api/chats/$chatId/messages?limit=$limit")
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        if (before != null) append("&before=${enc(before)}")
+        if (after != null) append("&after=${enc(after)}")
+        if (!type.isNullOrBlank()) append("&type=$type")
+        if (!topicId.isNullOrBlank()) append("&topicId=${enc(topicId)}")
+    }

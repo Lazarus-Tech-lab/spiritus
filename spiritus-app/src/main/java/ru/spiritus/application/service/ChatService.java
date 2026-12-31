@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,11 +49,7 @@ public class ChatService {
     private final ru.spiritus.application.port.out.AttachmentRepository attachmentRepository;
     private final ru.spiritus.application.port.out.FileStorage fileStorage;
     private final ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository;
-    private final ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository;
     private final MessageService messageService;
-
-    /** #53: срок действия одноразовой ссылки из приглашения. */
-    public static final java.time.Duration INVITE_LINK_TTL = java.time.Duration.ofDays(7);
 
     public ChatService(ChatRepository chatRepository, UserRepository userRepository,
                        MessageRepository messageRepository,
@@ -60,10 +57,8 @@ public class ChatService {
                        ru.spiritus.application.port.out.AttachmentRepository attachmentRepository,
                        ru.spiritus.application.port.out.FileStorage fileStorage,
                        ru.spiritus.application.port.out.ChatInviteRepository chatInviteRepository,
-                       ru.spiritus.application.port.out.InviteLinkRepository inviteLinkRepository,
                        MessageService messageService) {
         this.chatInviteRepository = chatInviteRepository;
-        this.inviteLinkRepository = inviteLinkRepository;
         this.messageService = messageService;
         this.chatRepository = chatRepository;
         this.userRepository = userRepository;
@@ -78,6 +73,12 @@ public class ChatService {
     private void publishChatUpdated(UUID chatId, UUID actorId) {
         eventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now()));
+    }
+
+    /** #605: chat.updated с явными получателями — для удаления/выхода, когда участников в БД к публикации уже нет. */
+    private void publishChatUpdated(UUID chatId, UUID actorId, List<UUID> recipientIds) {
+        eventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.CHAT_UPDATED, chatId, actorId, null, Instant.now(), recipientIds));
     }
 
     /** Ровно один SELF-чат пользователя; создаётся при регистрации. */
@@ -234,19 +235,24 @@ public class ChatService {
         if (userId.equals(currentUserId) || chatRepository.findParticipant(chatId, userId).isPresent()) {
             throw ApiException.conflict("user is already a participant");
         }
-        // #53: участник не создаётся — приглашённому уходит личное сообщение со ссылкой; вступает он сам
-        Instant now = Instant.now();
+        // #53: участник не создаётся — вступает приглашённый сам.
+        // #572: приглашение адресное — карточка в личке (MessageResponse.invite), общая ссылка не создаётся;
+        // body — только название чата (запасной текст для пуша/превью/старых клиентов), подпись локализует клиент.
         var invite = chatInviteRepository.findByChatIdAndUserId(chatId, userId)
-                .map(existing -> { existing.refresh(role); return existing; })
+                .map(existing -> { existing.refresh(role, currentUserId); return existing; })
                 .orElseGet(() -> ru.spiritus.domain.ChatInvite.create(chatId, userId, currentUserId, role));
-        chatInviteRepository.save(invite);
-        ru.spiritus.domain.InviteLink link = inviteLinkRepository.save(
-                ru.spiritus.domain.InviteLink.create(chatId, currentUserId, now.plus(INVITE_LINK_TTL), 1, now));
         ChatView dm = createDirectChat(currentUserId, userId);
-        String title = chat.getTitle() == null ? "" : chat.getTitle();
-        messageService.sendMessage(currentUserId, dm.chat().getId(),
-                "Приглашение в «" + title + "»\nspiritus://join/" + link.getToken(),
+        String title = chat.getTitle() == null || chat.getTitle().isBlank() ? "—" : chat.getTitle();
+        Message card = messageService.sendMessage(currentUserId, dm.chat().getId(), title,
                 null, null, null, null);
+        UUID previousCard = invite.getMessageId();
+        invite.attachMessage(card.getId());
+        chatInviteRepository.save(invite);
+        // Повторное приглашение: у старой карточки invite становится null — обновляем её у обоих.
+        if (previousCard != null && !previousCard.equals(card.getId())) {
+            eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.MESSAGE_UPDATED, dm.chat().getId(),
+                    currentUserId, previousCard, Instant.now()));
+        }
         return getChatView(currentUserId, chatId);
     }
 
@@ -355,12 +361,20 @@ public class ChatService {
         Map<UUID, List<ChatParticipant>> participantsByChat = chatRepository.findParticipantsByChatIds(chatIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(ChatParticipant::getChatId));
         Map<UUID, Message> lastByChat = messageRepository.findLastByChatIds(chatIds);
-        Map<UUID, Long> unreadByChat = messageRepository.countUnreadByChatIds(userId, chatIds);
+        Map<UUID, Long> unreadByChat = new HashMap<>(messageRepository.countUnreadByChatIds(userId,
+                allChats.stream().filter(c -> !c.isForum()).map(Chat::getId).toList()));
+        // #629: форум — сумма непрочитанных по темам (одним батч-запросом)
+        unreadByChat.putAll(messageRepository.countUnreadForumByChatIds(userId,
+                allChats.stream().filter(Chat::isForum).map(Chat::getId).toList()));
         Map<UUID, Message> pinnedByChat = messageRepository.findPinnedMessagesByChatIds(chatIds);
         List<UUID> mentionChatIds = allChats.stream()
                 .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
-        Map<UUID, Long> mentionsByChat = mentionChatIds.isEmpty()
-                ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId, mentionChatIds);
+        Map<UUID, Long> mentionsByChat = new HashMap<>(mentionChatIds.isEmpty()
+                ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId,
+                        allChats.stream().filter(c -> (c.isGroup() || c.isChannel()) && !c.isForum()).map(Chat::getId).toList()));
+        // #677: упоминания форума — по прочтению тем, как и счётчик сообщений
+        mentionsByChat.putAll(mentionRepository.countUnreadForumMentionsByChatIds(userId,
+                allChats.stream().filter(Chat::isForum).map(Chat::getId).toList()));
 
         List<ChatView> items = allChats.stream().map(c -> {
             List<ChatParticipant> participants = participantsByChat.getOrDefault(c.getId(), List.of());
@@ -394,9 +408,13 @@ public class ChatService {
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
         List<ChatParticipant> participants = chatRepository.findParticipants(chatId);
         Message last = messageRepository.findLastByChatId(chatId).orElse(null);
-        long unread = messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
+        long unread = chat.isForum()
+                ? messageRepository.countUnreadForumByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
+                : messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
         // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
-        long mentions = (chat.isGroup() || chat.isChannel())
+        long mentions = chat.isForum()
+                ? mentionRepository.countUnreadForumMentionsByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
+                : (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
         Message pinned = messageRepository.findPinnedMessage(chatId).orElse(null);
         return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions, mine, pinned);
@@ -594,7 +612,7 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, currentUserId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
-        publishChatUpdated(chatId, currentUserId);
+        publishChatUpdated(chatId, currentUserId, List.of(currentUserId));
     }
 
     /** #72: удалить группу/канал (только OWNER) вместе с сообщениями, файлами и уведомлениями. */
@@ -641,7 +659,8 @@ public class ChatService {
             } else removeFiles.run();
         }
         // Удалённого чата в списке больше нет: событие заставит клиентов перечитать список.
-        publishChatUpdated(chatId, currentUserId);
+        // #605: участников в БД уже нет — получателей передаём явно.
+        publishChatUpdated(chatId, currentUserId, memberIds);
     }
 
     private void deleteFileQuietly(String storageKey) {

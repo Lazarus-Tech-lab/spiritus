@@ -76,7 +76,9 @@ data class SendSpec(
     /** Сжимать изображения перед постановкой (#73). */
     val compress: Boolean = true,
     /** #167: «Отправить как файлы» — без сжатия, вложения уходят документом (kind=DOCUMENT). */
-    val asFiles: Boolean = false
+    val asFiles: Boolean = false,
+    /** #424: тема форума; null — General / обычный чат. */
+    val topicId: String? = null
 )
 
 /**
@@ -106,6 +108,15 @@ class ChatRepository(
     /** rowId → доля 0..1 текущей загрузки вложений (прогресс пузыря). */
     private val _uploadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val uploadProgress: StateFlow<Map<String, Float>> = _uploadProgress.asStateFlow()
+
+    /** #605: чаты, удалённые из кэша (удалил/вышел) — лента убирает их сразу. */
+    private val _removedChats = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val removedChats: kotlinx.coroutines.flow.SharedFlow<String> = _removedChats
+
+    suspend fun forgetChat(chatId: String) {
+        ChatCache.forgetChat(appContext, chatId)
+        _removedChats.emit(chatId)
+    }
 
     private fun dao() = CacheDatabase.get(appContext).cacheDao()
     private fun bump() {
@@ -143,12 +154,13 @@ class ChatRepository(
         api.message(chatId, messageId)
 
     /** Первая страница истории: слияние с уже показанным и сохранение в кэш одной операцией. */
-    suspend fun refreshHistory(chatId: String, existing: List<MessageResponse>): HistoryResult =
+    suspend fun refreshHistory(chatId: String, existing: List<MessageResponse>, topicId: String? = null): HistoryResult =
         withContext(Dispatchers.IO) {
-            val raw = api.history(chatId, limit = PAGE)
+            val raw = api.history(chatId, limit = PAGE, topicId = topicId)
             val top = raw.filter { it.parentMessageId == null }
             val merged = mergeTimeline(existing, top)
-            ChatCache.saveMessages(appContext, chatId, merged)
+            // #424: лента темы живёт только в памяти — общий кэш chatId не смешиваем.
+            if (topicId == null) ChatCache.saveMessages(appContext, chatId, merged)
             HistoryResult(merged, raw.size)
         }
 
@@ -157,9 +169,10 @@ class ChatRepository(
         chatId: String,
         before: String? = null,
         after: String? = null,
-        limit: Int = PAGE
+        limit: Int = PAGE,
+        topicId: String? = null
     ): List<MessageResponse> = withContext(Dispatchers.IO) {
-        api.history(chatId, before = before, after = after, limit = limit)
+        api.history(chatId, before = before, after = after, limit = limit, topicId = topicId)
             .filter { it.parentMessageId == null }
     }
 
@@ -207,8 +220,12 @@ class ChatRepository(
     // ---------------- очередь исходящих (#31) ----------------
 
     /** Строки очереди одного чата (для пузырей «отправляется»/«Не отправлено»). */
-    suspend fun outboxForChat(chatId: String): List<OutboxEntry> = runCatching {
-        withContext(Dispatchers.IO) { dao().outboxForChat(chatId) }
+    suspend fun outboxForChat(chatId: String, topicId: String? = null, topicScoped: Boolean = false): List<OutboxEntry> = runCatching {
+        withContext(Dispatchers.IO) {
+            val rows = dao().outboxForChat(chatId)
+            // #424: в ленте темы/General — только строки этой темы (General = null).
+            if (topicScoped) rows.filter { it.topicId == topicId } else rows
+        }
     }.getOrDefault(emptyList())
 
     /** Результат отправки одной строки очереди. */
@@ -246,6 +263,7 @@ class ChatRepository(
                         replyToMessageId = spec.replyToMessageId,
                         quoteText = if (spec.secretKey == null) spec.quoteText else null,
                         quoteOffset = if (spec.secretKey == null && spec.quoteText != null) spec.quoteOffset else null,
+                        topicId = spec.topicId,
                         stickerId = spec.stickerId,
                         status = OutboxEntry.STATUS_PENDING,
                         attempts = 0,
@@ -355,7 +373,8 @@ class ChatRepository(
                 replyToMessageId = current.replyToMessageId,
                 clientNonce = current.clientNonce,
                 quoteText = current.quoteText,
-                quoteOffset = current.quoteOffset
+                quoteOffset = current.quoteOffset,
+                topicId = current.topicId
             )
             dao.deleteOutbox(current.id)
             deleteRowDir(current.id)

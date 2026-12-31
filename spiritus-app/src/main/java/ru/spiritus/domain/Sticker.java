@@ -65,6 +65,18 @@ public class Sticker {
                 width, height, emoji, sortOrder, Instant.now(), null);
     }
 
+    /** #603: замена картинки — новый ключ файла, rev+1; старый файл остаётся (снапшоты в сообщениях). */
+    public void replaceContent(String storageKey, String contentType, long sizeBytes, Integer width, Integer height) {
+        this.storageKey = User.requireNonBlank(storageKey, "storageKey");
+        this.contentType = User.requireNonBlank(contentType, "contentType");
+        this.sizeBytes = sizeBytes;
+        this.width = width;
+        this.height = height;
+        this.rev++;
+    }
+
+    public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
+
     public void softDelete(Instant now) {
         if (this.deletedAt == null) this.deletedAt = Objects.requireNonNull(now, "now");
     }

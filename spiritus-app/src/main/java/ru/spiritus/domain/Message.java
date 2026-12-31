@@ -24,6 +24,10 @@ public class Message {
     /** #160: процитированный фрагмент чужого сообщения (над пузырём) и его смещение в plain-тексте оригинала. */
     private String quoteText;
     private Integer quoteOffset;
+    /** #424: тема форума; null — «General» (и все сообщения обычных чатов). */
+    private UUID topicId;
+    /** #586: сообщение-контакт — чей профиль отправили (null — обычное сообщение). */
+    private UUID contactUserId;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
@@ -46,6 +50,26 @@ public class Message {
                    String nonce, Instant expiresAt,
                    Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
                    String quoteText, Integer quoteOffset) {
+        this(id, chatId, senderId, body, parentMessageId, forwardedFromMessageId, forwardedFromUserId,
+                forwardedFromNickname, nonce, expiresAt, createdAt, editedAt, deletedAt, replyToMessageId,
+                quoteText, quoteOffset, null);
+    }
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
+                   String quoteText, Integer quoteOffset, UUID topicId) {
+        this(id, chatId, senderId, body, parentMessageId, forwardedFromMessageId, forwardedFromUserId,
+                forwardedFromNickname, nonce, expiresAt, createdAt, editedAt, deletedAt, replyToMessageId,
+                quoteText, quoteOffset, topicId, null);
+    }
+
+    public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
+                   UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                   String nonce, Instant expiresAt,
+                   Instant createdAt, Instant editedAt, Instant deletedAt, UUID replyToMessageId,
+                   String quoteText, Integer quoteOffset, UUID topicId, UUID contactUserId) {
         this.id = Objects.requireNonNull(id, "id");
         this.chatId = Objects.requireNonNull(chatId, "chatId");
         this.senderId = Objects.requireNonNull(senderId, "senderId");
@@ -62,6 +86,13 @@ public class Message {
         this.replyToMessageId = replyToMessageId;
         this.quoteText = quoteText;
         this.quoteOffset = quoteText == null ? null : quoteOffset;
+        this.topicId = topicId;
+        this.contactUserId = contactUserId;
+    }
+
+    /** #424: положить сообщение в тему (до сохранения); null — «General». */
+    public void assignTopic(UUID topicId) {
+        this.topicId = topicId;
     }
 
     public static Message create(UUID chatId, UUID senderId, String body) {
@@ -75,9 +106,22 @@ public class Message {
 
     public static Message createForward(UUID chatId, UUID senderId, String body,
                                         UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname) {
+        return createForward(chatId, senderId, body, forwardedFromMessageId, forwardedFromUserId, forwardedFromNickname, null);
+    }
+
+    /** #586: пересылка с сохранением contactUserId исходного сообщения-контакта. */
+    public static Message createForward(UUID chatId, UUID senderId, String body,
+                                        UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
+                                        UUID contactUserId) {
         return new Message(UUID.randomUUID(), chatId, senderId, body, null,
                 forwardedFromMessageId, forwardedFromUserId, forwardedFromNickname,
-                null, null, Instant.now(), null, null);
+                null, null, Instant.now(), null, null, null, null, null, null, contactUserId);
+    }
+
+    /** #586: сообщение-контакт; body — запасной текст «@ник». */
+    public static Message createContact(UUID chatId, UUID senderId, String body, UUID contactUserId) {
+        return new Message(UUID.randomUUID(), chatId, senderId, body, null,
+                null, null, null, null, null, Instant.now(), null, null, null, null, null, null, contactUserId);
     }
 
     /** Обычное сообщение или комментарий, отвечающее на replyToMessageId (может быть null). */
@@ -147,4 +191,6 @@ public class Message {
     public UUID getReplyToMessageId() { return replyToMessageId; }
     public String getQuoteText() { return quoteText; }
     public Integer getQuoteOffset() { return quoteOffset; }
+    public UUID getTopicId() { return topicId; }
+    public UUID getContactUserId() { return contactUserId; }
 }

@@ -68,6 +68,14 @@ interface MessageActions {
     fun onVoicePlay(attId: String)
     /** #327: голос в опросе и отметка пункта списка. */
     fun onPollVote(m: MessageResponse, optionIds: List<String>) {}
+    /** #584: тап по карточке звонка — перезвон. */
+    fun onCallBack(m: MessageResponse) {}
+    /** #572: «Подписаться/Вступить» и «Отклонить» на карточке-приглашении. */
+    fun onInviteAccept(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) = done()
+    fun onInviteDecline(m: MessageResponse, invite: ru.spiritus.android.data.InviteInfo, done: () -> Unit) = done()
+    /** #586: карточка контакта — «Написать»/тап по карточке, «Добавить в контакты», тап по аватару. */
+    fun onContactWrite(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo) {}
+    fun onContactAdd(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo, done: () -> Unit) = done()
     fun onPollToggle(m: MessageResponse, optionId: String) {}
     /** #324: повторное удержание выделяет текст (а не меняет выбор) — например, единственное выбранное сообщение. */
     fun wantsTextSelection(m: MessageResponse): Boolean = false
@@ -128,6 +136,19 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     private val pollView = PollView(context).apply {
         onVote = { m, ids -> actions.onPollVote(m, ids) }
         onToggle = { m, id -> actions.onPollToggle(m, id) }
+    }
+    /** #584: карточка итога звонка (вместо текста). */
+    internal val callCard = CallCardView(context)
+    /** #572: карточка-приглашение в группу/канал (вместо текста). */
+    internal val inviteCard = InviteCardView(context).apply {
+        onAccept = { i, done -> msg?.let { actions.onInviteAccept(it, i, done) } ?: done() }
+        onDecline = { i, done -> msg?.let { actions.onInviteDecline(it, i, done) } ?: done() }
+    }
+    /** #586: карточка контакта (вместо текста). */
+    internal val contactCard = ContactCardView(context).apply {
+        onWrite = { c -> msg?.let { actions.onContactWrite(it, c) } }
+        onAdd = { c, done -> msg?.let { actions.onContactAdd(it, c, done) } ?: done() }
+        onAvatar = { c -> actions.onOpenUser(c.userId) }
     }
     private val linkPreview = LinkPreviewView(context, env)
     private val meta: TextView = context.textView(null, Type.Time)
@@ -245,6 +266,12 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         bubble.addView(attachments, LinearLayout.LayoutParams(WRAP, WRAP))
         bubble.addView(pollView, LinearLayout.LayoutParams(260.dp, WRAP).apply { bottomMargin = 2.dp })
         pollView.visibility = View.GONE
+        bubble.addView(callCard, LinearLayout.LayoutParams(240.dp, WRAP))
+        callCard.visibility = View.GONE
+        bubble.addView(inviteCard, LinearLayout.LayoutParams(260.dp, WRAP))
+        inviteCard.visibility = View.GONE
+        bubble.addView(contactCard, LinearLayout.LayoutParams(260.dp, WRAP))
+        contactCard.visibility = View.GONE
         // #286: время и галочки — у правого края пузыря, даже если он шире текста (цитата, медиа,
         // минимальная ширина). MATCH_PARENT тут нельзя: LinearLayout с шириной по содержимому не учитывает
         // такие дети, и в группах пузырь сжимался до имени отправителя. Растягивает BubbleColumn.
@@ -275,7 +302,14 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
 
         val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { msg?.let { actions.onTap(it, bubble) }; return true }
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                val m = msg ?: return true
+                // #584: тап по карточке звонка — перезвон (ChatScreen в режиме выделения вместо этого переключает выбор).
+                if (m.call != null && !m.deleted && callCard.visibility == View.VISIBLE && hitView(callCard, e)) actions.onCallBack(m)
+                else if (m.contact != null && !m.deleted && contactCard.visibility == View.VISIBLE && hitView(contactCard, e) && contactCard.model?.showWrite == true) actions.onContactWrite(m, m.contact)
+                else actions.onTap(m, bubble)
+                return true
+            }
             override fun onDoubleTap(e: MotionEvent): Boolean { msg?.let { actions.onDoubleTap(it) }; return true }
             override fun onLongPress(e: MotionEvent) { longPress(e.rawX, e.rawY) }
         })
@@ -290,6 +324,13 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         reply.setOnLongClickListener { longPress(); true }
         sender.setOnLongClickListener { longPress(); true }
         comments.setOnClickListener { msg?.let { actions.onComments(it) } }
+    }
+
+    /** Касание пришло в координатах пузыря/строки; сравниваем с экранными границами карточки звонка. */
+    private fun hitView(v: View, e: MotionEvent): Boolean {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return e.rawX >= loc[0] && e.rawX <= loc[0] + v.width && e.rawY >= loc[1] && e.rawY <= loc[1] + v.height
     }
 
     fun bind(m: MessageResponse, s: MessageBindState) {
@@ -400,7 +441,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
                 if (images.isNotEmpty()) {
                     grid.visibility = View.VISIBLE
                     grid.bind(images, maxW - (if (bare) 0 else padH * 2))
-                    (grid.layoutParams as LinearLayout.LayoutParams).width = maxW - padH * 2
+                    (grid.layoutParams as LinearLayout.LayoutParams).width = LinearLayout.LayoutParams.WRAP_CONTENT
                 }
                 val videos = m.attachments.filter { it.isVideo && !it.isImage }
                 videos.firstOrNull()?.let { v ->
@@ -421,6 +462,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             m.isUnsupported -> context.getString(R.string.chat_unsupported_message)
             m.poll != null -> null // #327: вопрос показывает PollView
             m.call != null -> callBubbleText(m.call, own) // #467: итог звонка
+            m.invite != null -> null // #572: название и подписи показывает InviteCardView
+            m.contact != null -> null // #586: показывает ContactCardView
             // #318: присланный фон — карточка вместо служебного текста (тап — «Применить»).
             ru.spiritus.android.core.ChatBackgroundSpec.parseShare(m.body) != null -> context.getString(R.string.bg_shared_card)
             else -> m.body?.takeIf { it.isNotBlank() }
@@ -437,6 +480,28 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         val poll = m.poll.takeIf { !m.deleted }
         pollView.visibility = if (poll != null) View.VISIBLE else View.GONE
         if (poll != null) pollView.bind(m, poll, own)
+        // #584: итог звонка — карточка (иконка, заголовок, «время · длительность», «перезвонить»); тап = перезвон.
+        val callInfo = m.call.takeIf { !m.deleted }
+        callCard.visibility = if (callInfo != null) View.VISIBLE else View.GONE
+        if (callInfo != null) {
+            val dur = if (callInfo.durationSec > 0) ru.spiritus.android.ui.call.callClock(callInfo.durationSec * 1000) else null
+            val time = formatTimeOfDay(m.createdAt, localeOf(context))
+            callCard.bind(callInfo, own, callTitle(callInfo, own), if (dur != null) "$time · $dur" else time, fg, p.danger)
+        }
+        // #572: карточка-приглашение; кнопки — только адресату с PENDING.
+        val invite = m.invite.takeIf { !m.deleted }
+        inviteCard.visibility = if (invite != null) View.VISIBLE else View.GONE
+        if (invite != null) {
+            val url = ru.spiritus.android.ui.Images.versioned(invite.avatarUrl?.let { u -> env.vmOrNull?.api?.absoluteUrl(u) }, null)
+            inviteCard.bind(invite, s.selfId, fg, url, env.scope)
+        }
+        // #586: карточка контакта; имя и аватар уже посчитаны сервером для меня.
+        val contact = m.contact.takeIf { !m.deleted }
+        contactCard.visibility = if (contact != null) View.VISIBLE else View.GONE
+        if (contact != null) {
+            val url = ru.spiritus.android.ui.Images.versioned(contact.avatarUrl?.let { u -> env.vmOrNull?.api?.absoluteUrl(u) }, contact.updatedAt)
+            contactCard.bind(contact, s.selfId, fg, url, env.scope)
+        }
         text.body.setTextColor(fg)
         text.body.setTypeface(typefaceFor(400, italic = m.deleted || m.isUnsupported))
         text.body.setTextIsSelectable(s.textSelectable)
@@ -473,7 +538,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         } else {
             bareMeta.visibility = View.GONE
             text.visibility = View.VISIBLE
-            text.body.visibility = if (bodyText != null) View.VISIBLE else View.GONE
+            text.body.visibility = if (bodyText != null && callInfo == null) View.VISIBLE else View.GONE
             meta.setTextColor(metaColor)
             if (channelPost) {
                 // #404: просмотры поста — глаз и число прочитавших подписчиков (readCount с сервера)
@@ -544,7 +609,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     }
 
     /** #467: «Исходящий/Входящий/Пропущенный/Отменённый звонок · м:сс». */
-    private fun callBubbleText(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
+    private fun callTitle(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
         val res = when (info.reason?.uppercase()) {
             "MISSED" -> R.string.call_msg_missed
             "CANCELLED" -> if (own) R.string.call_msg_cancelled else R.string.call_msg_missed // #522: получателю — пропущенный
@@ -552,7 +617,11 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             "FAILED", "BUSY" -> R.string.call_msg_failed
             else -> if (info.video) R.string.call_msg_video else if (own) R.string.call_msg_outgoing else R.string.call_msg_incoming
         }
-        val title = context.getString(res)
+        return context.getString(res)
+    }
+
+    private fun callBubbleText(info: ru.spiritus.android.data.CallInfo, own: Boolean): String {
+        val title = callTitle(info, own)
         return if (info.durationSec > 0) {
             context.getString(R.string.call_msg_with_duration, title, ru.spiritus.android.ui.call.callClock(info.durationSec * 1000))
         } else title

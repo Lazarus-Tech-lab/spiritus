@@ -101,6 +101,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _stickerPacksChanged.value += 1
     }
 
+    // #536: всё состояние, которого касаются корутины из `init`, объявлять ДО `init`.
+    // viewModelScope — Main.immediate: корутина идёт синхронно до первой приостановки, и при
+    // прогретом DataStore `loadCachedBackgrounds()` доходил до `_backgrounds`, ещё не
+    // проинициализированного (поле стояло ниже) → NPE в конструкторе ViewModel сразу после старта.
+    // А инициализатор `var` ниже `init` ещё и затирал бы значение, выставленное в `init`.
+
+    /** #93: экран на переднем плане; пинг presence. */
+    private var appInForeground = false
+    private var presenceJob: Job? = null
+
+    /** #371: сервер умеет расшифровывать голосовые (TRANSCRIBE_API_URL). */
+    private val _transcription = MutableStateFlow(false)
+    val transcriptionEnabled: StateFlow<Boolean> = _transcription.asStateFlow()
+
+    /** #318: фоны пользователя: ключ — chatId, null — общий. Кэш в настройках — фон виден сразу, без сети. */
+    private val _backgrounds = MutableStateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>>(emptyMap())
+    val backgrounds: StateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>> = _backgrounds.asStateFlow()
+
     init {
         api.onAuthExpired = {
             viewModelScope.launch {
@@ -291,8 +309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopInAppSse() = inAppSse.stopAll()
 
     // ---- presence (#93): online держим, только пока экран на переднем плане ----
-    private var appInForeground = false
-    private var presenceJob: Job? = null
+    // `appInForeground`/`presenceJob` объявлены выше `init` (#536).
 
     fun onAppForeground() {
         appInForeground = true
@@ -469,20 +486,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- #371: возможности сервера ----------------
-
-    /** Сервер умеет расшифровывать голосовые (TRANSCRIBE_API_URL). */
-    private val _transcription = MutableStateFlow(false)
-    val transcriptionEnabled: StateFlow<Boolean> = _transcription.asStateFlow()
+    // `_transcription` объявлено выше `init` (#536).
 
     fun refreshFeatures() {
         viewModelScope.launch { runCatching { api.features() }.onSuccess { _transcription.value = it.transcription } }
     }
 
     // ---------------- #318: фоны чатов ----------------
-
-    /** Фоны пользователя: ключ — chatId, null — общий. Кэш в настройках — фон виден сразу, без сети. */
-    private val _backgrounds = MutableStateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>>(emptyMap())
-    val backgrounds: StateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>> = _backgrounds.asStateFlow()
+    // Состояние фонов (`_backgrounds`) объявлено выше `init` (#536).
 
     /**
      * Фон чата: свой для чата → (#405) фон чата от администратора, если я его не отключил → свой общий

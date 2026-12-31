@@ -94,6 +94,42 @@ class ChatSnapshotTest {
         Snapshots.save("chat_group_light", feed(false, chat, msgs), 390, background = Theme.palette.chatBg)
     }
 
+    /** #584: карточки звонков — исходящий, входящий, пропущенный, видео. */
+    @Test fun calls() {
+        val c = { id: String, own: Boolean, info: ru.spiritus.android.data.CallInfo -> msg(id, "", own).copy(body = null, call = info) }
+        val msgs = listOf(
+            c("1", true, ru.spiritus.android.data.CallInfo("a", "ENDED", durationSec = 125)),
+            c("2", false, ru.spiritus.android.data.CallInfo("b", "ENDED", durationSec = 42)),
+            c("3", false, ru.spiritus.android.data.CallInfo("c", "ENDED", reason = "MISSED")),
+            c("4", true, ru.spiritus.android.data.CallInfo("d", "ENDED", video = true, durationSec = 600)),
+        )
+        Snapshots.save("chat_calls_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
+    /** #572: карточки-приглашения — адресату с кнопками, принято, истекло, у отправителя. */
+    @Test fun invites() {
+        val inv = { id: String, own: Boolean, type: String, status: String ->
+            msg(id, "news", own).copy(invite = ru.spiritus.android.data.InviteInfo("ch$id", type, "Новости района", null,
+                "SUBSCRIBER", status, null, if (own) "anna" else "me"))
+        }
+        val msgs = listOf(
+            inv("1", false, "CHANNEL", "PENDING"),
+            inv("2", false, "GROUP", "ACCEPTED"),
+            inv("3", false, "CHANNEL", "EXPIRED"),
+            inv("4", true, "CHANNEL", "PENDING"),
+        )
+        Snapshots.save("chat_invites_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
+    /** #586: карточки-контакты: не в контактах, уже в контактах, своя. */
+    @Test fun contacts() {
+        val c = { id: String, own: Boolean, user: String, inContacts: Boolean ->
+            msg(id, "@" + user, own).copy(contact = ru.spiritus.android.data.ContactInfo(user + "-id", user, "Анна Петрова", null, null, inContacts))
+        }
+        val msgs = listOf(c("1", false, "anna", false), c("2", false, "boris", true), c("3", true, "anna", false))
+        Snapshots.save("chat_contacts_light", feed(false, null, msgs), 390, background = Theme.palette.chatBg)
+    }
+
     /** #327: опрос до голоса, результаты с процентами и список задач. */
     @Test fun polls() {
         val o = { id: String, t: String, v: Long, chosen: Boolean, done: Boolean -> ru.spiritus.android.data.PollOptionResponse(id, t, v, chosen, if (done) "anna" else null) }

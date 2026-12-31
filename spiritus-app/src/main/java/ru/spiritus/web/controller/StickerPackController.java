@@ -106,6 +106,29 @@ public class StickerPackController {
         }
     }
 
+    @PutMapping("/api/sticker-packs/{packId}/stickers/order")
+    @Operation(summary = "Порядок стикеров своего пака (тело {stickerIds:[...]}), только владелец")
+    public ResponseEntity<Void> reorderStickers(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                @PathVariable UUID packId,
+                                                @Valid @RequestBody StickerWebDtos.StickerOrderRequest request) {
+        stickerPackService.reorderStickers(principal.userId(), packId, request.stickerIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping(value = "/api/sticker-packs/{packId}/stickers/{stickerId}/content", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Заменить картинку стикера (rev+1), только владелец")
+    public StickerWebDtos.StickerResponse replaceContent(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                         @PathVariable UUID packId,
+                                                         @PathVariable UUID stickerId,
+                                                         @RequestParam("file") MultipartFile file) {
+        try {
+            return mapper.toStickerResponse(stickerPackService.replaceStickerImage(principal.userId(), packId, stickerId,
+                    file.getBytes(), file.getContentType()));
+        } catch (IOException e) {
+            throw ApiException.validation("failed to read uploaded file");
+        }
+    }
+
     @PatchMapping("/api/sticker-packs/{packId}/stickers/{stickerId}")
     @Operation(summary = "Изменить name/emojis/keywords стикера (null = не менять), только владелец")
     public StickerWebDtos.StickerResponse updateSticker(@AuthenticationPrincipal AuthenticatedUser principal,

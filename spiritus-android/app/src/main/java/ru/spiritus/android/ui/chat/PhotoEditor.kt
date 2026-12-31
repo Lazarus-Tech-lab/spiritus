@@ -59,7 +59,7 @@ private data class EditStroke(val color: Int, val width: Float, val points: List
 /** Надпись: центр в долях изображения, размер — доля ширины, подложка для читаемости. */
 private data class EditLabel(val text: String, val x: Float, val y: Float, val size: Float, val color: Int, val background: Boolean)
 
-private enum class EditMode { CROP, DRAW, TEXT }
+enum class EditMode { CROP, DRAW, TEXT }
 
 private val brushColors = intArrayOf(Color.WHITE, Color.BLACK, 0xFFE53935.toInt(), 0xFFFFC107.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt())
 
@@ -137,7 +137,7 @@ private fun loadForEdit(context: Context, uri: Uri, maxSide: Int = 2560): Bitmap
  * подложка, перетаскивание). «Готово» сохраняет JPEG в кэш и отдаёт его Uri; исходник не меняется.
  */
 @SuppressLint("ViewConstructor")
-class PhotoEditor(context: Context, private val scope: CoroutineScope, private val uri: Uri, private val onEdited: (Uri) -> Unit) : Overlay(context) {
+class PhotoEditor(context: Context, private val scope: CoroutineScope, private val uri: Uri, private val initialMode: EditMode = EditMode.CROP, private val onEdited: (Uri) -> Unit) : Overlay(context) {
     override val cancelable: Boolean get() = !saving
     private var base: Bitmap? = null
     private var failed = false
@@ -150,7 +150,7 @@ class PhotoEditor(context: Context, private val scope: CoroutineScope, private v
     private var caretOn = true
     private var caretJob: Job? = null
     private var live: EditStroke? = null
-    private var mode = EditMode.CROP
+    private var mode = initialMode
     private var color = brushColors[2]
 
     private lateinit var canvas: EditCanvas

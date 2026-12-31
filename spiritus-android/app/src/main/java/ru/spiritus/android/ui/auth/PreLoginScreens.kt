@@ -217,7 +217,9 @@ class AuthScreen(
         text(string(R.string.settings_server), Type.Tab) { layoutGravity = Gravity.CENTER_HORIZONTAL; color { it.link }; pad(12.dp, 8.dp); clickable(12f.dp) { onChangeServer() } }
         username = field(string(R.string.common_username), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = 16.dp }
         displayName = field(string(R.string.auth_display_name), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
-        password = field(string(R.string.auth_password), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        password = add(textField(context, string(R.string.auth_password), password = true), MATCH, 48.dp) { margins(top = 10.dp) }
+        username.setAutofillHints(View.AUTOFILL_HINT_USERNAME)
+        username.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
         device = field(string(R.string.auth_device_name), InputType.TYPE_CLASS_TEXT).apply { setText(vm.deviceName) }
         error = text(null, Type.Preview, MATCH) { color { it.danger }; visibility = View.GONE; margins(top = 8.dp) }
         submit = button("") { submit() }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = 16.dp }
@@ -261,6 +263,7 @@ class AuthScreen(
     private fun render() {
         title.text = string(if (register) R.string.auth_register_title else R.string.auth_login_title)
         displayName.visible = register
+        password.setAutofillHints(if (register) "newPassword" else View.AUTOFILL_HINT_PASSWORD)
         submit.text = string(if (register) R.string.auth_register_btn else R.string.auth_login_btn)
         toggle.text = string(if (register) R.string.auth_to_login else R.string.auth_to_register)
         submit.alpha = if (busy) 0.5f else 1f
@@ -285,6 +288,8 @@ class AuthScreen(
             val result = if (register) vm.register(u, n, p, d) else vm.login(u, p, d)
             busy = false
             if (!isDestroyed) render()
+            // #583: успешный вход/регистрация — система предлагает сохранить пароль в менеджере паролей.
+            result.onSuccess { context.getSystemService(android.view.autofill.AutofillManager::class.java)?.commit() }
             result.onFailure { e ->
                 error.text = if (e is ApiException && e.status == 401 && !register) string(R.string.auth_wrong_credentials) else apiErrorText(context, e)
                 error.visible = true

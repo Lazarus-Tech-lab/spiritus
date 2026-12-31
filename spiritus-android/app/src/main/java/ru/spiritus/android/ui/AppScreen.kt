@@ -48,7 +48,8 @@ fun screenFor(dest: Dest): AppScreen = viewScreen(dest)
 /** Экраны, уже перенесённые на View (#253). */
 fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.Main -> HomeScreen()
-    is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId)
+    is Dest.Chat -> ru.spiritus.android.ui.chat.ChatScreen(dest.chatId, dest.highlightId, dest.topicId, dest.topicGeneral)
+    is Dest.Topics -> ru.spiritus.android.ui.chat.TopicsScreen(dest.chatId)
     Dest.ReactionSettings -> ru.spiritus.android.ui.settings.ReactionSettingsScreen()
     is Dest.ChatBackground -> ru.spiritus.android.ui.settings.ChatBackgroundScreen(dest.chatId, dest.forAll)
     Dest.AvatarPrivacy -> ru.spiritus.android.ui.settings.AvatarPrivacyScreen()
@@ -75,6 +76,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.UserProfile -> ru.spiritus.android.ui.profile.UserProfileScreen(dest.userId)
     is Dest.ChatInfo -> ru.spiritus.android.ui.profile.ChatInfoScreen(dest.chatId)
     is Dest.ForwardPicker -> ru.spiritus.android.ui.search.ForwardPickerScreen(dest.sourceChatId, dest.sourceMessageIds)
+    is Dest.ContactShare -> ru.spiritus.android.ui.search.ContactSharePickerScreen(dest.userId)
     Dest.SharePicker -> ru.spiritus.android.ui.search.SharePickerScreen()
     is Dest.Comments -> ru.spiritus.android.ui.chat.CommentsScreen(dest.chatId, dest.postId, dest.postPreview)
     Dest.CreateGroup -> ru.spiritus.android.ui.newchat.CreateChatScreen(channel = false)
@@ -84,8 +86,9 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.EmojiCatalog -> ru.spiritus.android.ui.stickers.EmojiCatalogScreen()
     is Dest.StickerPack -> ru.spiritus.android.ui.stickers.StickerPackScreen(dest.packId)
     is Dest.ChannelComments -> ru.spiritus.android.ui.chat.ChannelCommentsScreen(dest.chatId)
-    is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId)
+    is Dest.StickerEditor -> ru.spiritus.android.ui.stickers.StickerEditorScreen(dest.packId, dest.stickerId)
     Dest.Call -> ru.spiritus.android.ui.call.CallScreen()
     Dest.Calls -> ru.spiritus.android.ui.home.CallsScreen()
     Dest.CallSettings -> ru.spiritus.android.ui.settings.CallSettingsScreen()
+    is Dest.SettingsSection -> ru.spiritus.android.ui.settings.SettingsSectionScreen(dest.kind)
 }

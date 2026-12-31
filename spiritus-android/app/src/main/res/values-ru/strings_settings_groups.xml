@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_group_account">Аккаунт</string>
+    <string name="settings_group_notifications">Уведомления и звуки</string>
+    <string name="settings_group_privacy">Конфиденциальность и безопасность</string>
+    <string name="settings_group_data">Данные и память</string>
+    <string name="settings_group_chats">Чаты</string>
+    <string name="settings_group_calls">Звонки</string>
+    <string name="settings_group_devices">Устройства</string>
+    <string name="settings_group_language">Язык</string>
+</resources>

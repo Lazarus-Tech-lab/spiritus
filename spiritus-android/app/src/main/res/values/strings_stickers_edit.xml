@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stickers_selected_count">Selected: %1$d</string>
+    <string name="stickers_delete_selected_confirm">Remove %1$d selected stickers from the pack?</string>
+    <string name="stickers_action_emoji">Emoji</string>
+    <string name="sticker_editor_animated_locked">This sticker is animated: the picture cannot be edited here, only the emoji. To replace it, pick a new file.</string>
+    <string name="stickers_emoji_title">Sticker emoji</string>
+</resources>

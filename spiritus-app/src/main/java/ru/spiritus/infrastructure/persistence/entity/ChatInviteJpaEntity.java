@@ -43,13 +43,26 @@ public class ChatInviteJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** #572: сообщение-карточка в личке (null — старое приглашение или сообщение удалено). */
+    @Column(name = "message_id")
+    private UUID messageId;
+
+    /** #572: срок приглашения. */
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     protected ChatInviteJpaEntity() {}
 
     public ChatInviteJpaEntity(UUID id, UUID chatId, UUID userId, UUID invitedBy, ParticipantRole role,
-                               InviteStatus status, Instant createdAt, Instant updatedAt) {
+                               InviteStatus status, Instant createdAt, Instant updatedAt,
+                               UUID messageId, Instant expiresAt) {
         this.id = id; this.chatId = chatId; this.userId = userId; this.invitedBy = invitedBy;
         this.role = role; this.status = status; this.createdAt = createdAt; this.updatedAt = updatedAt;
+        this.messageId = messageId; this.expiresAt = expiresAt;
     }
+
+    public UUID getMessageId() { return messageId; }
+    public Instant getExpiresAt() { return expiresAt; }
 
     public UUID getId() { return id; }
     public UUID getChatId() { return chatId; }

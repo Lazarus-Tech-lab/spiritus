@@ -57,6 +57,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
     private var errorText: String? = null
     private var sending = false
     private lateinit var list: RecyclerView
+    private lateinit var widthTracker: ListWidthTracker
     private lateinit var adapter: ChatAdapter
     private lateinit var placeholder: FrameLayout
     private lateinit var input: RichInput
@@ -72,7 +73,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
         }) { _, item ->
             // Комментарии показываем как в группе: с именами авторов.
             MessageBindState(chat?.copy(type = "GROUP"), vm.selfUser.value?.id, item.highlighted, false, false, false,
-                list.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels, false)
+                widthTracker.width(), false)
         }
         input = RichInput(context)
         return context.vbox {
@@ -109,6 +110,7 @@ class CommentsScreen(private val chatId: String, private val postId: String, pri
                     }
                 })
             }
+            widthTracker = ListWidthTracker(list).also { it.attach() }
             box.addView(list, FrameLayout.LayoutParams(MATCH, MATCH))
             placeholder = FrameLayout(context)
             box.addView(placeholder, FrameLayout.LayoutParams(MATCH, MATCH))
