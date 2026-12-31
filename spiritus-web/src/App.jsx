@@ -3,6 +3,8 @@ import MessageBody from './MessageBody.jsx';
 import Icon from './Icon.jsx';
 import Poll from './Poll.jsx';
 import InviteCard from './InviteCard.jsx';
+import JoinScreen from './JoinScreen.jsx';
+import { parseJoinToken, rememberPendingJoin, readPendingJoin, clearPendingJoin } from './lib/joinLink.js';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText } from './lib/api.js';
@@ -468,7 +470,7 @@ function AttachmentChip({ attachment, onError, compact = false, onOpenImage }) {
 
 // ---------------- Авторизация ----------------
 
-function AuthScreen({ onAuthed }) {
+function AuthScreen({ onAuthed, joinHint }) {
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -561,6 +563,7 @@ function AuthScreen({ onAuthed }) {
             />
           </label>
 
+          {joinHint && <p className="auth-hint">Войдите или зарегистрируйтесь — и вы сразу вступите по ссылке-приглашению.</p>}
           {error && <div className="alert alert-error">{error}</div>}
 
           <button type="submit" className="primary-button" disabled={busy}>
@@ -1202,6 +1205,19 @@ export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [user, setUser] = useState(() => api.storedUser());
   const [accessToken, setAccessToken] = useState(() => api.accessToken);
+  // #549: /join/<токен> — токен переживает форму входа; autoJoin, если пришли без сессии.
+  const [joinToken, setJoinToken] = useState(() => {
+    const t = parseJoinToken(window.location.pathname);
+    if (t) rememberPendingJoin(t);
+    return t || readPendingJoin();
+  });
+  // авто-вступление — если вход произошёл на экране AuthScreen (см. handleAuthed), а не по живой сессии
+  const [joinAuto, setJoinAuto] = useState(false);
+  const finishJoin = () => {
+    clearPendingJoin();
+    setJoinToken(null);
+    if (window.location.pathname.startsWith('/join/')) window.history.replaceState(null, '', '/');
+  };
 
   const [rawChats, setChats] = useState([]);
   // #548: свои имя/фото контактов (видны только мне), накладываются поверх ответов сервера.
@@ -2914,6 +2930,7 @@ export default function App() {
   }, []);
 
   const handleAuthed = async (auth) => {
+    if (joinToken) setJoinAuto(true);
     setAccessToken(auth.accessToken);
     setUser((prev) =>
       prev && prev.id === auth.id
@@ -3028,7 +3045,22 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen onAuthed={handleAuthed} />;
+    return <AuthScreen onAuthed={handleAuthed} joinHint={!!joinToken} />;
+  }
+
+  if (joinToken) {
+    return (
+      <JoinScreen
+        token={joinToken}
+        autoJoin={joinAuto}
+        onClose={finishJoin}
+        onJoined={(chat) => {
+          finishJoin();
+          if (chat?.participants) handleChatCreated(chat);
+          else { loadChats().catch(() => {}); openChat(chat.id); }
+        }}
+      />
+    );
   }
 
   const selectedChat = chats.find((c) => c.id === selectedChatId) || chatDetail;
