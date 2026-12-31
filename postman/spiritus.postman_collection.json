@@ -4170,6 +4170,26 @@
     {
       "name": "Bots (#690)",
       "item": [
+        {"name": "App version report (#697)", "request": {
+          "method": "POST",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"platform\": \"android\",\n  \"version\": \"1.38.77\"\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/app-version", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "app-version"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Клиент сообщает платформу (android|web) и версию (^\\d+(\\.\\d+){0,3}$). 204. Сервер один раз шлёт от @spiritus «Что нового» (склейка пропущенных версий; первый отчёт — только текущая версия). Для web текущей считается новейшая версия каталога. 400 — неверные platform/version."}},
+        {"name": "Notification settings - get", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/notification-settings", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "notification-settings"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "{releaseNotesOptOut: boolean} — отписан ли пользователь от «Что нового» (#697)."}},
+        {"name": "Notification settings - patch", "request": {
+          "method": "PATCH",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"releaseNotesOptOut\": true\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/notification-settings", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "notification-settings"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Переключатель «Что нового» (#697); отвечает тем же телом. Кнопка под заметкой — callback_data rn:optout."}},
         {"name": "Press inline button (callback)", "request": {
           "method": "POST",
           "header": [{"key": "Content-Type", "value": "application/json"}],
