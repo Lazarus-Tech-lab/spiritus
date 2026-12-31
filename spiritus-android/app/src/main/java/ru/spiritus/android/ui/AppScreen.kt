@@ -75,6 +75,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     is Dest.SearchInChat -> ru.spiritus.android.ui.search.SearchInChatScreen(dest.chatId, dest.query)
     is Dest.UserProfile -> ru.spiritus.android.ui.profile.UserProfileScreen(dest.userId)
     is Dest.ChatInfo -> ru.spiritus.android.ui.profile.ChatInfoScreen(dest.chatId)
+    is Dest.InlinePicker -> ru.spiritus.android.ui.search.InlinePickerScreen(dest.botUsername, dest.query)
     is Dest.ForwardPicker -> ru.spiritus.android.ui.search.ForwardPickerScreen(dest.sourceChatId, dest.sourceMessageIds)
     is Dest.ContactShare -> ru.spiritus.android.ui.search.ContactSharePickerScreen(dest.userId)
     Dest.SharePicker -> ru.spiritus.android.ui.search.SharePickerScreen()

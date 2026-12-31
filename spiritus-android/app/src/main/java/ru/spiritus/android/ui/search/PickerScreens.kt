@@ -213,6 +213,19 @@ class ForwardPickerScreen(private val sourceChatId: String, private val ids: Lis
     }
 }
 
+/** #709: switch_inline_query — выбор чата, в нём черновик «@bot запрос» (Drafts) и переход в чат. */
+class InlinePickerScreen(private val botUsername: String, private val query: String) : ListPickerScreen() {
+    override val dest: Dest get() = Dest.InlinePicker(botUsername, query)
+    override val titleRes: Int get() = R.string.inline_pick_chat
+
+    override fun onQuery(q: String) = show(matchChats(q).map { PickRow.Chat(it) }, string(R.string.chat_no_results))
+
+    override fun onPickChat(chat: ChatResponse) {
+        ru.spiritus.android.core.Drafts.set(context, vm.api.server?.id, chat.id, ru.spiritus.android.core.inlineText(botUsername, query))
+        app.replaceRoot(Dest.Chat(chat.id))
+    }
+}
+
 /** #586: поделиться профилем — выбор чата, отправка карточки-контакта, переход в чат. */
 class ContactSharePickerScreen(private val userId: String) : ListPickerScreen() {
     override val dest: Dest get() = Dest.ContactShare(userId)

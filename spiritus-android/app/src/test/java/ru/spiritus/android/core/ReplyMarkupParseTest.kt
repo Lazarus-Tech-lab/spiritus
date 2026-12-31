@@ -19,10 +19,15 @@ class ReplyMarkupParseTest {
         assertEquals(BotButton.Copy("C", "zz"), r[1][0])
     }
 
-    @Test fun switchInlineAndUnknownAreInert() {
-        val r = parse("""{"inline_keyboard":[[{"text":"S","switch_inline_query":"q"},{"text":"U","weird":1}]]}""")
-        assertEquals(2, r[0].size)
-        assertTrue(r[0].none { it.active })
+    @Test fun switchInlineIsActiveAndUnknownIsInert() {
+        val r = parse("""{"inline_keyboard":[[{"text":"S","switch_inline_query":"q"},{"text":"C","switch_inline_query_current_chat":"w"},{"text":"E","switch_inline_query":""},{"text":"U","weird":1}]]}""")
+        assertEquals(4, r[0].size)
+        assertEquals(BotButton.SwitchInline("S", "q", false), r[0][0])
+        assertEquals(BotButton.SwitchInline("C", "w", true), r[0][1])
+        assertEquals(BotButton.SwitchInline("E", "", false), r[0][2])
+        assertTrue(r[0].take(3).all { it.active })
+        assertEquals(BotButton.Inert("U"), r[0][3])
+        assertFalse(r[0][3].active)
     }
 
     @Test fun garbageDoesNotThrow() {
