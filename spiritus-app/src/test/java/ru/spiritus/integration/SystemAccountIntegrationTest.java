@@ -214,6 +214,43 @@ class SystemAccountIntegrationTest {
         assertEquals(1, systemMessages(alice).size());
     }
 
+    /** #694: справка @spiritus не уходит в чат botfather и наоборот; кнопки bf: не берёт обработчик сеансов. */
+    @Test
+    void helpIsNotMixedBetweenSystemChats() throws Exception {
+        Auth alice = register("al" + sfx());
+        UUID spiritusChat = UUID.fromString(json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(alice))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + SystemAccount.ID + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText());
+        UUID fatherChat = UUID.fromString(json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(alice))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"DIRECT\",\"participantIds\":[\"" + ru.spiritus.domain.BotFather.ID + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText());
+        for (UUID c : new UUID[]{fatherChat, spiritusChat}) {
+            mockMvc.perform(post("/api/chats/{c}/messages", c).header("Authorization", bearer(alice))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"привет\"}")).andExpect(status().isCreated());
+        }
+        List<JsonNode> sys = await(() -> { try { return history(alice, spiritusChat).stream()
+                        .filter(m -> SystemAccount.ID.toString().equals(m.get("senderId").asText())).toList(); }
+                    catch (Exception e) { throw new RuntimeException(e); } }, l -> !l.isEmpty());
+        assertTrue(sys.get(0).get("body").asText().startsWith("Я служебный"));
+        List<JsonNode> father = await(() -> { try { return history(alice, fatherChat).stream()
+                        .filter(m -> ru.spiritus.domain.BotFather.ID.toString().equals(m.get("senderId").asText())).toList(); }
+                    catch (Exception e) { throw new RuntimeException(e); } }, l -> !l.isEmpty());
+        Thread.sleep(300);
+        assertEquals(1, history(alice, spiritusChat).stream().filter(m -> !alice.userId().toString().equals(m.get("senderId").asText())).count());
+        assertFalse(father.get(0).get("body").asText().startsWith("Я служебный"));
+        assertTrue(father.get(0).get("body").asText().contains("/help"));
+        assertTrue(history(alice, fatherChat).stream().noneMatch(m -> m.get("body").asText().startsWith("Я служебный")));
+
+        var handler = new ru.spiritus.application.service.SessionCallbackHandler(null, null, null, null);
+        var botfather = users.findById(ru.spiritus.domain.BotFather.ID).orElseThrow();
+        Message withOk = Message.create(fatherChat, botfather.getId(), "x")
+                .withReplyMarkup("{\"inline_keyboard\":[[{\"text\":\"x\",\"callback_data\":\"ok:1\"}]]}");
+        assertFalse(handler.supports(botfather, withOk));
+        assertTrue(handler.supports(users.findById(SystemAccount.ID).orElseThrow(), withOk));
+    }
+
     @Test
     void adminAnnounce() throws Exception {
         Auth admin = users.findByUsername("testadmin").isPresent() ? login("testadmin", "adm") : register("testadmin");

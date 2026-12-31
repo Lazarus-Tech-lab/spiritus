@@ -12,6 +12,10 @@ import java.util.UUID;
 /** #690: команды ботов. */
 public interface JpaBotCommandRepository extends JpaRepository<BotCommandJpaEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from BotCommandJpaEntity c where c.botUserId = :botId")
+    void deleteByBot(@Param("botId") UUID botId);
+
     @Query("""
             select c from BotCommandJpaEntity c
             where c.botUserId in :botIds

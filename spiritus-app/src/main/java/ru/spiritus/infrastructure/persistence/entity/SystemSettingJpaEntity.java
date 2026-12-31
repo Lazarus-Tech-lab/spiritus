@@ -27,6 +27,12 @@ public class SystemSettingJpaEntity {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    @Column(name = "bots_creation_enabled", nullable = false)
+    private boolean botsCreationEnabled = true;
+
+    public boolean isBotsCreationEnabled() { return botsCreationEnabled; }
+    public SystemSettingJpaEntity withBotsCreationEnabled(boolean v) { this.botsCreationEnabled = v; return this; }
+
     protected SystemSettingJpaEntity() {}
 
     public SystemSettingJpaEntity(UUID id, String key, Integer maxUploadSizeMb, UUID updatedBy, Instant updatedAt) {

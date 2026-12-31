@@ -237,7 +237,7 @@ public class MessageService {
         // #48: другим устройствам автора — message.created по chat-events (получатели узнают через уведомления).
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
-        notifyIfWroteToSystem(chat, senderId);
+        notifyIfWroteToSystem(chat, senderId, message.getId());
         return message;
     }
 
@@ -299,18 +299,31 @@ public class MessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAppEvents(org.springframework.context.ApplicationEventPublisher appEvents) { this.appEvents = appEvents; }
 
-    /** #691: личный чат → «это чат с @spiritus?» (состав DIRECT не меняется — кэшируем навсегда, с потолком). */
-    private final java.util.Map<UUID, Boolean> systemChatCache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** #691/#694: личный чат → id системного собеседника (или NONE). Состав DIRECT не меняется — кэшируем, с потолком. */
+    private final java.util.Map<UUID, UUID> systemChatCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final UUID NONE = new UUID(0L, 0L);
+    private static final UUID[] SYSTEM_IDS = {SystemAccount.ID, ru.spiritus.domain.BotFather.ID};
     private static final int SYSTEM_CHAT_CACHE_MAX = 50_000;
 
-    /** #691: сообщение в личный чат с @spiritus → событие (справка после коммита). Запрос к БД — раз на чат. */
-    private void notifyIfWroteToSystem(Chat chat, UUID senderId) {
-        if (appEvents == null || !chat.isDirect() || SystemAccount.ID.equals(senderId)) return;
-        boolean system = SystemAccount.ID.equals(chat.getCreatedBy()) || systemChatCache.computeIfAbsent(chat.getId(),
-                id -> chatRepository.findDirectChatIdByPair(senderId, SystemAccount.ID).filter(id::equals).isPresent());
+    private UUID systemPeer(Chat chat, UUID senderId) {
+        for (UUID sid : SYSTEM_IDS) if (sid.equals(chat.getCreatedBy())) return sid;
+        UUID found = systemChatCache.computeIfAbsent(chat.getId(), id -> {
+            for (UUID sid : SYSTEM_IDS) {
+                if (chatRepository.findDirectChatIdByPair(senderId, sid).filter(id::equals).isPresent()) return sid;
+            }
+            return NONE;
+        });
         if (systemChatCache.size() > SYSTEM_CHAT_CACHE_MAX) systemChatCache.clear();
-        if (system) {
-            appEvents.publishEvent(new ru.spiritus.application.event.UserWroteToSystem(senderId, chat.getId()));
+        return found;
+    }
+
+    /** #691/#694: сообщение в личный чат с системным аккаунтом → событие (справка/диалог после коммита). */
+    private void notifyIfWroteToSystem(Chat chat, UUID senderId, UUID messageId) {
+        if (appEvents == null || !chat.isDirect()) return;
+        for (UUID sid : SYSTEM_IDS) if (sid.equals(senderId)) return;
+        UUID system = systemPeer(chat, senderId);
+        if (!NONE.equals(system)) {
+            appEvents.publishEvent(new ru.spiritus.application.event.UserWroteToSystem(senderId, chat.getId(), system, messageId));
         }
     }
 
@@ -320,27 +333,39 @@ public class MessageService {
      */
     @Transactional
     public Message sendSystemMessage(UUID chatId, String body, String replyMarkup) {
+        return sendSystemMessage(SystemAccount.ID, chatId, body, replyMarkup);
+    }
+
+    /** #694: то же от любого SYSTEM-аккаунта (@botfather). */
+    @Transactional
+    public Message sendSystemMessage(UUID systemUserId, UUID chatId, String body, String replyMarkup) {
         requireChat(chatId);
-        Message message = Message.create(chatId, SystemAccount.ID, body);
+        Message message = Message.create(chatId, systemUserId, body);
         if (replyMarkup != null) message.withReplyMarkup(replyMarkup);
         message = messageRepository.save(message);
         chatRepository.touchChatIfStale(chatId, message.getCreatedAt());
         messageEventPublisher.publishMessageCreated(message);
         messageEventPublisher.publishChatEvent(new ChatEvent(
-                ChatEvent.MESSAGE_CREATED, chatId, SystemAccount.ID, message.getId(), message.getCreatedAt()));
+                ChatEvent.MESSAGE_CREATED, chatId, systemUserId, message.getId(), message.getCreatedAt()));
         return message;
     }
 
     /** #691: правка своего сообщения системным аккаунтом: новый текст и разметка (null — кнопки сняты), message.updated. */
     @Transactional
     public Message editSystemMessage(UUID chatId, UUID messageId, String newBody, String replyMarkup) {
+        return editSystemMessage(SystemAccount.ID, chatId, messageId, newBody, replyMarkup);
+    }
+
+    /** #694: правка сообщения указанного SYSTEM-аккаунта. */
+    @Transactional
+    public Message editSystemMessage(UUID systemUserId, UUID chatId, UUID messageId, String newBody, String replyMarkup) {
         Message message = requireMessageInChat(chatId, messageId);
-        if (!SystemAccount.ID.equals(message.getSenderId())) throw ApiException.forbidden("not a system message");
+        if (!systemUserId.equals(message.getSenderId())) throw ApiException.forbidden("not a system message");
         message.edit(newBody, Instant.now());
         message.withReplyMarkup(replyMarkup);
         Message saved = messageRepository.save(message);
         messageEventPublisher.publishChatEvent(new ChatEvent(
-                ChatEvent.MESSAGE_UPDATED, chatId, SystemAccount.ID, messageId, saved.getEditedAt()));
+                ChatEvent.MESSAGE_UPDATED, chatId, systemUserId, messageId, saved.getEditedAt()));
         return saved;
     }
 

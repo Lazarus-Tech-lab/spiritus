@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** #690: хранилище ботов и их команд (API управления ботами — в #691+). */
+/** #690: хранилище ботов и их команд; #694: выборки для @botfather и админки. */
 public interface BotRepository {
     Bot save(Bot bot);
 
@@ -18,4 +18,20 @@ public interface BotRepository {
 
     /** Команды указанных ботов, видимые в чате: scope DEFAULT плюс CHAT именно этого чата. */
     List<BotCommand> findCommands(Collection<UUID> botUserIds, UUID chatId);
+
+    List<Bot> findByOwner(UUID ownerId);
+
+    long countByOwner(UUID ownerId);
+
+    Optional<Bot> findByTokenHash(String tokenHash);
+
+    void delete(Bot bot);
+
+    /** Заменяет все команды бота (пустой список — удаляет). */
+    void replaceCommands(UUID botUserId, List<BotCommand> commands);
+
+    /** Боты с владельцем, новые первыми. */
+    List<Bot> findAll(int page, int size);
+
+    long countAll();
 }

@@ -24,11 +24,35 @@ public class AdminController {
     private final AdminSettingsService settingsService;
 
     private final ru.spiritus.application.service.SystemAnnounceService announceService;
+    private final ru.spiritus.application.service.AdminBotService botService;
 
     public AdminController(AdminSettingsService settingsService,
-                           ru.spiritus.application.service.SystemAnnounceService announceService) {
+                           ru.spiritus.application.service.SystemAnnounceService announceService,
+                           ru.spiritus.application.service.AdminBotService botService) {
         this.settingsService = settingsService;
         this.announceService = announceService;
+        this.botService = botService;
+    }
+
+    @GetMapping("/bots")
+    @Operation(summary = "#694: список ботов (страницы): username, владелец, createdAt, revokedAt")
+    public AdminWebDtos.AdminBotsPage bots(@org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+                                           @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size) {
+        var r = botService.list(page, size);
+        return new AdminWebDtos.AdminBotsPage(r.items().stream().map(AdminController::toBot).toList(), r.total(),
+                Math.max(page, 0), Math.min(Math.max(size, 1), 100));
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/bots/{userId}/revoke")
+    @Operation(summary = "#694: отозвать токен бота (хеш обнуляется, revokedAt)")
+    public AdminWebDtos.AdminBotResponse revokeBot(@org.springframework.web.bind.annotation.PathVariable java.util.UUID userId) {
+        return toBot(botService.revoke(userId));
+    }
+
+    private static AdminWebDtos.AdminBotResponse toBot(ru.spiritus.application.service.AdminBotService.BotView v) {
+        return new AdminWebDtos.AdminBotResponse(v.bot().getUserId(), v.user() == null ? null : v.user().getUsername(),
+                v.bot().getOwnerId(), v.owner() == null ? null : v.owner().getUsername(),
+                v.bot().getCreatedAt(), v.bot().getRevokedAt());
     }
 
     @GetMapping("/settings")
@@ -41,7 +65,7 @@ public class AdminController {
     @Operation(summary = "Задать максимальный размер загрузки в МБ (1–100, по умолчанию 10)")
     public AdminWebDtos.AdminSettingsResponse updateSettings(@AuthenticationPrincipal AuthenticatedUser principal,
                                                              @Valid @RequestBody AdminWebDtos.UpdateAdminSettingsRequest request) {
-        return toResponse(settingsService.updateUploadLimit(principal.userId(), request.maxUploadSizeMb()));
+        return toResponse(settingsService.update(principal.userId(), request.maxUploadSizeMb(), request.botsCreationEnabled()));
     }
 
     @org.springframework.web.bind.annotation.PostMapping("/announce")
@@ -54,6 +78,7 @@ public class AdminController {
 
     private AdminWebDtos.AdminSettingsResponse toResponse(SystemSetting setting) {
         return new AdminWebDtos.AdminSettingsResponse(
-                setting.getKey(), setting.getMaxUploadSizeMb(), setting.getUpdatedBy(), setting.getUpdatedAt());
+                setting.getKey(), setting.getMaxUploadSizeMb(), setting.getUpdatedBy(), setting.getUpdatedAt(),
+                setting.isBotsCreationEnabled());
     }
 }

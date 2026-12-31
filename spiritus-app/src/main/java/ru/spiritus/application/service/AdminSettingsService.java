@@ -48,4 +48,23 @@ public class AdminSettingsService {
         setting.updateMaxUploadSizeMb(maxUploadSizeMb, adminUserId, Instant.now());
         return settingsRepository.save(setting);
     }
+
+    /** #694: частичное обновление: любое из полей может быть null (не менять); оба null — 400. */
+    @Transactional
+    public SystemSetting update(UUID adminUserId, Integer maxUploadSizeMb, Boolean botsCreationEnabled) {
+        if (maxUploadSizeMb == null && botsCreationEnabled == null) {
+            throw ApiException.validation("nothing to update");
+        }
+        SystemSetting result = null;
+        if (maxUploadSizeMb != null) result = updateUploadLimit(adminUserId, maxUploadSizeMb);
+        if (botsCreationEnabled != null) {
+            User admin = userRepository.findById(adminUserId)
+                    .orElseThrow(() -> ApiException.forbidden("admin role required"));
+            if (!admin.isAdmin()) throw ApiException.forbidden("admin role required");
+            SystemSetting setting = getSettings();
+            setting.updateBotsCreationEnabled(botsCreationEnabled, adminUserId, Instant.now());
+            result = settingsRepository.save(setting);
+        }
+        return result;
+    }
 }

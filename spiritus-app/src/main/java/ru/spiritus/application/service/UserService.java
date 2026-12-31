@@ -274,7 +274,8 @@ public class UserService {
         var found = new java.util.ArrayList<>(userRepository.searchByPrefix(prefix, currentUserId, 20));
         // #690: бота находим только по точному username (BOT/SYSTEM в префиксный поиск не попадают)
         userRepository.findByUsernameIgnoreCase(prefix)
-                .filter(u -> u.isBot() && !u.getId().equals(currentUserId))
+                .filter(u -> (u.isBot() || u.getId().equals(ru.spiritus.domain.BotFather.ID)
+                        || u.getId().equals(ru.spiritus.domain.SystemAccount.ID)) && !u.getId().equals(currentUserId))
                 .ifPresent(b -> found.add(0, b));
         // #313: присутствие пачкой (MGET), а не hasKey на каждого найденного
         var online = presencePort.onlineAmong(found.stream().map(u -> u.getId()).toList());
