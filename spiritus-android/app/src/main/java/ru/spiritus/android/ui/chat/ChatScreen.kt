@@ -160,6 +160,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private lateinit var inlinePanel: InlinePanelView
     private lateinit var inline: InlineController
     private var inlineSending = false
+    private var chatSeenForPanels = false
     private var botCommands: List<ru.spiritus.android.data.BotCommandResponse> = emptyList()
     private var botCommandsFor: String? = null
     private val startCard by lazy { BotStartCard(context).apply { onStart = { startBot() } } }
@@ -675,6 +676,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         callButton.visible = c?.type == "DIRECT" && other != null && !botPeer
         loadBotCommandsIfNeeded()
+        // #709: черновик «@bot q» подставлен до загрузки чата (inlineAllowed был false) — один раз пересчитать панели.
+        if (c != null && !chatSeenForPanels && ::mentions.isInitialized) { chatSeenForPanels = true; renderMentions() }
         subtitle.text = text
         subtitle.visible = text.isNotEmpty()
         subtitle.setTextColor(if (accent) p.link else p.muted)
@@ -1298,8 +1301,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
 
     /** #709: switch_inline_* — вставка в это поле или выбор чата с черновиком. */
     private fun onSwitchInline(m: MessageResponse, b: ru.spiritus.android.core.BotButton.SwitchInline) {
-        val bot = chat?.participants?.firstOrNull { it.userId == m.senderId }?.username?.takeIf { it.isNotBlank() }
-            ?: m.viaBot?.username?.takeIf { it.isNotBlank() } ?: return
+        val bot = m.viaBot?.username?.takeIf { it.isNotBlank() }
+            ?: chat?.participants?.firstOrNull { it.userId == m.senderId }?.username?.takeIf { it.isNotBlank() } ?: return
         if (!vm.botsEnabled.value) return
         if (b.currentChat) {
             if (!inlineAllowed()) return

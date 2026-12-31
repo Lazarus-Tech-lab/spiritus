@@ -9,7 +9,6 @@ import ru.spiritus.android.core.InlineTrigger
 import ru.spiritus.android.core.appendInlineResults
 import ru.spiritus.android.core.tagInlineResults
 import ru.spiritus.android.data.ApiClient
-import ru.spiritus.android.data.ApiException
 import ru.spiritus.android.data.InlineBot
 import ru.spiritus.android.data.SwitchPm
 
@@ -66,18 +65,19 @@ class InlineController(
         val sameBot = ui.visible && ui.botUsername.equals(t.botUsername, ignoreCase = true)
         if (sameBot) set(ui.copy(query = t.query, loading = true, loadingMore = false))
         job = scope.launch {
+            delay(INLINE_DEBOUNCE_MS)
             val bot = if (bots.containsKey(key)) bots[key] else {
                 val r = runCatching { api.inlineBot(t.botUsername) }
+                if (gen != generation) return@launch
+                // 404 и любые другие ошибки кешируем на сессию контроллера: не повторять запрос на каждый ввод.
                 val b = r.getOrNull()
-                if (b != null) bots[key] = b
-                else if ((r.exceptionOrNull() as? ApiException)?.status == 404) bots[key] = null
+                bots[key] = b
                 b
             }
             if (gen != generation) return@launch
             if (bot == null) { set(InlineUi()); return@launch }
             if (!sameBot) set(InlineUi(visible = true, botUsername = t.botUsername, query = t.query, placeholder = bot.placeholder?.takeIf { it.isNotBlank() }, loading = true))
             else set(ui.copy(placeholder = bot.placeholder?.takeIf { it.isNotBlank() }))
-            delay(INLINE_DEBOUNCE_MS)
             val resp = runCatching { api.inlineQuery(t.botUsername, t.query, "", chatId) }.getOrNull()
             if (gen != generation) return@launch
             val qid = resp?.queryId
