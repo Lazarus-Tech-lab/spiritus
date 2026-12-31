@@ -505,6 +505,41 @@ class ApiClient {
     return this.del('/api/users/me/avatar');
   }
 
+  /** #331: GET /api/users/{id}/photos -> [{ id, url, createdAt }], новые первыми (первое — текущее). */
+  userPhotos(userId) {
+    return this.get(`/api/users/${userId}/photos`);
+  }
+
+  /** #331: PUT /api/users/me/photos/{photoId}/main — сделать фото основным -> UserResponse. */
+  setMainPhoto(photoId) {
+    return this.put(`/api/users/me/photos/${photoId}/main`);
+  }
+
+  /** #331: DELETE /api/users/me/photos/{photoId} -> UserResponse. */
+  deletePhoto(photoId) {
+    return this.del(`/api/users/me/photos/${photoId}`);
+  }
+
+  /** #332: GET /api/users/me/privacy/avatar -> { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds, publicPhotoUrl }. */
+  getAvatarPrivacy() {
+    return this.get('/api/users/me/privacy/avatar');
+  }
+
+  /** #332: PUT /api/users/me/privacy/avatar — { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds }. */
+  setAvatarPrivacy(body) {
+    return this.put('/api/users/me/privacy/avatar', body);
+  }
+
+  /** #332: POST /api/users/me/public-photo multipart `file` — публичное фото для тех, кому основное не видно. */
+  uploadPublicPhoto(file) {
+    return this._uploadFile('/api/users/me/public-photo', file);
+  }
+
+  /** #332: DELETE /api/users/me/public-photo. */
+  deletePublicPhoto() {
+    return this.del('/api/users/me/public-photo');
+  }
+
   /** #548: GET /api/users/me/contact-overrides -> [{ userId, displayName, avatarUrl, updatedAt }]. */
   contactOverrides() {
     return this.get('/api/users/me/contact-overrides');
