@@ -7,7 +7,7 @@
 Команды (из корня репозитория):
   list  [--grep TEXT] [--limit N]           — узлы архитектуры: id, label, template_version
   show  --node ID                           — заметки узла, версия в манифесте
-  note  --node ID --issue N --kind K --text "…" [--notes "…"] [--slug S] [--dry-run]
+  note  --node ID --issue N --kind K --text "…" [--notes "…"] [--slug S] [--replace] [--dry-run]
                                             — правка узла: заметки, template_version+1,
                                               changelog, expected_version, spec_version+1
   dedupe-changelog [--dry-run]              — повторные id changelog → <id>_2, <id>_3 (записи и версии не меняются)
@@ -190,7 +190,10 @@ def cmd_note(args):
     old_v = int(node.get("template_version") or 0)
     new_v = old_v + 1
     notes_add = args.notes or args.text
-    node["notes"] = ((node.get("notes") or "").rstrip() + " " + notes_add).strip()
+    if args.replace:  # #702: исправление фактов — заметки целиком
+        node["notes"] = notes_add.strip()
+    else:
+        node["notes"] = ((node.get("notes") or "").rstrip() + " " + notes_add).strip()
     node["template_version"] = new_v
 
     base_id = f"changelog_{args.issue}_{args.slug or args.kind}"
@@ -515,6 +518,7 @@ def main():
     s.add_argument("--text", required=True, help="короткая запись в changelog")
     s.add_argument("--notes", help="дополнение к заметкам узла (по умолчанию — текст из --text)")
     s.add_argument("--slug", help="суффикс id changelog (по умолчанию — kind)")
+    s.add_argument("--replace", action="store_true", help="заменить заметки узла целиком (--notes), а не дописать")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_note)
 

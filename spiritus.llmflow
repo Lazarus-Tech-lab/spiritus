@@ -3604,7 +3604,7 @@
           "y": 440.0,
           "width": 176,
           "height": 78,
-          "notes": "#690: BotCallbackService — POST /api/chats/{chatId}/messages/{messageId}/callback: нажатие inline-кнопки уходит боту обновлением callback_query в RabbitMQ (ключ bot.update.callback_query, см. arch_queue_bot), ответ бота ждётся асинхронно из очереди bot-callback-answers (BotCallbackAnswerListener, таймаут 10 с; без ответа — пустой объект). BotCommandService — GET /api/chats/{chatId}/bot-commands: команды ботов-участников для подсказки по «/». #700: InlineService (/api/inline/**: GET /bot, /send, /{queryId}/results/{resultId}/preview) — реле inline_query/chosen_inline_result боту, ответы из bot-inline-answers (BotInlineAnswerListener), InlineResultNormalizer; человек отправляет результат от своего имени через общий поток MessageService (viaBotId, «via @bot»), callback-кнопки такого сообщения уходят боту. Публикация — порт BotUpdatePublisher (RabbitBotUpdatePublisher). План: #695/#696 — обновления читает spiritus-bot-api (getUpdates/webhook).",
+          "notes": "#690: BotCallbackService — POST /api/chats/{chatId}/messages/{messageId}/callback: нажатие inline-кнопки уходит боту обновлением callback_query в RabbitMQ (ключ bot.update.callback_query, см. arch_queue_bot), ответ бота ждётся асинхронно из очереди bot-callback-answers (BotCallbackAnswerListener, таймаут 10 с; без ответа — пустой объект). BotCommandService — GET /api/chats/{chatId}/bot-commands: команды ботов-участников для подсказки по «/». #700: InlineService (/api/inline/**: GET /bot, /send, /{queryId}/results/{resultId}/preview) — реле inline_query/chosen_inline_result боту, ответы из bot-inline-answers (BotInlineAnswerListener), InlineResultNormalizer; человек отправляет результат от своего имени через общий поток MessageService (viaBotId, «via @bot»), callback-кнопки такого сообщения уходят боту. Публикация — порт BotUpdatePublisher (RabbitBotUpdatePublisher). План: #695/#696 — обновления читает spiritus-bot-api (getUpdates/webhook). Эндпоинты inline (#700): GET /api/inline — inline-запрос «@bot запрос» (inline_query в bot-updates, ответ из bot-inline-answers до 10 с, кеш по cache_time/is_personal).",
           "desc": "Сервисы ботов внутри spiritus-app: нажатия inline-кнопок, inline-режим «@bot запрос», подсказки команд ботов чата.",
           "group_id": "grp_application",
           "db_type": "",
@@ -3616,7 +3616,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3646,7 +3646,7 @@
           "y": 580.0,
           "width": 176,
           "height": 78,
-          "notes": "#691: SystemNotifier пишет от @spiritus в личные чаты через общий поток MessageService — без проверок прав, с inline-клавиатурой и правкой своих сообщений. Слушает события логина/выхода (NewSessionCreated, SessionRevoked, AllSessionsRevoked): уведомление о новом входе с кнопками (место входа — офлайн-GeoIP, arch_ext_geoip) и о выходе со всех устройств; callback кнопок получает сессию нажавшего (отзыв чужого сеанса сразу, кэш сбрасывается после коммита). Объявления администратора — POST /api/admin/announce батчами по людям (kind=USER), идемпотентно по key. Сообщения человека в чат с @spiritus — событие UserWroteToSystem и ограничитель справки. Миграция V20261231_5__system_account: аккаунт @spiritus, таблицы объявлений и ограничителя. Имя @spiritus зарезервировано, вход под SYSTEM/BOT запрещён.",
+          "notes": "#691: SystemNotifier пишет от @spiritus в личные чаты через общий поток MessageService — без проверок прав, с inline-клавиатурой и правкой своих сообщений. Слушает события NewSessionCreated (уведомление о новом входе: устройство, IP, место по офлайн-GeoIP — arch_ext_geoip, время; кнопки «Это я»/«Завершить этот сеанс»), AllSessionsRevoked (уведомление о выходе со всех устройств) и UserWroteToSystem (сообщение человека в чат с @spiritus; справка в ответ не чаще раза в сутки). Callback кнопок: SystemCallbackHandler → SessionCallbackHandler (только владелец, получает сессию нажавшего, не текущая сессия; отзыв действует сразу — кэш статуса сеанса сбрасывается после коммита, SessionRevoked слушает SessionStatusCache). Объявления администратора — SystemAnnounceService: POST /api/admin/announce {text,key} батчами по людям (kind=USER), идемпотентно по key (SystemAnnouncementRepository). Миграция V20261231_5__system_account: аккаунт @spiritus (kind=SYSTEM, фиксированный id), таблицы объявлений и ограничителя справки. Имя @spiritus зарезервировано, вход под SYSTEM/BOT запрещён.",
           "desc": "Системный аккаунт @spiritus (kind=SYSTEM, фиксированный id): служебные уведомления в личный чат через общий поток сообщений.",
           "group_id": "grp_application",
           "db_type": "",
@@ -3658,7 +3658,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3814,7 +3814,7 @@
           "y": 300.0,
           "width": 176,
           "height": 78,
-          "notes": "План: #695 — отдельный сервис spiritus-bot-api; nginx проксирует /bot<token>/<method> и /file/bot<token>/<path>. Аутентификация — токен бота (сверка с bots.token_hash). Методы: #696 волна A (getMe, sendMessage, editMessageText, answerCallbackQuery, setMyCommands, getUpdates/setWebhook…) с тестом совместимости в CI, #698 волна B (медиа, inline answerInlineQuery и др.). Отправка сообщений — через внутренний вызов spiritus-app (общий поток MessageService). Пока не реализовано.",
+          "notes": "План: #695 — отдельный сервис spiritus-bot-api; nginx проксирует /bot<token>/<method> и /file/bot<token>/<path>. Аутентификация — токен бота (сверка с bots.token_hash). Методы (docs/plans/BOTS.md): #696 волна A — личка с ботом: getMe, getUpdates, setWebhook/deleteWebhook/getWebhookInfo, sendMessage, editMessageText/ReplyMarkup, deleteMessage, answerCallbackQuery, sendChatAction, set/get/deleteMyCommands, медиа (sendPhoto/Document/Voice/Video/Audio/Sticker, getFile), forward/copyMessage, getChat, setMyName/Description; тест совместимости в CI. #698 волна B — группы и каналы: privacy mode, /cmd@botname, бот-админ канала, getChatMember/Administrators, ban/restrict, pin, опросы, реакции, sendMediaGroup, темы форума, chat_member-апдейты. Волна C (по необходимости): answerInlineQuery, Web Apps, editMessageMedia, sendLocation/sendContact. Неподдерживаемый метод — 404 «method not supported by Spiritus». Отправка сообщений — через внутренний API spiritus-app (общий поток MessageService). Пока не реализовано.",
           "desc": "План: #695/#696 — HTTP Bot API, совместимый по форме с Telegram Bot API: /bot<token>/<method> и /file/bot<token>/<path>.",
           "group_id": "grp_bot_api",
           "db_type": "",
@@ -3826,7 +3826,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -15681,6 +15681,24 @@
       "at": "2026-12-31 17:21:30",
       "kind": "fix",
       "text": "Связь arch_svc_botupdates → arch_worker_webhook: тип dependency (на статической схеме async недопустим, валидатор редактора)."
+    },
+    {
+      "id": "changelog_702_fix_notes_system",
+      "at": "2026-12-31 17:24:59",
+      "kind": "fix",
+      "text": "Уточнены заметки arch_svc_system: какие события слушает SystemNotifier, объявления — SystemAnnounceService."
+    },
+    {
+      "id": "changelog_702_fix_notes_botapi",
+      "at": "2026-12-31 17:25:04",
+      "kind": "fix",
+      "text": "Уточнены волны Bot API в arch_ctrl_botapi по docs/plans/BOTS.md."
+    },
+    {
+      "id": "changelog_702_fix_notes_bot",
+      "at": "2026-12-31 17:25:05",
+      "kind": "fix",
+      "text": "arch_svc_bot: добавлен GET /api/inline (inline-запрос боту)."
     }
   ],
   "saved_services": [

@@ -59,7 +59,10 @@ def main():
         run(env, "add-node", "--id", "arch_svc_t1", "--type", "service", "--label", "T1",
             "--notes", "заметка", "--issue", "0", "--kind", "chore", "--text", "тест T1")
         run(env, "add-node", "--id", "arch_repo_t2", "--type", "repository", "--label", "T2",
-            "--notes", "таблица t2", "--x", "100", "--y", "200", "--issue", "0", "--kind", "chore", "--text", "тест T2")
+            "--notes", "таблица t2", "--x", "100", "--y", "200", "--group", "grp_infra",
+            "--issue", "0", "--kind", "chore", "--text", "тест T2")
+        run(env, "note", "--node", "arch_repo_t2", "--replace", "--notes", "таблица t2 (уточнено)",
+            "--issue", "0", "--kind", "chore", "--text", "тест replace")
         run(env, "add-edge", "--from", "arch_svc_t1", "--to", "arch_repo_t2", "--type", "dependency",
             "--label", "читает", "--issue", "0")
         run(env, "edit-edge", "--id", "arch_e_svc_t1_repo_t2", "--label", "читает и пишет", "--issue", "0")
@@ -92,11 +95,14 @@ def main():
         grp = diag.group("grp_t")
         assert grp and grp.is_microservice and grp.member_ids == ["arch_svc_t1", "arch_repo_t2"]
         assert all(n.group_id == "grp_t" for n in diag.nodes if n.id in ("arch_svc_t1", "arch_repo_t2"))
+        assert "arch_repo_t2" not in diag.group("grp_infra").member_ids  # перенос из прежней группы
+        assert next(n for n in diag.nodes if n.id == "arch_repo_t2").notes == "таблица t2 (уточнено)"
+        assert mf["intent"]["elements"]["arch_repo_t2"]["expected_version"] == 2
         assert any(e.id == "arch_e_svc_t1_repo_t2" and e.label == "читает и пишет" for e in diag.edges)
         assert mf["intent"]["elements"]["arch_svc_t1"]["expected_version"] == 1
         old_sv = json.loads(old_mf)["intent"]["project_info"]["spec_version"]
-        assert mf["intent"]["project_info"]["spec_version"] == old_sv + 5
-        assert len(data["changelog"]) == len(json.loads(old_lf)["changelog"]) + 5
+        assert mf["intent"]["project_info"]["spec_version"] == old_sv + 6
+        assert len(data["changelog"]) == len(json.loads(old_lf)["changelog"]) + 6
 
         p = run(env, "check", "--strict")
         assert "invalid 0" in p.stdout, p.stdout
