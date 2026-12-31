@@ -998,7 +998,7 @@ _Файл сгенерирован редактором llm-flow 2026-12-14 21:5
 
 | Контроллер | Метод | Путь | Описание |
 |---|---|---|---|
-| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
+| ScheduledMessageController | POST | /api/chats/{chatId}/scheduled-messages | `{body 1..4096, sendAt (будущее, ≤365 дн.), replyToMessageId?, topicId? (тема форума, #682; не форум/чужая тема — 400; null — General)}` → 201 `ScheduledMessageResponse{id, chatId, body, replyToMessageId, topicId, sendAt, status, messageId, createdAt}`; не участник/подписчик канала — 403; SECRET, прошлое время — 400 |
 | ScheduledMessageController | GET | /api/chats/{chatId}/scheduled-messages | мои PENDING в чате по `sendAt` |
 | ScheduledMessageController | PATCH | /api/chats/{chatId}/scheduled-messages/{id} | `{body?, sendAt?}`; чужое — 404, не PENDING — 409 |
 | ScheduledMessageController | DELETE | /api/chats/{chatId}/scheduled-messages/{id} | отмена → 204; чужое — 404, не PENDING — 409 |

@@ -73,11 +73,11 @@ class ScheduledMessages(
     }
 
     /** Долгое нажатие «Отправить»: выбрать время и запланировать текущий текст. [onScheduled] — очистить поле/ответ. */
-    fun scheduleNew(body: String, replyToId: String?, onScheduled: () -> Unit) {
+    fun scheduleNew(body: String, replyToId: String?, topicId: String?, onScheduled: () -> Unit) {
         if (body.isBlank()) return
         pickTime(null) { at ->
             scope.launch {
-                runCatching { api().scheduleMessage(chatId, body, at.toString(), replyToId) }
+                runCatching { api().scheduleMessage(chatId, body, at.toString(), replyToId, topicId) }
                     .onSuccess { items = (items + it).sortedBy { s -> s.sendAt }; render(); onScheduled(); toast(context.getString(R.string.sched_scheduled_toast)) }
                     .onFailure { toast(apiErrorText(context, it)) }
             }

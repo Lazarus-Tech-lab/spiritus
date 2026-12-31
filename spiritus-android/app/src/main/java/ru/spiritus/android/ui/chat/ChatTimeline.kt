@@ -16,7 +16,8 @@ import ru.spiritus.android.data.SseHub
 import ru.spiritus.android.ui.MainViewModel
 import ru.spiritus.android.ui.TYPING_SHOW_MS
 import ru.spiritus.android.ui.filterForTopic
-import ru.spiritus.android.ui.topicMatches
+import ru.spiritus.android.ui.withIncoming
+import ru.spiritus.android.ui.withUpdated
 import ru.spiritus.android.ui.apiErrorText
 import ru.spiritus.android.ui.kit.Reactive
 import ru.spiritus.android.ui.requiresSecureFlag
@@ -308,12 +309,11 @@ class ChatTimeline(
 
     /** Подменить сообщение по id (правка, реакция, удаление). */
     fun replace(updated: MessageResponse) {
-        messages = messages.map { if (it.id == updated.id) updated else it }
+        messages = messages.withUpdated(updated, topicId, topicGeneral)
     }
 
     fun append(m: MessageResponse) {
-        if (!topicMatches(topicId, topicGeneral, m.topicId)) return
-        if (messages.none { it.id == m.id }) messages = messages + m
+        messages = messages.withIncoming(m, topicId, topicGeneral)
     }
 
     private fun pruneTyping(now: Long = System.currentTimeMillis()) {

@@ -37,7 +37,7 @@ public class ScheduledMessageController {
     @Operation(summary = "Отложить текстовое сообщение на sendAt (до 365 дней вперёд; в SECRET-чатах нельзя)")
     public ResponseEntity<MessageWebDtos.ScheduledMessageResponse> create(@AuthenticationPrincipal AuthenticatedUser principal,
             @PathVariable UUID chatId, @Valid @RequestBody MessageWebDtos.ScheduledMessageRequest r) {
-        var m = service.create(principal.userId(), chatId, r.body(), r.sendAt(), r.replyToMessageId());
+        var m = service.create(principal.userId(), chatId, r.body(), r.sendAt(), r.replyToMessageId(), r.topicId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(m));
     }
 
@@ -64,7 +64,7 @@ public class ScheduledMessageController {
     }
 
     private static MessageWebDtos.ScheduledMessageResponse toResponse(ScheduledMessage m) {
-        return new MessageWebDtos.ScheduledMessageResponse(m.getId(), m.getChatId(), m.getBody(), m.getReplyToMessageId(),
+        return new MessageWebDtos.ScheduledMessageResponse(m.getId(), m.getChatId(), m.getBody(), m.getReplyToMessageId(), m.getTopicId(),
                 m.getSendAt(), m.getStatus().name(), m.getMessageId(), m.getCreatedAt());
     }
 }

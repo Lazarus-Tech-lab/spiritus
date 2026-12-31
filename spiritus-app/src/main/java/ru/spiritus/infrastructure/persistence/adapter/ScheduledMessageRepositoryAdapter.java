@@ -21,7 +21,7 @@ public class ScheduledMessageRepositoryAdapter implements ScheduledMessageReposi
 
     @Override public ScheduledMessage save(ScheduledMessage m) {
         return toDomain(jpa.save(new ScheduledMessageJpaEntity(m.getId(), m.getChatId(), m.getAuthorId(), m.getBody(),
-                m.getReplyToMessageId(), m.getSendAt(), m.getStatus().name(), m.getMessageId(), m.getError(),
+                m.getReplyToMessageId(), m.getTopicId(), m.getSendAt(), m.getStatus().name(), m.getMessageId(), m.getError(),
                 m.getCreatedAt(), m.getUpdatedAt())));
     }
 
@@ -49,7 +49,7 @@ public class ScheduledMessageRepositoryAdapter implements ScheduledMessageReposi
     @Override public void markFailed(UUID id, String error, Instant now) { jpa.markFailed(id, error, now); }
 
     private ScheduledMessage toDomain(ScheduledMessageJpaEntity e) {
-        return new ScheduledMessage(e.getId(), e.getChatId(), e.getAuthorId(), e.getBody(), e.getReplyToMessageId(),
+        return new ScheduledMessage(e.getId(), e.getChatId(), e.getAuthorId(), e.getBody(), e.getReplyToMessageId(), e.getTopicId(),
                 e.getSendAt(), ScheduledMessage.Status.valueOf(e.getStatus()), e.getMessageId(), e.getError(),
                 e.getCreatedAt(), e.getUpdatedAt());
     }
