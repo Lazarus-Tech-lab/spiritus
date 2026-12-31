@@ -28,7 +28,7 @@ description: Оркестратор задачи Spiritus «от issue до PR»
 Агент `reviewer` (свежий контекст) с PLAN.md и веткой. `BLOCK`/`FIX` → правки dev-агентом → гейты → повторное ревью только по изменённому. Не ревьюй собственный дифф в своём контексте — смысл в чистой голове.
 
 ## 5. llmflow
-`llmflow-scribe` (haiku) после зелёного ревью. Затем `python3 scripts/harness/llmflow.py check`.
+`llmflow-scribe` (haiku) после зелёного ревью. Затем `python3 scripts/harness/llmflow.py check`. Любая правка `spiritus-android/**` или `spiritus-web/**` (даже «чисто UI») → запись в узел `arch_client`; таблица «каталог → узел» — `.claude/rules/llmflow.md`. Гейт `llmflow-required` без записи красный.
 
 ## 6. Закрытие
 - Коммиты: Conventional Commits на русском, номер issue; версии руками не трогать (их поднимает `automerge.sh` отдельным коммитом `release:`).
