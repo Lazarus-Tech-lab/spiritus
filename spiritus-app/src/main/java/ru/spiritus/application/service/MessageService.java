@@ -246,11 +246,17 @@ public class MessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAppEvents(org.springframework.context.ApplicationEventPublisher appEvents) { this.appEvents = appEvents; }
 
-    /** #691: сообщение в личный чат с @spiritus → событие (справка после коммита). Запрос только для DIRECT. */
+    /** #691: личный чат → «это чат с @spiritus?» (состав DIRECT не меняется — кэшируем навсегда, с потолком). */
+    private final java.util.Map<UUID, Boolean> systemChatCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int SYSTEM_CHAT_CACHE_MAX = 50_000;
+
+    /** #691: сообщение в личный чат с @spiritus → событие (справка после коммита). Запрос к БД — раз на чат. */
     private void notifyIfWroteToSystem(Chat chat, UUID senderId) {
         if (appEvents == null || !chat.isDirect() || SystemAccount.ID.equals(senderId)) return;
-        if (chatRepository.findDirectChatIdByPair(senderId, SystemAccount.ID)
-                .filter(chat.getId()::equals).isPresent()) {
+        boolean system = SystemAccount.ID.equals(chat.getCreatedBy()) || systemChatCache.computeIfAbsent(chat.getId(),
+                id -> chatRepository.findDirectChatIdByPair(senderId, SystemAccount.ID).filter(id::equals).isPresent());
+        if (systemChatCache.size() > SYSTEM_CHAT_CACHE_MAX) systemChatCache.clear();
+        if (system) {
             appEvents.publishEvent(new ru.spiritus.application.event.UserWroteToSystem(senderId, chat.getId()));
         }
     }
