@@ -27,6 +27,7 @@ import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFo
 import { DEFAULT_ANGLE, MAX_BLUR_PX, PRESET_COLORS, PRESET_GRADIENTS, backgroundStyle, hexToCss, parseBackgroundSpec, resolveChatBackground, specToString } from './lib/backgroundSpec.js';
 import ForumTopics from './ForumTopics.jsx';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
+import { applyOverride, applyOverridesToChat, overridesMap } from './lib/contactOverrides.js';
 import StickerImage from './StickerImage.jsx';
 import LinkPreviewCard, { isOpenableWebUrl } from './LinkPreviewCard.jsx';
 import ImageLightbox from './ImageLightbox.jsx';
@@ -140,7 +141,8 @@ function otherProfile(chat, meId, usersById) {
   return {
     ...cached,
     ...participantProfile(other),
-    updatedAt: cached.updatedAt || null,
+    // #548: версия аватара override'а (из участника) приоритетнее кэшированной — сброс кэша браузера.
+    updatedAt: other.updatedAt || cached.updatedAt || null,
   };
 }
 
@@ -1200,7 +1202,16 @@ export default function App() {
   const [user, setUser] = useState(() => api.storedUser());
   const [accessToken, setAccessToken] = useState(() => api.accessToken);
 
-  const [chats, setChats] = useState([]);
+  const [rawChats, setChats] = useState([]);
+  // #548: свои имя/фото контактов (видны только мне), накладываются поверх ответов сервера.
+  const [contactOv, setContactOv] = useState({});
+  const [ovBusy, setOvBusy] = useState(false);
+  const [ovError, setOvError] = useState(null);
+  const ovAvatarInputRef = useRef(null);
+  const chats = useMemo(
+    () => rawChats.map((c) => applyOverridesToChat(c, contactOv, user?.id || null)),
+    [rawChats, contactOv, user?.id],
+  );
   const [nextCursor, setNextCursor] = useState(null);
   const [chatsLoading, setChatsLoading] = useState(false);
   const [chatsLoadingMore, setChatsLoadingMore] = useState(false);
@@ -1583,6 +1594,15 @@ export default function App() {
   useEffect(() => {
     if (user) loadChats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // #548: свои имена/фото контактов — при входе и смене аккаунта (под другим — свои, не чужие).
+  useEffect(() => {
+    setContactOv({});
+    if (!user?.id) return undefined;
+    let alive = true;
+    api.contactOverrides().then((list) => alive && setContactOv(overridesMap(list))).catch(() => {});
+    return () => { alive = false; };
   }, [user?.id]);
 
   // #540: папки чатов. Состояние живёт на сервере — переживает перезагрузку; при входе
@@ -3036,7 +3056,7 @@ export default function App() {
     return haystack.includes(q);
   });
 
-  const currentChat = chatDetail || selectedChat;
+  const currentChat = applyOverridesToChat(chatDetail, contactOv, meId) || selectedChat;
   // #633: аватарка GROUP/CHANNEL — из chat.avatarUrl; профиль собеседника — только у личных чатов.
   const currentAvatarProfile = chatAvatarProfile(currentChat, meId, usersById);
   const currentOtherProfile =
@@ -3061,7 +3081,51 @@ export default function App() {
   /** #633: поп-ап профиля другого пользователя (не информация о чате). */
   const openContactProfile = (profile) => {
     if (!profile?.id || profile.id === meId) return;
+    setOvError(null);
     setContactProfile(profile);
+  };
+
+  /** #548: выполнить действие над своим override'ом контакта и обновить карту и карточку профиля. */
+  const runOverrideAction = async (action) => {
+    setOvError(null);
+    setOvBusy(true);
+    try {
+      const res = await action();
+      const list = await api.contactOverrides();
+      const map = overridesMap(list);
+      setContactOv(map);
+      if (res?.id) {
+        setContactProfile((prev) => (prev && prev.id === res.id
+          ? applyOverride(
+            { ...prev, displayName: res.displayName ?? prev.displayName, avatarUrl: res.avatarUrl ?? null, updatedAt: res.updatedAt || prev.updatedAt },
+            map[res.id],
+          )
+          : prev));
+      }
+    } catch (err) {
+      setOvError(errorText(err));
+    } finally {
+      setOvBusy(false);
+    }
+  };
+
+  const renameContactForMe = () => {
+    if (!contactProfile) return;
+    const current = contactOv[contactProfile.id]?.displayName || contactProfile.displayName || '';
+    const value = window.prompt('Имя для меня (пусто — вернуть настоящее)', current);
+    if (value === null) return;
+    runOverrideAction(() => api.setContactName(contactProfile.id, value.trim()));
+  };
+
+  const onContactAvatarFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !contactProfile) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes((file.type || '').toLowerCase())) {
+      setOvError('Фото должно быть JPEG, PNG или WebP');
+      return;
+    }
+    runOverrideAction(() => api.setContactAvatar(contactProfile.id, file));
   };
 
   /** Из поп-апа профиля — открыть существующий личный чат или создать новый по @nickname-профилю. */
@@ -3821,6 +3885,36 @@ export default function App() {
             <button type="button" className="primary-button" onClick={() => startDirectWith(contactProfile)}>
               Написать
             </button>
+            <div className="field contact-override">
+              <span className="field-caption">Для меня (видно только вам)</span>
+              <input ref={ovAvatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden onChange={onContactAvatarFile} />
+              <div className="row">
+                <button type="button" className="secondary-button" onClick={renameContactForMe} disabled={ovBusy}>
+                  Изменить имя для меня
+                </button>
+                <button type="button" className="secondary-button" onClick={() => ovAvatarInputRef.current?.click()} disabled={ovBusy}>
+                  Задать фото для меня
+                </button>
+              </div>
+              {(contactOv[contactProfile.id]?.displayName || contactOv[contactProfile.id]?.avatarUrl) && (
+                <div className="row">
+                  {contactOv[contactProfile.id]?.displayName && (
+                    <button type="button" className="link-button danger" disabled={ovBusy}
+                      onClick={() => runOverrideAction(() => api.setContactName(contactProfile.id, ''))}>
+                      Сбросить имя
+                    </button>
+                  )}
+                  {contactOv[contactProfile.id]?.avatarUrl && (
+                    <button type="button" className="link-button danger" disabled={ovBusy}
+                      onClick={() => runOverrideAction(() => api.resetContactAvatar(contactProfile.id))}>
+                      Сбросить фото
+                    </button>
+                  )}
+                </div>
+              )}
+              {ovBusy && <span className="muted small-text">Сохраняем…</span>}
+              {ovError && <div className="alert alert-error">{ovError}</div>}
+            </div>
             <p className="modal-note">
               Информация о чате (участники, роли, форум) — по кнопке ⓘ в шапке.
             </p>

@@ -505,6 +505,26 @@ class ApiClient {
     return this.del('/api/users/me/avatar');
   }
 
+  /** #548: GET /api/users/me/contact-overrides -> [{ userId, displayName, avatarUrl, updatedAt }]. */
+  contactOverrides() {
+    return this.get('/api/users/me/contact-overrides');
+  }
+
+  /** #548: PUT /api/users/{id}/contact/name { displayName } — своё имя («» — сброс) -> UserResponse. */
+  setContactName(userId, displayName) {
+    return this.put(`/api/users/${userId}/contact/name`, { displayName });
+  }
+
+  /** #548: POST /api/users/{id}/contact/avatar multipart `file` — своё фото -> UserResponse. */
+  setContactAvatar(userId, file) {
+    return this._uploadFile(`/api/users/${userId}/contact/avatar`, file);
+  }
+
+  /** #548: DELETE /api/users/{id}/contact/avatar — сброс своего фото -> UserResponse. */
+  resetContactAvatar(userId) {
+    return this.del(`/api/users/${userId}/contact/avatar`);
+  }
+
   /** #504: PUT /api/users/{id}/contact — добавить в контакты (name необязателен), 204. */
   addContact(userId, name) {
     return this.put(`/api/users/${userId}/contact`, name ? { name } : {});
