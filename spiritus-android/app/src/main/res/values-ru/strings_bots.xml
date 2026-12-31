@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_via">через @%1$s</string>
+    <string name="bot_label">бот</string>
+    <string name="bot_system_label">служебный аккаунт</string>
+    <string name="bot_commands_button">Команды</string>
+    <string name="bot_start">Начать</string>
+    <string name="bot_start_hint">Нажмите «Начать», чтобы запустить бота</string>
+    <string name="bot_link_not_found">Бот не найден</string>
+    <string name="bot_open_link_title">Открыть ссылку?</string>
+    <string name="bot_open_link_open">Открыть</string>
+    <string name="bot_copied">Скопировано</string>
+    <string name="bot_callback_failed">Бот не ответил</string>
+</resources>

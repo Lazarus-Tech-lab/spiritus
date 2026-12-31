@@ -885,6 +885,21 @@ class ApiClient(
     suspend fun inlineSend(request: InlineSendRequest): MessageResponse =
         requestJson(builder("/api/inline/send").post(jsonBody(request)).build(), "/api/inline/send")
 
+    /** #692: нажатие callback-кнопки; сервер ждёт бота до ~10 с (readTimeout клиента — 30 с). */
+    suspend fun botCallback(chatId: String, messageId: String, data: String): CallbackAnswerResponse =
+        requestJson(
+            builder("/api/chats/$chatId/messages/$messageId/callback").post(jsonBody(CallbackRequest(data))).build(),
+            "/api/chats/$chatId/messages/callback"
+        )
+
+    /** #692: команды ботов чата для подсказки по «/» (описания — на языке приложения). */
+    suspend fun botCommands(chatId: String): List<BotCommandResponse> =
+        requestJson(
+            builder("/api/chats/$chatId/bot-commands")
+                .header("Accept-Language", java.util.Locale.getDefault().toLanguageTag()).get().build(),
+            "/api/chats/bot-commands"
+        )
+
     /** #700: URL превью результата (картинка; грузится с авторизацией клиента). */
     fun inlinePreviewUrl(queryId: String, resultId: String): String =
         apiBase() + "/api/inline/$queryId/results/" + java.net.URLEncoder.encode(resultId, "UTF-8").replace("+", "%20") + "/preview"

@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
 
     /** #30: токен ссылки-приглашения (spiritus://join/<t> или клик по ссылке в сообщении): ждёт диалога превью. */
     val pendingJoinToken = MutableStateFlow<String?>(null)
+    /** #692: ссылка на бота `spiritus://bot/<username>?start=`; открывается в главной фазе. */
+    val pendingBotLink = MutableStateFlow<ru.spiritus.android.core.BotLink?>(null)
 
     /** #51: адрес сервера из ссылки spiritus://connect — ждёт формы «Сервер» (подставляется в поле). */
     val pendingServerUrl = MutableStateFlow<String?>(null)
@@ -191,6 +193,11 @@ class MainActivity : ComponentActivity() {
             ru.spiritus.android.core.parseConnectUrl(intent.dataString)?.let {
                 // #51: только подставляем адрес в форму «Сервер»; подключение — кнопкой, TOFU без изменений.
                 pendingServerUrl.value = it
+                setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setData(null))
+                return
+            }
+            ru.spiritus.android.core.parseBotLink(intent.dataString)?.let {
+                pendingBotLink.value = it
                 setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setData(null))
                 return
             }
