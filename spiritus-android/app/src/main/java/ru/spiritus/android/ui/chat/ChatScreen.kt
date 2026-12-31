@@ -156,6 +156,10 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private lateinit var mentions: LinearLayout
     /** #692: подсказки команд ботов («/»), команды чата и карточка «Начать». */
     private lateinit var commandsPanel: LinearLayout
+    /** #709: панель inline-результатов («@bot запрос») и её контроллер. */
+    private lateinit var inlinePanel: InlinePanelView
+    private lateinit var inline: InlineController
+    private var inlineSending = false
     private var botCommands: List<ru.spiritus.android.data.BotCommandResponse> = emptyList()
     private var botCommandsFor: String? = null
     private val startCard by lazy { BotStartCard(context).apply { onStart = { startBot() } } }
@@ -432,6 +436,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
         commandsPanel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         composer.extras.addView(commandsPanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        inlinePanel = InlinePanelView(context)
+        composer.extras.addView(inlinePanel, LinearLayout.LayoutParams(MATCH, WRAP))
+        inline = InlineController(scope, vm.api, chatId) { ui ->
+            inlinePanel.render(ui, scope, { it -> vm.api.inlinePreviewUrl(it.queryId, it.result.id).takeIf { _ -> it.result.previewUrl != null } },
+                { pickInline(it) }, { inline.loadMore() }, { start -> openInlineBotPm(ui.botUsername, start) })
+        }
         stickerPanel = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; visibility = View.GONE }
         stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         // #510: подсказки — оверлей поверх ленты, привязан к верху Composer; высота ленты не меняется,
@@ -1149,8 +1159,13 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun renderMentions() {
         val c = chat
         mentions.removeAllViews()
-        val commandActive = botCommands.isNotEmpty() && ru.spiritus.android.core.commandPrefix(input.text) != null
-        val q = if (!panelOpen && !commandActive && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
+        // #709: панели не пересекаются — режим решает одна функция (INLINE > COMMAND > MENTION).
+        val mode = ru.spiritus.android.core.composerPanelMode(
+            input.text, input.selectionStart, panelOpen, inlineAllowed(), botCommands.isNotEmpty(), c?.type == "GROUP" || c?.type == "CHANNEL")
+        if (::inline.isInitialized) {
+            inline.update(if (mode == ru.spiritus.android.core.ComposerPanelMode.INLINE) ru.spiritus.android.core.parseInlineTrigger(input.text) else null)
+        }
+        val q = if (mode == ru.spiritus.android.core.ComposerPanelMode.MENTION) findActiveMention(input.text, input.selectionStart) else null
         val cands = if (q == null) emptyList() else filterMentionCandidates(c?.participants ?: emptyList(), selfId, q.query)
         mentions.visible = cands.isNotEmpty()
         for (pp in cands.take(5)) {
@@ -1247,6 +1262,51 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         renderBotCommands(commandsPanel, items, chat?.type != "DIRECT") { insert ->
             input.edit { replace(0, input.text.length, insert) }
         }
+    }
+
+    /** #709: inline-режим доступен: bots включены, не SECRET, не правка, писать можно (панель эмодзи/клавиатуры проверяет renderMentions). */
+    private fun inlineAllowed(): Boolean =
+        vm.botsEnabled.value && chat != null && chat?.type != "SECRET" && !timeline.isSecretChat && editing == null && botCanPost
+
+    /** #709: тап по результату — прямой `inlineSend` (queryId живёт на сервере только в памяти, очередь не годится). */
+    private fun pickInline(item: ru.spiritus.android.core.InlineItem) {
+        if (inlineSending || !inlineAllowed()) return
+        inlineSending = true
+        launch {
+            runCatching {
+                vm.api.inlineSend(ru.spiritus.android.data.InlineSendRequest(item.queryId, item.result.id, chatId, sendTopicId, replyTo?.id))
+            }.onSuccess { msg ->
+                input.clear(); replyTo = null; renderComposer()
+                timeline.append(msg); timeline.markReadUpTo(msg.createdAt)
+            }.onFailure { app.toast(apiErrorText(context, it)) }
+            inlineSending = false
+        }
+    }
+
+    /** #709: switchPm — личка с ботом, `start` как payload «Начать». */
+    private fun openInlineBotPm(botUsername: String, start: String?) {
+        launch {
+            runCatching {
+                val bot = vm.api.searchUsers(botUsername).firstOrNull { it.isBot && it.username.equals(botUsername, ignoreCase = true) } ?: error("bot not found")
+                val c = vm.api.createChat(ru.spiritus.android.data.CreateChatRequest(type = "DIRECT", participantIds = listOf(bot.id)))
+                BotStart.setPayload(c.id, start)
+                c.id
+            }.onSuccess { open(Dest.Chat(it)) }
+                .onFailure { app.toast(string(R.string.bot_link_not_found)) }
+        }
+    }
+
+    /** #709: switch_inline_* — вставка в это поле или выбор чата с черновиком. */
+    private fun onSwitchInline(m: MessageResponse, b: ru.spiritus.android.core.BotButton.SwitchInline) {
+        val bot = chat?.participants?.firstOrNull { it.userId == m.senderId }?.username?.takeIf { it.isNotBlank() }
+            ?: m.viaBot?.username?.takeIf { it.isNotBlank() } ?: return
+        if (!vm.botsEnabled.value) return
+        if (b.currentChat) {
+            if (!inlineAllowed()) return
+            input.edit { replace(0, input.text.length, ru.spiritus.android.core.inlineText(bot, b.query)) }
+            input.view.setSelection(input.view.text?.length ?: 0)
+            input.focusAndShowKeyboard()
+        } else open(Dest.InlinePicker(bot, b.query))
     }
 
     /** #692: «Начать» — `/start` или `/start <payload>` из deep-link. */
@@ -1408,6 +1468,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("bot", button.copy))
                     app.toast(string(R.string.bot_copied)); done()
                 }
+                is ru.spiritus.android.core.BotButton.SwitchInline -> { onSwitchInline(m, button); done() }
                 is ru.spiritus.android.core.BotButton.Inert -> done()
             }
         }

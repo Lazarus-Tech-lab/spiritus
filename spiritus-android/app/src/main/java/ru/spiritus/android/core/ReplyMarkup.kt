@@ -15,7 +15,9 @@ sealed interface BotButton {
     data class Callback(override val text: String, val data: String) : BotButton
     data class Url(override val text: String, val url: String) : BotButton
     data class Copy(override val text: String, val copy: String) : BotButton
-    /** switch_inline_* (часть C) и неизвестный тип — кнопка видна, но неактивна. */
+    /** #709: switch_inline_query (выбор чата) и switch_inline_query_current_chat (вставка в поле). */
+    data class SwitchInline(override val text: String, val query: String, val currentChat: Boolean) : BotButton
+    /** Неизвестный тип — кнопка видна, но неактивна. */
     data class Inert(override val text: String) : BotButton { override val active get() = false }
 }
 
@@ -35,6 +37,10 @@ private fun parseButton(e: JsonElement): BotButton? {
     val text = o["text"].str()?.takeIf { it.isNotBlank() } ?: return null
     o["callback_data"].str()?.takeIf { it.isNotEmpty() }?.let { return BotButton.Callback(text, it) }
     o["url"].str()?.takeIf { it.isNotBlank() }?.let { return BotButton.Url(text, it) }
+    val cur = o["switch_inline_query_current_chat"].str()
+    if (cur != null) return BotButton.SwitchInline(text, cur, true)
+    val sw = o["switch_inline_query"].str()
+    if (sw != null) return BotButton.SwitchInline(text, sw, false)
     val ct = o["copy_text"]
     val copy = (ct as? JsonObject)?.get("text").str() ?: ct.str()
     if (!copy.isNullOrEmpty()) return BotButton.Copy(text, copy)

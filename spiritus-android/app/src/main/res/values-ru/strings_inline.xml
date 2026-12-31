@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inline_more">Ещё</string>
+    <string name="inline_loading">Загрузка…</string>
+    <string name="inline_empty">Ничего не найдено</string>
+    <string name="inline_pick_chat">Выберите чат</string>
+</resources>

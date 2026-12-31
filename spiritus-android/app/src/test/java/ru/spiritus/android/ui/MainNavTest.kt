@@ -36,6 +36,8 @@ class MainNavTest {
             Dest.SearchInChat("c1", "#tag"),
             Dest.ForwardPicker("c1", listOf("m1", "m2")),
             Dest.ForwardPicker("c1", emptyList()),
+            Dest.InlinePicker("gif_bot", "cats"),
+            Dest.InlinePicker("gif_bot", ""),
             Dest.ContactShare("u1"),
             Dest.Stickers,
             Dest.GlobalSearch,
