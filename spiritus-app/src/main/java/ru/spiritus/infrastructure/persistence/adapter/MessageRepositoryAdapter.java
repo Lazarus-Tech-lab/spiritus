@@ -51,7 +51,7 @@ public class MessageRepositoryAdapter implements MessageRepository {
             var existing = jpa.findById(message.getId());
             seq = existing.isPresent() ? existing.get().getChatSeq() : nextChatSeq(message.getChatId());
         }
-        return toDomain(jpa.save(toEntity(message).withBotFields(seq, message.getReplyMarkup())));
+        return toDomain(jpa.save(toEntity(message).withBotFields(seq, message.getReplyMarkup()).withViaBotId(message.getViaBotId())));
     }
 
     private long nextChatSeq(UUID chatId) {
@@ -314,6 +314,6 @@ public class MessageRepositoryAdapter implements MessageRepository {
                 e.getNonce(), e.getExpiresAt(),
                 e.getCreatedAt(), e.getEditedAt(), e.getDeletedAt(), e.getReplyToMessageId(),
                 e.getQuoteText(), e.getQuoteOffset(), e.getTopicId(), e.getContactUserId())
-                .withBotFields(e.getChatSeq(), e.getReplyMarkup());
+                .withBotFields(e.getChatSeq(), e.getReplyMarkup()).withViaBotId(e.getViaBotId());
     }
 }

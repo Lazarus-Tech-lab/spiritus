@@ -74,6 +74,10 @@ public class MessageJpaEntity {
     @Column(name = "reply_markup", columnDefinition = "TEXT")
     private String replyMarkup;
 
+    /** #700: бот, через чей inline-результат отправлено сообщение. */
+    @Column(name = "via_bot_id")
+    private UUID viaBotId;
+
     protected MessageJpaEntity() {}
 
     public MessageJpaEntity(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
@@ -93,6 +97,11 @@ public class MessageJpaEntity {
         this.quoteText = quoteText; this.quoteOffset = quoteOffset;
         this.topicId = topicId;
         this.contactUserId = contactUserId;
+    }
+    public UUID getViaBotId() { return viaBotId; }
+    public MessageJpaEntity withViaBotId(UUID viaBotId) {
+        this.viaBotId = viaBotId;
+        return this;
     }
     public Long getChatSeq() { return chatSeq; }
     public String getReplyMarkup() { return replyMarkup; }

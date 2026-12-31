@@ -15,4 +15,14 @@ public class RabbitBotUpdatePublisher implements BotUpdatePublisher {
     public void publishCallbackQuery(CallbackQuery update) {
         rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "callback_query", update);
     }
+
+    @Override
+    public void publishInlineQuery(InlineQuery update) {
+        rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "inline_query", update);
+    }
+
+    @Override
+    public void publishChosenInlineResult(ChosenInlineResult update) {
+        rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "chosen_inline_result", update);
+    }
 }

@@ -10,4 +10,16 @@ public interface BotUpdatePublisher {
                          long chatSeq, String data, Instant createdAt) {}
 
     void publishCallbackQuery(CallbackQuery update);
+
+    /** #700: inline-запрос «@bot запрос»; chatId/chatType — null, если запрос не из чата. */
+    record InlineQuery(UUID queryId, UUID botUserId, UUID fromUserId, String query, String offset,
+                       UUID chatId, String chatType, Instant createdAt) {}
+
+    /** #700: пользователь выбрал результат inline-запроса и отправил сообщение. */
+    record ChosenInlineResult(UUID queryId, String resultId, UUID botUserId, UUID fromUserId, String query,
+                              UUID chatId, UUID messageId, long chatSeq, Instant createdAt) {}
+
+    void publishInlineQuery(InlineQuery update);
+
+    void publishChosenInlineResult(ChosenInlineResult update);
 }

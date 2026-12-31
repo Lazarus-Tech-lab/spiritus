@@ -31,7 +31,21 @@ public class BotJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "inline_enabled", nullable = false)
+    private boolean inlineEnabled;
+
+    @Column(name = "inline_placeholder", length = 64)
+    private String inlinePlaceholder;
+
     protected BotJpaEntity() {}
+
+    public BotJpaEntity(UUID userId, UUID ownerId, String tokenHash, String description, Instant createdAt, Instant updatedAt,
+                        boolean inlineEnabled, String inlinePlaceholder) {
+        this(userId, ownerId, tokenHash, description, createdAt, updatedAt);
+        this.inlineEnabled = inlineEnabled; this.inlinePlaceholder = inlinePlaceholder;
+    }
+    public boolean isInlineEnabled() { return inlineEnabled; }
+    public String getInlinePlaceholder() { return inlinePlaceholder; }
 
     public BotJpaEntity(UUID userId, UUID ownerId, String tokenHash, String description, Instant createdAt, Instant updatedAt) {
         this.userId = userId; this.ownerId = ownerId; this.tokenHash = tokenHash;

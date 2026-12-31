@@ -38,6 +38,18 @@
     {
       "key": "attachmentId",
       "value": ""
+    },
+    {
+      "key": "botUsername",
+      "value": ""
+    },
+    {
+      "key": "inlineQueryId",
+      "value": ""
+    },
+    {
+      "key": "inlineResultId",
+      "value": ""
     }
   ],
   "item": [
@@ -4131,7 +4143,33 @@
           "header": [{"key": "Accept-Language", "value": "ru"}],
           "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/bot-commands", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "bot-commands"]},
           "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
-          "description": "Команды ботов-участников чата для подсказок «/»: [{botUserId, botUsername, command, description}]. Язык — из Accept-Language, иначе команды без языка. 403 — не участник."}}
+          "description": "Команды ботов-участников чата для подсказок «/»: [{botUserId, botUsername, command, description}]. Язык — из Accept-Language, иначе команды без языка. 403 — не участник."}},
+        {"name": "Inline: bot info (#700)", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/inline/bot?username={{botUsername}}", "host": ["{{baseUrlApp}}"], "path": ["api", "inline", "bot"], "query": [{"key": "username", "value": "{{botUsername}}"}]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Данные inline-бота для UI: {botId, username, displayName, placeholder}. Бот без inline или неизвестный — 404."}},
+        {"name": "Inline: query results (#700)", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/inline?botUsername={{botUsername}}&q=cats&offset=&chatId={{chatId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "inline"], "query": [{"key": "botUsername", "value": "{{botUsername}}"}, {"key": "q", "value": "cats", "description": "до 256 символов"}, {"key": "offset", "value": "", "description": "до 64 символов; nextOffset из прошлого ответа"}, {"key": "chatId", "value": "{{chatId}}", "description": "необязателен; не участник — 403, SECRET — 403"}]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["const b = pm.response.json();", "if (b.queryId) { pm.collectionVariables.set('inlineQueryId', b.queryId); }", "if (b.results && b.results.length) { pm.collectionVariables.set('inlineResultId', b.results[0].id); }"]}}],
+          "description": "Результаты inline-запроса «@bot q»: {queryId, results[], nextOffset?, cacheTime, switchPm?}. Бот не ответил за 10 с или inline выключен — 200 {results:[]}. 404 — нет бота, 403 — не участник chatId / SECRET, 400 — q > 256."}},
+        {"name": "Inline: send result (#700)", "request": {
+          "method": "POST",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"queryId\": \"{{inlineQueryId}}\",\n  \"resultId\": \"{{inlineResultId}}\",\n  \"chatId\": \"{{chatId}}\"\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/inline/send", "host": ["{{baseUrlApp}}"], "path": ["api", "inline", "send"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Отправить выбранный результат: 201 MessageResponse с viaBot {id, username}. Протухший/чужой queryId или неизвестный resultId — 404, нет прав писать в чат — 403."}},
+        {"name": "Inline: result preview (#700)", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/inline/{{inlineQueryId}}/results/{{inlineResultId}}/preview", "host": ["{{baseUrlApp}}"], "path": ["api", "inline", "{{inlineQueryId}}", "results", "{{inlineResultId}}", "preview"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Превью результата (миниатюра, фото/gif или стикер) — по previewUrl из ответа; только по живому queryId текущего пользователя, иначе 404."}}
       ]
     }
   ]

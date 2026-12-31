@@ -239,6 +239,59 @@ public class MessageService {
         return message;
     }
 
+    /**
+     * #700: отправка выбранного inline-результата бота человеком («via @bot»). Права и проверки те же, что у
+     * {@link #sendMessage}: участник, право писать (канал), ответ, тема форума; SECRET запрещён (403).
+     * body — текст статьи или подпись (может быть пустым при файле/стикере); вложения бота копируются
+     * ({@code Attachment.copyForMessage}), стикер берётся снапшотом; replyMarkup — JSON кнопок под сообщением.
+     */
+    @Transactional
+    public Message sendInlineResult(UUID senderId, UUID chatId, UUID viaBotId, String body, String replyMarkup,
+                                    Collection<Attachment> botAttachments, UUID stickerId,
+                                    UUID topicId, UUID replyToMessageId) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant participant = requireParticipant(chatId, senderId);
+        if (chat.isSecret()) {
+            throw ApiException.forbidden("inline results are not allowed in secret chats");
+        }
+        requireWriteRight(chat, participant, false);
+        validateReplyTo(chat, null, replyToMessageId);
+        String normalizedBody = body == null ? null : body.trim();
+        requireBodyLength(normalizedBody, false);
+        boolean hasFiles = (botAttachments != null && !botAttachments.isEmpty()) || stickerId != null;
+        if ((normalizedBody == null || normalizedBody.isEmpty()) && !hasFiles) {
+            throw ApiException.validation("inline result has no content");
+        }
+        StickerPackService.StickerSnapshot stickerSnapshot = stickerId == null ? null
+                : stickerPackService.resolveStickerForSending(senderId, stickerId);
+
+        Message message = Message.create(chatId, senderId, normalizedBody, null, replyToMessageId)
+                .withViaBotId(viaBotId).withReplyMarkup(replyMarkup);
+        if (chatTopics != null) {
+            chatTopics.routeMessage(chat, participant, topicId, message);
+        } else if (topicId != null) {
+            throw ApiException.validation("chat is not a forum");
+        }
+        message = messageRepository.save(message);
+        if (stickerSnapshot != null) {
+            attachmentRepository.save(Attachment.createStickerSnapshot(senderId, message.getId(),
+                    stickerSnapshot.stickerId(), stickerSnapshot.packId(), stickerSnapshot.contentType(),
+                    stickerSnapshot.sizeBytes(), stickerSnapshot.storageKey()));
+        }
+        if (botAttachments != null) {
+            for (Attachment original : botAttachments) {
+                attachmentRepository.save(original.copyForMessage(message.getId()));
+            }
+        }
+        syncMentions(message.getId(), chat, senderId, message.getBody());
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt()); // #575
+        scheduleLinkPreview(chatId, message.getId(), senderId, message.getBody());
+        messageEventPublisher.publishMessageCreated(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
+        return message;
+    }
+
     private Message sendContact(UUID senderId, Chat chat, ChatParticipant participant, Collection<UUID> attachmentIds,
                                UUID parentMessageId, UUID stickerId, UUID replyToMessageId, String clientNonce,
                                String quoteText, UUID topicId, UUID contactUserId) {

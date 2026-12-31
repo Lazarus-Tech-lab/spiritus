@@ -26,7 +26,7 @@ public class BotRepositoryAdapter implements BotRepository {
 
     @Override public Bot save(Bot b) {
         return toDomain(bots.save(new BotJpaEntity(b.getUserId(), b.getOwnerId(), b.getTokenHash(), b.getDescription(),
-                b.getCreatedAt(), b.getUpdatedAt())));
+                b.getCreatedAt(), b.getUpdatedAt(), b.isInlineEnabled(), b.getInlinePlaceholder())));
     }
 
     @Override public Optional<Bot> findByUserId(UUID botUserId) {
@@ -44,7 +44,8 @@ public class BotRepositoryAdapter implements BotRepository {
     }
 
     static Bot toDomain(BotJpaEntity e) {
-        return new Bot(e.getUserId(), e.getOwnerId(), e.getTokenHash(), e.getDescription(), e.getCreatedAt(), e.getUpdatedAt());
+        return new Bot(e.getUserId(), e.getOwnerId(), e.getTokenHash(), e.getDescription(), e.getCreatedAt(), e.getUpdatedAt(),
+                e.isInlineEnabled(), e.getInlinePlaceholder());
     }
 
     static BotCommand toDomain(BotCommandJpaEntity e) {
