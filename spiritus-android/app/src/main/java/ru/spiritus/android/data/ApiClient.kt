@@ -865,6 +865,30 @@ class ApiClient(
             "/api/chats/$chatId/messages"
         )
 
+    /** #700: данные inline-бота (404 — у бота inline выключен или бота нет). */
+    suspend fun inlineBot(username: String): InlineBot {
+        val u = java.net.URLEncoder.encode(username.trimStart('@'), "UTF-8")
+        return requestJson(builder("/api/inline/bot?username=$u").get().build(), "/api/inline/bot")
+    }
+
+    /** #700: inline-запрос «@bot запрос»; сервер ждёт бота до ~10 с, затем отдаёт пустой ответ. */
+    suspend fun inlineQuery(botUsername: String, query: String, offset: String = "", chatId: String? = null): InlineAnswerResponse {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        val path = buildString {
+            append("/api/inline?botUsername=${enc(botUsername.trimStart('@'))}&q=${enc(query)}&offset=${enc(offset)}")
+            if (!chatId.isNullOrBlank()) append("&chatId=$chatId")
+        }
+        return requestJson(builder(path).get().build(), "/api/inline")
+    }
+
+    /** #700: отправить выбранный inline-результат от своего имени («via @bot»). */
+    suspend fun inlineSend(request: InlineSendRequest): MessageResponse =
+        requestJson(builder("/api/inline/send").post(jsonBody(request)).build(), "/api/inline/send")
+
+    /** #700: URL превью результата (картинка; грузится с авторизацией клиента). */
+    fun inlinePreviewUrl(queryId: String, resultId: String): String =
+        apiBase() + "/api/inline/$queryId/results/" + java.net.URLEncoder.encode(resultId, "UTF-8").replace("+", "%20") + "/preview"
+
     suspend fun readReceipts(chatId: String, messageId: String): ReadReceiptsResponse =
         requestJson(
             builder("/api/chats/$chatId/messages/$messageId/read-receipts").get().build(),
