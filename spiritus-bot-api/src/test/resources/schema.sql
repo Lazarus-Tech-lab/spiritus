@@ -19,7 +19,15 @@ CREATE TABLE IF NOT EXISTS bots (
     inline_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     revoked_at TIMESTAMP,
     last_update_id BIGINT NOT NULL DEFAULT 0,
-    allowed_updates TEXT
+    allowed_updates TEXT,
+    webhook_url TEXT,
+    webhook_secret VARCHAR(256),
+    webhook_certificate TEXT,
+    webhook_max_connections INT NOT NULL DEFAULT 40,
+    webhook_allowed_updates TEXT,
+    webhook_last_error_at TIMESTAMP WITH TIME ZONE,
+    webhook_last_error_message TEXT,
+    webhook_locked_until TIMESTAMP WITH TIME ZONE
 );
 CREATE TABLE IF NOT EXISTS bot_updates (
     bot_user_id UUID NOT NULL,

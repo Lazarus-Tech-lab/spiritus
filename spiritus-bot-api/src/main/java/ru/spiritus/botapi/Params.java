@@ -88,4 +88,18 @@ public final class Params {
             throw BotApiException.badRequest("can't parse field \"" + name + "\" as JSON");
         }
     }
+
+    /** Содержимое файловой части multipart (UTF-8) или null, если запрос не multipart / части нет. */
+    public static String partText(HttpServletRequest req, String name) {
+        String ct = req.getContentType();
+        if (ct == null || !ct.toLowerCase().contains("multipart")) return null;
+        try {
+            jakarta.servlet.http.Part part = req.getPart(name);
+            if (part == null) return null;
+            if (part.getSize() > 1_000_000) throw BotApiException.badRequest("file \"" + name + "\" is too big");
+            return new String(part.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException | jakarta.servlet.ServletException | IllegalStateException e) {
+            throw BotApiException.badRequest("can't read multipart part \"" + name + "\"");
+        }
+    }
 }
