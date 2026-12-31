@@ -114,6 +114,53 @@ class BotSnapshotTest {
         Snapshots.save("bot_start_card", card, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
     }
 
+    /** #708: reply-клавиатура бота — resize/не resize, светлая и тёмная. */
+    @Test fun replyKeyboard() {
+        val rows = listOf(listOf("Да", "Нет"), listOf("Подробнее"), listOf("Отмена", "Меню", "Помощь"))
+        for (dark in listOf(false, true)) for (resize in listOf(false, true)) {
+            Snapshots.theme(dark)
+            val kb = ru.spiritus.android.ui.chat.BotKeyboardView(ctx).apply { bind(rows, resize) }
+            val box = ctx.vbox { bg { it.chatBg }; addView(kb, android.widget.LinearLayout.LayoutParams(ru.spiritus.android.ui.kit.MATCH, 280.dp)) }
+            Snapshots.save("bot_reply_keyboard_" + (if (dark) "dark" else "light") + (if (resize) "_resize" else ""), box, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+        }
+    }
+
+    /** #708 (критерий 5): без активной клавиатуры (в т.ч. features.bots=false) кнопки нет и hint прежний; с ней — кнопка и placeholder. */
+    @Test fun composerBotKeyboardButton() {
+        Snapshots.theme(false)
+        val actions = object : ru.spiritus.android.ui.chat.ComposerActions {
+            override fun onTogglePanel() {}
+            override fun onAttach() {}
+            override fun onSend() {}
+            override fun onCancelReply() {}
+            override fun onReplyClick() {}
+            override fun onRecordStart(mode: String) = false
+            override fun onRecordEnd(mode: String, started: Boolean, cancelled: Boolean, locked: Boolean, heldMs: Long) {}
+            override fun onRecordZones(cancelled: Boolean, locked: Boolean) {}
+            override fun onVoiceAskDiscard() {}
+        }
+        val input = ru.spiritus.android.ui.chat.RichInput(ctx)
+        val composer = ru.spiritus.android.ui.chat.ComposerView(ctx, input, actions)
+        val desc = ctx.getString(ru.spiritus.android.R.string.bot_keyboard_button)
+        fun find(v: View): View? {
+            if (v.contentDescription == desc) return v
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }
+            return null
+        }
+        val hint = ctx.getString(ru.spiritus.android.R.string.chat_message_hint)
+        assertEquals(View.GONE, find(composer)!!.visibility)
+        assertEquals(hint, input.view.hint.toString())
+        composer.setBotKeyboardButton(true, false)
+        composer.setHint("Выбери")
+        assertEquals(View.VISIBLE, find(composer)!!.visibility)
+        assertEquals("Выбери", input.view.hint.toString())
+        Snapshots.save("bot_composer_keyboard_button", ctx.vbox { bg { it.chatBg }; addView(composer) }, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+        composer.setBotKeyboardButton(false, false)
+        composer.setHint(hint)
+        assertEquals(View.GONE, find(composer)!!.visibility)
+        assertEquals(hint, input.view.hint.toString())
+    }
+
     @Test fun entities() {
         Snapshots.theme(false)
         val body = "> цитата в начале\n[Иван](spiritus://user/u1) ||спойлер||\n```kotlin\nval x = 1\n```\n[ссылка](https://example.com) и обычный текст"

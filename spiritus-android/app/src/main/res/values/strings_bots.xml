@@ -4,6 +4,7 @@
     <string name="bot_label">bot</string>
     <string name="bot_system_label">service account</string>
     <string name="bot_commands_button">Commands</string>
+    <string name="bot_keyboard_button">Bot keyboard</string>
     <string name="bot_start">Start</string>
     <string name="bot_start_hint">Press Start to begin</string>
     <string name="bot_link_not_found">Bot not found</string>

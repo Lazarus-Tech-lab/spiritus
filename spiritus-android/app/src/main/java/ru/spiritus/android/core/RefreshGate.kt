@@ -41,18 +41,20 @@ class RefreshGate(private val ttlMs: Long, private val retryMs: Long = 30_000L) 
 }
 
 /** #498: порядок «Назад» в чате — одно место (сверху вниз — что закрывается первым). */
-enum class BackStep { VIDEO, VOICE, SELECTION, PANEL, STICKER_PANEL, EMOJI_SUGGEST, EDITING, NONE }
+enum class BackStep { VIDEO, VOICE, SELECTION, PANEL, BOT_KEYBOARD, STICKER_PANEL, EMOJI_SUGGEST, EDITING, NONE }
 
 object ChatBack {
     fun next(
         videoActive: Boolean, voiceActive: Boolean, selection: Boolean, panelOpen: Boolean,
         stickerPanel: Boolean, emojiSuggest: Boolean, editing: Boolean,
+        botKeyboard: Boolean = false,
     ): BackStep = when {
         videoActive -> BackStep.VIDEO
         voiceActive -> BackStep.VOICE
         selection -> BackStep.SELECTION
         stickerPanel -> BackStep.STICKER_PANEL // подсказки закрываются раньше панели эмодзи/стикеров (#498)
         emojiSuggest -> BackStep.EMOJI_SUGGEST
+        botKeyboard -> BackStep.BOT_KEYBOARD // #708: клавиатура бота закрывается как панель
         panelOpen -> BackStep.PANEL
         editing -> BackStep.EDITING
         else -> BackStep.NONE

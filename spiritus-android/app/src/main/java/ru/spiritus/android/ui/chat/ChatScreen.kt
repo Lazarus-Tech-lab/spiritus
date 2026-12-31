@@ -28,6 +28,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.core.ChatScrollStore
+import ru.spiritus.android.core.ActiveReply
+import ru.spiritus.android.core.ForceReply
+import ru.spiritus.android.core.PanelMode
+import ru.spiritus.android.core.ReplyKeyboard
+import ru.spiritus.android.core.activeReplyMarkup
 import ru.spiritus.android.core.MAX_MESSAGE_LENGTH
 import ru.spiritus.android.core.MAX_QUOTE_CHARS
 import ru.spiritus.android.core.MessageQuote
@@ -181,6 +186,16 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private var replyQuote: ReplyQuote? = null
     private fun activeQuote(): ReplyQuote? = replyQuote?.takeIf { it.msgId == replyTo?.id && chat?.type != "SECRET" }
     private var panelOpen = false
+    /** #708: что в слоте панели — эмодзи/стикеры или клавиатура бота. */
+    private var panelMode = PanelMode.EMOJI
+    private var messagePanel: MessagePanel? = null
+    private var botKeyboardView: BotKeyboardView? = null
+    /** #708: активная reply-разметка бота и id её сообщения; кэш по ленте (пересчёт только при смене списка). */
+    private var botReply: ActiveReply? = null
+    private var botReplyId: String? = null
+    private var botReplyKey: List<Any?>? = null
+    /** Id разметки, для которой уже решали «открыть сама». */
+    private var botReplyShownId: String? = null
     /** Колонка экрана (лента, поле ввода, панель) — её нижний отступ следует за клавиатурой (#257). */
     private lateinit var column: LinearLayout
     private var textSending = false
@@ -442,6 +457,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         input.view.onMedia = { uris -> onMediaReceived(uris) }
         input.view.setOnFocusChangeListener { _, has -> if (has && panelOpen) closePanelForKeyboard() }
+        // #708: поле уже в фокусе (кнопка-сетка прячет IME, но не снимает фокус) — тап по нему возвращает системную клавиатуру.
+        input.view.setOnClickListener { if (panelOpen && panelMode == PanelMode.BOT) { closePanelForKeyboard(); input.focusAndShowKeyboard() } }
     }
 
     // ---------- Жизненный цикл ----------
@@ -540,11 +557,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     override fun onBack(): Boolean {
         val videoActive = videoOverlay != null && (video.state == "holding" || video.state == "locked" || video.state == "preview")
         val voiceActive = voice.state == "locked" || voice.state == "preview"
-        return when (ru.spiritus.android.core.ChatBack.next(videoActive, voiceActive, selectedIds.isNotEmpty(), panelOpen, stickerPanel.visible, suggestVisible, editing != null)) {
+        return when (ru.spiritus.android.core.ChatBack.next(videoActive, voiceActive, selectedIds.isNotEmpty(), panelOpen && panelMode == PanelMode.EMOJI, stickerPanel.visible, suggestVisible, editing != null, panelOpen && panelMode == PanelMode.BOT)) {
             ru.spiritus.android.core.BackStep.VIDEO -> { video.discard(); true }
             ru.spiritus.android.core.BackStep.VOICE -> { voice.discard(); true }
             ru.spiritus.android.core.BackStep.SELECTION -> { setSelection(emptySet()); true }
-            ru.spiritus.android.core.BackStep.PANEL -> { setPanel(false); true }
+            ru.spiritus.android.core.BackStep.PANEL, ru.spiritus.android.core.BackStep.BOT_KEYBOARD -> { setPanel(false); true }
             ru.spiritus.android.core.BackStep.STICKER_PANEL -> { // #462: Back скрывает панель стикеров (и строку эмодзи под ней)
                 stickerPanelDismissed = stickerPanelFor; stickerPanel.visible = false
                 if (suggestVisible) { suggestDismissed = stickerHintsFor; suggestVisible = false; stickerHints.visible = false }
@@ -853,7 +870,14 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         val canPost = (c?.canPost ?: true) && topicOpen
         composer.visible = selectedIds.isEmpty()
         composer.setReadOnly(!canPost, string(if (topicOpen) R.string.chat_readonly_channel else R.string.topic_closed_hint))
-        composer.setHint(string(if (c?.type == "CHANNEL") R.string.redesign_new_post else R.string.chat_message_hint))
+        updateBotReply(canPost)
+        val ph = if (c?.type == "CHANNEL" || editing != null || !canPost) "" else when (val m = botReply?.markup) {
+            is ReplyKeyboard -> m.placeholder
+            is ForceReply -> m.placeholder
+            else -> ""
+        }
+        composer.setHint(ph.ifEmpty { string(if (c?.type == "CHANNEL") R.string.redesign_new_post else R.string.chat_message_hint) })
+        renderBotKeyboardButton()
         val canSend = input.text.isNotBlank() || editing != null
         composer.setSendMode(canSend, textSending, recordMode)
         composer.button.holding = voice.state == "holding"
@@ -1148,6 +1172,49 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         Theme.apply(mentions)
         renderCommands()
+    }
+
+    /** #708: пересчёт активной разметки бота — только при смене ленты/чата/фичи; сам открывает/закрывает клавиатуру. */
+    private fun updateBotReply(canPost: Boolean) {
+        botCanPost = canPost
+        val msgs = timeline.displayMessages
+        val c = chat
+        val on = botsInChat()
+        val key = listOf(System.identityHashCode(msgs), msgs.size, System.identityHashCode(c), on)
+        if (key != botReplyKey) {
+            botReplyKey = key
+            val botIds = if (on) c!!.participants.filter { it.userId != selfId && (it.isBot || it.isSystem) }.mapTo(HashSet()) { it.userId } else emptySet()
+            botReply = if (botIds.isEmpty()) null else activeReplyMarkup(msgs, { it.senderId in botIds }, { it.deleted }, { it.replyMarkup })
+            botReplyId = botReply?.let { msgs[it.index].id }
+        }
+        val kb = botReply?.markup as? ReplyKeyboard
+        if (kb == null || !canPost) {
+            if (panelOpen && panelMode == PanelMode.BOT) setPanel(false)
+            if (kb == null) botReplyShownId = null // писать нельзя — не «забываем» показанную, чтобы не открывать заново
+            return
+        }
+        if (botReplyId != botReplyShownId) {
+            botReplyShownId = botReplyId
+            if (panelOpen && panelMode == PanelMode.BOT) setPanel(true, PanelMode.BOT) // новая раскладка
+            else if (!panelOpen && !input.view.hasFocus() && editing == null && selectedIds.isEmpty() && voice.state == "idle") {
+                input.hideKeyboard(); setPanel(true, PanelMode.BOT)
+            }
+        }
+    }
+
+    /** #708: писать в чат можно (не канал без прав, не закрытая тема) — иначе клавиатуры бота нет. */
+    private var botCanPost = true
+
+    private fun renderBotKeyboardButton() {
+        val kb = botCanPost && botReply?.markup is ReplyKeyboard
+        composer.setBotKeyboardButton(kb, panelOpen && panelMode == PanelMode.BOT)
+    }
+
+    private fun pressBotKey(label: String) {
+        if (!botCanPost) return
+        val kb = botReply?.markup as? ReplyKeyboard ?: return
+        launch { sendNow(label, emptyList()) }
+        if (kb.oneTime) setPanel(false)
     }
 
     private fun botsInChat(): Boolean {
@@ -1803,6 +1870,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         panelOpen = false
         closingPanel = true
         composer.setPanelOpen(false)
+        renderBotKeyboardButton()
         renderMentions()
         closeFallback?.cancel()
         // Клавиатура так и не появилась (внешняя, отказ IME) — убираем панель сами.
@@ -1816,13 +1884,38 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         column.reapplyInsets()
     }
 
-    private fun setPanel(open: Boolean) {
+    private fun setPanel(open: Boolean, mode: PanelMode = PanelMode.EMOJI) {
         closingPanel = false
         closeFallback?.cancel()
         panelOpen = open
-        composer.setPanelOpen(open)
-        if (open && panel.childCount == 0) {
-            panel.addView(MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
+        if (open) panelMode = mode
+        val bot = open && mode == PanelMode.BOT
+        composer.setPanelOpen(open && !bot)
+        renderBotKeyboardButton()
+        if (bot) {
+            val kb = (botReply?.markup as? ReplyKeyboard)
+            val bv = botKeyboardView ?: BotKeyboardView(context).also {
+                it.onPress = { label -> pressBotKey(label) }
+                botKeyboardView = it
+                panel.addView(it, FrameLayout.LayoutParams(MATCH, MATCH))
+            }
+            if (kb != null) bv.bind(kb.rows, kb.resize)
+            bv.visible = true
+            messagePanel?.visible = false
+            val ime = root.imeHeight()
+            val full = if (ime > 0) ime - (root.rootWindowInsets?.stableInsetBottom ?: 0) else (panel.layoutParams as LinearLayout.LayoutParams).height
+            // resize_keyboard — по содержимому (ряд 48dp), иначе высота системной клавиатуры.
+            val lp = panel.layoutParams as LinearLayout.LayoutParams
+            lp.height = if (kb != null && kb.resize) (kb.rows.size * 54 + 6).dp.coerceAtMost(maxOf(full, 280.dp)) else maxOf(full, 280.dp)
+            panel.layoutParams = lp
+            panel.visible = true
+            column.reapplyInsets()
+            renderMentions()
+            return
+        }
+        botKeyboardView?.visible = false
+        if (open && messagePanel == null) {
+            messagePanel = MessagePanel(context, vm, scope, app.overlays, object : PanelActions {
                 override fun emoji(e: String) = input.edit { val at = selectionMin; replace(selectionMin, selectionMax, e); placeCursorBeforeCharAt(at + e.length) }
                 override fun sticker(packId: String, stickerId: String) { sendSticker(stickerId) }
             override fun customEmoji(packId: String, stickerId: String, emoji: String) = input.insertCustomEmoji(emoji, packId, stickerId) // #319
@@ -1830,10 +1923,18 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 override fun openEmojis() = open(Dest.Emojis)
                 override fun pickGif(onPicked: (Uri) -> Unit) = app.launch(ActivityResultContracts.GetContent(), "image/gif") { u -> u?.let(onPicked) }
                 override fun toast(text: CharSequence) = app.toast(text)
-            }), FrameLayout.LayoutParams(MATCH, MATCH))
+            })
+            panel.addView(messagePanel, FrameLayout.LayoutParams(MATCH, MATCH))
         }
+        messagePanel?.visible = true
         val kb = root.imeHeight()
-        if (open) (panel.layoutParams as LinearLayout.LayoutParams).height = maxOf(kb - (root.rootWindowInsets?.stableInsetBottom ?: 0), 280.dp)
+        if (open) {
+            val lp = panel.layoutParams as LinearLayout.LayoutParams
+            // Без IME (бот → эмодзи) держим прежнюю высоту панели, чтобы не прыгало.
+            val base = if (kb > 0) kb - (root.rootWindowInsets?.stableInsetBottom ?: 0) else lp.height
+            lp.height = maxOf(base, 280.dp)
+            panel.layoutParams = lp
+        }
         panel.visible = open
         // Клавиатура → панель: панель встаёт сразу высотой клавиатуры, а та уезжает под неё.
         column.reapplyInsets()
@@ -1844,8 +1945,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
 
     private val composerActions = object : ComposerActions {
         override fun onTogglePanel() {
-            if (panelOpen) { closePanelForKeyboard(); input.focusAndShowKeyboard() }
+            if (panelOpen && panelMode == PanelMode.EMOJI) { closePanelForKeyboard(); input.focusAndShowKeyboard() }
             else { input.hideKeyboard(); setPanel(true) }
+        }
+        override fun onBotKeyboard() {
+            if (panelOpen && panelMode == PanelMode.BOT) { closePanelForKeyboard(); input.focusAndShowKeyboard() }
+            else { input.hideKeyboard(); setPanel(true, PanelMode.BOT) }
         }
         override fun onAttach() = openAttach()
         override fun onCommands() {
@@ -1881,6 +1986,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 }
                 lastStartAskedPermission = false
                 VoicePlayer.stop()
+                if (panelOpen && panelMode == PanelMode.BOT) setPanel(false) // #708: при записи клавиатуру бота прячем
                 return voice.start()
             }
             // Кружок со звуком: нужны и камера, и микрофон (иначе запись молча получается без звука).
