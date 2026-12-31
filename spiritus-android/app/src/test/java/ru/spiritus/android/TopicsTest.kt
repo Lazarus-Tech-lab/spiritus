@@ -18,6 +18,8 @@ import ru.spiritus.android.ui.destFromKey
 import ru.spiritus.android.ui.encode
 import ru.spiritus.android.ui.filterForTopic
 import ru.spiritus.android.ui.topicMatches
+import ru.spiritus.android.ui.withIncoming
+import ru.spiritus.android.ui.withUpdated
 
 /** #577: темы форума — DTO, кодек Dest, права и фильтр ленты. */
 class TopicsTest {
@@ -25,6 +27,24 @@ class TopicsTest {
 
     private fun msg(id: String, topic: String?) =
         MessageResponse(id = id, chatId = "c", senderId = "u", createdAt = "2026-01-01T00:00:00Z", topicId = topic)
+
+    @Test fun incomingEventsRespectTopic() {
+        val a = msg("a", "t1")
+        val b = msg("b", "t2")
+        val g = msg("g", null)
+        // тема t1: чужие и General не попадают, дубликат игнорируется
+        var feed = emptyList<MessageResponse>()
+        for (m in listOf(a, b, g, a)) feed = feed.withIncoming(m, "t1", false)
+        assertEquals(listOf("a"), feed.map { it.id })
+        // General: только без темы
+        feed = emptyList()
+        for (m in listOf(a, b, g)) feed = feed.withIncoming(m, "gen", true)
+        assertEquals(listOf("g"), feed.map { it.id })
+        // обновление чужого сообщения ленту не меняет
+        val edited = b.copy(body = "x")
+        assertEquals(listOf(a), listOf(a).withUpdated(edited, "t1", false))
+        assertEquals("x", listOf(b).withUpdated(edited, "t2", false).single().body)
+    }
 
     @Test fun topicMutedLogicAndMenu() {
         val now = java.time.Instant.parse("2026-12-26T00:00:00Z")

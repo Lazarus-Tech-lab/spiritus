@@ -17,6 +17,17 @@ fun topicMatches(selected: String?, general: Boolean, messageTopicId: String?): 
 fun List<MessageResponse>.filterForTopic(selected: String?, general: Boolean): List<MessageResponse> =
     if (selected == null) this else filter { topicMatches(selected, general, it.topicId) }
 
+/**
+ * #676: добавить входящее сообщение (SSE, ответ на отправку, догрузка) в ленту [selected].
+ * Чужая тема и дубликаты по id игнорируются — лента темы не смешивается с другими.
+ */
+fun List<MessageResponse>.withIncoming(m: MessageResponse, selected: String?, general: Boolean): List<MessageResponse> =
+    if (!topicMatches(selected, general, m.topicId) || any { it.id == m.id }) this else this + m
+
+/** #676: подменить сообщение по id (правка/реакция) — только если оно принадлежит ленте [selected]. */
+fun List<MessageResponse>.withUpdated(m: MessageResponse, selected: String?, general: Boolean): List<MessageResponse> =
+    if (!topicMatches(selected, general, m.topicId)) this else map { if (it.id == m.id) m else it }
+
 /** Темой управляют (переименовать/закрыть/удалить) её автор и OWNER/ADMIN; General — никто. */
 fun canManageTopic(role: String?, createdBy: String?, self: String?, general: Boolean): Boolean {
     if (general) return false
