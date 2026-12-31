@@ -731,7 +731,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 placeholder.addView(context.emptyState(timeline.errorText!!, string(R.string.common_retry)) { timeline.retry() })
             msgs.isEmpty() && outboxRows.isEmpty() && botStartPeer() != null -> {
                 val bot = botStartPeer()!!
-                startCard.bind(bot.displayName, bot.username, bot.userId, Images.versioned(bot.avatarUrl?.let { vm.api.absoluteUrl(it) }, bot.updatedAt), scope)
+                startCard.bind(bot.displayName, bot.username, bot.userId, Images.versioned(bot.avatarUrl?.let { vm.api.absoluteUrl(it) }, bot.updatedAt), scope, bot.botDescription)
                 (startCard.parent as? android.view.ViewGroup)?.removeView(startCard)
                 placeholder.addView(startCard, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
             }

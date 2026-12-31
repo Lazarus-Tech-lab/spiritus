@@ -34,4 +34,7 @@ public interface BotRepository {
     List<Bot> findAll(int page, int size);
 
     long countAll();
+
+    /** #710: описания ботов одним запросом (userId -> description); пустые и отсутствующие не включаются. */
+    java.util.Map<UUID, String> findDescriptions(Collection<UUID> botUserIds);
 }

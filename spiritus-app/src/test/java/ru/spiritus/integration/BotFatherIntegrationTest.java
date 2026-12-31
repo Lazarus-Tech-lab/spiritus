@@ -310,6 +310,9 @@ class BotFatherIntegrationTest {
         press(alice, chat, pick.get("id").asText(), button(pick, "bf:desc:"));
         assertTrue(say(alice, chat, "Умный помощник").get("body").asText().contains("Описание обновлено"));
         assertEquals("Умный помощник", botOf(username).getDescription());
+        // #710: новое значение сразу видно в API, без кэша
+        mockMvc.perform(get("/api/users/{id}", botOf(username).getUserId()).header("Authorization", bearer(alice)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.botDescription").value("Умный помощник"));
 
         pick = say(alice, chat, "/setabouttext");
         press(alice, chat, pick.get("id").asText(), button(pick, "bf:about:"));

@@ -34,7 +34,9 @@ public final class UserWebDtos {
             /** #690: USER | BOT | SYSTEM. */
             String kind,
             boolean isBot,
-            boolean isSystem) {}
+            boolean isSystem,
+            /** #710: описание бота (/setdescription); null у людей, SYSTEM, ботов без описания, в поиске и контактах. */
+            String botDescription) {}
 
     /** #334: PUT /api/users/me/presence/music. */
     public record NowPlayingRequest(

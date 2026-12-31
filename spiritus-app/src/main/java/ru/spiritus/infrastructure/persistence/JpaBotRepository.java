@@ -15,4 +15,8 @@ public interface JpaBotRepository extends JpaRepository<BotJpaEntity, UUID> {
     long countByOwnerId(UUID ownerId);
     Optional<BotJpaEntity> findByTokenHash(String tokenHash);
     Page<BotJpaEntity> findByOwnerIdIsNotNull(Pageable pageable);
+
+    /** #710: пары [userId, description] одним запросом. */
+    @org.springframework.data.jpa.repository.Query("select b.userId, b.description from BotJpaEntity b where b.userId in :ids and b.description is not null")
+    List<Object[]> findDescriptions(@org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
 }

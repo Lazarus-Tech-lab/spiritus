@@ -27,12 +27,13 @@ object BotStart {
 
 /**
  * #692: карточка пустого личного чата с ботом: аватар, имя, @username и кнопка «Начать».
- * Описание бота сервер клиенту пока не отдаёт (нужен бэкенд-issue), поэтому вместо него — подсказка.
+ * #710: описание бота (botDescription) показывается под @username, если оно есть.
  */
 class BotStartCard(context: Context) : LinearLayout(context) {
     private val avatar = AvatarView(context, 72.dp)
     val nameView: TextView = context.textView(null, Type.Toolbar)
     val userView: TextView = context.textView(null, Type.Subtitle)
+    private val descView: TextView = context.textView(null, Type.Preview)
     private val hint: TextView = context.textView(context.getString(R.string.bot_start_hint), Type.Preview)
     val startButton: TextView = context.textView(context.getString(R.string.bot_start), Type.Tab)
     var onStart: (() -> Unit)? = null
@@ -44,6 +45,11 @@ class BotStartCard(context: Context) : LinearLayout(context) {
         addView(avatar, LayoutParams(72.dp, 72.dp))
         addView(nameView, LayoutParams(WRAP, WRAP).apply { topMargin = 12.dp })
         addView(userView, LayoutParams(WRAP, WRAP))
+        descView.gravity = Gravity.CENTER
+        descView.maxLines = 6
+        descView.ellipsize = android.text.TextUtils.TruncateAt.END
+        descView.visibility = GONE
+        addView(descView, LayoutParams(WRAP, WRAP).apply { topMargin = 8.dp })
         hint.gravity = Gravity.CENTER
         addView(hint, LayoutParams(WRAP, WRAP).apply { topMargin = 8.dp })
         startButton.gravity = Gravity.CENTER
@@ -54,13 +60,16 @@ class BotStartCard(context: Context) : LinearLayout(context) {
         addView(startButton, LayoutParams(WRAP, WRAP).apply { topMargin = 16.dp })
     }
 
-    fun bind(name: String, username: String?, id: String, avatarUrl: String?, scope: kotlinx.coroutines.CoroutineScope) {
+    fun bind(name: String, username: String?, id: String, avatarUrl: String?, scope: kotlinx.coroutines.CoroutineScope, description: String? = null) {
         val p = Theme.palette
         avatar.set(name, id, avatarUrl, scope)
         nameView.text = name
         nameView.setTextColor(p.text)
         userView.text = username?.let { "@$it" }.orEmpty()
         userView.setTextColor(p.muted)
+        descView.text = description.orEmpty()
+        descView.visibility = if (description.isNullOrBlank()) GONE else VISIBLE
+        descView.setTextColor(p.text)
         hint.setTextColor(p.muted)
         startButton.setTextColor(p.onAccent)
         startButton.background = rippleBg(roundRect(p.accent, 22f.dp), 22f.dp, p.ripple)

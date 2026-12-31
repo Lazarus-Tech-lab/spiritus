@@ -5,6 +5,8 @@
 //   ParticipantResponse{ userId, username, displayName, avatarUrl, statusText, online, lastSeenAt, role, joinedAt }
 //   Боты (#690): UserResponse/ParticipantResponse несут kind ('USER'|'BOT'|'SYSTEM'), isBot, isSystem;
 //                MessageResponse — replyMarkup (inline-клавиатура|null), chatSeq (сквозной номер в чате).
+//   #710: botDescription (string|null) в UserResponse и ParticipantResponse — описание бота из /setdescription;
+//                null у не-ботов, без описания и в поиске/контактах. Только чтение.
 //   ChatPageResponse   { items, nextCursor }
 //   MessageResponse    { id, chatId, senderId, body|null, createdAt, editedAt, deletedAt, deleted,
 //                        stickerId, stickerPackId, nonce, expiresAt, readByMe, readCount, isReadByAll,

@@ -4183,6 +4183,12 @@
           "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/bot-commands", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "bot-commands"]},
           "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
           "description": "Команды ботов-участников чата для подсказок «/»: [{botUserId, botUsername, command, description}]. Язык — из Accept-Language, иначе команды без языка. 403 — не участник."}},
+        {"name": "Bot profile with description (#710)", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/users/{{botUserId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "{{botUserId}}"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "UserResponse бота: kind=BOT, isBot=true и botDescription (string|null) — описание из /setdescription в @botfather. То же поле есть в ParticipantResponse (GET /api/chats, /api/chats/{id}). null у людей, SYSTEM, ботов без описания, а также в поиске и контактах. Только чтение."}},
         {"name": "Inline: bot info (#700)", "request": {
           "method": "GET",
           "header": [],
