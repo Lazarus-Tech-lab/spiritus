@@ -3666,7 +3666,7 @@
         "header": [{"key": "Accept", "value": "application/json"}, {"key": "Content-Type", "value": "application/json"}],
         "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/scheduled-messages", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "scheduled-messages"]},
         "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
-        "body": {"mode": "raw", "raw": "{\"body\": \"Позже\", \"sendAt\": \"2027-01-01T09:00:00Z\", \"replyToMessageId\": null}"}
+        "body": {"mode": "raw", "raw": "{\"body\": \"Позже\", \"sendAt\": \"2027-01-01T09:00:00Z\", \"replyToMessageId\": null, \"topicId\": null}"}
       }
     },
     {
