@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.33",
+    "version": "1.36.34",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -4176,7 +4176,7 @@
           "body": {"mode": "raw", "raw": "{\n  \"data\": \"yes\"\n}", "options": {"raw": {"language": "json"}}},
           "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/callback", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "messages", "{{messageId}}", "callback"]},
           "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
-          "description": "Нажатие inline-кнопки сообщения бота/системы: data ≤ 64 символов, должна совпадать с callback_data одной из кнопок replyMarkup. 200 {text?, showAlert, url?} или {} (бот не ответил за 10 с). 400 — автор не BOT/SYSTEM или нет такой кнопки, 403 — не участник, 404 — нет сообщения."}},
+          "description": "Нажатие inline-кнопки сообщения бота/системы: data ≤ 64 символов, должна совпадать с callback_data одной из кнопок replyMarkup. 200 {text?, showAlert, url?} или {} (бот не ответил за 10 с). 400 — автор не BOT/SYSTEM или нет такой кнопки, 403 — не участник, 404 — нет сообщения, 429 err_rate_limited — лимит частоты на пользователя (#715)."}},
         {"name": "Bot commands of chat", "request": {
           "method": "GET",
           "header": [{"key": "Accept-Language", "value": "ru"}],
@@ -4201,7 +4201,7 @@
           "url": {"raw": "{{baseUrlApp}}/api/inline?botUsername={{botUsername}}&q=cats&offset=&chatId={{chatId}}", "host": ["{{baseUrlApp}}"], "path": ["api", "inline"], "query": [{"key": "botUsername", "value": "{{botUsername}}"}, {"key": "q", "value": "cats", "description": "до 256 символов"}, {"key": "offset", "value": "", "description": "до 64 символов; nextOffset из прошлого ответа"}, {"key": "chatId", "value": "{{chatId}}", "description": "необязателен; не участник — 403, SECRET — 403"}]},
           "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
           "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["const b = pm.response.json();", "if (b.queryId) { pm.collectionVariables.set('inlineQueryId', b.queryId); }", "if (b.results && b.results.length) { pm.collectionVariables.set('inlineResultId', b.results[0].id); }"]}}],
-          "description": "Результаты inline-запроса «@bot q»: {queryId, results[], nextOffset?, cacheTime, switchPm?}. Бот не ответил за 10 с или inline выключен — 200 {results:[]}. 404 — нет бота, 403 — не участник chatId / SECRET, 400 — q > 256."}},
+          "description": "Результаты inline-запроса «@bot q»: {queryId, results[], nextOffset?, cacheTime, switchPm?}. Бот не ответил за 10 с или inline выключен — 200 {results:[]}. 404 — нет бота, 403 — не участник chatId / SECRET, 400 — q > 256, 429 err_rate_limited — лимит частоты на пару пользователь+бот (#715)."}},
         {"name": "Inline: send result (#700)", "request": {
           "method": "POST",
           "header": [{"key": "Content-Type", "value": "application/json"}],

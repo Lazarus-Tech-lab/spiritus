@@ -263,6 +263,32 @@ class BotFoundationIntegrationTest {
                 .andExpect(jsonPath("$.viaBot.username").value(s.bot().getUsername()));
     }
 
+    /** #715: сверх лимита — 429 err_rate_limited, бот события не получает. */
+    @Test
+    void callbackRateLimited() throws Exception {
+        Setup s = setup(UserKind.BOT);
+        Message m = botMessage(s, MARKUP);
+        Object oldPerSecond = org.springframework.test.util.ReflectionTestUtils.getField(callbacks, "ratePerSecond");
+        Object oldPerMinute = org.springframework.test.util.ReflectionTestUtils.getField(callbacks, "ratePerMinute");
+        org.springframework.test.util.ReflectionTestUtils.setField(callbacks, "ratePerSecond", 1000);
+        org.springframework.test.util.ReflectionTestUtils.setField(callbacks, "ratePerMinute", 2);
+        try {
+            var out = new org.springframework.test.web.servlet.ResultActions[1];
+            postCallback(s, m, "yes", out);
+            postCallback(s, m, "yes", out);
+            int before = publisher.sent.size();
+            mockMvc.perform(post("/api/chats/{c}/messages/{m}/callback", s.chatId(), m.getId())
+                            .header("Authorization", bearer(s.alice())).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"data\":\"yes\"}"))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("err_rate_limited"));
+            assertEquals(before, publisher.sent.size());
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(callbacks, "ratePerSecond", oldPerSecond);
+            org.springframework.test.util.ReflectionTestUtils.setField(callbacks, "ratePerMinute", oldPerMinute);
+        }
+    }
+
     @Test
     void callbackTimeout() throws Exception {
         Setup s = setup(UserKind.BOT);

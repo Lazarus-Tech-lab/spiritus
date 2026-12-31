@@ -51,6 +51,14 @@ spiritus:
     local-dir: ${STORAGE_DIR:./data/spiritus-files}
   presence:
     ttl-seconds: 150
+  # #715: лимиты частоты (на пользователя / пару пользователь+бот) и хранилище inline (redis | memory)
+  bots:
+    store: redis
+    callback-rate-per-second: 5
+    callback-rate-per-minute: 60
+    inline-rate-per-second: 10
+    inline-rate-per-minute: 120
+    inline-query-ttl-ms: 600000
   # #691: офлайн-GeoIP (DB-IP City Lite, CC BY 4.0); файла нет — место входа не указывается.
   geoip:
     db-path: ${GEOIP_DB_PATH:/app/geoip/dbip-city-lite.mmdb}
