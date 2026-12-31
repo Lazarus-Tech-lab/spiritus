@@ -1919,3 +1919,6 @@ button.settings-row:hover { background: var(--accent-soft); }
   .modal-backdrop,
   .menu-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+.contact-override { margin-top: 12px; }
+.contact-override .row { flex-wrap: wrap; gap: 8px; }
