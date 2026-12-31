@@ -244,7 +244,9 @@ data class MessageResponse(
     /** #690: inline-клавиатура бота (сырой JSON, разбирается в UI). */
     val replyMarkup: JsonObject? = null,
     /** #690: сквозной номер сообщения в чате. */
-    val chatSeq: Long? = null
+    val chatSeq: Long? = null,
+    /** #700: сообщение отправлено через inline-результат бота («via @bot»). */
+    val viaBot: ViaBot? = null
 ) {
     /**
      * Сообщение без текста, вложений и стикера, которое не удалено: клиент не знает, как его
@@ -926,3 +928,63 @@ data class BotCommandResponse(
     val description: String? = null
 )
 
+
+/** #700: бот, через которого отправлено сообщение. */
+@Serializable
+data class ViaBot(val id: String, val username: String? = null)
+
+/** #700: ответ на inline-запрос; пустой (inline выключен, таймаут) — только `results = []`. */
+@Serializable
+data class InlineAnswerResponse(
+    val queryId: String? = null,
+    val results: List<InlineResult> = emptyList(),
+    val nextOffset: String? = null,
+    val cacheTime: Int? = null,
+    val switchPm: SwitchPm? = null
+)
+
+/** #700: текст статьи (RichMarkdown) и кнопки под сообщением. */
+@Serializable
+data class InlineArticleMessage(val text: String? = null, val replyMarkup: JsonObject? = null)
+
+/** #700: результат inline-запроса; type: article|photo|gif|document|sticker (неизвестные типы клиент пропускает). */
+@Serializable
+data class InlineResult(
+    val type: String,
+    val id: String,
+    val title: String? = null,
+    val description: String? = null,
+    /** Путь на нашем сервере; строить URL через [ApiClient.inlinePreviewUrl]. */
+    val previewUrl: String? = null,
+    val replyMarkup: JsonObject? = null,
+    val message: InlineArticleMessage? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val caption: String? = null,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long? = null,
+    val stickerId: String? = null
+)
+
+/** #700: кнопка «перейти в личку с ботом» над результатами. */
+@Serializable
+data class SwitchPm(val text: String, val startParameter: String? = null)
+
+@Serializable
+data class InlineSendRequest(
+    val queryId: String,
+    val resultId: String,
+    val chatId: String,
+    val topicId: String? = null,
+    val replyToMessageId: String? = null
+)
+
+/** #700: inline-бот для подсказки в поле ввода. */
+@Serializable
+data class InlineBot(
+    val botId: String,
+    val username: String? = null,
+    val displayName: String? = null,
+    val placeholder: String? = null
+)

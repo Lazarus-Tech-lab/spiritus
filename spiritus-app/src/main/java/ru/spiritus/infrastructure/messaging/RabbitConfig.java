@@ -97,6 +97,14 @@ public class RabbitConfig {
         return QueueBuilder.durable(BOT_CALLBACK_ANSWERS_QUEUE).withArgument("x-message-ttl", BOT_QUEUE_TTL_MS).build();
     }
 
+    /** #700: ответы ботов на inline-запросы (аналог bot-callback-answers). */
+    public static final String BOT_INLINE_ANSWERS_QUEUE = "bot-inline-answers";
+
+    @Bean
+    public Queue botInlineAnswersQueue() {
+        return QueueBuilder.durable(BOT_INLINE_ANSWERS_QUEUE).withArgument("x-message-ttl", BOT_QUEUE_TTL_MS).build();
+    }
+
     @Bean
     public Queue notificationsDlq() {
         return QueueBuilder.durable(DLQ).build();

@@ -32,6 +32,8 @@ public class Message {
     private Long chatSeq;
     /** #690: reply_markup как JSON-текст (ставит только серверный код BOT/SYSTEM). */
     private String replyMarkup;
+    /** #700: бот, через чей inline-результат человек отправил сообщение («via @bot»); null — обычное. */
+    private UUID viaBotId;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
@@ -106,6 +108,13 @@ public class Message {
         return this;
     }
 
+    /** #700: пометка «via @bot» (до сохранения или при загрузке из хранилища). */
+    public Message withViaBotId(UUID viaBotId) {
+        this.viaBotId = viaBotId;
+        return this;
+    }
+
+    public UUID getViaBotId() { return viaBotId; }
     public Long getChatSeq() { return chatSeq; }
     public String getReplyMarkup() { return replyMarkup; }
 

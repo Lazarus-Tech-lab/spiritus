@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * #690: нажатие inline-кнопки. SYSTEM-автор — {@link SystemCallbackHandler}; BOT — событие в RabbitMQ и ожидание
- * ответа из очереди {@code bot-callback-answers} (реестр ожиданий в памяти, один инстанс app). Нет ответа за
+ * ответа из очереди {@code bot-callback-answers} (для сообщения «via @bot», #700, адресат — via-бот, а не автор-человек) (реестр ожиданий в памяти, один инстанс app). Нет ответа за
  * таймаут (10 с) — пустой ответ {@code {}}. Поток запроса не блокируется (CompletableFuture).
  */
 @Service
@@ -60,7 +60,9 @@ public class BotCallbackService {
         Message message = messages.getMessage(userId, chatId, messageId); // 403/404
         // Удалённое сообщение: разметка в БД остаётся, но кнопки клиенту уже не показываются.
         if (message.isDeleted()) throw ApiException.notFound("message not found");
-        User author = users.findById(message.getSenderId()).orElseThrow(() -> ApiException.notFound("message not found"));
+        // #700: сообщение «via @bot» написал человек, но кнопки принадлежат боту — callback уходит via-боту.
+        UUID ownerId = message.getViaBotId() != null ? message.getViaBotId() : message.getSenderId();
+        User author = users.findById(ownerId).orElseThrow(() -> ApiException.notFound("message not found"));
         if (author.isHuman()) throw ApiException.validation("message has no buttons");
         if (!hasCallbackButton(message.getReplyMarkup(), data)) {
             throw ApiException.validation("message has no button with this callback_data");

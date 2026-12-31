@@ -48,6 +48,8 @@ class BotFoundationIntegrationTest {
     static class RecordingPublisher implements BotUpdatePublisher {
         final List<CallbackQuery> sent = new CopyOnWriteArrayList<>();
         @Override public void publishCallbackQuery(CallbackQuery update) { sent.add(update); }
+        @Override public void publishInlineQuery(InlineQuery update) { }
+        @Override public void publishChosenInlineResult(ChosenInlineResult update) { }
     }
 
     private static final String MARKUP =
@@ -237,6 +239,27 @@ class BotFoundationIntegrationTest {
         MvcResult async = out[0].andExpect(request().asyncStarted()).andReturn();
         mockMvc.perform(asyncDispatch(async)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.text").value("Принято")).andExpect(jsonPath("$.showAlert").value(true));
+    }
+
+    /** #700: у сообщения «via @bot» автор — человек, но кнопки принадлежат via-боту: callback уходит ему. */
+    @Test
+    void callbackOnViaBotMessage() throws Exception {
+        Setup s = setup(UserKind.BOT);
+        Message m = messages.save(Message.create(UUID.fromString(s.chatId()), UUID.fromString(s.alice().userId()), "via")
+                .withViaBotId(s.bot().getId()).withReplyMarkup(MARKUP));
+        var out = new org.springframework.test.web.servlet.ResultActions[1];
+        UUID cb = postCallback(s, m, "yes", out);
+        BotUpdatePublisher.CallbackQuery q = publisher.sent.get(publisher.sent.size() - 1);
+        assertEquals(s.bot().getId(), q.botUserId());
+        assertEquals(UUID.fromString(s.alice().userId()), q.fromUserId());
+        callbacks.complete(cb, new BotCallbackService.Answer("Ок", false, null));
+        MvcResult async = out[0].andExpect(request().asyncStarted()).andReturn();
+        mockMvc.perform(asyncDispatch(async)).andExpect(status().isOk()).andExpect(jsonPath("$.text").value("Ок"));
+        // viaBot в ответе API
+        mockMvc.perform(get("/api/chats/{c}/messages/{m}", s.chatId(), m.getId()).header("Authorization", bearer(s.alice())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.viaBot.id").value(s.bot().getId().toString()))
+                .andExpect(jsonPath("$.viaBot.username").value(s.bot().getUsername()));
     }
 
     @Test

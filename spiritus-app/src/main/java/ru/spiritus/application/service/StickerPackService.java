@@ -363,6 +363,25 @@ public class StickerPackService {
         return result;
     }
 
+    /**
+     * #700: стикер inline-результата бота: существует, не удалён, пак не удалён и доступен боту (пак бота,
+     * публичный или установленный у бота). Установка у пользователя, отправляющего результат, не требуется.
+     */
+    @Transactional(readOnly = true)
+    public StickerSnapshot resolveStickerForInline(UUID botId, UUID stickerId) {
+        Sticker sticker = repository.findStickerById(stickerId)
+                .orElseThrow(() -> ApiException.notFound("sticker"));
+        if (sticker.isDeleted()) throw ApiException.notFound("sticker");
+        StickerPack pack = repository.findPackById(sticker.getPackId())
+                .orElseThrow(() -> ApiException.notFound("sticker pack"));
+        if (pack.isDeleted()) throw ApiException.notFound("sticker pack");
+        boolean available = pack.getOwnerId().equals(botId) || pack.isPublic()
+                || repository.findUserPack(botId, pack.getId()).isPresent();
+        if (!available) throw ApiException.notFound("sticker");
+        return new StickerSnapshot(sticker.getId(), pack.getId(), sticker.getStorageKey(),
+                sticker.getContentType(), sticker.getSizeBytes());
+    }
+
     /** Для отправки: стикер не удалён, пак не удалён, пак свой или установлен у отправителя. */
     @Transactional(readOnly = true)
     public StickerSnapshot resolveStickerForSending(UUID userId, UUID stickerId) {

@@ -796,6 +796,33 @@ class ApiClient {
     return this.post(`/api/chats/${chatId}/messages/${messageId}/callback`, { data });
   }
 
+  // --- Inline-режим ботов (#700) ---
+
+  /** GET /api/inline/bot?username= -> { botId, username, displayName, placeholder }. */
+  inlineBot(username) {
+    return this.get(`/api/inline/bot?username=${encodeURIComponent(username)}`);
+  }
+
+  /** GET /api/inline?botUsername&q&offset&chatId -> { queryId, results, nextOffset, ... }. */
+  inlineQuery({ botUsername, q = '', offset = '', chatId } = {}) {
+    const p = new URLSearchParams({ botUsername, q, offset });
+    if (chatId) p.set('chatId', chatId);
+    return this.get(`/api/inline?${p.toString()}`);
+  }
+
+  /** POST /api/inline/send { queryId, resultId, chatId, topicId?, replyToMessageId? } -> сообщение. */
+  inlineSend({ queryId, resultId, chatId, topicId, replyToMessageId }) {
+    const body = { queryId, resultId, chatId };
+    if (topicId) body.topicId = topicId;
+    if (replyToMessageId) body.replyToMessageId = replyToMessageId;
+    return this.post('/api/inline/send', body);
+  }
+
+  /** Путь превью результата (GET /api/inline/{queryId}/results/{resultId}/preview). */
+  inlinePreviewUrl(queryId, resultId) {
+    return `/api/inline/${encodeURIComponent(queryId)}/results/${encodeURIComponent(resultId)}/preview`;
+  }
+
   /** GET /api/chats/{chatId}/bot-commands — команды ботов чата. */
   botCommands(chatId) {
     return this.get(`/api/chats/${chatId}/bot-commands`);

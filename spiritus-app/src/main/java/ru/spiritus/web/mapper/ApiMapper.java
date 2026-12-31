@@ -148,7 +148,7 @@ public class ApiMapper {
         UUID viewer = currentUserId();
         long unreadComments = viewer == null ? 0
                 : messageService.unreadCommentsByPostIds(viewer, List.of(message.getId())).getOrDefault(message.getId(), 0L);
-        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null, null, null);
+        return toMessageResponse(message, attachments, messageService.countComments(message.getId()), unreadComments, stats, reactions(message), null, null, null, null);
     }
 
     /** Батч-маппинг ленты/истории: вложения, реакции, счётчики комментариев и статистика прочтений — одним заходом (#12). */
@@ -176,6 +176,9 @@ public class ApiMapper {
         // #586: пользователи карточек-контактов страницы — одним батчем
         java.util.Map<UUID, UserService.ProfileView> contactViews = userService.getProfileViews(messages.stream()
                 .map(Message::getContactUserId).filter(java.util.Objects::nonNull).distinct().toList());
+        // #700: боты «via @bot» страницы — одним батчем (пусто — ни одного запроса)
+        java.util.Map<UUID, UserService.ProfileView> viaBotViews = userService.getProfileViews(messages.stream()
+                .map(Message::getViaBotId).filter(java.util.Objects::nonNull).distinct().toList());
         java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previewsByMessage = linkPreviews == null ? java.util.Map.of() : linkPreviews.findAll(ids);
         java.util.Map<UUID, List<ChatParticipant>> participantsByChat = viewer == null ? java.util.Map.of()
                 : messages.stream().map(Message::getChatId).distinct()
@@ -191,7 +194,7 @@ public class ApiMapper {
             MessageService.ReadStats stats = viewer == null
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(message, participants, viewer);
-            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies, previewsByMessage, contactViews);
+            return toMessageResponse(message, attachments, comments, unread, stats, reactions, replies, previewsByMessage, contactViews, viaBotViews);
         }).toList();
     }
 
@@ -200,7 +203,8 @@ public class ApiMapper {
                                                              List<MessageWebDtos.ReactionResponse> reactions,
                                                              java.util.Map<UUID, MessageWebDtos.ReplyPreview> preloadedReplies,
                                                              java.util.Map<UUID, ru.spiritus.domain.LinkPreview> previews,
-                                                             java.util.Map<UUID, UserService.ProfileView> contactViews) {
+                                                             java.util.Map<UUID, UserService.ProfileView> contactViews,
+                                                             java.util.Map<UUID, UserService.ProfileView> viaBots) {
         boolean deleted = message.isDeleted();
         // У удалённого сообщения скрываем не только текст, но и вложения/стикер.
         List<AttachmentWebDtos.AttachmentResponse> safeAttachments = attachments == null || deleted ? List.of() : attachments;
@@ -232,7 +236,17 @@ public class ApiMapper {
                 deleted ? null : inviteInfo(message),
                 deleted ? null : contactInfo(message, contactViews),
                 deleted ? null : replyMarkup(message),
-                message.getChatSeq() == null ? 0L : message.getChatSeq());
+                message.getChatSeq() == null ? 0L : message.getChatSeq(),
+                deleted ? null : viaBot(message, viaBots));
+    }
+
+    /** #700: «via @bot» — из батча страницы (viaBots != null) или одним запросом на одиночный путь. */
+    private MessageWebDtos.ViaBot viaBot(Message message, java.util.Map<UUID, UserService.ProfileView> batch) {
+        UUID id = message.getViaBotId();
+        if (id == null) return null;
+        // батч (лента, список чатов) уже содержит via-ботов страницы; запрос по одному — только на одиночном пути
+        UserService.ProfileView view = batch != null ? batch.get(id) : userService.getProfileViews(List.of(id)).get(id);
+        return view == null ? null : new MessageWebDtos.ViaBot(id, view.user().getUsername());
     }
 
     /** #690: reply_markup как JSON-объект (как хранится; битый JSON не ломает ленту). */
@@ -449,7 +463,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null, null, null, r.chatSeq());
+                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null, null, null, r.chatSeq(), r.viaBot());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {
@@ -514,6 +528,9 @@ public class ApiMapper {
                 .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
         views.stream().map(ChatService.ChatView::lastMessage).filter(java.util.Objects::nonNull)
                 .map(Message::getContactUserId).filter(java.util.Objects::nonNull).forEach(profileIds::add);
+        // #700: «via @bot» последних сообщений (бот может не быть участником) — в тот же батч, без запроса на чат
+        views.stream().map(ChatService.ChatView::lastMessage).filter(java.util.Objects::nonNull)
+                .map(Message::getViaBotId).filter(java.util.Objects::nonNull).forEach(profileIds::add);
         java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(profileIds);
         // #313: закреплённые сообщения всего списка — одним батчем (раньше полный одиночный маппинг на каждый пин).
         List<Message> pins = views.stream().map(ChatService.ChatView::pinnedMessage).filter(java.util.Objects::nonNull).toList();
@@ -552,7 +569,7 @@ public class ApiMapper {
                     ? new MessageService.ReadStats(false, 0, false)
                     : messageService.readStats(lastMsg, view.participants(), viewer);
             // Превью в списке чатов: бейдж непрочитанных комментариев не показываем, extra-запрос не делаем.
-            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null, preloadedProfiles);
+            last = toMessageResponse(lastMsg, attachments, comments, 0L, stats, reactions, preloadedReplies, null, preloadedProfiles, preloadedProfiles);
             if (view.chat().isSecret()) {
                 last = withoutBody(last);
             }

@@ -108,7 +108,12 @@ public final class MessageWebDtos {
             /** #690: разметка кнопок бота/системы (inline_keyboard | keyboard | remove_keyboard | force_reply); null — нет. Хранится как есть. */
             com.fasterxml.jackson.databind.JsonNode replyMarkup,
             /** #690: сквозной порядковый номер сообщения в чате (1, 2, 3 …), выдаётся сервером. */
-            long chatSeq) {}
+            long chatSeq,
+            /** #700: сообщение отправлено человеком через inline-результат бота («via @bot»); null — обычное. */
+            ViaBot viaBot) {}
+
+    /** #700: бот, через которого отправлено сообщение. */
+    public record ViaBot(UUID id, String username) {}
 
     /** #586: inContacts — пользователь в контактах получателя; avatarUrl null — нет аватара или скрыт приватностью. */
     public record ContactInfo(UUID userId, String username, String displayName, String avatarUrl,
