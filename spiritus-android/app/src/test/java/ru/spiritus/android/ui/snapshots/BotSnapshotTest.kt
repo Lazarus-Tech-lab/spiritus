@@ -171,6 +171,27 @@ class BotSnapshotTest {
         assertEquals(hint, input.view.hint.toString())
     }
 
+    /** #709: панель inline-результатов — article, photo, document, «Ещё», switchPm. */
+    @Test fun inlinePanel() {
+        for (dark in listOf(false, true)) {
+            Snapshots.theme(dark)
+            fun res(type: String, id: String, title: String?, desc: String? = null, size: Long? = null, preview: String? = null) =
+                ru.spiritus.android.core.InlineItem("q1", ru.spiritus.android.data.InlineResult(type = type, id = id, title = title, description = desc, sizeBytes = size, previewUrl = preview, mimeType = if (type == "document") "application/pdf" else null))
+            val ui = ru.spiritus.android.ui.chat.InlineUi(
+                visible = true, botUsername = "gif_bot", query = "cats",
+                items = listOf(res("article", "a", "Кошки в Википедии", "Статья о домашних кошках"), res("photo", "p", "Рыжий кот", preview = "/x"),
+                    res("document", "d", "report.pdf", size = 1_258_291)),
+                nextOffset = "20", switchPm = ru.spiritus.android.data.SwitchPm("Настроить бота", "setup"), done = true)
+            val panel = ru.spiritus.android.ui.chat.InlinePanelView(ctx)
+            panel.render(ui, MainScope(), { null }, {}, {}, {})
+            Snapshots.save("bot_inline_panel_" + if (dark) "dark" else "light", ctx.vbox { bg { it.chatBg }; addView(panel) }, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+            assertEquals(View.VISIBLE, panel.visibility)
+            assertTrue(visibleTexts(panel).containsAll(listOf("Кошки в Википедии", "Статья о домашних кошках", "report.pdf", "Настроить бота", ctx.getString(ru.spiritus.android.R.string.inline_more))))
+            panel.render(ru.spiritus.android.ui.chat.InlineUi(), MainScope(), { null }, {}, {}, {})
+            assertEquals(View.GONE, panel.visibility)
+        }
+    }
+
     @Test fun entities() {
         Snapshots.theme(false)
         val body = "> цитата в начале\n[Иван](spiritus://user/u1) ||спойлер||\n```kotlin\nval x = 1\n```\n[ссылка](https://example.com) и обычный текст"

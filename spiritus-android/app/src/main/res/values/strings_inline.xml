@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inline_more">More</string>
+    <string name="inline_loading">Loading…</string>
+    <string name="inline_empty">Nothing found</string>
+    <string name="inline_pick_chat">Choose a chat</string>
+</resources>

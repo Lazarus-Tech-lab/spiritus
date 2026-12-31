@@ -105,7 +105,7 @@ class StartupTest {
         Dest.ServerManage, Dest.SearchInChat("c1"), Dest.SearchInChat("c1", "#tag"), Dest.ForwardPicker("c1", listOf("m1")), Dest.ContactShare("u1"),
         Dest.Stickers, Dest.Emojis, Dest.EmojiCatalog, Dest.GlobalSearch, Dest.Notifications, Dest.DataStorage, Dest.AutoDownload, Dest.EditProfile,
         Dest.StickerPack("sp1"), Dest.StickerEditor("sp1"), Dest.StickerEditor("sp1", "st1"), Dest.ReactionSettings,
-        Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CallsPrivacy, Dest.Calls, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"),
+        Dest.ChatBackground(null), Dest.ChatBackground("c1"), Dest.ChatBackground("c1", forAll = true), Dest.AvatarPrivacy, Dest.CallsPrivacy, Dest.Calls, Dest.CreatePoll("c1"), Dest.SecretKeyVerify("c1"), Dest.InlinePicker("gif_bot", "cats"),
         Dest.InviteLinks("c1"), Dest.Call, Dest.CallSettings,
         Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.CHATS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.PRIVACY),
         Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.NOTIFICATIONS), Dest.SettingsSection(ru.spiritus.android.ui.SettingsSectionKind.DATA),
