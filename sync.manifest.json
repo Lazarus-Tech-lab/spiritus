@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 470,
+      "spec_version": 476,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -91,7 +91,7 @@
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 29,
+        "expected_version": 30,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -805,7 +805,7 @@
       "arch_repo_bot": {
         "element_id": "arch_repo_bot",
         "kind": "repository",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "arch_svc_bot": {
@@ -835,19 +835,19 @@
       "arch_queue_bot": {
         "element_id": "arch_queue_bot",
         "kind": "queue",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_ctrl_botapi": {
         "element_id": "arch_ctrl_botapi",
         "kind": "controller",
-        "expected_version": 2,
+        "expected_version": 3,
         "expected_files": []
       },
       "arch_svc_botupdates": {
         "element_id": "arch_svc_botupdates",
         "kind": "service",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_worker_webhook": {
@@ -859,7 +859,7 @@
       "arch_repo_botupdates": {
         "element_id": "arch_repo_botupdates",
         "kind": "repository",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       }
     },

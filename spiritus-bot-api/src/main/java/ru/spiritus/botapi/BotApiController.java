@@ -1,0 +1,208 @@
+package ru.spiritus.botapi;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.DeferredResult;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Диспетчер {@code /bot<token>/<method>} (GET/POST; json, form-urlencoded, multipart). Список методов — docs/BOT_API.md. */
+@RestController
+public class BotApiController {
+    /** Методы, которые Spiritus принимает и ничего не делает: клиентские библиотеки вызывают их на старте. */
+    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "deletewebhook", "setmycommands",
+            "deletemycommands", "setmyname", "setmydescription", "setmyshortdescription", "setchatmenubutton",
+            "setmydefaultadministratorrights", "sendchataction");
+    static final int MAX_LIMIT = 100;
+    static final int MAX_TIMEOUT = 50;
+    static final String UNKNOWN_METHOD = "Not Found: method not supported by Spiritus";
+
+    private final BotStore store;
+    private final LongPollHub hub;
+    private final AnswerPublisher answers;
+    private final ObjectMapper json;
+
+    public BotApiController(BotStore store, LongPollHub hub, AnswerPublisher answers, ObjectMapper json) {
+        this.store = store;
+        this.hub = hub;
+        this.answers = answers;
+        this.json = json;
+    }
+
+    /** Возвращает ResponseEntity или DeferredResult (long polling) — выбор по фактическому типу значения. */
+    @RequestMapping(value = "/bot{token}/{method}", method = {RequestMethod.GET, RequestMethod.POST})
+    public Object handle(@PathVariable String token, @PathVariable String method, HttpServletRequest req) {
+        try {
+            BotStore.BotInfo bot = store.authenticate(token)
+                    .orElseThrow(() -> new BotApiException(401, "Unauthorized"));
+            String m = method.toLowerCase(Locale.ROOT);
+            if (NOOP_METHODS.contains(m)) return ok(json.getNodeFactory().booleanNode(true));
+            return switch (m) {
+                case "getme" -> ok(getMe(bot));
+                case "getwebhookinfo" -> ok(webhookInfo());
+                case "getupdates" -> getUpdates(bot, Params.of(req, json));
+                case "answercallbackquery" -> ok(answerCallback(Params.of(req, json)));
+                case "answerinlinequery" -> ok(answerInline(Params.of(req, json)));
+                default -> throw new BotApiException(404, UNKNOWN_METHOD);
+            };
+        } catch (BotApiException e) {
+            return error(e);
+        }
+    }
+
+    /** Файлы ботов (/file/bot<token>/...) появятся вместе с getFile; пока — единый ответ «не поддерживается». */
+    @RequestMapping(value = "/file/bot{token}/**", method = {RequestMethod.GET, RequestMethod.POST})
+    public ResponseEntity<Object> file(@PathVariable String token) {
+        return error(store.authenticate(token).isPresent()
+                ? new BotApiException(404, UNKNOWN_METHOD) : new BotApiException(401, "Unauthorized"));
+    }
+
+    private JsonNode getMe(BotStore.BotInfo bot) {
+        ObjectNode n = json.createObjectNode();
+        n.put("id", bot.tgNum());
+        n.put("is_bot", true);
+        n.put("first_name", bot.displayName());
+        n.put("username", bot.username());
+        n.put("can_join_groups", bot.canJoinGroups());
+        n.put("can_read_all_group_messages", !bot.privacyMode());
+        n.put("supports_inline_queries", bot.inlineEnabled());
+        return n;
+    }
+
+    private JsonNode webhookInfo() {
+        ObjectNode n = json.createObjectNode();
+        n.put("url", "");
+        n.put("has_custom_certificate", false);
+        n.put("pending_update_count", 0);
+        return n;
+    }
+
+    // ---- getUpdates ----
+
+    private Object getUpdates(BotStore.BotInfo bot, Params p) {
+        Long offset = p.longValue("offset");
+        long limitRaw = p.longValue("limit") == null ? MAX_LIMIT : p.longValue("limit");
+        long timeoutRaw = p.longValue("timeout") == null ? 0 : p.longValue("timeout");
+        int limit = (int) Math.max(1, Math.min(MAX_LIMIT, limitRaw));
+        int timeout = (int) Math.max(0, Math.min(MAX_TIMEOUT, timeoutRaw));
+        List<String> allowed = allowedUpdates(bot, p);
+
+        if (offset != null && offset > 0) store.acknowledge(bot.userId(), offset);
+        long from = offset != null && offset > 0 ? offset : 0;
+
+        List<BotStore.StoredUpdate> first = store.fetch(bot.userId(), from, limit, allowed);
+        if (!first.isEmpty() || timeout == 0) return ok(updatesArray(first));
+
+        DeferredResult<ResponseEntity<Object>> result = new DeferredResult<>(timeout * 1000L);
+        LongPollHub.Waiter waiter = () -> {
+            if (result.isSetOrExpired()) return true;
+            List<BotStore.StoredUpdate> found = store.fetch(bot.userId(), from, limit, allowed);
+            if (found.isEmpty()) return false;
+            result.setResult(ok(updatesArray(found)));
+            return true;
+        };
+        result.onTimeout(() -> result.setResult(ok(json.createArrayNode())));
+        result.onCompletion(() -> hub.remove(bot.userId(), waiter));
+        hub.register(bot.userId(), waiter);
+        waiter.getAsBoolean(); // обновление могло прийти между первым запросом и регистрацией
+        return result;
+    }
+
+    /** allowed_updates: явный список запоминается (пустой — «все типы»), иначе берётся сохранённый. */
+    private List<String> allowedUpdates(BotStore.BotInfo bot, Params p) {
+        JsonNode raw = p.node("allowed_updates");
+        if (raw == null) return parseTypes(bot.allowedUpdates());
+        if (!raw.isArray()) throw BotApiException.badRequest("allowed_updates must be an array of strings");
+        List<String> types = new ArrayList<>();
+        for (JsonNode t : raw) {
+            if (!t.isTextual()) throw BotApiException.badRequest("allowed_updates must be an array of strings");
+            types.add(t.asText());
+        }
+        store.saveAllowedUpdates(bot.userId(), types.isEmpty() ? null : raw.toString());
+        return types;
+    }
+
+    private List<String> parseTypes(String stored) {
+        if (stored == null || stored.isBlank()) return List.of();
+        try {
+            List<String> types = new ArrayList<>();
+            json.readTree(stored).forEach(t -> types.add(t.asText()));
+            return types;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return List.of();
+        }
+    }
+
+    private ArrayNode updatesArray(List<BotStore.StoredUpdate> list) {
+        ArrayNode arr = json.createArrayNode();
+        for (BotStore.StoredUpdate u : list) {
+            try {
+                arr.add(json.readTree(u.payload()));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                // битый payload пропускаем: он не должен блокировать очередь бота
+            }
+        }
+        return arr;
+    }
+
+    // ---- ответы на callback / inline ----
+
+    private JsonNode answerCallback(Params p) {
+        UUID id = queryId(p.text("callback_query_id"));
+        answers.callback(new AnswerPublisher.CallbackAnswer(id, p.text("text"), p.bool("show_alert"), p.text("url")));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode answerInline(Params p) {
+        UUID id = queryId(p.text("inline_query_id"));
+        JsonNode results = p.node("results");
+        if (results == null || !results.isArray()) throw BotApiException.badRequest("results must be an array");
+        Long cache = p.longValue("cache_time");
+        answers.inline(new AnswerPublisher.InlineAnswer(id, AnswerPublisher.convertResults(results),
+                cache == null ? null : (int) Math.max(0, Math.min(cache, Integer.MAX_VALUE)),
+                p.bool("is_personal"), p.text("next_offset"), AnswerPublisher.switchPm(json, p)));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private static UUID queryId(String raw) {
+        try {
+            if (raw != null) return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException ignored) {
+            // падаем ниже
+        }
+        throw BotApiException.badRequest("query is too old and response timeout expired or query ID is invalid");
+    }
+
+    // ---- ответы ----
+
+    private ResponseEntity<Object> ok(JsonNode result) {
+        ObjectNode n = json.createObjectNode();
+        n.put("ok", true);
+        n.set("result", result);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(n);
+    }
+
+    private ResponseEntity<Object> error(BotApiException e) {
+        ObjectNode n = json.createObjectNode();
+        n.put("ok", false);
+        n.put("error_code", e.code());
+        n.put("description", e.getMessage());
+        if (e.parameters() != null) n.set("parameters", json.valueToTree(Map.copyOf(e.parameters())));
+        return ResponseEntity.status(HttpStatus.valueOf(e.code())).contentType(MediaType.APPLICATION_JSON).body(n);
+    }
+}

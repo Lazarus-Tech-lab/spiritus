@@ -30,7 +30,7 @@ case "$branch" in master|main) say "на $branch не работаем"; exit 2 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { say "есть незакоммиченные изменения"; exit 2; }
 
 GRADLE=spiritus-android/app/build.gradle.kts
-POMS="pom.xml spiritus-app/pom.xml spiritus-notification/pom.xml spiritus-media/pom.xml"
+POMS="pom.xml spiritus-app/pom.xml spiritus-notification/pom.xml spiritus-media/pom.xml spiritus-bot-api/pom.xml"
 POSTMAN=postman/spiritus.postman_collection.json
 
 bump_versions() {
@@ -44,7 +44,7 @@ def patch(v):
     a = v.split('.'); a[-1] = str(int(a[-1]) + 1); return '.'.join(a)
 changed = subprocess.run(['git', 'diff', '--name-only', 'origin/master...HEAD'], capture_output=True, text=True, check=True).stdout.split()
 android = any(p.startswith('spiritus-android/') for p in changed)
-backend = any(p.startswith(('spiritus-app/', 'spiritus-notification/', 'spiritus-media/')) or p == 'pom.xml' for p in changed)
+backend = any(p.startswith(('spiritus-app/', 'spiritus-notification/', 'spiritus-media/', 'spiritus-bot-api/')) or p == 'pom.xml' for p in changed)
 parts = []
 if android:
     m = master(gradle)

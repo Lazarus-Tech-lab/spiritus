@@ -116,6 +116,31 @@ services:
         condition: service_started
     # Порт наружу не публикуется, доступ только через nginx SSE-upstream.
 
+  # #695: Telegram-совместимый Bot API (/bot<token>/<method>), порт 8083 наружу не публикуется — только через nginx.
+  spiritus-bot-api:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: spiritus-bot-api/Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: spiritus
+      DB_USERNAME: spiritus
+      DB_PASSWORD: ${DB_PASSWORD:-spiritus}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # Схему (bots, bot_updates) создаёт Flyway в spiritus-app.
+      spiritus-app:
+        condition: service_started
+
   spiritus-media:
     build:
       context: .
@@ -192,6 +217,7 @@ services:
     depends_on:
       - spiritus-app
       - spiritus-notification
+      - spiritus-bot-api
       - spiritus-web
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro

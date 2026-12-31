@@ -21,6 +21,7 @@
     <module>spiritus-app</module>
     <module>spiritus-notification</module>
     <module>spiritus-media</module>
+    <module>spiritus-bot-api</module>
   </modules>
   <dependencyManagement>
     <dependencies>

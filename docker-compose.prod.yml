@@ -29,6 +29,13 @@ services:
       - com.centurylinklabs.watchtower.enable=true
       - com.centurylinklabs.watchtower.scope=spiritus
 
+  spiritus-bot-api:
+    image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-bot-api:${SPIRITUS_TAG:-latest}
+    build: !reset null
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+      - com.centurylinklabs.watchtower.scope=spiritus
+
   spiritus-media:
     image: ghcr.io/${SPIRITUS_IMAGE_OWNER:-lazarus-tech-lab}/spiritus-media:${SPIRITUS_TAG:-latest}
     build: !reset null

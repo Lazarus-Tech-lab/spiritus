@@ -16,6 +16,7 @@
 | Реалтайм: RabbitMQ → `spiritus-notification` → SSE (`/api/events/stream`), presence в Redis | `spiritus-notification` | 🤖 `EventStreamServiceTest`, `ChatEventServiceTest`, `NotificationFlowIntegrationTest` |
 | SSE-отправка в «полосах» (медленный клиент не тормозит остальных), prefetch 50 (#313) | `EventStreamService` | 🤖 `EventStreamLanesTest` ⚠️ |
 | Медиа-воркер (превью, сжатие, ffmpeg) | `spiritus-media` | 🤖 `MediaProcessingWorkerTest` ⚠️ |
+| Bot API, совместимый с Telegram: `/bot<token>/<method>` (порт 8083, nginx `^/(file/)?bot\d+:`), `getMe`, `getUpdates` (long polling, `bot_updates` 24 ч), `answerCallbackQuery`/`answerInlineQuery` (#695, описание — `docs/BOT_API.md`) | `spiritus-bot-api` | 🤖 `TransportTest`, `AuthTest`, `GetMeTest`, `GetUpdatesTest`, `UpdateMapperTest`, `AnswerPublishTest`, app: `MessageBotEventTest` ⚠️ |
 | nginx: TLS (самоподписанный сертификат — штатно), gzip, веб и API на одном origin (#275) | `nginx/` | функционально проверено вручную |
 | Сжатие ответов приложения (`server.compression`) | `spiritus-app` | — |
 | CI: Maven + ffmpeg, Android unit + APK, веб, Docker-образы, проверка всех миграций в PostgreSQL 16 (`scripts/pgcheck`) | `.github/workflows` | — ⚠️ |
@@ -177,6 +178,9 @@
 
 ### @botfather и токены ботов (#694)
 В таблице `bots` — только SHA-256 токена и префикс, но открытый токен остаётся в тексте сообщения @botfather и в `copy_text` кнопки (как в Telegram): он проходит через `messages.body`, RabbitMQ/SSE и, вероятно, превью push-уведомления. `/token` токен не показывает — только `/revoke`. Админский отзыв (`POST /api/admin/bots/{id}/revoke`) не блокирует бота: владелец может перевыпустить токен. `/deletebot` удаляет строку `bots`, а пользователь-бот остаётся с ником `deleted<N>bot` (FK сообщений). Сертификат для `/api/server-cert.pem` монтируется в `spiritus-app` одним файлом `nginx/certs/server.crt`; нет файла — ссылка и отпечаток в ответах опускаются. Callback-кнопки botfather — префикс `bf:`; `SessionCallbackHandler` берёт только кнопки `@spiritus`.
+
+### Сервис `spiritus-bot-api` (#695)
+`MessageService` на каждое сообщение в DIRECT проверяет «собеседник — бот» по кешам в памяти: собеседник чата и множество id ботов (`BotRepositoryAdapter.isBot`, сброс при save/delete). Если бот создан на другом инстансе app, этот инстанс узнает о нём только после своего save/delete или рестарта. `bot.update.message` уходит после коммита, сбой брокера только пишется в лог, обновление теряется. bot-api работает с общей БД без Flyway и жёстко завязан на `bots` (`token_hash`, `revoked_at`, `last_update_id`, `allowed_updates`), `users.tg_num` и `bot_updates`: переименования в app его ломают. Без потребителя очередь `bot-updates` раньше просто протухала (TTL 60 с); теперь callback и inline реально доходят до ботов.
 
 ### Ленивый touch `chats.updated_at` (#575)
 

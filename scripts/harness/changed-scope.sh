@@ -22,12 +22,13 @@ while IFS= read -r f; do
     */src/test/*|*/src/androidTest/*|*/node_modules/*|*.md) ;;
     spiritus-android/*) req=1; H["arch_client"]=1 ;;
     spiritus-web/*) req=1; H["arch_client"]=1 ;;
-    spiritus-app/*|spiritus-notification/*|spiritus-media/*) req=1; H["узел по пакету (llmflow.py list --grep <слово>)"]=1 ;;
+    spiritus-app/*|spiritus-notification/*|spiritus-media/*|spiritus-bot-api/*) req=1; H["узел по пакету (llmflow.py list --grep <слово>)"]=1 ;;
   esac
   case "$f" in
     spiritus-android/*) L[android]=1; code=1 ;;
     spiritus-notification/*) L[notification]=1; L[backend]=1; code=1 ;;
     spiritus-media/*) L[media]=1; L[backend]=1; code=1 ;;
+    spiritus-bot-api/*) L[botapi]=1; code=1 ;;
     spiritus-app/src/main/resources/db/migration/*) L[migrations]=1; L[backend]=1; code=1 ;;
     spiritus-app/*|pom.xml) L[backend]=1; code=1 ;;
     spiritus-web/*) L[web]=1; code=1 ;;
