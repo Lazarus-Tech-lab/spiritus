@@ -281,6 +281,46 @@ class ForumTopicsIntegrationTest {
         mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, bugs).header("Authorization", bearer(member))).andExpect(status().isNotFound());
     }
 
+    private void mention(JsonNode msg, Auth who) {
+        jdbc.update("insert into message_mentions (id, message_id, user_id, created_at) values (?, ?, ?, ?)",
+                UUID.randomUUID(), UUID.fromString(msg.get("id").asText()), UUID.fromString(who.userId()),
+                java.sql.Timestamp.from(java.time.Instant.now()));
+    }
+
+    /** #677: счётчики форума (сообщения и упоминания) в списке чатов гаснут вместе с прочтением тем. */
+    @Test
+    void forumListCountersFollowTopicReads() throws Exception {
+        Auth owner = register("frmowner677"), member = register("frmmember677");
+        String chat = group(owner, member);
+        forum(owner, chat, true, 200);
+        String a = createTopic(owner, chat, "А", 201).get("id").asText();
+        String b = createTopic(owner, chat, "Б", 201).get("id").asText();
+        String general = generalId(member, chat);
+
+        mention(send(owner, chat, "в А", a, 201), member);
+        send(owner, chat, "в А ещё", a, 201);
+        mention(send(owner, chat, "в Б", b, 201), member);
+        mention(send(owner, chat, "в General", null, 201), member);
+
+        assertEquals(4, chatInList(member, chat).get("unreadCount").asInt());
+        assertEquals(3, chatInList(member, chat).get("mentionUnreadCount").asInt());
+
+        Thread.sleep(5);
+        for (String t : new String[]{a, general}) {
+            mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, t).header("Authorization", bearer(member)))
+                    .andExpect(status().isNoContent());
+        }
+        assertEquals(1, chatInList(member, chat).get("unreadCount").asInt());
+        assertEquals(1, chatInList(member, chat).get("mentionUnreadCount").asInt());
+        assertEquals(1, json(mockMvc.perform(get("/api/chats/{c}", chat).header("Authorization", bearer(member)))
+                .andReturn()).get("mentionUnreadCount").asInt());
+
+        mockMvc.perform(post("/api/chats/{c}/topics/{t}/read", chat, b).header("Authorization", bearer(member)))
+                .andExpect(status().isNoContent());
+        assertEquals(0, chatInList(member, chat).get("unreadCount").asInt());
+        assertEquals(0, chatInList(member, chat).get("mentionUnreadCount").asInt());
+    }
+
     private JsonNode muteTopic(Auth a, String chat, String topic, String body, int expected) throws Exception {
         MvcResult r = mockMvc.perform(patch("/api/chats/{c}/topics/{t}/notifications", chat, topic)
                 .header("Authorization", bearer(a)).contentType(MediaType.APPLICATION_JSON).content(body))

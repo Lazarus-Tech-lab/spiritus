@@ -369,8 +369,12 @@ public class ChatService {
         Map<UUID, Message> pinnedByChat = messageRepository.findPinnedMessagesByChatIds(chatIds);
         List<UUID> mentionChatIds = allChats.stream()
                 .filter(c -> c.isGroup() || c.isChannel()).map(Chat::getId).toList();
-        Map<UUID, Long> mentionsByChat = mentionChatIds.isEmpty()
-                ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId, mentionChatIds);
+        Map<UUID, Long> mentionsByChat = new HashMap<>(mentionChatIds.isEmpty()
+                ? Map.of() : mentionRepository.countUnreadMentionsByChatIds(userId,
+                        allChats.stream().filter(c -> (c.isGroup() || c.isChannel()) && !c.isForum()).map(Chat::getId).toList()));
+        // #677: упоминания форума — по прочтению тем, как и счётчик сообщений
+        mentionsByChat.putAll(mentionRepository.countUnreadForumMentionsByChatIds(userId,
+                allChats.stream().filter(Chat::isForum).map(Chat::getId).toList()));
 
         List<ChatView> items = allChats.stream().map(c -> {
             List<ChatParticipant> participants = participantsByChat.getOrDefault(c.getId(), List.of());
@@ -408,7 +412,9 @@ public class ChatService {
                 ? messageRepository.countUnreadForumByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
                 : messageRepository.countUnread(chatId, currentUserId, mine.getLastReadAt());
         // #27: упоминания только в группах/каналах — в парах счётчик всегда 0.
-        long mentions = (chat.isGroup() || chat.isChannel())
+        long mentions = chat.isForum()
+                ? mentionRepository.countUnreadForumMentionsByChatIds(currentUserId, List.of(chatId)).getOrDefault(chatId, 0L)
+                : (chat.isGroup() || chat.isChannel())
                 ? mentionRepository.countUnreadMentions(chatId, currentUserId, mine.getLastReadAt()) : 0;
         Message pinned = messageRepository.findPinnedMessage(chatId).orElse(null);
         return new ChatView(chat, participants, last, unread, mine.getRole(), mine.getChatFolderId(), mentions, mine, pinned);
