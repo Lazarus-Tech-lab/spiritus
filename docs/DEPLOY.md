@@ -85,6 +85,23 @@ journalctl -u spiritus-update.service -f     # лог обновлений
 
 Пока `TURN_SECRET`/`TURN_EXTERNAL_IP` пусты, coturn простаивает (TURN не работает), а `GET /api/calls/ice-servers` отдаёт пустой список. Владелец открывает порты: **3478 UDP+TCP**, **5349 TCP** (TURNS, сертификат `nginx/certs/server.crt` — тот же самоподписанный), **49160–49200 UDP** (relay). Образ coturn работает от `nobody`: если `nginx/certs/server.key` недоступен на чтение (права 600, владелец root), TURNS на 5349 не поднимется — дайте чтение узкой группе (напр. `chgrp nogroup server.key && chmod 640 server.key`; имя группы `nobody` в образе может отличаться) или держите отдельную копию ключа для coturn; без TURNS работает 3478. Relay в приватные сети, на собственный `TURN_EXTERNAL_IP` и multicast запрещён, анонимного доступа нет (только `use-auth-secret`).
 
+### Боты (#689)
+
+| Переменная | Значение |
+|---|---|
+| `SPIRITUS_PUBLIC_URL` | внешний адрес сервера **со схемой и портом**, например `https://203.0.113.10:7788` (порт — ваш `HTTPS_PORT`; при 443 порт можно не писать). `@botfather` даёт по нему ссылку на сертификат `<адрес>/api/server-cert.pem`; пусто — в ответе заготовка `https://<адрес сервера>/…` |
+
+Переменная задаётся в `.env` и попадает в `spiritus-app` через `docker-compose.yaml`; прод-оверлей (`docker-compose.prod.yml`) запускается поверх него, отдельно в нём ничего прописывать не нужно.
+
+Боты добавили **правки compose и nginx**: сервис `spiritus-bot-api`, маршруты nginx `/bot…` и `/file/bot…`, монтирование `nginx/certs/server.crt` (только чтение) в `spiritus-app`. Watchtower обновляет только образы — если сервер обновляется только им, после мёржа этих правок один раз выполнить в git-копии на сервере:
+
+```bash
+git pull
+docker compose -f docker-compose.yaml -f docker-compose.prod.yml up -d
+```
+
+(`scripts/server-update.sh` по таймеру делает это сам.)
+
 ## 3. Как выпустить обновление
 
 1. Работа идёт в ветках, CI проверяет каждый push.
