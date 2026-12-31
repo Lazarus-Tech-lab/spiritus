@@ -244,9 +244,8 @@ public class ApiMapper {
     private MessageWebDtos.ViaBot viaBot(Message message, java.util.Map<UUID, UserService.ProfileView> batch) {
         UUID id = message.getViaBotId();
         if (id == null) return null;
-        UserService.ProfileView view = batch != null ? batch.get(id) : null;
-        // нет в батче (одиночный путь; в списке чатов бот может не быть участником) — один запрос на такое сообщение
-        if (view == null) view = userService.getProfileViews(List.of(id)).get(id);
+        // батч (лента, список чатов) уже содержит via-ботов страницы; запрос по одному — только на одиночном пути
+        UserService.ProfileView view = batch != null ? batch.get(id) : userService.getProfileViews(List.of(id)).get(id);
         return view == null ? null : new MessageWebDtos.ViaBot(id, view.user().getUsername());
     }
 
@@ -529,6 +528,9 @@ public class ApiMapper {
                 .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
         views.stream().map(ChatService.ChatView::lastMessage).filter(java.util.Objects::nonNull)
                 .map(Message::getContactUserId).filter(java.util.Objects::nonNull).forEach(profileIds::add);
+        // #700: «via @bot» последних сообщений (бот может не быть участником) — в тот же батч, без запроса на чат
+        views.stream().map(ChatService.ChatView::lastMessage).filter(java.util.Objects::nonNull)
+                .map(Message::getViaBotId).filter(java.util.Objects::nonNull).forEach(profileIds::add);
         java.util.Map<UUID, UserService.ProfileView> profiles = userService.getProfileViews(profileIds);
         // #313: закреплённые сообщения всего списка — одним батчем (раньше полный одиночный маппинг на каждый пин).
         List<Message> pins = views.stream().map(ChatService.ChatView::pinnedMessage).filter(java.util.Objects::nonNull).toList();

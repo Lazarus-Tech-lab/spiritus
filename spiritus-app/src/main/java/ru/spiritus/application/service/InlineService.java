@@ -119,11 +119,14 @@ public class InlineService {
         User botUser = requireBotUser(botUsername);
         Bot bot = bots.findByUserId(botUser.getId()).orElseThrow(() -> ApiException.notFound("bot"));
         String chatType = null;
+        UUID eventChatId = null;
         if (chatId != null) {
             chats.findParticipant(chatId, userId).orElseThrow(() -> ApiException.forbidden("not a chat participant"));
             Chat chat = chats.findChatById(chatId).orElseThrow(() -> ApiException.forbidden("not a chat participant"));
             if (chat.isSecret()) throw ApiException.forbidden("inline mode is not available in secret chats");
             chatType = chat.getType().name();
+            // как в Telegram: chatId получает только бот-участник чата, остальным — лишь chatType
+            if (chats.findParticipant(chatId, botUser.getId()).isPresent()) eventChatId = chatId;
         }
         if (!bot.isInlineEnabled()) return CompletableFuture.completedFuture(Answer.EMPTY);
 
@@ -147,7 +150,7 @@ public class InlineService {
         });
         try {
             publisher.publishInlineQuery(new BotUpdatePublisher.InlineQuery(queryId, bot.getUserId(), userId, query, off,
-                    chatId, chatType, Instant.now()));
+                    eventChatId, chatType, Instant.now()));
         } catch (RuntimeException e) {
             log.warn("failed to publish inline_query for bot {}: {}", bot.getUserId(), e.getMessage());
             future.complete(null);
@@ -199,6 +202,14 @@ public class InlineService {
             Attachment thumb = attachments.findById(res.thumbAttachmentId()).orElse(null);
             boolean valid = thumb != null && thumb.getUploaderId().equals(botId) && thumb.getKind() == AttachmentKind.IMAGE;
             if (!valid) res = res.withThumb(null);
+        }
+        if (res.stickerId() != null) { // несуществующие/удалённые/недоступные боту стикеры отсеиваются
+            try {
+                stickers.resolveStickerForInline(botId, res.stickerId());
+            } catch (ApiException e) {
+                return null;
+            }
+            return res;
         }
         if (res.attachmentId() == null) return res;
         Attachment a = attachments.findById(res.attachmentId()).orElse(null);
@@ -301,7 +312,7 @@ public class InlineService {
         InlineResultNormalizer.Result r = resultId == null ? null : reg.results().get(resultId);
         if (r == null || !r.hasPreview()) throw ApiException.notFound("inline preview");
         if (r.stickerId() != null) {
-            StickerPackService.StickerSnapshot s = stickers.resolveStickerForSending(userId, r.stickerId());
+            StickerPackService.StickerSnapshot s = stickers.resolveStickerForInline(reg.botId(), r.stickerId());
             return new AttachmentService.AttachmentContent(fileStorage.get(s.storageKey()), "sticker",
                     s.contentType(), s.sizeBytes());
         }

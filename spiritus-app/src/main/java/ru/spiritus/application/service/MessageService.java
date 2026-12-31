@@ -263,7 +263,7 @@ public class MessageService {
             throw ApiException.validation("inline result has no content");
         }
         StickerPackService.StickerSnapshot stickerSnapshot = stickerId == null ? null
-                : stickerPackService.resolveStickerForSending(senderId, stickerId);
+                : stickerPackService.resolveStickerForInline(viaBotId, stickerId); // доступность — боту, не отправителю
 
         Message message = Message.create(chatId, senderId, normalizedBody, null, replyToMessageId)
                 .withViaBotId(viaBotId).withReplyMarkup(replyMarkup);

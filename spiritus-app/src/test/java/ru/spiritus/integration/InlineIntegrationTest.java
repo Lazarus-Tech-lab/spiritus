@@ -62,6 +62,7 @@ class InlineIntegrationTest {
     @Autowired BotRepository bots;
     @Autowired AttachmentRepository attachments;
     @Autowired FileStorage fileStorage;
+    @Autowired ru.spiritus.application.port.out.StickerPackRepository stickerPacks;
     @Autowired RecordingPublisher publisher;
     @Autowired InlineService inline;
 
@@ -322,6 +323,57 @@ class InlineIntegrationTest {
         // вложение скопировано: оригинал бота остался неприсоединённым и пригоден для повторного использования
         assertNotEquals(pic.getId().toString(), msg.get("attachments").get(0).get("id").asText());
         assertFalse(attachments.findById(pic.getId()).orElseThrow().isAttached());
+    }
+
+    @Test
+    void inlineSendSticker() throws Exception {
+        Setup s = setup(true);
+        // пак принадлежит боту, не публичный и НЕ установлен у alice — отправка всё равно разрешена
+        var pack = stickerPacks.savePack(ru.spiritus.domain.StickerPack.create(s.bot().getId(), "Bot pack", null, false));
+        String key = "inline-test/sticker-" + UUID.randomUUID();
+        byte[] bytes = {9, 8, 7};
+        fileStorage.put(key, new ByteArrayInputStream(bytes), bytes.length);
+        var sticker = stickerPacks.saveSticker(ru.spiritus.domain.Sticker.create(pack.getId(), key, "image/webp", bytes.length, 512, 512, "🙂", 0));
+        var deleted = ru.spiritus.domain.Sticker.create(pack.getId(), key, "image/webp", bytes.length, 512, 512, "🙂", 1);
+        deleted.softDelete(java.time.Instant.now());
+        stickerPacks.saveSticker(deleted);
+
+        ResultActions pending = ask(s.alice(), s.bot(), "stk", s.chatId());
+        UUID queryId = lastQueryId();
+        inline.complete(queryId, answer(0, false,
+                "{\"type\":\"sticker\",\"id\":\"s1\",\"stickerId\":\"" + sticker.getId() + "\"}",
+                "{\"type\":\"sticker\",\"id\":\"s2\",\"stickerId\":\"" + deleted.getId() + "\"}",
+                "{\"type\":\"sticker\",\"id\":\"s3\",\"stickerId\":\"" + UUID.randomUUID() + "\"}"));
+        finish(pending).andExpect(status().isOk())
+                .andExpect(jsonPath("$.results.length()").value(1))
+                .andExpect(jsonPath("$.results[0].stickerId").value(sticker.getId().toString()));
+
+        byte[] preview = mockMvc.perform(get("/api/inline/{q}/results/{r}/preview", queryId, "s1").header("Authorization", bearer(s.alice())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertArrayEquals(bytes, preview);
+
+        mockMvc.perform(post("/api/inline/send").header("Authorization", bearer(s.alice()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"queryId\":\"" + queryId + "\",\"resultId\":\"s1\",\"chatId\":\"" + s.chatId() + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.senderId").value(s.alice().userId()))
+                .andExpect(jsonPath("$.stickerId").value(sticker.getId().toString()))
+                .andExpect(jsonPath("$.viaBot.username").value(s.bot().getUsername()));
+    }
+
+    @Test
+    void inlineChatIdOnlyForParticipantBot() throws Exception {
+        Setup s = setup(true);
+        Auth bob = register("bo" + sfx());
+        // группа alice+bob без бота: боту уходит только chatType
+        String group = json(mockMvc.perform(post("/api/chats").header("Authorization", bearer(s.alice()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"GROUP\",\"title\":\"g" + sfx() + "\",\"participantIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        ask(s.alice(), s.bot(), "g", group);
+        BotUpdatePublisher.InlineQuery e = publisher.queries.get(publisher.queries.size() - 1);
+        assertNull(e.chatId());
+        assertEquals("GROUP", e.chatType());
     }
 
     @Test
