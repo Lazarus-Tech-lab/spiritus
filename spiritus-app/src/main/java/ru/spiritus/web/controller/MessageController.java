@@ -58,7 +58,7 @@ public class MessageController {
     public java.util.concurrent.CompletableFuture<MessageWebDtos.CallbackAnswerResponse> callback(
             @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID chatId, @PathVariable UUID messageId,
             @Valid @RequestBody MessageWebDtos.CallbackRequest request) {
-        return botCallbacks.callback(principal.userId(), chatId, messageId, request.data()).thenApply(a ->
+        return botCallbacks.callback(principal.userId(), principal.sessionId(), chatId, messageId, request.data()).thenApply(a ->
                 a.text() == null && a.url() == null && !a.showAlert()
                         ? new MessageWebDtos.CallbackAnswerResponse(null, null, null)
                         : new MessageWebDtos.CallbackAnswerResponse(a.text(), a.showAlert(), a.url()));

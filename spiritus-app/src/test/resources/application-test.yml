@@ -28,3 +28,9 @@ spiritus:
     initial-delay-ms: 3600000
   storage:
     local-dir: ./target/test-files
+  # #691: каждый login создавал бы чат с @spiritus и ломал счёт чатов/непрочитанных в старых тестах.
+  system:
+    login-notice:
+      enabled: false
+  geoip:
+    db-path: ./target/no-such-geoip.mmdb

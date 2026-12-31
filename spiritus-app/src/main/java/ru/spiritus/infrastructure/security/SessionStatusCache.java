@@ -42,4 +42,8 @@ public class SessionStatusCache {
 
     /** Сбросить весь кэш (выход со всех устройств). */
     public void clear() { cache.clear(); }
+
+    /** #691: сеанс завершён кнопкой в уведомлении от @spiritus — отзыв действует сразу. */
+    @org.springframework.context.event.EventListener
+    public void onSessionRevoked(ru.spiritus.application.event.SessionRevoked e) { evict(e.sessionId()); }
 }

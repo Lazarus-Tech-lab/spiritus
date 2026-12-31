@@ -297,6 +297,7 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
+| AdminController | POST | /api/admin/announce | #691: объявление от @spiritus всем людям. Тело `{text 1..4096, key 1..128}` -> `{created, recipients}`; повтор с тем же `key` — `created=false`, рассылки нет; не ADMIN — 403 |
 | AdminController | PUT | /api/admin/settings | Задать максимальный размер загрузки в МБ (1–4096, по умолчанию 4096) |
 
 **Контроллеры (авторизация):**

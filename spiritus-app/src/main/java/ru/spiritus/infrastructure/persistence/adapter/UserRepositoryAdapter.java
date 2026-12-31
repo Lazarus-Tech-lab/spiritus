@@ -63,6 +63,11 @@ public class UserRepositoryAdapter implements UserRepository {
         if (ids == null || ids.isEmpty()) return List.of();
         return jpa.findAllById(ids).stream().map(UserRepositoryAdapter::toDomain).toList();
     }
+    @Override public long countHumans() { return jpa.countHumans(); }
+    @Override public List<UUID> findHumanIdsAfter(UUID afterId, int limit) {
+        UUID after = afterId == null ? new UUID(0L, 0L) : afterId;
+        return jpa.findHumanIdsAfter(after, org.springframework.data.domain.PageRequest.of(0, limit));
+    }
     @Override public List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit) {
         String pattern = escapeLike(normalizedLowerPrefix) + "%";
         return jpa.searchByPrefix(pattern, excludeUserId, PageRequest.of(0, Math.max(1, limit)))

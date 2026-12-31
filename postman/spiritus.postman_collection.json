@@ -2388,6 +2388,45 @@
       }
     },
     {
+      "name": "Admin announce (#691)",
+      "request": {
+        "name": "Admin announce (#691)",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrlApp}}/api/admin/announce"
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\":\"Плановые работы в 03:00\",\"key\":\"2026-12-31-maintenance\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "Message read-receipts (sender only)",
       "request": {
         "name": "Message read-receipts (sender only)",

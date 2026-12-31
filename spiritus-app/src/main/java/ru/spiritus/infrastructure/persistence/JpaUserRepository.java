@@ -22,6 +22,13 @@ public interface JpaUserRepository extends JpaRepository<UserJpaEntity, UUID> {
     @Query("select u.id from UserJpaEntity u where u.id = :id")
     List<UUID> lockById(@Param("id") UUID id);
 
+    @Query("select count(u) from UserJpaEntity u where u.kind = ru.spiritus.domain.UserKind.USER")
+    long countHumans();
+
+    /** #691: id людей (kind=USER) страницей по возрастанию id — для рассылки объявлений. */
+    @Query("select u.id from UserJpaEntity u where u.kind = ru.spiritus.domain.UserKind.USER and u.id > :after order by u.id asc")
+    List<UUID> findHumanIdsAfter(@Param("after") UUID after, Pageable pageable);
+
     @Query("""
             select u from UserJpaEntity u
             where lower(u.username) like :pattern escape '\\'

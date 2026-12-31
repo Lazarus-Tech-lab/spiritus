@@ -51,6 +51,14 @@ spiritus:
     local-dir: ${STORAGE_DIR:./data/spiritus-files}
   presence:
     ttl-seconds: 150
+  # #691: офлайн-GeoIP (DB-IP City Lite, CC BY 4.0); файла нет — место входа не указывается.
+  geoip:
+    db-path: ${GEOIP_DB_PATH:/app/geoip/dbip-city-lite.mmdb}
+  # #691: системный аккаунт @spiritus; zone — часовой пояс времени в уведомлениях.
+  system:
+    zone: ${SPIRITUS_SYSTEM_ZONE:Europe/Moscow}
+    login-notice:
+      enabled: true
   # #371: расшифровка голосовых — OpenAI-совместимый сервис (Whisper и т.п.); url пустой — функции нет.
   transcribe:
     url: ${TRANSCRIBE_API_URL:}

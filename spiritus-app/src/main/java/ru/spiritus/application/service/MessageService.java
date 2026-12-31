@@ -20,6 +20,7 @@ import ru.spiritus.domain.Chat;
 import ru.spiritus.domain.ChatParticipant;
 import ru.spiritus.domain.MentionParser;
 import ru.spiritus.domain.Message;
+import ru.spiritus.domain.SystemAccount;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -236,7 +237,52 @@ public class MessageService {
         // #48: другим устройствам автора — message.created по chat-events (получатели узнают через уведомления).
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, chatId, senderId, message.getId(), message.getCreatedAt()));
+        notifyIfWroteToSystem(chat, senderId);
         return message;
+    }
+
+    private org.springframework.context.ApplicationEventPublisher appEvents;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAppEvents(org.springframework.context.ApplicationEventPublisher appEvents) { this.appEvents = appEvents; }
+
+    /** #691: сообщение в личный чат с @spiritus → событие (справка после коммита). Запрос только для DIRECT. */
+    private void notifyIfWroteToSystem(Chat chat, UUID senderId) {
+        if (appEvents == null || !chat.isDirect() || SystemAccount.ID.equals(senderId)) return;
+        if (chatRepository.findDirectChatIdByPair(senderId, SystemAccount.ID)
+                .filter(chat.getId()::equals).isPresent()) {
+            appEvents.publishEvent(new ru.spiritus.application.event.UserWroteToSystem(senderId, chat.getId()));
+        }
+    }
+
+    /**
+     * #691: сообщение от системного аккаунта @spiritus (с inline-разметкой). Без проверок права писать;
+     * публикуется как обычное сообщение (уведомление получателю, message.created другим устройствам).
+     */
+    @Transactional
+    public Message sendSystemMessage(UUID chatId, String body, String replyMarkup) {
+        requireChat(chatId);
+        Message message = Message.create(chatId, SystemAccount.ID, body);
+        if (replyMarkup != null) message.withReplyMarkup(replyMarkup);
+        message = messageRepository.save(message);
+        chatRepository.touchChatIfStale(chatId, message.getCreatedAt());
+        messageEventPublisher.publishMessageCreated(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, chatId, SystemAccount.ID, message.getId(), message.getCreatedAt()));
+        return message;
+    }
+
+    /** #691: правка своего сообщения системным аккаунтом: новый текст и разметка (null — кнопки сняты), message.updated. */
+    @Transactional
+    public Message editSystemMessage(UUID chatId, UUID messageId, String newBody, String replyMarkup) {
+        Message message = requireMessageInChat(chatId, messageId);
+        if (!SystemAccount.ID.equals(message.getSenderId())) throw ApiException.forbidden("not a system message");
+        message.edit(newBody, Instant.now());
+        message.withReplyMarkup(replyMarkup);
+        Message saved = messageRepository.save(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_UPDATED, chatId, SystemAccount.ID, messageId, saved.getEditedAt()));
+        return saved;
     }
 
     private Message sendContact(UUID senderId, Chat chat, ChatParticipant participant, Collection<UUID> attachmentIds,
