@@ -1,6 +1,7 @@
 package ru.spiritus.application.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +12,8 @@ import ru.spiritus.application.port.out.BotRepository;
 import ru.spiritus.application.port.out.BotUpdatePublisher;
 import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.FileStorage;
+import ru.spiritus.application.port.out.InlineStore;
+import ru.spiritus.application.port.out.RateLimiter;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Attachment;
 import ru.spiritus.domain.AttachmentKind;
@@ -19,12 +22,13 @@ import ru.spiritus.domain.Chat;
 import ru.spiritus.domain.Message;
 import ru.spiritus.domain.User;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,8 +38,9 @@ import java.util.regex.Pattern;
 /**
  * #700: inline-режим «@bot запрос». Запрос уходит боту событием {@code bot.update.inline_query} (очередь
  * {@code bot-updates}), ответ приходит в {@code bot-inline-answers} ({@link #complete}); ожидание — до таймаута
- * ({@code spiritus.bots.inline-timeout-ms}, 10 с), затем пустой ответ. Реестр ожиданий, кеш ответов и реестр
- * queryId живут в памяти (один инстанс app) и ограничены по размеру и времени. Лимитов частоты нет (как у callback).
+ * ({@code spiritus.bots.inline-timeout-ms}, 10 с), затем пустой ответ. Реестр ожиданий — в памяти (по природе
+ * локален), кеш ответов и реестр queryId (TTL 10 мин) — в {@link InlineStore} (Redis, #715). Частота запросов
+ * ограничена на пару пользователь+бот ({@link RateLimiter}), превышение — 429 {@code err_rate_limited}.
  */
 @Service
 public class InlineService {
@@ -44,8 +49,7 @@ public class InlineService {
     public static final int MAX_OFFSET_LENGTH = 64;
     public static final int DEFAULT_CACHE_TIME = 300;
     public static final int MAX_CACHE_TIME = 3600;
-    static final int MAX_CACHE_ENTRIES = 5000;
-    static final int MAX_REGISTERED_QUERIES = 10_000;
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern START_PARAMETER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     /** Сырой ответ бота (внутренний формат результатов, см. {@link InlineResultNormalizer}). */
@@ -61,14 +65,9 @@ public class InlineService {
 
     public record BotInfo(UUID botId, String username, String displayName, String placeholder) {}
 
-    private record Normalized(List<InlineResultNormalizer.Result> results, String nextOffset, int cacheTime, SwitchPm switchPm) {}
+    record Normalized(List<InlineResultNormalizer.Result> results, String nextOffset, int cacheTime, SwitchPm switchPm) {}
 
-    private record Registered(UUID botId, UUID userId, String query, Map<String, InlineResultNormalizer.Result> results,
-                              long expiresAt) {}
-
-    private record CacheKey(UUID botId, String query, String offset, UUID userId) {}
-
-    private record CacheEntry(Normalized value, long expiresAt) {}
+    record Registered(UUID botId, UUID userId, String query, Map<String, InlineResultNormalizer.Result> results) {}
 
     private final UserRepository users;
     private final BotRepository bots;
@@ -78,19 +77,23 @@ public class InlineService {
     private final StickerPackService stickers;
     private final MessageService messages;
     private final BotUpdatePublisher publisher;
+    private final RateLimiter limiter;
+    private final InlineStore store;
     private final long timeoutMs;
+    private final int ratePerSecond;
+    private final int ratePerMinute;
     /** Не final: тесты сокращают срок жизни queryId. */
     private long queryTtlMs;
 
     private final Map<UUID, CompletableFuture<RawAnswer>> pending = new ConcurrentHashMap<>();
-    private final Map<CacheKey, CacheEntry> cache = bounded(MAX_CACHE_ENTRIES);
-    private final Map<UUID, Registered> registry = bounded(MAX_REGISTERED_QUERIES);
 
     public InlineService(UserRepository users, BotRepository bots, ChatRepository chats, AttachmentRepository attachments,
                          FileStorage fileStorage, StickerPackService stickers, MessageService messages,
-                         BotUpdatePublisher publisher,
+                         BotUpdatePublisher publisher, RateLimiter limiter, InlineStore store,
                          @Value("${spiritus.bots.inline-timeout-ms:10000}") long timeoutMs,
-                         @Value("${spiritus.bots.inline-query-ttl-ms:3600000}") long queryTtlMs) {
+                         @Value("${spiritus.bots.inline-query-ttl-ms:600000}") long queryTtlMs,
+                         @Value("${spiritus.bots.inline-rate-per-second:10}") int ratePerSecond,
+                         @Value("${spiritus.bots.inline-rate-per-minute:120}") int ratePerMinute) {
         this.users = users;
         this.bots = bots;
         this.chats = chats;
@@ -99,14 +102,12 @@ public class InlineService {
         this.stickers = stickers;
         this.messages = messages;
         this.publisher = publisher;
+        this.limiter = limiter;
+        this.store = store;
         this.timeoutMs = timeoutMs;
         this.queryTtlMs = queryTtlMs;
-    }
-
-    private static <K, V> Map<K, V> bounded(int max) {
-        return Collections.synchronizedMap(new LinkedHashMap<K, V>(16, 0.75f, false) {
-            @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) { return size() > max; }
-        });
+        this.ratePerSecond = ratePerSecond;
+        this.ratePerMinute = ratePerMinute;
     }
 
     // ---------- запрос результатов ----------
@@ -129,6 +130,12 @@ public class InlineService {
             if (chats.findParticipant(chatId, botUser.getId()).isPresent()) eventChatId = chatId;
         }
         if (!bot.isInlineEnabled()) return CompletableFuture.completedFuture(Answer.EMPTY);
+
+        String rlKey = "inline:" + userId + ":" + bot.getUserId();
+        if (!limiter.tryAcquire(rlKey + ":s", ratePerSecond, Duration.ofSeconds(1))
+                || !limiter.tryAcquire(rlKey + ":m", ratePerMinute, Duration.ofMinutes(1))) {
+            throw ApiException.tooManyRequests();
+        }
 
         Normalized cached = cached(bot.getUserId(), query, off, userId);
         if (cached != null) return CompletableFuture.completedFuture(register(bot.getUserId(), userId, query, cached));
@@ -225,24 +232,26 @@ public class InlineService {
     }
 
     private Normalized cached(UUID botId, String query, String offset, UUID userId) {
-        long now = System.currentTimeMillis();
         for (UUID owner : new UUID[]{null, userId}) { // общий кеш, затем персональный (isPersonal)
-            CacheKey key = new CacheKey(botId, query, offset, owner);
-            CacheEntry e = cache.get(key);
-            if (e == null) continue;
-            if (e.expiresAt() <= now) {
-                cache.remove(key);
-                continue;
+            Optional<String> json = store.getCache(botId, query, offset, owner);
+            if (json.isEmpty()) continue;
+            try {
+                return JSON.readValue(json.get(), Normalized.class);
+            } catch (Exception e) {
+                log.warn("bad inline cache entry of bot {}: {}", botId, e.getMessage());
             }
-            return e.value();
         }
         return null;
     }
 
     private void store(UUID botId, String query, String offset, UUID userId, boolean personal, Normalized n) {
         if (n.cacheTime() <= 0) return;
-        cache.put(new CacheKey(botId, query, offset, personal ? userId : null),
-                new CacheEntry(n, System.currentTimeMillis() + n.cacheTime() * 1000L));
+        try {
+            store.putCache(botId, query, offset, personal ? userId : null, JSON.writeValueAsString(n),
+                    Duration.ofSeconds(n.cacheTime()));
+        } catch (Exception e) {
+            log.warn("failed to cache inline answer of bot {}: {}", botId, e.getMessage());
+        }
     }
 
     private Answer register(UUID botId, UUID userId, String query, Normalized n) {
@@ -252,15 +261,26 @@ public class InlineService {
     private Answer register(UUID queryId, UUID botId, UUID userId, String query, Normalized n) {
         Map<String, InlineResultNormalizer.Result> byId = new LinkedHashMap<>();
         for (InlineResultNormalizer.Result r : n.results()) byId.put(r.id(), r);
-        registry.put(queryId, new Registered(botId, userId, query, byId, System.currentTimeMillis() + queryTtlMs));
+        try {
+            store.register(queryId, JSON.writeValueAsString(new Registered(botId, userId, query, byId)),
+                    Duration.ofMillis(queryTtlMs));
+        } catch (Exception e) {
+            throw new IllegalStateException("failed to register inline query: " + e.getMessage(), e);
+        }
         return new Answer(queryId, n.results(), n.nextOffset(), n.cacheTime(), n.switchPm());
     }
 
     private Registered requireRegistered(UUID userId, UUID queryId) {
-        Registered reg = queryId == null ? null : registry.get(queryId);
-        if (reg != null && reg.expiresAt() <= System.currentTimeMillis()) {
-            registry.remove(queryId);
-            reg = null;
+        Registered reg = null;
+        if (queryId != null) {
+            Optional<String> json = store.find(queryId);
+            if (json.isPresent()) {
+                try {
+                    reg = JSON.readValue(json.get(), Registered.class);
+                } catch (Exception e) {
+                    log.warn("bad inline query entry {}: {}", queryId, e.getMessage());
+                }
+            }
         }
         if (reg == null || !reg.userId().equals(userId)) throw ApiException.notFound("inline query");
         return reg;

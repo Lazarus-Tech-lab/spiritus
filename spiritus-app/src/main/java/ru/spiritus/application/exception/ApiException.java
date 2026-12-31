@@ -46,6 +46,10 @@ public class ApiException extends RuntimeException {
     public static ApiException gone(String message) {
         return new ApiException(410, "err_gone", message, List.of());
     }
+    /** #715: превышен лимит частоты запросов. */
+    public static ApiException tooManyRequests() {
+        return new ApiException(429, "err_rate_limited", "rate limit exceeded", List.of());
+    }
     public static ApiException payloadTooLarge(String message) {
         return new ApiException(413, "err_payload_too_large", message, List.of());
     }

@@ -8,10 +8,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.BotUpdatePublisher;
+import ru.spiritus.application.port.out.RateLimiter;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Message;
 import ru.spiritus.domain.User;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -40,22 +42,35 @@ public class BotCallbackService {
     private final UserRepository users;
     private final BotUpdatePublisher publisher;
     private final List<SystemCallbackHandler> systemHandlers;
+    private final RateLimiter limiter;
     private final long timeoutMs;
+    private final int ratePerSecond;
+    private final int ratePerMinute;
     private final Map<UUID, CompletableFuture<Answer>> pending = new ConcurrentHashMap<>();
 
     public BotCallbackService(MessageService messages, UserRepository users, BotUpdatePublisher publisher,
                               List<SystemCallbackHandler> systemHandlers,
-                              @Value("${spiritus.bots.callback-timeout-ms:10000}") long timeoutMs) {
+                              RateLimiter limiter,
+                              @Value("${spiritus.bots.callback-timeout-ms:10000}") long timeoutMs,
+                              @Value("${spiritus.bots.callback-rate-per-second:5}") int ratePerSecond,
+                              @Value("${spiritus.bots.callback-rate-per-minute:60}") int ratePerMinute) {
         this.messages = messages;
         this.users = users;
         this.publisher = publisher;
         this.systemHandlers = systemHandlers;
+        this.limiter = limiter;
         this.timeoutMs = timeoutMs;
+        this.ratePerSecond = ratePerSecond;
+        this.ratePerMinute = ratePerMinute;
     }
 
     public CompletableFuture<Answer> callback(UUID userId, UUID sessionId, UUID chatId, UUID messageId, String data) {
         if (data == null || data.isEmpty() || data.length() > MAX_DATA_LENGTH) {
             throw ApiException.validation("data must be 1.." + MAX_DATA_LENGTH + " characters");
+        }
+        if (!limiter.tryAcquire("callback:" + userId + ":s", ratePerSecond, Duration.ofSeconds(1))
+                || !limiter.tryAcquire("callback:" + userId + ":m", ratePerMinute, Duration.ofMinutes(1))) {
+            throw ApiException.tooManyRequests();
         }
         Message message = messages.getMessage(userId, chatId, messageId); // 403/404
         // Удалённое сообщение: разметка в БД остаётся, но кнопки клиенту уже не показываются.

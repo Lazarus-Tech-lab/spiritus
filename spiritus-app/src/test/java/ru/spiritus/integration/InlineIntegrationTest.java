@@ -377,6 +377,28 @@ class InlineIntegrationTest {
         assertEquals("GROUP", e.chatType());
     }
 
+    /** #715: сверх лимита на пару пользователь+бот — 429, inline_query не публикуется. */
+    @Test
+    void inlineRateLimited() throws Exception {
+        Setup s = setup(true);
+        Object oldPerMinute = ReflectionTestUtils.getField(inline, "ratePerMinute");
+        ReflectionTestUtils.setField(inline, "ratePerMinute", 2);
+        try {
+            ask(s.alice(), s.bot(), "r1", null);
+            ask(s.alice(), s.bot(), "r2", null);
+            int published = publisher.queries.size();
+            ask(s.alice(), s.bot(), "r3", null).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("err_rate_limited"));
+            assertEquals(published, publisher.queries.size());
+            // другой пользователь лимит не делит
+            Auth bob = register("bo" + sfx());
+            ask(bob, s.bot(), "r1", null);
+            assertEquals(published + 1, publisher.queries.size());
+        } finally {
+            ReflectionTestUtils.setField(inline, "ratePerMinute", oldPerMinute);
+        }
+    }
+
     @Test
     void inlineSendExpired() throws Exception {
         Setup s = setup(true);
