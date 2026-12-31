@@ -10,5 +10,4 @@
     <string name="bot_open_link_title">Open link?</string>
     <string name="bot_open_link_open">Open</string>
     <string name="bot_copied">Copied</string>
-    <string name="bot_callback_failed">Bot did not respond</string>
 </resources>

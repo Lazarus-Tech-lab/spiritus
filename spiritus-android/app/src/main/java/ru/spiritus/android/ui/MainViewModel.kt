@@ -117,6 +117,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** #692: `features.bots` — всё, что про ботов, работает только при true. */
     private val _bots = MutableStateFlow(false)
     val botsEnabled: StateFlow<Boolean> = _bots.asStateFlow()
+    private val _featuresLoaded = MutableStateFlow(false)
+    val featuresLoaded: StateFlow<Boolean> = _featuresLoaded.asStateFlow()
 
     /** #318: фоны пользователя: ключ — chatId, null — общий. Кэш в настройках — фон виден сразу, без сети. */
     private val _backgrounds = MutableStateFlow<Map<String?, ru.spiritus.android.core.ChatBackgroundSpec>>(emptyMap())
@@ -496,6 +498,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { api.features() }.onSuccess {
                 _transcription.value = it.transcription
                 _bots.value = botsFeatureOn(it)
+                _featuresLoaded.value = true
             }
         }
     }

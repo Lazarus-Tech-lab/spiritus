@@ -1,6 +1,7 @@
 package ru.spiritus.android.core
 
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,5 +20,11 @@ class BotFeatureGateTest {
     @Test fun onWhenServerSaysSo() {
         assertTrue(botsFeatureOn(json.decodeFromString<FeaturesResponse>("""{"bots":true}""")))
         assertFalse(botsFeatureOn(json.decodeFromString<FeaturesResponse>("""{"bots":false}""")))
+    }
+
+    @Test fun linkActionWaitsForFeatures() {
+        assertEquals(ru.spiritus.android.ui.BotLinkAction.WAIT, ru.spiritus.android.ui.botLinkAction(false, false))
+        assertEquals(ru.spiritus.android.ui.BotLinkAction.DROP, ru.spiritus.android.ui.botLinkAction(true, false))
+        assertEquals(ru.spiritus.android.ui.BotLinkAction.OPEN, ru.spiritus.android.ui.botLinkAction(true, true))
     }
 }

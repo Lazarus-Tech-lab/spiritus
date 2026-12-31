@@ -79,10 +79,20 @@ class BotSnapshotTest {
         val box = ctx.vbox { bg { it.chatBg }; addView(view) }
         Snapshots.save("bot_via_bubble", box, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
         // без features.bots — ни via, ни кнопок
+        assertTrue(visibleTexts(view).any { it == "via @spiritus_bot" })
+        assertTrue(visibleViews(view).any { it is BotButtonsView })
         env.botsForTest = false
         view.bind(m, MessageBindState(null, "me", false, false, false, false, 390.dp, false))
+        assertTrue(visibleTexts(view).none { it.startsWith("via @") })
+        assertTrue(visibleViews(view).none { it is BotButtonsView })
         env.botsForTest = true
     }
+
+    private fun visibleViews(v: View): List<View> {
+        if (v.visibility != View.VISIBLE) return emptyList()
+        return listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { visibleViews(g.getChildAt(it)) } } ?: emptyList())
+    }
+    private fun visibleTexts(v: View): List<String> = visibleViews(v).filterIsInstance<TextView>().map { it.text.toString() }
 
     @Test fun headers() {
         Snapshots.theme(false)
@@ -106,9 +116,12 @@ class BotSnapshotTest {
 
     @Test fun entities() {
         Snapshots.theme(false)
-        val body = "||спойлер|| > цитата\n```kotlin\nval x = 1\n```\n[ссылка](https://example.com) и обычный текст"
+        val body = "> цитата в начале\n[Иван](spiritus://user/u1) ||спойлер||\n```kotlin\nval x = 1\n```\n[ссылка](https://example.com) и обычный текст"
         val m = MessageResponse(id = "2", chatId = "c", senderId = "anna", body = body, createdAt = "2026-12-22T12:41:00Z")
         val view = MessageView(ctx, env, noop).apply { bind(m, MessageBindState(null, "me", false, false, false, false, 390.dp, false)) }
+        val parsed = ru.spiritus.android.core.TextStyles.parse(body)
+        assertEquals(0, parsed.quotes.first().start) // blockquote в начале строки
+        assertEquals("spiritus://user/u1", parsed.links.first { it.url?.startsWith("spiritus://user/") == true }.url) // text_mention
         Snapshots.save("bot_entities", ctx.vbox { bg { it.chatBg }; addView(view) }, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
     }
 }

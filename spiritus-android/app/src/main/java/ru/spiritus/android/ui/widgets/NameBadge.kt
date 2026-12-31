@@ -14,6 +14,7 @@ fun TextView.setNameBadge(isBot: Boolean, isSystem: Boolean, tint: Int, on: Bool
     }
     if (res == 0) {
         setCompoundDrawablesRelative(null, null, null, null)
+        contentDescription = null
         return
     }
     val d = context.getDrawable(res)!!.mutate().apply { setBounds(0, 0, 16.dp, 16.dp); setTint(tint) }

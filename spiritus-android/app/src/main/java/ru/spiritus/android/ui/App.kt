@@ -291,6 +291,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         consumePendingChat()
         consumePendingShare()
         consumePendingJoin()
+        consumePendingBot()
         maybeAskNotifications(this)
     }
 
@@ -301,6 +302,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         activity.lifecycleScope.launch { activity.pendingShare.collect { consumePendingShare() } }
         activity.lifecycleScope.launch { activity.pendingJoinToken.collect { consumePendingJoin() } }
         activity.lifecycleScope.launch { activity.pendingBotLink.collect { consumePendingBot() } }
+        activity.lifecycleScope.launch { vm.featuresLoaded.collect { consumePendingBot() } }
     }
 
     /** #30: ссылка-приглашение → диалог превью (только в главной фазе, после входа). */
@@ -315,8 +317,11 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
     private fun consumePendingBot() {
         val link = activity.pendingBotLink.value ?: return
         if (phase != Phase.MAIN) return
-        activity.pendingBotLink.value = null
-        if (!vm.botsEnabled.value) return
+        when (ru.spiritus.android.ui.botLinkAction(vm.featuresLoaded.value, vm.botsEnabled.value)) {
+            ru.spiritus.android.ui.BotLinkAction.WAIT -> return
+            ru.spiritus.android.ui.BotLinkAction.DROP -> { activity.pendingBotLink.value = null; return }
+            ru.spiritus.android.ui.BotLinkAction.OPEN -> activity.pendingBotLink.value = null
+        }
         scope.launch {
             runCatching {
                 val bot = vm.api.searchUsers(link.username).firstOrNull { it.isBot && it.username.equals(link.username, ignoreCase = true) }

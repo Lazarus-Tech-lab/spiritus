@@ -742,7 +742,15 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         placeholder.visible = placeholder.childCount > 0
         Theme.apply(placeholder)
+        // #692: переписка с ботом уже есть, а пришла ссылка ?start=payload — не теряем payload, предлагаем «Начать».
+        if ((msgs.isNotEmpty() || outboxRows.isNotEmpty()) && !payloadPrompted && BotStart.payload(chatId) != null && botStartPeer() != null) {
+            payloadPrompted = true
+            app.overlays.show(ru.spiritus.android.ui.kit.Dialog(context, string(R.string.bot_start), string(R.string.bot_start_hint),
+                buttons = listOf(string(R.string.bot_start) to { startBot(); true })))
+        }
     }
+
+    private var payloadPrompted = false
 
     /** #692: собеседник-бот в пустом личном чате (не системный аккаунт) — показываем карточку «Начать». */
     private fun botStartPeer(): ru.spiritus.android.data.ParticipantResponse? {
@@ -1117,7 +1125,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun renderMentions() {
         val c = chat
         mentions.removeAllViews()
-        val q = if (!panelOpen && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
+        val commandActive = botCommands.isNotEmpty() && ru.spiritus.android.core.commandPrefix(input.text) != null
+        val q = if (!panelOpen && !commandActive && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
         val cands = if (q == null) emptyList() else filterMentionCandidates(c?.participants ?: emptyList(), selfId, q.query)
         mentions.visible = cands.isNotEmpty()
         for (pp in cands.take(5)) {
@@ -1159,7 +1168,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 botCommands = it
                 composer.setCommandsVisible(it.isNotEmpty())
                 renderCommands()
-            }.onFailure { botCommandsFor = null }
+            }.onFailure { /* не повторяем запрос на каждой перерисовке шапки: botCommandsFor остаётся */ }
         }
     }
 
@@ -1175,9 +1184,15 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
 
     /** #692: «Начать» — `/start` или `/start <payload>` из deep-link. */
     private fun startBot() {
-        val text = BotStart.startText(BotStart.consume(chatId))
+        val text = BotStart.startText(BotStart.payload(chatId))
+        // Пока /start в очереди, payload ещё не снят — не предлагать «Начать» повторно (дубль /start).
+        payloadPrompted = true
         startCard.setBusy(true)
-        launch { sendNow(text, emptyList()); startCard.setBusy(false) }
+        launch {
+            // payload снимаем только после успешной постановки в очередь — при ошибке он остаётся.
+            if (sendNow(text, emptyList())) BotStart.consume(chatId)
+            startCard.setBusy(false)
+        }
     }
 
     private fun renderVideo() {
