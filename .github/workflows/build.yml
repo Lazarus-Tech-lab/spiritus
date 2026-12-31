@@ -109,6 +109,9 @@ jobs:
           - service: spiritus-notification
             context: .
             dockerfile: spiritus-notification/Dockerfile
+          - service: spiritus-bot-api
+            context: .
+            dockerfile: spiritus-bot-api/Dockerfile
           - service: spiritus-media
             context: .
             dockerfile: spiritus-media/Dockerfile

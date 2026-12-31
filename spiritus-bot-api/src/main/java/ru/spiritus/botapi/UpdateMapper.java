@@ -1,0 +1,197 @@
+package ru.spiritus.botapi;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * События spiritus-app (очередь bot-updates) -> Telegram {@code Update}. Тип события — из ключа маршрутизации
+ * {@code bot.update.<type>}. Обязательные поля Telegram-объектов заполняются всегда: aiogram/PTB падают без них.
+ * chat.id — {@code chats.tg_num}, message_id — {@code messages.chat_seq}, user.id — {@code users.tg_num}.
+ */
+@Component
+public class UpdateMapper {
+    public static final String MESSAGE = "message";
+    public static final String CALLBACK_QUERY = "callback_query";
+    public static final String INLINE_QUERY = "inline_query";
+    public static final String CHOSEN_INLINE_RESULT = "chosen_inline_result";
+
+    /** Готовое к сохранению обновление: тип, бот-получатель и функция «update_id -> JSON Update». */
+    public record Mapped(UUID botUserId, String type, java.util.function.LongFunction<String> payload) {}
+
+    private final BotStore store;
+    private final ObjectMapper json;
+
+    public UpdateMapper(BotStore store, ObjectMapper json) {
+        this.store = store;
+        this.json = json;
+    }
+
+    /** null — событие неизвестного типа или с неполными данными (пропускаем). */
+    public Mapped map(String type, JsonNode e) {
+        if (type == null || e == null || !e.isObject()) return null;
+        UUID bot = uuid(e, "botUserId");
+        if (bot == null) return null;
+        ObjectNode body = switch (type) {
+            case MESSAGE -> message(e, bot);
+            case CALLBACK_QUERY -> callback(e, bot);
+            case INLINE_QUERY -> inline(e);
+            case CHOSEN_INLINE_RESULT -> chosen(e);
+            default -> null;
+        };
+        if (body == null) return null;
+        return new Mapped(bot, type, id -> {
+            ObjectNode update = json.createObjectNode();
+            update.put("update_id", id);
+            update.set(type, body);
+            return update.toString();
+        });
+    }
+
+    private ObjectNode message(JsonNode e, UUID bot) {
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
+        if (from.isEmpty() || chat.isEmpty()) return null;
+        ObjectNode m = json.createObjectNode();
+        m.put("message_id", e.path("chatSeq").asLong());
+        m.set("from", user(from.get()));
+        m.set("chat", chat(chat.get(), from.get()));
+        m.put("date", epochSeconds(e.get("createdAt")));
+        String text = e.path("text").isTextual() ? e.get("text").asText() : null;
+        if (text != null) {
+            m.put("text", text);
+            if (text.startsWith("/") && text.length() > 1) {
+                int end = 1;
+                while (end < text.length() && !Character.isWhitespace(text.charAt(end))) end++;
+                ArrayNode entities = m.putArray("entities");
+                ObjectNode ent = entities.addObject();
+                ent.put("type", "bot_command");
+                ent.put("offset", 0);
+                ent.put("length", end);
+            }
+        }
+        JsonNode markup = markup(e.get("replyMarkup"));
+        if (markup != null) m.set("reply_markup", markup);
+        if (e.path("replyToSeq").isNumber()) {
+            // минимальный Message: автор и текст исходного сообщения событие не несёт
+            ObjectNode reply = m.putObject("reply_to_message");
+            reply.put("message_id", e.get("replyToSeq").asLong());
+            reply.set("chat", chat(chat.get(), from.get()));
+            reply.put("date", m.get("date").asLong());
+        }
+        return m;
+    }
+
+    private ObjectNode callback(JsonNode e, UUID bot) {
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        Optional<BotStore.UserInfo> botUser = store.user(bot);
+        Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
+        if (from.isEmpty() || botUser.isEmpty() || chat.isEmpty() || uuid(e, "callbackId") == null) return null;
+        ObjectNode c = json.createObjectNode();
+        c.put("id", e.get("callbackId").asText());
+        c.set("from", user(from.get()));
+        ObjectNode msg = c.putObject("message");
+        msg.put("message_id", e.path("chatSeq").asLong());
+        msg.set("from", user(botUser.get()));
+        msg.set("chat", chat(chat.get(), from.get()));
+        msg.put("date", epochSeconds(e.get("createdAt")));
+        c.put("chat_instance", Long.toString(chat.get().tgNum()));
+        c.put("data", e.path("data").asText(""));
+        return c;
+    }
+
+    private ObjectNode inline(JsonNode e) {
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        if (from.isEmpty() || uuid(e, "queryId") == null) return null;
+        ObjectNode q = json.createObjectNode();
+        q.put("id", e.get("queryId").asText());
+        q.set("from", user(from.get()));
+        q.put("query", e.path("query").asText(""));
+        q.put("offset", e.path("offset").asText(""));
+        String chatType = chatType(e.path("chatType").isTextual() ? e.get("chatType").asText() : null);
+        if (chatType != null) q.put("chat_type", chatType);
+        return q;
+    }
+
+    private ObjectNode chosen(JsonNode e) {
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        if (from.isEmpty() || !e.path("resultId").isTextual()) return null;
+        ObjectNode r = json.createObjectNode();
+        r.put("result_id", e.get("resultId").asText());
+        r.set("from", user(from.get()));
+        r.put("query", e.path("query").asText(""));
+        return r;
+    }
+
+    ObjectNode user(BotStore.UserInfo u) {
+        ObjectNode n = json.createObjectNode();
+        n.put("id", u.tgNum());
+        n.put("is_bot", u.bot());
+        n.put("first_name", u.displayName());
+        if (u.username() != null) n.put("username", u.username());
+        return n;
+    }
+
+    private ObjectNode chat(BotStore.ChatInfo c, BotStore.UserInfo peer) {
+        ObjectNode n = json.createObjectNode();
+        n.put("id", c.tgNum());
+        String type = chatType(c.type());
+        n.put("type", type == null ? "private" : type);
+        if ("private".equals(n.get("type").asText())) {
+            n.put("first_name", peer.displayName());
+            if (peer.username() != null) n.put("username", peer.username());
+        }
+        return n;
+    }
+
+    /** DIRECT/SELF/SECRET -> private, GROUP -> group, CHANNEL -> channel; иначе null. */
+    static String chatType(String internal) {
+        if (internal == null) return null;
+        return switch (internal.toUpperCase()) {
+            case "DIRECT", "SELF", "SECRET", "PRIVATE" -> "private";
+            case "GROUP" -> "group";
+            case "SUPERGROUP" -> "supergroup";
+            case "CHANNEL" -> "channel";
+            case "SENDER" -> "sender";
+            default -> null;
+        };
+    }
+
+    /** replyMarkup приходит строкой JSON или объектом; годится только inline_keyboard. */
+    private JsonNode markup(JsonNode n) {
+        if (n == null || n.isNull()) return null;
+        try {
+            JsonNode parsed = n.isTextual() ? json.readTree(n.asText()) : n;
+            return parsed != null && parsed.path("inline_keyboard").isArray() ? parsed : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return null;
+        }
+    }
+
+    /** Instant как ISO-строка или как число секунд (в т.ч. дробное). */
+    static long epochSeconds(JsonNode n) {
+        if (n == null || n.isNull()) return Instant.now().getEpochSecond();
+        if (n.isNumber()) return n.asLong();
+        try {
+            return Instant.parse(n.asText()).getEpochSecond();
+        } catch (RuntimeException ex) {
+            return Instant.now().getEpochSecond();
+        }
+    }
+
+    private static UUID uuid(JsonNode e, String field) {
+        JsonNode v = e.get(field);
+        if (v == null || !v.isTextual()) return null;
+        try {
+            return UUID.fromString(v.asText());
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+}
