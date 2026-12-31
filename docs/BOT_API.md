@@ -20,10 +20,12 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 | `getUpdates` | `offset`, `limit` (1..100, по умолчанию 100), `timeout` (0..50), `allowed_updates` |
 | `answerCallbackQuery` | `callback_query_id` (UUID из `callback_query.id`), `text`, `show_alert`, `url` -> очередь `bot-callback-answers`; `cache_time` игнорируется |
 | `answerInlineQuery` | `inline_query_id`, `results` (массив), `cache_time`, `is_personal`, `next_offset`, `switch_pm_text`+`switch_pm_parameter` или `button{text,start_parameter}` -> очередь `bot-inline-answers` |
-| `getWebhookInfo` | `{url:"",has_custom_certificate:false,pending_update_count:0}` (вебхуков пока нет) |
-| безвредные, всегда `{"ok":true,"result":true}` | `logOut`, `close`, `deleteWebhook`, `setMyCommands`, `deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription`, `setChatMenuButton`, `setMyDefaultAdministratorRights`, `sendChatAction` |
+| `setWebhook` | `url` (http/https, любой адрес, в т.ч. внутренний; пустой — удаление), `certificate` (multipart-файл или PEM-строка), `secret_token` (1-256, `[A-Za-z0-9_-]`, иначе 400), `allowed_updates`, `max_connections` (1..100, по умолчанию 40; хранится и отдаётся, параллельная доставка не реализована), `drop_pending_updates`. Подробности - раздел «Webhook» |
+| `deleteWebhook` | очищает настройки webhook; `drop_pending_updates=true` ещё и удаляет очередь `bot_updates` |
+| `getWebhookInfo` | `url`, `has_custom_certificate`, `pending_update_count` (число записей в `bot_updates`), `max_connections`, `allowed_updates`, `last_error_date`/`last_error_message` (только если была ошибка доставки) |
+| безвредные, всегда `{"ok":true,"result":true}` | `logOut`, `close`, `setMyCommands`, `deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription`, `setChatMenuButton`, `setMyDefaultAdministratorRights`, `sendChatAction` |
 
-Остальное (`sendMessage` и др., `setWebhook`, файлы) — `404`; появится в следующих задачах эпика.
+Остальное (`sendMessage` и др., файлы) — `404`; появится в следующих задачах эпика.
 
 ### getUpdates
 - Обновления лежат в `bot_updates` (PK `bot_user_id, update_id`); `update_id` = `++bots.last_update_id` (атомарно, строка бота блокируется на время `UPDATE`).
@@ -31,6 +33,15 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 - `timeout > 0` и пустая очередь: запрос ждёт (DeferredResult) до `timeout` с, будится вставкой нового обновления; по истечении — `result: []`.
 - `allowed_updates`: список типов фильтрует выдачу и запоминается в `bots.allowed_updates`; пустой список сбрасывает фильтр. Без параметра действует запомненный.
 - Хранение: `CleanupJob` удаляет обновления старше 24 ч.
+
+### Webhook
+- Настройки лежат в `bots.webhook_*` (миграция `V20261231_9`). Пока webhook задан, `getUpdates` отвечает `409 Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first`.
+- Доставка: `POST` JSON `Update`, заголовок `X-Telegram-Bot-Api-Secret-Token` (если задан `secret_token`), таймаут 10 с, редиректы не выполняются (3xx = ошибка). 2xx - запись удаляется из `bot_updates`; иначе в `last_error_*` пишется ошибка и доставка повторяется с паузой 1 с, x2, максимум 60 с. Порядок `update_id` сохраняется: доставка последовательная по боту (`max_connections` на неё не влияет). Обновления, не входящие в `allowed_updates` webhook-а, отбрасываются.
+- Адрес может быть любым (внутренняя сеть, localhost, IP), схемы `http` и `https`.
+- TLS: если задан `certificate` - сервер бота должен предъявить именно этот сертификат (пиннинг листа цепочки, имя хоста и системные CA не проверяются); без него - обычная проверка по системным CA и имени хоста. Секрет и сертификат не логируются, сообщение об ошибке обрезается до 256 символов.
+- Отозванный токен прекращает доставку. Запись в очереди живёт не дольше 24 ч (`CleanupJob`) и для webhook.
+- Ограничения: битый payload или постоянный не-2xx стопорит очередь бота (порядок важнее) до очистки `CleanupJob` через 24 ч; при переключении webhook и `getUpdates` возможны гонки и дубль обновления; бэкофф хранится в памяти инстанса и сбрасывается при рестарте. `setWebhook` без `allowed_updates` сохраняет прежний список; `certificate` больше 1 МБ или не PEM X.509 - 400.
+- Подхват после рестарта и по истечении паузы - периодический обход (`spiritus.bot-api.webhook.sweep-interval-ms`, 5 с); захват бота между инстансами - `bots.webhook_locked_until`.
 
 ## Обновления
 Источник — очередь `bot-updates` (ключ `bot.update.<тип>`, обменник `spiritus.events`).
