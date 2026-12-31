@@ -222,6 +222,23 @@ class ApiClient {
     return this.request(path, { method: 'DELETE' });
   }
 
+  // --- Сессии устройств (#550, бэк #252) ---
+
+  /** Активные сессии: [{id, deviceName, userAgent, ipAddress, lastActivityAt, expiresAt, createdAt, current}]. */
+  listSessions() {
+    return this.get('/api/auth/sessions');
+  }
+
+  /** Завершить свою сессию (204); если это текущая — бэк чистит refresh-cookie. */
+  revokeSession(sessionId) {
+    return this.del(`/api/auth/sessions/${sessionId}`);
+  }
+
+  /** Завершить все сессии, включая текущую (204). */
+  logoutAll() {
+    return this.post('/api/auth/logout-all');
+  }
+
   // --- Presence (#93) ---
 
   /** «Я на переднем плане»: продлевает online (TTL на сервере ~150 с, шлём раз в ~60 с). */

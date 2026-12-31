@@ -1069,6 +1069,11 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 button.settings-row:hover { background: var(--accent-soft); }
 .settings-row .muted { font-size: 13px; }
 
+/* #550: раздел «Устройства» */
+.session-row { padding-top: 8px; padding-bottom: 8px; }
+.session-info { display: flex; flex-direction: column; min-width: 0; }
+.session-current { color: var(--accent-dark); font-weight: 600; }
+
 /* #541: выбор темы и размера текста — три варианта с подсветкой текущего */
 .settings-group-label {
   display: block;
