@@ -13,6 +13,7 @@ import { autoReplaceRanges, customEmojiToken, isSpaceTyped, rank as rankEmoji, t
 import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRecents, loadStickerFavorites, pushStickerRecent } from './lib/emojiPrefs.js';
 import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
+import SessionsManager from './SessionsManager.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
 import { THEME_MODES, THEME_MODE_LABELS, FONT_SIZES, FONT_SIZE_LABELS, resolveTheme, themeColorFor, fontScaleOf, readThemeMode, writeThemeMode, readFontSize, writeFontSize } from './lib/theme.js';
@@ -1264,6 +1265,7 @@ export default function App() {
   // #633: поп-ап профиля пользователя, открытый по аватару/имени собеседника.
   const [contactProfile, setContactProfile] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false); // #550
   const [newChatOpen, setNewChatOpen] = useState(false);
   // #541: тема (system/light/dark; отсутствие ключа = system, старое 'dark' от #602 работает)
   // и размер текста (compact/normal/large → --font-scale). Логика — src/lib/theme.js.
@@ -3962,10 +3964,22 @@ export default function App() {
                 <span>Смайлики и стикеры</span>
                 <span className="muted"><Icon name="next" size={16} /></span>
               </button>
+              <button type="button" className="settings-row" onClick={() => { setSettingsOpen(false); setSessionsOpen(true); }}>
+                <span>Устройства</span>
+                <span className="muted"><Icon name="next" size={16} /></span>
+              </button>
             </section>
             <button type="button" className="danger-button" onClick={logout}>Выйти (локально)</button>
           </div>
         </div>
+      )}
+
+      {sessionsOpen && (
+        <SessionsManager
+          onClose={() => setSessionsOpen(false)}
+          onLoggedOut={() => { setSessionsOpen(false); logout(); }}
+          onToast={showToast}
+        />
       )}
 
       {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}

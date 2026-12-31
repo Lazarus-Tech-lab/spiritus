@@ -141,7 +141,8 @@
 
 Чаты, сообщения, вложения, опросы (`Poll.jsx`), свои смайлики (`CustomEmoji.jsx`), стили текста. Фоны чатов, кружки и большинство настроек **не поддерживаются**.
 Эмодзи и стикеры (#463, этап 1): кнопка 🙂 и панель «Эмодзи | Стикеры» (`EmojiPanel.jsx`), поиск по словарю CLDR ru+en (`lib/emojiSearch.js`, словарь `public/emoji_dict.tsv` — копия asset Android, грузится лениво), строка подсказок и автозамена только на пробеле (`lib/emojiSuggest.js`, #498), недавние/оттенок/переключатели в localStorage (`lib/emojiPrefs.js`), отправка стикера `POST …/messages { stickerId }`. Не сделано (этап 2): управление паками, каталог, подсказки стикеров, GIF.
-Тесты: 🤖 `textStyles.test.js`, `emojiSearch.test.js`, `emojiSuggest.test.js`; остальное — только `npm run build` и смоук W1/W2.
+Устройства (#550): Настройки → «Устройства» (`SessionsManager.jsx`, `lib/sessions.js`) — список сессий, завершение с подтверждением, «Выйти на всех устройствах»; только в браузере не проверено (смоук W3).
+Тесты: 🤖 `textStyles.test.js`, `emojiSearch.test.js`, `emojiSuggest.test.js`, `sessions.test.js`; остальное — только `npm run build` и смоук W1/W2/W3.
 
 ---
 
