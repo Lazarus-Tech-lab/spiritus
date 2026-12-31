@@ -1,0 +1,127 @@
+package ru.spiritus.android.ui.snapshots
+
+import android.app.Application
+import android.view.View
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.MainScope
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import ru.spiritus.android.core.BotButton
+import ru.spiritus.android.core.parseInlineKeyboard
+import ru.spiritus.android.data.MessageResponse
+import ru.spiritus.android.data.ViaBot
+import ru.spiritus.android.ui.chat.BotButtonsView
+import ru.spiritus.android.ui.chat.BotStartCard
+import ru.spiritus.android.ui.chat.BubbleEnv
+import ru.spiritus.android.ui.chat.MessageActions
+import ru.spiritus.android.ui.chat.MessageBindState
+import ru.spiritus.android.ui.chat.MessageView
+import ru.spiritus.android.ui.kit.Type
+import ru.spiritus.android.ui.kit.bg
+import ru.spiritus.android.ui.kit.dp
+import ru.spiritus.android.ui.kit.textView
+import ru.spiritus.android.ui.kit.vbox
+import ru.spiritus.android.ui.widgets.setNameBadge
+
+/** #692: снимки кнопок бота, «via @bot», шапки бота/SYSTEM, карточки «Начать» и сущностей. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+class BotSnapshotTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
+    private val env by lazy { BubbleEnv(null, MainScope(), {}, {}, {}).apply { botsForTest = true } }
+    private val noop = object : MessageActions {
+        override fun onTap(m: MessageResponse, anchor: View) {}
+        override fun onLongPress(m: MessageResponse, anchor: View) {}
+        override fun onDoubleTap(m: MessageResponse) {}
+        override fun onReplyClick(messageId: String) {}
+        override fun onReact(m: MessageResponse, emoji: String) {}
+        override fun onReactionUsers(m: MessageResponse, emoji: String) {}
+        override fun onComments(m: MessageResponse) {}
+        override fun onOpenUser(userId: String) {}
+        override fun onHashtag(tag: String) {}
+        override fun onVoicePlay(attId: String) {}
+    }
+
+    private val markup = Json.parseToJsonElement(
+        """{"inline_keyboard":[[{"text":"Это я","callback_data":"me"},{"text":"Завершить сеанс","callback_data":"kill"}],
+            [{"text":"Сайт","url":"https://example.com"},{"text":"Копировать","copy_text":{"text":"x"}}],
+            [{"text":"Inline","switch_inline_query":"q"}]]}"""
+    ).jsonObject
+
+    @Before fun enabled() = Snapshots.requireEnabled()
+
+    @Test fun buttons() {
+        for (dark in listOf(false, true)) {
+            Snapshots.theme(dark)
+            val rows = parseInlineKeyboard(markup)
+            val normal = BotButtonsView(ctx).apply { bind(rows) }
+            val waiting = BotButtonsView(ctx).apply { bind(rows); setPending(rows[0][0]) }
+            val box = ctx.vbox { bg { it.chatBg }; setPadding(16.dp, 8.dp, 16.dp, 8.dp); addView(normal); addView(waiting) }
+            Snapshots.save("bot_buttons_" + if (dark) "dark" else "light", box, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+        }
+    }
+
+    @Test fun viaAndButtonsInBubble() {
+        Snapshots.theme(false)
+        val m = MessageResponse(id = "1", chatId = "c", senderId = "bot", body = "Ваши сеансы", createdAt = "2026-12-22T12:41:00Z",
+            replyMarkup = markup, viaBot = ViaBot("b", "spiritus_bot"))
+        val view = MessageView(ctx, env, noop).apply { bind(m, MessageBindState(null, "me", false, false, false, false, 390.dp, false)) }
+        val box = ctx.vbox { bg { it.chatBg }; addView(view) }
+        Snapshots.save("bot_via_bubble", box, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+        // без features.bots — ни via, ни кнопок
+        assertTrue(visibleTexts(view).any { it == "via @spiritus_bot" })
+        assertTrue(visibleViews(view).any { it is BotButtonsView })
+        env.botsForTest = false
+        view.bind(m, MessageBindState(null, "me", false, false, false, false, 390.dp, false))
+        assertTrue(visibleTexts(view).none { it.startsWith("via @") })
+        assertTrue(visibleViews(view).none { it is BotButtonsView })
+        env.botsForTest = true
+    }
+
+    private fun visibleViews(v: View): List<View> {
+        if (v.visibility != View.VISIBLE) return emptyList()
+        return listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { visibleViews(g.getChildAt(it)) } } ?: emptyList())
+    }
+    private fun visibleTexts(v: View): List<String> = visibleViews(v).filterIsInstance<TextView>().map { it.text.toString() }
+
+    @Test fun headers() {
+        Snapshots.theme(false)
+        val p = ru.spiritus.android.ui.kit.Theme.palette
+        fun row(name: String, bot: Boolean, system: Boolean, sub: String) = ctx.vbox {
+            setPadding(16.dp, 8.dp, 16.dp, 8.dp)
+            val t: TextView = ctx.textView(name, Type.Toolbar); t.setNameBadge(bot, system, p.link)
+            addView(t); addView(ctx.textView(sub, Type.Subtitle))
+        }
+        val box = ctx.vbox { bg { it.bg }; addView(row("Погодный бот", true, false, "бот")); addView(row("Spiritus", false, true, "служебный аккаунт")) }
+        Snapshots.save("bot_headers", box, 390)
+        val t = (box.getChildAt(0) as android.view.ViewGroup).getChildAt(0) as TextView
+        assertTrue(t.compoundDrawablesRelative[2] != null)
+    }
+
+    @Test fun startCard() {
+        Snapshots.theme(false)
+        val card = BotStartCard(ctx).apply { bind("Погодный бот", "weather_bot", "b1", null, MainScope()) }
+        Snapshots.save("bot_start_card", card, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+    }
+
+    @Test fun entities() {
+        Snapshots.theme(false)
+        val body = "> цитата в начале\n[Иван](spiritus://user/u1) ||спойлер||\n```kotlin\nval x = 1\n```\n[ссылка](https://example.com) и обычный текст"
+        val m = MessageResponse(id = "2", chatId = "c", senderId = "anna", body = body, createdAt = "2026-12-22T12:41:00Z")
+        val view = MessageView(ctx, env, noop).apply { bind(m, MessageBindState(null, "me", false, false, false, false, 390.dp, false)) }
+        val parsed = ru.spiritus.android.core.TextStyles.parse(body)
+        assertEquals(0, parsed.quotes.first().start) // blockquote в начале строки
+        assertEquals("spiritus://user/u1", parsed.links.first { it.url?.startsWith("spiritus://user/") == true }.url) // text_mention
+        Snapshots.save("bot_entities", ctx.vbox { bg { it.chatBg }; addView(view) }, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+    }
+}

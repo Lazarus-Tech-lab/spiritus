@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_via">via @%1$s</string>
+    <string name="bot_label">bot</string>
+    <string name="bot_system_label">service account</string>
+    <string name="bot_commands_button">Commands</string>
+    <string name="bot_start">Start</string>
+    <string name="bot_start_hint">Press Start to begin</string>
+    <string name="bot_link_not_found">Bot not found</string>
+    <string name="bot_open_link_title">Open link?</string>
+    <string name="bot_open_link_open">Open</string>
+    <string name="bot_copied">Copied</string>
+</resources>

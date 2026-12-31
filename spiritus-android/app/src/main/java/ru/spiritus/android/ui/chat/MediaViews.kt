@@ -85,6 +85,9 @@ class BubbleEnv(
     val vm: MainViewModel get() = vmRef!!
     val vmOrNull: MainViewModel? get() = vmRef
     var secretKey: ByteArray? = null
+    /** #692: features.bots; в снимках UI (без VM) задаётся вручную. */
+    var botsForTest: Boolean = false
+    val botsOn: Boolean get() = vmRef?.botsEnabled?.value ?: botsForTest
     val autoDownload: AutoDownloadConfig get() = autoConfig
     var autoConfig: AutoDownloadConfig = AutoDownloadConfig.DEFAULT
     /** #265: открыть обычное видео на весь экран (путь к скачанному файлу); null — играть в ленте. */

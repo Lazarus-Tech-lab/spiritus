@@ -36,6 +36,8 @@ import ru.spiritus.android.ui.kit.withAlpha
 interface ComposerActions {
     fun onTogglePanel()
     fun onAttach()
+    /** #692: кнопка «/» — подсказки команд ботов. */
+    fun onCommands() {}
     fun onSend()
     /** #28: долгое нажатие «Отправить» — отложенная отправка (в SECRET-чате ничего не делает). */
     fun onSendLater() {}
@@ -69,6 +71,12 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
     private val pill = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.BOTTOM }
     private val emoji = ImageView(context)
     private val attach = ImageView(context)
+    /** #692: «/» — команды ботов чата; скрыта, пока команд нет. */
+    private val commands: TextView = context.textView("/", Type.Toolbar).apply {
+        gravity = Gravity.CENTER; visibility = View.GONE
+        contentDescription = context.getString(R.string.bot_commands_button)
+        themed { p -> setTextColor(p.muted) }
+    }
     val button = RecordButton(context, actions)
     private val voicePanel = VoicePanel(context, actions)
     /** #390: поле ввода и панель записи — в одной ячейке строки (панель поверх поля), высота строки не меняется. */
@@ -116,6 +124,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         attach.scaleType = ImageView.ScaleType.CENTER
         attach.contentDescription = context.getString(R.string.chat_attach)
         attach.clickableBorderless { actions.onAttach() }
+        commands.clickableBorderless { actions.onCommands() }
+        pill.addView(commands, LayoutParams(40.dp, 48.dp))
         pill.addView(attach, LayoutParams(46.dp, 48.dp))
         row.addView(button, LayoutParams(48.dp, 48.dp).apply { marginStart = 8.dp })
         voicePanel.visibility = View.GONE
@@ -145,6 +155,8 @@ class ComposerView(context: Context, val input: RichInput, private val actions: 
         }
         setPanelOpen(false)
     }
+
+    fun setCommandsVisible(v: Boolean) { commands.visibility = if (v) View.VISIBLE else View.GONE }
 
     fun setPanelOpen(open: Boolean) {
         emoji.setImageResource(if (open) R.drawable.ic_keyboard else R.drawable.ic_emoji)

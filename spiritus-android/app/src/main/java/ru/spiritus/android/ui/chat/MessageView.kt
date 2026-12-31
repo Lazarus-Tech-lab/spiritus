@@ -1,5 +1,6 @@
 package ru.spiritus.android.ui.chat
 
+import ru.spiritus.android.ui.widgets.setNameBadge
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.GestureDetector
@@ -76,6 +77,8 @@ interface MessageActions {
     /** #586: карточка контакта — «Написать»/тап по карточке, «Добавить в контакты», тап по аватару. */
     fun onContactWrite(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo) {}
     fun onContactAdd(m: MessageResponse, contact: ru.spiritus.android.data.ContactInfo, done: () -> Unit) = done()
+    /** #692: нажатие inline-кнопки бота; [done] — запрос завершён (снять индикатор). */
+    fun onBotButton(m: MessageResponse, button: ru.spiritus.android.core.BotButton, done: () -> Unit) = done()
     fun onPollToggle(m: MessageResponse, optionId: String) {}
     /** #324: повторное удержание выделяет текст (а не меняет выбор) — например, единственное выбранное сообщение. */
     fun wantsTextSelection(m: MessageResponse): Boolean = false
@@ -123,6 +126,12 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     val bubble = BubbleColumn(context).apply { orientation = LinearLayout.VERTICAL }
     private val forwarded: TextView = context.textView(null, Type.CaptionBold)
     private val sender: TextView = context.textView(null, Type.Tab)
+    /** #692: «via @bot» под именем отправителя. */
+    private val via: TextView = context.textView(null, Type.Caption)
+    /** #692: inline-кнопки бота под текстом. */
+    private val botButtons = BotButtonsView(context).apply {
+        onPress = { b, done -> msg?.let { actions.onBotButton(it, b, done) } ?: done() }
+    }
     private val reply = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val replyStripe = View(context)
     private val replyAuthor: TextView = context.textView(null, Type.CaptionBold).apply { singleLine() }
@@ -255,6 +264,8 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         column.addView(bubble, LinearLayout.LayoutParams(WRAP, WRAP))
         bubble.addView(forwarded)
         bubble.addView(sender, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 2.dp })
+        bubble.addView(via, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = 2.dp })
+        via.visibility = View.GONE
         reply.addView(replyStripe, LinearLayout.LayoutParams(3.dp, MATCH))
         val replyCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(8.dp, 2.dp, 8.dp, 2.dp) }
         replyCol.addView(replyAuthor); replyCol.addView(replyText)
@@ -283,6 +294,9 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
         previewFooter.visibility = View.GONE
         previewFooter.reactions = reactionsAfter
         bubble.stretchAlso += previewFooter
+        bubble.addView(botButtons, LinearLayout.LayoutParams(WRAP, WRAP))
+        botButtons.visibility = View.GONE
+        bubble.stretchAlso += botButtons
         // #427: капсулы реакций живут внутри текстового макета — время и галочки уходят под них с анимацией.
         text.reactions = reactionsIn
         bubble.stretch = text
@@ -334,6 +348,7 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
     }
 
     fun bind(m: MessageResponse, s: MessageBindState) {
+        if (msg?.id != m.id) botButtons.setPending(null)
         text.resetMetaAnim(msg?.id == m.id)
         previewFooter.resetMetaAnim(msg?.id == m.id)
         msg = m
@@ -394,6 +409,18 @@ class MessageView(context: Context, private val env: BubbleEnv, private val acti
             sender.setPadding(0, 0, 0, 0)
         }
         sender.setOnClickListener { actions.onOpenUser(m.senderId) }
+
+        // #692: «via @bot» и inline-кнопки — только при features.bots.
+        val botsOn = env.botsOn
+        sender.setNameBadge(participant?.isBot == true, participant?.isSystem == true, p.link, botsOn)
+        val viaName = m.viaBot?.username?.takeIf { botsOn && !m.deleted && !bare }
+        via.visibility = if (viaName != null) View.VISIBLE else View.GONE
+        if (viaName != null) {
+            via.text = context.getString(R.string.bot_via, viaName)
+            via.setTextColor(if (own && !channelPost) withAlpha(fg, 0.7f) else p.muted)
+        }
+        val rows = if (botsOn && !m.deleted && m.poll == null) ru.spiritus.android.core.parseInlineKeyboard(m.replyMarkup) else emptyList()
+        botButtons.bind(rows)
 
         // Цитата ответа (#8).
         val rp = m.replyTo?.takeIf { !m.deleted }

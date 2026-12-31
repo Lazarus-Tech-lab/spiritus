@@ -105,6 +105,7 @@ import ru.spiritus.android.ui.toggle
 import ru.spiritus.android.ui.typingLabel
 import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
+import ru.spiritus.android.ui.widgets.setNameBadge
 import ru.spiritus.android.ui.withMyReaction
 import ru.spiritus.android.ui.PendingShare
 import java.io.File
@@ -148,6 +149,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private lateinit var scrollDown: ImageView
     private lateinit var panel: FrameLayout
     private lateinit var mentions: LinearLayout
+    /** #692: подсказки команд ботов («/»), команды чата и карточка «Начать». */
+    private lateinit var commandsPanel: LinearLayout
+    private var botCommands: List<ru.spiritus.android.data.BotCommandResponse> = emptyList()
+    private var botCommandsFor: String? = null
+    private val startCard by lazy { BotStartCard(context).apply { onStart = { startBot() } } }
     private lateinit var hintOverlay: LinearLayout // #510
     private val hintDebounce = ru.spiritus.android.core.HintDebounce()
     private lateinit var stickerHints: android.widget.HorizontalScrollView
@@ -409,6 +415,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         composer = ComposerView(context, input, composerActions)
         mentions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         composer.extras.addView(mentions, LinearLayout.LayoutParams(MATCH, WRAP))
+        commandsPanel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        composer.extras.addView(commandsPanel, LinearLayout.LayoutParams(MATCH, WRAP))
         stickerPanel = android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; visibility = View.GONE }
         stickerHints = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE }
         // #510: подсказки — оверлей поверх ленты, привязан к верху Composer; высота ленты не меняется,
@@ -616,6 +624,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 Images.versioned(other?.avatarUrl?.let { vm.api.absoluteUrl(it) }, other?.updatedAt), scope)
             else -> avatar.set(title.text.toString(), c.id, Images.versioned(c.avatarUrl?.let { vm.api.absoluteUrl(it) }, c.updatedAt), scope)
         }
+        val botsOn = vm.botsEnabled.value
+        val botPeer = botsOn && c?.type == "DIRECT" && other != null && (other.isBot || other.isSystem)
+        title.setNameBadge(botPeer && other?.isBot == true, botPeer && other?.isSystem == true, p.link, botPeer)
         val typing = typingLabel(typingNames(timeline.typingUserIds, c?.participants), c?.type == "DIRECT" || c?.type == "SECRET", typingStrings!!)
         val conn = SseHub.connectionState.value
         // #261: при плохой связи явно показываем, что идёт подключение или обновление ленты.
@@ -625,6 +636,9 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             typing != null -> typing to true
             timeline.loading && timeline.messages.isNotEmpty() -> string(R.string.redesign_updating) to false
             // #334: «🎵 Исполнитель — Трек» вместо «в сети/был(а)»
+            // #692: у бота и системного аккаунта нет «был в сети».
+            botPeer && other?.isSystem == true -> string(R.string.bot_system_label) to false
+            botPeer -> string(R.string.bot_label) to false
             c?.type == "DIRECT" && other?.nowPlaying != null -> string(R.string.now_playing_status, other.nowPlaying) to false
             c?.type == "DIRECT" -> (other?.let { presence(it.online, it.lastSeenAt) } ?: "") to (other?.online == true)
             c?.type == "GROUP" && tp != null -> chatTitle(context, c, selfId) to false
@@ -632,7 +646,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             c?.type == "CHANNEL" -> string(R.string.chat_channel_subscribers) to false
             else -> "" to false
         }
-        callButton.visible = c?.type == "DIRECT" && other != null
+        callButton.visible = c?.type == "DIRECT" && other != null && !botPeer
+        loadBotCommandsIfNeeded()
         subtitle.text = text
         subtitle.visible = text.isNotEmpty()
         subtitle.setTextColor(if (accent) p.link else p.muted)
@@ -714,6 +729,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             timeline.loading && msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.progress(), FrameLayout.LayoutParams(40.dp, 40.dp, Gravity.CENTER))
             timeline.errorText != null && timeline.messages.isEmpty() ->
                 placeholder.addView(context.emptyState(timeline.errorText!!, string(R.string.common_retry)) { timeline.retry() })
+            msgs.isEmpty() && outboxRows.isEmpty() && botStartPeer() != null -> {
+                val bot = botStartPeer()!!
+                startCard.bind(bot.displayName, bot.username, bot.userId, Images.versioned(bot.avatarUrl?.let { vm.api.absoluteUrl(it) }, bot.updatedAt), scope)
+                (startCard.parent as? android.view.ViewGroup)?.removeView(startCard)
+                placeholder.addView(startCard, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+            }
             msgs.isEmpty() && outboxRows.isEmpty() -> placeholder.addView(context.emptyState(string(R.string.chat_empty_title),
                 if (chat?.type != "SELF" && chat?.type != "CHANNEL") string(R.string.chat_greet_button) else null) {
                 input.setPlain(string(R.string.greet_text)); input.focusAndShowKeyboard()
@@ -721,6 +742,21 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         placeholder.visible = placeholder.childCount > 0
         Theme.apply(placeholder)
+        // #692: переписка с ботом уже есть, а пришла ссылка ?start=payload — не теряем payload, предлагаем «Начать».
+        if ((msgs.isNotEmpty() || outboxRows.isNotEmpty()) && !payloadPrompted && BotStart.payload(chatId) != null && botStartPeer() != null) {
+            payloadPrompted = true
+            app.overlays.show(ru.spiritus.android.ui.kit.Dialog(context, string(R.string.bot_start), string(R.string.bot_start_hint),
+                buttons = listOf(string(R.string.bot_start) to { startBot(); true })))
+        }
+    }
+
+    private var payloadPrompted = false
+
+    /** #692: собеседник-бот в пустом личном чате (не системный аккаунт) — показываем карточку «Начать». */
+    private fun botStartPeer(): ru.spiritus.android.data.ParticipantResponse? {
+        val c = chat ?: return null
+        if (!vm.botsEnabled.value || c.type != "DIRECT") return null
+        return c.otherParticipant(selfId)?.takeIf { it.isBot }
     }
 
     private fun dayLabel(day: LocalDate, iso: String, locale: java.util.Locale): String {
@@ -1089,7 +1125,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun renderMentions() {
         val c = chat
         mentions.removeAllViews()
-        val q = if (!panelOpen && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
+        val commandActive = botCommands.isNotEmpty() && ru.spiritus.android.core.commandPrefix(input.text) != null
+        val q = if (!panelOpen && !commandActive && (c?.type == "GROUP" || c?.type == "CHANNEL")) findActiveMention(input.text, input.selectionStart) else null
         val cands = if (q == null) emptyList() else filterMentionCandidates(c?.participants ?: emptyList(), selfId, q.query)
         mentions.visible = cands.isNotEmpty()
         for (pp in cands.take(5)) {
@@ -1110,6 +1147,52 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             }
         }
         Theme.apply(mentions)
+        renderCommands()
+    }
+
+    private fun botsInChat(): Boolean {
+        val c = chat ?: return false
+        return vm.botsEnabled.value && (c.type == "DIRECT" || c.type == "GROUP") && c.participants.any { it.userId != selfId && (it.isBot || it.isSystem) }
+    }
+
+    /** #692: команды ботов чата грузим один раз на чат (при features.bots и наличии бота среди участников). */
+    private fun loadBotCommandsIfNeeded() {
+        if (!botsInChat()) {
+            if (botCommands.isNotEmpty()) { botCommands = emptyList(); botCommandsFor = null; composer.setCommandsVisible(false) }
+            return
+        }
+        if (botCommandsFor == chatId) return
+        botCommandsFor = chatId
+        launch {
+            runCatching { vm.api.botCommands(chatId) }.onSuccess {
+                botCommands = it
+                composer.setCommandsVisible(it.isNotEmpty())
+                renderCommands()
+            }.onFailure { /* не повторяем запрос на каждой перерисовке шапки: botCommandsFor остаётся */ }
+        }
+    }
+
+    /** #692: подсказки «/» по префиксу; закрыты при открытой панели эмодзи. */
+    private fun renderCommands() {
+        if (!::commandsPanel.isInitialized) return
+        val prefix = if (!panelOpen && botCommands.isNotEmpty()) ru.spiritus.android.core.commandPrefix(input.text) else null
+        val items = if (prefix == null) emptyList() else ru.spiritus.android.core.filterBotCommands(botCommands, prefix)
+        renderBotCommands(commandsPanel, items, chat?.type != "DIRECT") { insert ->
+            input.edit { replace(0, input.text.length, insert) }
+        }
+    }
+
+    /** #692: «Начать» — `/start` или `/start <payload>` из deep-link. */
+    private fun startBot() {
+        val text = BotStart.startText(BotStart.payload(chatId))
+        // Пока /start в очереди, payload ещё не снят — не предлагать «Начать» повторно (дубль /start).
+        payloadPrompted = true
+        startCard.setBusy(true)
+        launch {
+            // payload снимаем только после успешной постановки в очередь — при ошибке он остаётся.
+            if (sendNow(text, emptyList())) BotStart.consume(chatId)
+            startCard.setBusy(false)
+        }
     }
 
     private fun renderVideo() {
@@ -1243,6 +1326,24 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
                 done()
             }
         }
+        // #692: inline-кнопки бота. callback — ждём ответ (сервер до ~10 с, readTimeout клиента 30 с); сеть упала — кнопка снова активна.
+        override fun onBotButton(m: MessageResponse, button: ru.spiritus.android.core.BotButton, done: () -> Unit) {
+            if (selectedIds.isNotEmpty()) { setSelection(selectedIds.toggle(m.id)); done(); return }
+            when (button) {
+                is ru.spiritus.android.core.BotButton.Callback -> launch {
+                    runCatching { vm.api.botCallback(chatId, m.id, button.data) }
+                        .onSuccess { showBotAnswer(it) }
+                        .onFailure { app.toast(apiErrorText(context, it)) }
+                    done()
+                }
+                is ru.spiritus.android.core.BotButton.Url -> { openBotUrl(button.url); done() }
+                is ru.spiritus.android.core.BotButton.Copy -> {
+                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("bot", button.copy))
+                    app.toast(string(R.string.bot_copied)); done()
+                }
+                is ru.spiritus.android.core.BotButton.Inert -> done()
+            }
+        }
         override fun onDoubleTap(m: MessageResponse) { if (!m.deleted) react(m, ru.spiritus.android.ui.QUICK_REACTIONS.first()) }
         override fun onReplyClick(messageId: String) = jumpTo(messageId)
         override fun onReact(m: MessageResponse, emoji: String) = react(m, emoji)
@@ -1251,6 +1352,25 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         override fun onOpenUser(userId: String) = open(Dest.UserProfile(userId))
         override fun onHashtag(tag: String) = open(Dest.SearchInChat(chatId, tag))
         override fun onVoicePlay(attId: String) {}
+    }
+
+    /** #692: ответ бота на callback: text — тост, showAlert — диалог, url — открыть (с подтверждением). */
+    private fun showBotAnswer(a: ru.spiritus.android.data.CallbackAnswerResponse) {
+        val text = a.text?.takeIf { it.isNotBlank() }
+        if (text != null) {
+            if (a.showAlert) app.overlays.show(ru.spiritus.android.ui.kit.Dialog(context, text, null, buttons = listOf(context.getString(android.R.string.ok) to { true })))
+            else app.toast(text)
+        }
+        a.url?.takeIf { it.isNotBlank() }?.let { openBotUrl(it) }
+    }
+
+    /** #692: внешняя ссылка из кнопки бота — только после подтверждения; только http(s). */
+    private fun openBotUrl(url: String) {
+        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull()
+        if (uri?.scheme != "http" && uri?.scheme != "https") return
+        app.overlays.confirm(context, string(R.string.bot_open_link_title), url, string(R.string.bot_open_link_open)) {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
     }
 
     /** #572: перечитать карточку-приглашение после ответа (статус меняет сервер). */
@@ -1728,6 +1848,11 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             else { input.hideKeyboard(); setPanel(true) }
         }
         override fun onAttach() = openAttach()
+        override fun onCommands() {
+            if (input.text.isEmpty()) input.setPlain("/")
+            input.focusAndShowKeyboard()
+            renderCommands()
+        }
         override fun onSend() { if (editing != null) saveEditing() else sendText() }
         override fun onSendLater() {
             if (editing != null || timeline.isSecretChat || chat?.type == "SECRET" || textSending) return

@@ -242,6 +242,9 @@ class MessageText(
         }
         val token = ru.spiritus.android.core.parseInviteToken(url, serverBase)
         if (token != null && activity != null) { activity.pendingJoinToken.value = token; return }
+        // #692: ссылка на бота — открыть личный чат с карточкой «Начать».
+        val bot = ru.spiritus.android.core.parseBotLink(url, serverBase)
+        if (bot != null && activity != null) { activity.pendingBotLink.value = bot; return }
         runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 

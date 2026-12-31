@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import ru.spiritus.android.MainActivity
 import ru.spiritus.android.R
+import ru.spiritus.android.ui.chat.BotStart
 import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.profile.showInviteJoin
@@ -290,6 +291,7 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         consumePendingChat()
         consumePendingShare()
         consumePendingJoin()
+        consumePendingBot()
         maybeAskNotifications(this)
     }
 
@@ -299,6 +301,8 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         activity.lifecycleScope.launch { activity.pendingChatId.collect { consumePendingChat() } }
         activity.lifecycleScope.launch { activity.pendingShare.collect { consumePendingShare() } }
         activity.lifecycleScope.launch { activity.pendingJoinToken.collect { consumePendingJoin() } }
+        activity.lifecycleScope.launch { activity.pendingBotLink.collect { consumePendingBot() } }
+        activity.lifecycleScope.launch { vm.featuresLoaded.collect { consumePendingBot() } }
     }
 
     /** #30: ссылка-приглашение → диалог превью (только в главной фазе, после входа). */
@@ -307,6 +311,27 @@ class App(private val activity: MainActivity, savedState: Bundle?) : AppHost {
         if (token.isNullOrBlank() || phase != Phase.MAIN) return
         activity.pendingJoinToken.value = null
         showInviteJoin(token, scope)
+    }
+
+    /** #692: ссылка на бота → поиск по точному username → личный чат → карточка «Начать» с payload. */
+    private fun consumePendingBot() {
+        val link = activity.pendingBotLink.value ?: return
+        if (phase != Phase.MAIN) return
+        when (ru.spiritus.android.ui.botLinkAction(vm.featuresLoaded.value, vm.botsEnabled.value)) {
+            ru.spiritus.android.ui.BotLinkAction.WAIT -> return
+            ru.spiritus.android.ui.BotLinkAction.DROP -> { activity.pendingBotLink.value = null; return }
+            ru.spiritus.android.ui.BotLinkAction.OPEN -> activity.pendingBotLink.value = null
+        }
+        scope.launch {
+            runCatching {
+                val bot = vm.api.searchUsers(link.username).firstOrNull { it.isBot && it.username.equals(link.username, ignoreCase = true) }
+                    ?: error("bot not found")
+                val chat = vm.api.createChat(ru.spiritus.android.data.CreateChatRequest(type = "DIRECT", participantIds = listOf(bot.id)))
+                BotStart.setPayload(chat.id, link.start)
+                chat.id
+            }.onSuccess { openDest(Dest.Chat(it), null) }
+                .onFailure { toast(activity.getString(R.string.bot_link_not_found)) }
+        }
     }
 
     private fun consumePendingChat() {

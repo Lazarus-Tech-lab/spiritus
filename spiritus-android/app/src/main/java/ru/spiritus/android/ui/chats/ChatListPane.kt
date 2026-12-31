@@ -69,6 +69,7 @@ import ru.spiritus.android.ui.nextFolderKey
 import ru.spiritus.android.ui.typingLabel
 import ru.spiritus.android.ui.typingNames
 import ru.spiritus.android.ui.widgets.AvatarView
+import ru.spiritus.android.ui.widgets.setNameBadge
 import ru.spiritus.android.ui.widgets.SAVED_AVATAR_COLOR
 import kotlin.math.abs
 
@@ -443,6 +444,9 @@ class ChatListPane(
         if (!full) return
         val other = chat.otherParticipant(selfId)
         row.title.text = chatTitle(context, chat, selfId)
+        // #692: значок бота / галочка системного аккаунта (только при features.bots).
+        val botPeer = vm.botsEnabled.value && chat.type == "DIRECT" && other != null && (other.isBot || other.isSystem)
+        row.title.setNameBadge(botPeer && other?.isBot == true, botPeer && other?.isSystem == true, p.link, botPeer)
         row.time.text = formatChatListTime(chat.lastMessage?.createdAt, localeOf(context))
         row.avatar.cornerRadius = -1f
         when (chat.type) {
