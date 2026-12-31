@@ -203,6 +203,27 @@ class WebhookTest extends AbstractBotApiTest {
     }
 
     @Test
+    void oversizedOrInvalidCertificatePartIs400() throws Exception {
+        mvc.perform(multipart(url("setWebhook"))
+                        .part(new MockPart("certificate", "c.pem", new byte[1_000_001]))
+                        .param("url", "https://example.com/h"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(multipart(url("setWebhook"))
+                        .part(new MockPart("certificate", "c.pem", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----".getBytes(StandardCharsets.UTF_8)))
+                        .param("url", "https://example.com/h"))
+                .andExpect(status().isBadRequest());
+        info().andExpect(jsonPath("$.result.url").value(""));
+    }
+
+    @Test
+    void setWebhookWithoutAllowedUpdatesKeepsPreviousList() throws Exception {
+        setWebhook("{\"url\":\"http://127.0.0.1:1/h\",\"allowed_updates\":[\"message\"]}").andExpect(status().isOk());
+        setWebhook("{\"url\":\"http://127.0.0.1:1/h2\"}").andExpect(status().isOk());
+        info().andExpect(jsonPath("$.result.url").value("http://127.0.0.1:1/h2"))
+                .andExpect(jsonPath("$.result.allowed_updates[0]").value("message"));
+    }
+
+    @Test
     void dropPendingUpdatesOnSetAndDelete() throws Exception {
         insertRaw(1, "message", Instant.now());
         setWebhook("{\"url\":\"http://127.0.0.1:1/h\",\"drop_pending_updates\":true}").andExpect(status().isOk());

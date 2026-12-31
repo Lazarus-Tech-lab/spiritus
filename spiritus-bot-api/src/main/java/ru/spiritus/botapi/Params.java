@@ -95,10 +95,11 @@ public final class Params {
         if (ct == null || !ct.toLowerCase().contains("multipart")) return null;
         try {
             jakarta.servlet.http.Part part = req.getPart(name);
-            if (part == null || part.getSize() > 1_000_000) return null;
+            if (part == null) return null;
+            if (part.getSize() > 1_000_000) throw BotApiException.badRequest("file \"" + name + "\" is too big");
             return new String(part.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException | jakarta.servlet.ServletException | IllegalStateException e) {
-            return null;
+            throw BotApiException.badRequest("can't read multipart part \"" + name + "\"");
         }
     }
 }

@@ -141,6 +141,7 @@ public class WebhookDeliverer {
                     store.deleteUpdate(botId, u.updateId());
                     continue;
                 }
+                store.extendWebhook(botId, Instant.now().plusMillis(timeoutMs * 3 + 5_000));
                 String error = post(cur, u);
                 if (error == null) {
                     store.deleteUpdate(botId, u.updateId());

@@ -126,7 +126,8 @@ public class BotApiController {
         Long maxRaw = p.longValue("max_connections");
         int max = maxRaw == null ? 40 : (int) Math.max(1, Math.min(100, maxRaw));
         JsonNode allowedRaw = p.node("allowed_updates");
-        String allowed = null;
+        // без allowed_updates сохраняется прежний список (как в Telegram)
+        String allowed = allowedRaw == null ? store.webhook(bot.userId()).map(BotStore.Webhook::allowedUpdates).orElse(null) : null;
         if (allowedRaw != null) {
             if (!allowedRaw.isArray()) throw BotApiException.badRequest("allowed_updates must be an array of strings");
             for (JsonNode t : allowedRaw) {

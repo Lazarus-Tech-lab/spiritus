@@ -189,6 +189,11 @@ public class BotStore {
                 Timestamp.from(until), botUserId, Timestamp.from(now)) == 1;
     }
 
+    /** Продлевает lease захваченного бота. */
+    public void extendWebhook(UUID botUserId, Instant until) {
+        jdbc.update("UPDATE bots SET webhook_locked_until = ? WHERE user_id = ?", Timestamp.from(until), botUserId);
+    }
+
     public void releaseWebhook(UUID botUserId) {
         jdbc.update("UPDATE bots SET webhook_locked_until = NULL WHERE user_id = ?", botUserId);
     }
