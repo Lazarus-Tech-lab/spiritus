@@ -2287,7 +2287,7 @@
           "y": 280.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. Порт Redis публикуется только на 127.0.0.1 хоста. presence:{userId} TTL 150 с (heartbeat SSE 60 с). presence:{userId} (TTL ~150 с) продлевает клиент на переднем плане (#93); SSE-heartbeat ключ больше не трогает. #204: presence пачкой — MGET по ключам presence:{userId} (RedisPresenceAdapter.onlineAmong) вместо hasKey на каждого участника. #313: кэша списка чатов нет — мёртвая инвалидация chat-list:{userId} (ChatCachePort/RedisChatCacheAdapter) удалена: ключ нигде не записывался, а DEL на каждого участника шёл на каждое сообщение внутри транзакции. RedisPresenceAdapter: MUSIC_TTL=60 с; setMusic (SET music:{id} EX 60), clearMusic (DEL), musicAmong (один MGET по music:{id}, пустые не возвращаются). PresencePort: setMusic/clearMusic/musicAmong. Не влияет на presence:{userId}.",
+          "notes": "Дешёвый presence: ключ presence:{userId} с TTL ~90 с (heartbeat SSE раз в ~30 с) = online; кэш списка чатов/профилей. Не источник истины: lastSeenAt хранится в БД. Порт Redis публикуется только на 127.0.0.1 хоста. presence:{userId} TTL 150 с (heartbeat SSE 60 с). presence:{userId} (TTL ~150 с) продлевает клиент на переднем плане (#93); SSE-heartbeat ключ больше не трогает. #204: presence пачкой — MGET по ключам presence:{userId} (RedisPresenceAdapter.onlineAmong) вместо hasKey на каждого участника. #313: кэша списка чатов нет — мёртвая инвалидация chat-list:{userId} (ChatCachePort/RedisChatCacheAdapter) удалена: ключ нигде не записывался, а DEL на каждого участника шёл на каждое сообщение внутри транзакции. RedisPresenceAdapter: MUSIC_TTL=60 с; setMusic (SET music:{id} EX 60), clearMusic (DEL), musicAmong (один MGET по music:{id}, пустые не возвращаются). PresencePort: setMusic/clearMusic/musicAmong. Не влияет на presence:{userId}. #715: Redis — три новых вида данных бота: счётчики лимита частоты (RedisRateLimiter, окна по секунде и минуте на пользователя / пару пользователь+бот, fail-open при ошибке Redis); кеш inline-ответов (RedisInlineStore, TTL = cache_time, при isPersonal ключ включает пользователя); реестр queryId (TTL 10 мин, spiritus.bots.inline-query-ttl-ms). Переключатель spiritus.bots.store=redis|memory (InMemory* — альтернатива без Redis).",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2299,7 +2299,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 7,
+          "template_version": 8,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3604,7 +3604,7 @@
           "y": 440.0,
           "width": 176,
           "height": 78,
-          "notes": "#690: BotCallbackService — POST /api/chats/{chatId}/messages/{messageId}/callback: нажатие inline-кнопки уходит боту обновлением callback_query в RabbitMQ (ключ bot.update.callback_query, см. arch_queue_bot), ответ бота ждётся асинхронно из очереди bot-callback-answers (BotCallbackAnswerListener, таймаут 10 с; без ответа — пустой объект). BotCommandService — GET /api/chats/{chatId}/bot-commands: команды ботов-участников для подсказки по «/». #700: InlineService (/api/inline/**: GET /bot, /send, /{queryId}/results/{resultId}/preview) — реле inline_query/chosen_inline_result боту, ответы из bot-inline-answers (BotInlineAnswerListener), InlineResultNormalizer; человек отправляет результат от своего имени через общий поток MessageService (viaBotId, «via @bot»), callback-кнопки такого сообщения уходят боту. Публикация — порт BotUpdatePublisher (RabbitBotUpdatePublisher). План: #695/#696 — обновления читает spiritus-bot-api (getUpdates/webhook). Эндпоинты inline (#700): GET /api/inline — inline-запрос «@bot запрос» (inline_query в bot-updates, ответ из bot-inline-answers до 10 с, кеш по cache_time/is_personal). Изменений в сервисах spiritus-app нет. Android-потребители: ApiClient (callback, GET /api/chats/{c}/bot-commands, inline-запрос и отправка), ui/chat/BotButtonsView, BotCommandsPanel, core/BotCommandFilter, core/ReplyMarkup — отражено в arch_client.",
+          "notes": "#690: BotCallbackService — POST /api/chats/{chatId}/messages/{messageId}/callback: нажатие inline-кнопки уходит боту обновлением callback_query в RabbitMQ (ключ bot.update.callback_query, см. arch_queue_bot), ответ бота ждётся асинхронно из очереди bot-callback-answers (BotCallbackAnswerListener, таймаут 10 с; без ответа — пустой объект). BotCommandService — GET /api/chats/{chatId}/bot-commands: команды ботов-участников для подсказки по «/». #700: InlineService (/api/inline/**: GET /bot, /send, /{queryId}/results/{resultId}/preview) — реле inline_query/chosen_inline_result боту, ответы из bot-inline-answers (BotInlineAnswerListener), InlineResultNormalizer; человек отправляет результат от своего имени через общий поток MessageService (viaBotId, «via @bot»), callback-кнопки такого сообщения уходят боту. Публикация — порт BotUpdatePublisher (RabbitBotUpdatePublisher). План: #695/#696 — обновления читает spiritus-bot-api (getUpdates/webhook). Эндпоинты inline (#700): GET /api/inline — inline-запрос «@bot запрос» (inline_query в bot-updates, ответ из bot-inline-answers до 10 с, кеш по cache_time/is_personal). Изменений в сервисах spiritus-app нет. Android-потребители: ApiClient (callback, GET /api/chats/{c}/bot-commands, inline-запрос и отправка), ui/chat/BotButtonsView, BotCommandsPanel, core/BotCommandFilter, core/ReplyMarkup — отражено в arch_client. #715: новые порты out RateLimiter (лимит по ключу) и InlineStore (кеш inline-ответов по cache_time, реестр queryId с TTL 10 мин из spiritus.bots.inline-query-ttl-ms=600000). Адаптеры: infrastructure/redis RedisRateLimiter, RedisInlineStore; infrastructure/memory InMemoryRateLimiter, InMemoryInlineStore; выбор через spiritus.bots.store=redis|memory. BotCallbackService: лимит 5/с и 60/мин на пользователя, сверх — ApiException err_rate_limited (429), событие боту не публикуется. InlineService: кеш и реестр queryId в InlineStore (Redis), pending — в памяти; GET /api/inline: лимит 10/с и 120/мин на пару пользователь+бот, сверх — 429 err_rate_limited, inline_query не публикуется. Лимитер fail-open: ошибка Redis не блокирует запрос. InlineResultNormalizer: нормализация null-разметки после JSON-хранения. Актуализировать: фраза «Изменений в сервисах spiritus-app нет» выше — устарела (#715).",
           "desc": "Сервисы ботов внутри spiritus-app: нажатия inline-кнопок, inline-режим «@bot запрос», подсказки команд ботов чата.",
           "group_id": "grp_application",
           "db_type": "",
@@ -3616,7 +3616,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 4,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -15867,6 +15867,18 @@
       "at": "2026-12-31 22:16:51",
       "kind": "feat",
       "text": "Карточка «Начать» показывает описание бота (Android и веб); при пустом описании — как раньше."
+    },
+    {
+      "id": "changelog_715_feat",
+      "at": "2026-12-31 23:13:13",
+      "kind": "feat",
+      "text": "Лимиты частоты для callback и inline (429 err_rate_limited, fail-open); кеш inline-ответов и реестр queryId переехали в Redis через порт InlineStore"
+    },
+    {
+      "id": "changelog_715_feat_2",
+      "at": "2026-12-31 23:13:13",
+      "kind": "feat",
+      "text": "Redis хранит счётчики лимита частоты, кеш inline-ответов и реестр queryId (#715)"
     }
   ],
   "saved_services": [
