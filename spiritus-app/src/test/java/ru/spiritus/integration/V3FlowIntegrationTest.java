@@ -287,6 +287,14 @@ class V3FlowIntegrationTest {
         mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].readCount").value(1));
+        // #678: повторное прочтение тем же подписчиком и прочтение автором счётчик не меняют
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(sub.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(post("/api/chats/{c}/read", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get("/api/chats/{c}/messages", channel).header("Authorization", bearer(owner.token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].readCount").value(1));
     }
 
     /** #30: ссылки-приглашения — создание, превью, вступление, лимит (410), повтор, отзыв, права. */
