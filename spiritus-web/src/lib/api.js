@@ -823,6 +823,18 @@ class ApiClient {
     return `/api/inline/${encodeURIComponent(queryId)}/results/${encodeURIComponent(resultId)}/preview`;
   }
 
+  /** Превью результата inline (требует Bearer) -> Blob. */
+  async inlinePreviewBlob(queryId, resultId) {
+    const path = this.inlinePreviewUrl(queryId, resultId);
+    const res = await this._fetch(path, () => ({
+      method: 'GET',
+      headers: this._headers(false),
+      credentials: 'include',
+    }));
+    if (!res.ok) throw await parseError(res, path);
+    return res.blob();
+  }
+
   /** GET /api/chats/{chatId}/bot-commands — команды ботов чата. */
   botCommands(chatId) {
     return this.get(`/api/chats/${chatId}/bot-commands`);
