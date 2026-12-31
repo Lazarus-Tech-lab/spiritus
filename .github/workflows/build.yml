@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Тесты merge-драйвера
         run: python3 -I scripts/harness/test_llmflow_merge.py
+      - name: Тест llmflow.py add-* (#702; без редактора llm-flow — SKIP)
+        run: python3 -I scripts/harness/test_llmflow.py
       - name: Дрейф версий и дубли changelog — ошибка
         run: python3 scripts/harness/llmflow.py check --strict
   backend:
