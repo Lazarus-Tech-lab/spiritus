@@ -1732,7 +1732,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         override fun onSendLater() {
             if (editing != null || timeline.isSecretChat || chat?.type == "SECRET" || textSending) return
             val body = input.markdown().trim()
-            scheduled.scheduleNew(body, replyTo?.id) { input.clear(); replyTo = null; renderComposer() }
+            scheduled.scheduleNew(body, replyTo?.id, sendTopicId) { input.clear(); replyTo = null; renderComposer() }
         }
         override fun onCancelReply() { if (editing != null) cancelEditing() else setReply(null) }
         // #288: тап по плашке — к сообщению (правка или ответ), как переход по цитате.

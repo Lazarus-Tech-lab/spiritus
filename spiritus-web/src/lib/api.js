@@ -222,6 +222,23 @@ class ApiClient {
     return this.request(path, { method: 'DELETE' });
   }
 
+  // --- Сессии устройств (#550, бэк #252) ---
+
+  /** Активные сессии: [{id, deviceName, userAgent, ipAddress, lastActivityAt, expiresAt, createdAt, current}]. */
+  listSessions() {
+    return this.get('/api/auth/sessions');
+  }
+
+  /** Завершить свою сессию (204); если это текущая — бэк чистит refresh-cookie. */
+  revokeSession(sessionId) {
+    return this.del(`/api/auth/sessions/${sessionId}`);
+  }
+
+  /** Завершить все сессии, включая текущую (204). */
+  logoutAll() {
+    return this.post('/api/auth/logout-all');
+  }
+
   // --- Presence (#93) ---
 
   /** «Я на переднем плане»: продлевает online (TTL на сервере ~150 с, шлём раз в ~60 с). */
@@ -315,6 +332,16 @@ class ApiClient {
   }
 
   // --- Обои чатов (#544; UserController /me/backgrounds + ChatWallpaperController #405) ---
+
+  /** #549/#30: GET /api/invite-links/{token} -> {chatId, type, title, avatarUrl, participantsCount, alreadyMember}. */
+  previewInviteLink(token) {
+    return this.get(`/api/invite-links/${encodeURIComponent(token)}`);
+  }
+
+  /** #549/#30: POST /api/invite-links/{token}/join -> ChatResponse. */
+  joinByInviteLink(token) {
+    return this.post(`/api/invite-links/${encodeURIComponent(token)}/join`);
+  }
 
   /** #572: POST /api/chats/{chatId}/invite/accept -> ChatResponse (адресат вступает/подписывается). */
   acceptInvite(chatId) {
@@ -486,6 +513,61 @@ class ApiClient {
   /** DELETE /api/users/me/avatar. Возвращает UserResponse с avatarUrl=null. */
   deleteAvatar() {
     return this.del('/api/users/me/avatar');
+  }
+
+  /** #331: GET /api/users/{id}/photos -> [{ id, url, createdAt }], новые первыми (первое — текущее). */
+  userPhotos(userId) {
+    return this.get(`/api/users/${userId}/photos`);
+  }
+
+  /** #331: PUT /api/users/me/photos/{photoId}/main — сделать фото основным -> UserResponse. */
+  setMainPhoto(photoId) {
+    return this.put(`/api/users/me/photos/${photoId}/main`);
+  }
+
+  /** #331: DELETE /api/users/me/photos/{photoId} -> UserResponse. */
+  deletePhoto(photoId) {
+    return this.del(`/api/users/me/photos/${photoId}`);
+  }
+
+  /** #332: GET /api/users/me/privacy/avatar -> { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds, publicPhotoUrl }. */
+  getAvatarPrivacy() {
+    return this.get('/api/users/me/privacy/avatar');
+  }
+
+  /** #332: PUT /api/users/me/privacy/avatar — { visibility, allowUserIds, denyUserIds, allowChatIds, denyChatIds }. */
+  setAvatarPrivacy(body) {
+    return this.put('/api/users/me/privacy/avatar', body);
+  }
+
+  /** #332: POST /api/users/me/public-photo multipart `file` — публичное фото для тех, кому основное не видно. */
+  uploadPublicPhoto(file) {
+    return this._uploadFile('/api/users/me/public-photo', file);
+  }
+
+  /** #332: DELETE /api/users/me/public-photo. */
+  deletePublicPhoto() {
+    return this.del('/api/users/me/public-photo');
+  }
+
+  /** #548: GET /api/users/me/contact-overrides -> [{ userId, displayName, avatarUrl, updatedAt }]. */
+  contactOverrides() {
+    return this.get('/api/users/me/contact-overrides');
+  }
+
+  /** #548: PUT /api/users/{id}/contact/name { displayName } — своё имя («» — сброс) -> UserResponse. */
+  setContactName(userId, displayName) {
+    return this.put(`/api/users/${userId}/contact/name`, { displayName });
+  }
+
+  /** #548: POST /api/users/{id}/contact/avatar multipart `file` — своё фото -> UserResponse. */
+  setContactAvatar(userId, file) {
+    return this._uploadFile(`/api/users/${userId}/contact/avatar`, file);
+  }
+
+  /** #548: DELETE /api/users/{id}/contact/avatar — сброс своего фото -> UserResponse. */
+  resetContactAvatar(userId) {
+    return this.del(`/api/users/${userId}/contact/avatar`);
   }
 
   /** #504: PUT /api/users/{id}/contact — добавить в контакты (name необязателен), 204. */

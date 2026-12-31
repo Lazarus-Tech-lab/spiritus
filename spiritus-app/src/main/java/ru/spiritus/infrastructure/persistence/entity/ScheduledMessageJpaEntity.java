@@ -17,6 +17,7 @@ public class ScheduledMessageJpaEntity {
     @Column(name = "author_id", nullable = false) private UUID authorId;
     @Column(name = "body", nullable = false, columnDefinition = "TEXT") private String body;
     @Column(name = "reply_to_message_id") private UUID replyToMessageId;
+    @Column(name = "topic_id") private UUID topicId;
     @Column(name = "send_at", nullable = false) private Instant sendAt;
     @Column(name = "status", nullable = false, length = 16) private String status;
     @Column(name = "message_id") private UUID messageId;
@@ -26,11 +27,11 @@ public class ScheduledMessageJpaEntity {
 
     protected ScheduledMessageJpaEntity() {}
 
-    public ScheduledMessageJpaEntity(UUID id, UUID chatId, UUID authorId, String body, UUID replyToMessageId,
+    public ScheduledMessageJpaEntity(UUID id, UUID chatId, UUID authorId, String body, UUID replyToMessageId, UUID topicId,
                                      Instant sendAt, String status, UUID messageId, String error,
                                      Instant createdAt, Instant updatedAt) {
         this.id = id; this.chatId = chatId; this.authorId = authorId; this.body = body;
-        this.replyToMessageId = replyToMessageId; this.sendAt = sendAt; this.status = status;
+        this.replyToMessageId = replyToMessageId; this.topicId = topicId; this.sendAt = sendAt; this.status = status;
         this.messageId = messageId; this.error = error; this.createdAt = createdAt; this.updatedAt = updatedAt;
     }
 
@@ -39,6 +40,7 @@ public class ScheduledMessageJpaEntity {
     public UUID getAuthorId() { return authorId; }
     public String getBody() { return body; }
     public UUID getReplyToMessageId() { return replyToMessageId; }
+    public UUID getTopicId() { return topicId; }
     public Instant getSendAt() { return sendAt; }
     public String getStatus() { return status; }
     public UUID getMessageId() { return messageId; }

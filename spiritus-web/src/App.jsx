@@ -3,6 +3,8 @@ import MessageBody from './MessageBody.jsx';
 import Icon from './Icon.jsx';
 import Poll from './Poll.jsx';
 import InviteCard from './InviteCard.jsx';
+import JoinScreen from './JoinScreen.jsx';
+import { parseJoinToken, rememberPendingJoin, readPendingJoin, clearPendingJoin } from './lib/joinLink.js';
 import { customEmojiFallback } from './CustomEmoji.jsx';
 import { stripTextStyles } from './lib/textStyles.js';
 import { api, errorText } from './lib/api.js';
@@ -13,6 +15,8 @@ import { autoReplaceRanges, customEmojiToken, isSpaceTyped, rank as rankEmoji, t
 import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRecents, loadStickerFavorites, pushStickerRecent } from './lib/emojiPrefs.js';
 import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
+import SessionsManager from './SessionsManager.jsx';
+import ProfilePhotos from './ProfilePhotos.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
 import { THEME_MODES, THEME_MODE_LABELS, FONT_SIZES, FONT_SIZE_LABELS, resolveTheme, themeColorFor, fontScaleOf, readThemeMode, writeThemeMode, readFontSize, writeFontSize } from './lib/theme.js';
@@ -26,6 +30,7 @@ import { NO_FOLDER, FOLDER_LIMIT, FOLDER_TITLE_MAX, sortFolders, filterChatsByFo
 import { DEFAULT_ANGLE, MAX_BLUR_PX, PRESET_COLORS, PRESET_GRADIENTS, backgroundStyle, hexToCss, parseBackgroundSpec, resolveChatBackground, specToString } from './lib/backgroundSpec.js';
 import ForumTopics from './ForumTopics.jsx';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
+import { applyOverride, applyOverridesToChat, overridesMap } from './lib/contactOverrides.js';
 import StickerImage from './StickerImage.jsx';
 import LinkPreviewCard, { isOpenableWebUrl } from './LinkPreviewCard.jsx';
 import ImageLightbox from './ImageLightbox.jsx';
@@ -139,7 +144,8 @@ function otherProfile(chat, meId, usersById) {
   return {
     ...cached,
     ...participantProfile(other),
-    updatedAt: cached.updatedAt || null,
+    // #548: версия аватара override'а (из участника) приоритетнее кэшированной — сброс кэша браузера.
+    updatedAt: other.updatedAt || cached.updatedAt || null,
   };
 }
 
@@ -464,7 +470,7 @@ function AttachmentChip({ attachment, onError, compact = false, onOpenImage }) {
 
 // ---------------- Авторизация ----------------
 
-function AuthScreen({ onAuthed }) {
+function AuthScreen({ onAuthed, joinHint }) {
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -557,6 +563,7 @@ function AuthScreen({ onAuthed }) {
             />
           </label>
 
+          {joinHint && <p className="auth-hint">Войдите или зарегистрируйтесь — и вы сразу вступите по ссылке-приглашению.</p>}
           {error && <div className="alert alert-error">{error}</div>}
 
           <button type="submit" className="primary-button" disabled={busy}>
@@ -1198,8 +1205,30 @@ export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [user, setUser] = useState(() => api.storedUser());
   const [accessToken, setAccessToken] = useState(() => api.accessToken);
+  // #549: /join/<токен> — токен переживает форму входа; autoJoin, если пришли без сессии.
+  const [joinToken, setJoinToken] = useState(() => {
+    const t = parseJoinToken(window.location.pathname);
+    if (t) rememberPendingJoin(t);
+    return t || readPendingJoin();
+  });
+  // авто-вступление — если вход произошёл на экране AuthScreen (см. handleAuthed), а не по живой сессии
+  const [joinAuto, setJoinAuto] = useState(false);
+  const finishJoin = () => {
+    clearPendingJoin();
+    setJoinToken(null);
+    if (window.location.pathname.startsWith('/join/')) window.history.replaceState(null, '', '/');
+  };
 
-  const [chats, setChats] = useState([]);
+  const [rawChats, setChats] = useState([]);
+  // #548: свои имя/фото контактов (видны только мне), накладываются поверх ответов сервера.
+  const [contactOv, setContactOv] = useState({});
+  const [ovBusy, setOvBusy] = useState(false);
+  const [ovError, setOvError] = useState(null);
+  const ovAvatarInputRef = useRef(null);
+  const chats = useMemo(
+    () => rawChats.map((c) => applyOverridesToChat(c, contactOv, user?.id || null)),
+    [rawChats, contactOv, user?.id],
+  );
   const [nextCursor, setNextCursor] = useState(null);
   const [chatsLoading, setChatsLoading] = useState(false);
   const [chatsLoadingMore, setChatsLoadingMore] = useState(false);
@@ -1264,6 +1293,7 @@ export default function App() {
   // #633: поп-ап профиля пользователя, открытый по аватару/имени собеседника.
   const [contactProfile, setContactProfile] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false); // #550
   const [newChatOpen, setNewChatOpen] = useState(false);
   // #541: тема (system/light/dark; отсутствие ключа = system, старое 'dark' от #602 работает)
   // и размер текста (compact/normal/large → --font-scale). Логика — src/lib/theme.js.
@@ -1581,6 +1611,15 @@ export default function App() {
   useEffect(() => {
     if (user) loadChats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // #548: свои имена/фото контактов — при входе и смене аккаунта (под другим — свои, не чужие).
+  useEffect(() => {
+    setContactOv({});
+    if (!user?.id) return undefined;
+    let alive = true;
+    api.contactOverrides().then((list) => alive && setContactOv(overridesMap(list))).catch(() => {});
+    return () => { alive = false; };
   }, [user?.id]);
 
   // #540: папки чатов. Состояние живёт на сервере — переживает перезагрузку; при входе
@@ -2891,6 +2930,7 @@ export default function App() {
   }, []);
 
   const handleAuthed = async (auth) => {
+    if (joinToken) setJoinAuto(true);
     setAccessToken(auth.accessToken);
     setUser((prev) =>
       prev && prev.id === auth.id
@@ -3005,7 +3045,22 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen onAuthed={handleAuthed} />;
+    return <AuthScreen onAuthed={handleAuthed} joinHint={!!joinToken} />;
+  }
+
+  if (joinToken) {
+    return (
+      <JoinScreen
+        token={joinToken}
+        autoJoin={joinAuto}
+        onClose={finishJoin}
+        onJoined={(chat) => {
+          finishJoin();
+          if (chat?.participants) handleChatCreated(chat);
+          else { loadChats().catch(() => {}); openChat(chat.id); }
+        }}
+      />
+    );
   }
 
   const selectedChat = chats.find((c) => c.id === selectedChatId) || chatDetail;
@@ -3034,7 +3089,7 @@ export default function App() {
     return haystack.includes(q);
   });
 
-  const currentChat = chatDetail || selectedChat;
+  const currentChat = applyOverridesToChat(chatDetail, contactOv, meId) || selectedChat;
   // #633: аватарка GROUP/CHANNEL — из chat.avatarUrl; профиль собеседника — только у личных чатов.
   const currentAvatarProfile = chatAvatarProfile(currentChat, meId, usersById);
   const currentOtherProfile =
@@ -3059,7 +3114,51 @@ export default function App() {
   /** #633: поп-ап профиля другого пользователя (не информация о чате). */
   const openContactProfile = (profile) => {
     if (!profile?.id || profile.id === meId) return;
+    setOvError(null);
     setContactProfile(profile);
+  };
+
+  /** #548: выполнить действие над своим override'ом контакта и обновить карту и карточку профиля. */
+  const runOverrideAction = async (action) => {
+    setOvError(null);
+    setOvBusy(true);
+    try {
+      const res = await action();
+      const list = await api.contactOverrides();
+      const map = overridesMap(list);
+      setContactOv(map);
+      if (res?.id) {
+        setContactProfile((prev) => (prev && prev.id === res.id
+          ? applyOverride(
+            { ...prev, displayName: res.displayName ?? prev.displayName, avatarUrl: res.avatarUrl ?? null, updatedAt: res.updatedAt || prev.updatedAt },
+            map[res.id],
+          )
+          : prev));
+      }
+    } catch (err) {
+      setOvError(errorText(err));
+    } finally {
+      setOvBusy(false);
+    }
+  };
+
+  const renameContactForMe = () => {
+    if (!contactProfile) return;
+    const current = contactOv[contactProfile.id]?.displayName || contactProfile.displayName || '';
+    const value = window.prompt('Имя для меня (пусто — вернуть настоящее)', current);
+    if (value === null) return;
+    runOverrideAction(() => api.setContactName(contactProfile.id, value.trim()));
+  };
+
+  const onContactAvatarFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !contactProfile) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes((file.type || '').toLowerCase())) {
+      setOvError('Фото должно быть JPEG, PNG или WebP');
+      return;
+    }
+    runOverrideAction(() => api.setContactAvatar(contactProfile.id, file));
   };
 
   /** Из поп-апа профиля — открыть существующий личный чат или создать новый по @nickname-профилю. */
@@ -3819,6 +3918,36 @@ export default function App() {
             <button type="button" className="primary-button" onClick={() => startDirectWith(contactProfile)}>
               Написать
             </button>
+            <div className="field contact-override">
+              <span className="field-caption">Для меня (видно только вам)</span>
+              <input ref={ovAvatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden onChange={onContactAvatarFile} />
+              <div className="row">
+                <button type="button" className="secondary-button" onClick={renameContactForMe} disabled={ovBusy}>
+                  Изменить имя для меня
+                </button>
+                <button type="button" className="secondary-button" onClick={() => ovAvatarInputRef.current?.click()} disabled={ovBusy}>
+                  Задать фото для меня
+                </button>
+              </div>
+              {(contactOv[contactProfile.id]?.displayName || contactOv[contactProfile.id]?.avatarUrl) && (
+                <div className="row">
+                  {contactOv[contactProfile.id]?.displayName && (
+                    <button type="button" className="link-button danger" disabled={ovBusy}
+                      onClick={() => runOverrideAction(() => api.setContactName(contactProfile.id, ''))}>
+                      Сбросить имя
+                    </button>
+                  )}
+                  {contactOv[contactProfile.id]?.avatarUrl && (
+                    <button type="button" className="link-button danger" disabled={ovBusy}
+                      onClick={() => runOverrideAction(() => api.resetContactAvatar(contactProfile.id))}>
+                      Сбросить фото
+                    </button>
+                  )}
+                </div>
+              )}
+              {ovBusy && <span className="muted small-text">Сохраняем…</span>}
+              {ovError && <div className="alert alert-error">{ovError}</div>}
+            </div>
             <p className="modal-note">
               Информация о чате (участники, роли, форум) — по кнопке ⓘ в шапке.
             </p>
@@ -3874,6 +4003,15 @@ export default function App() {
                 <code> /api/public/avatars/…</code> — её видят участники ваших чатов.
               </p>
             </div>
+
+            <ProfilePhotos
+              meId={user.id}
+              chats={chats}
+              chatLabel={(c) => chatTitle(c, meId, usersById)}
+              refreshKey={avatarBump}
+              onProfile={(p) => { applyUserProfile(p); setAvatarBump((b) => b + 1); }}
+              onToast={showToast}
+            />
 
             <form onSubmit={saveProfile}>
               <label>
@@ -3962,10 +4100,22 @@ export default function App() {
                 <span>Смайлики и стикеры</span>
                 <span className="muted"><Icon name="next" size={16} /></span>
               </button>
+              <button type="button" className="settings-row" onClick={() => { setSettingsOpen(false); setSessionsOpen(true); }}>
+                <span>Устройства</span>
+                <span className="muted"><Icon name="next" size={16} /></span>
+              </button>
             </section>
             <button type="button" className="danger-button" onClick={logout}>Выйти (локально)</button>
           </div>
         </div>
+      )}
+
+      {sessionsOpen && (
+        <SessionsManager
+          onClose={() => setSessionsOpen(false)}
+          onLoggedOut={() => { setSessionsOpen(false); logout(); }}
+          onToast={showToast}
+        />
       )}
 
       {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}

@@ -58,6 +58,15 @@ public class MessageMentionRepositoryAdapter implements MessageMentionRepository
         return result;
     }
 
+    @Override public Map<UUID, Long> countUnreadForumMentionsByChatIds(UUID userId, Collection<UUID> chatIds) {
+        if (chatIds == null || chatIds.isEmpty()) return Map.of();
+        Map<UUID, Long> result = new HashMap<>();
+        for (Object[] row : jpa.countUnreadForumMentionsByChatIds(userId, chatIds)) {
+            result.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return result;
+    }
+
     static MessageMention toDomain(MessageMentionJpaEntity e) {
         return new MessageMention(e.getId(), e.getMessageId(), e.getUserId(), e.getCreatedAt());
     }

@@ -45,4 +45,24 @@ public interface JpaMessageMentionRepository extends JpaRepository<MessageMentio
             group by m.chatId
             """)
     List<Object[]> countUnreadMentionsByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
+
+    /**
+     * #677: то же для форумов — упоминание прочитано, если оно не новее прочтения своей темы
+     * (topic_id null — General), по тем же правилам, что {@code countUnreadForumByChatIds}.
+     */
+    @Query("""
+            select m.chatId, count(mm) from MessageMentionJpaEntity mm, MessageJpaEntity m, ChatParticipantJpaEntity p
+            where mm.messageId = m.id and mm.userId = :userId and m.chatId in :chatIds
+              and p.chatId = m.chatId and p.userId = :userId
+              and m.deletedAt is null and m.senderId <> :userId
+              and (p.lastReadAt is null or m.createdAt > p.lastReadAt)
+              and not exists (
+                select 1 from TopicReadJpaEntity r
+                where r.userId = :userId and r.lastReadAt >= m.createdAt
+                  and (r.topicId = m.topicId
+                       or (m.topicId is null and r.topicId in (
+                            select g.id from ChatTopicJpaEntity g where g.chatId = m.chatId and g.general = true))))
+            group by m.chatId
+            """)
+    List<Object[]> countUnreadForumMentionsByChatIds(@Param("userId") UUID userId, @Param("chatIds") Collection<UUID> chatIds);
 }

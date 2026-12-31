@@ -802,9 +802,9 @@ class ApiClient(
         return requestJson(builder(path).get().build(), path)
     }
 
-    suspend fun scheduleMessage(chatId: String, body: String, sendAt: String, replyToMessageId: String?): ScheduledMessageResponse {
+    suspend fun scheduleMessage(chatId: String, body: String, sendAt: String, replyToMessageId: String?, topicId: String? = null): ScheduledMessageResponse {
         val path = "/api/chats/$chatId/scheduled-messages"
-        return requestJson(builder(path).post(jsonBody(ScheduledMessageRequest(body, sendAt, replyToMessageId))).build(), path)
+        return requestJson(builder(path).post(jsonBody(ScheduledMessageRequest(body, sendAt, replyToMessageId, topicId))).build(), path)
     }
 
     suspend fun updateScheduledMessage(chatId: String, id: String, body: String?, sendAt: String?): ScheduledMessageResponse {

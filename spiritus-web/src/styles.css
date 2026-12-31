@@ -1069,6 +1069,11 @@ button.found-user:hover:not(:disabled) { border-color: var(--accent); }
 button.settings-row:hover { background: var(--accent-soft); }
 .settings-row .muted { font-size: 13px; }
 
+/* #550: раздел «Устройства» */
+.session-row { padding-top: 8px; padding-bottom: 8px; }
+.session-info { display: flex; flex-direction: column; min-width: 0; }
+.session-current { color: var(--accent-dark); font-weight: 600; }
+
 /* #541: выбор темы и размера текста — три варианта с подсветкой текущего */
 .settings-group-label {
   display: block;
@@ -1914,3 +1919,17 @@ button.settings-row:hover { background: var(--accent-soft); }
   .modal-backdrop,
   .menu-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+.contact-override { margin-top: 12px; }
+.contact-override .row { flex-wrap: wrap; gap: 8px; }
+
+/* #547: история фото профиля и приватность */
+.photo-carousel { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0; }
+.photo-carousel-img { width: 200px; height: 200px; object-fit: cover; border-radius: 12px; }
+.photo-dots { display: flex; justify-content: center; gap: 6px; }
+.photo-dot { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: var(--muted); opacity: .4; cursor: pointer; }
+.photo-dot.active { background: var(--accent); opacity: 1; }
+.photo-exceptions { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; margin: 6px 0; }
+.check-row { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.photo-public-img { width: 48px; height: 48px; object-fit: cover; border-radius: 50%; }
+.profile-photos .row { flex-wrap: wrap; }
