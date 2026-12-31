@@ -14,6 +14,7 @@ import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRece
 import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import SessionsManager from './SessionsManager.jsx';
+import ProfilePhotos from './ProfilePhotos.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
 import { THEME_MODES, THEME_MODE_LABELS, FONT_SIZES, FONT_SIZE_LABELS, resolveTheme, themeColorFor, fontScaleOf, readThemeMode, writeThemeMode, readFontSize, writeFontSize } from './lib/theme.js';
@@ -3970,6 +3971,15 @@ export default function App() {
                 <code> /api/public/avatars/…</code> — её видят участники ваших чатов.
               </p>
             </div>
+
+            <ProfilePhotos
+              meId={user.id}
+              chats={chats}
+              chatLabel={(c) => chatTitle(c, meId, usersById)}
+              refreshKey={avatarBump}
+              onProfile={(p) => { applyUserProfile(p); setAvatarBump((b) => b + 1); }}
+              onToast={showToast}
+            />
 
             <form onSubmit={saveProfile}>
               <label>
