@@ -4,6 +4,7 @@
     <string name="bot_label">бот</string>
     <string name="bot_system_label">служебный аккаунт</string>
     <string name="bot_commands_button">Команды</string>
+    <string name="bot_keyboard_button">Клавиатура бота</string>
     <string name="bot_start">Начать</string>
     <string name="bot_start_hint">Нажмите «Начать», чтобы запустить бота</string>
     <string name="bot_link_not_found">Бот не найден</string>
