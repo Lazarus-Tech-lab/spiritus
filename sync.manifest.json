@@ -5,7 +5,7 @@
     "project_info": {
       "name": "spiritus",
       "target_stack": "java-spring",
-      "spec_version": 382,
+      "spec_version": 390,
       "generated_at": "2026-12-14T18:52:52.538821+00:00",
       "editor_version": ""
     },
@@ -13,7 +13,7 @@
       "arch_client": {
         "element_id": "arch_client",
         "kind": "client",
-        "expected_version": 289,
+        "expected_version": 290,
         "expected_files": []
       },
       "arch_nginx": {
@@ -37,13 +37,13 @@
       "arch_ctrl_chat": {
         "element_id": "arch_ctrl_chat",
         "kind": "controller",
-        "expected_version": 11,
+        "expected_version": 12,
         "expected_files": []
       },
       "arch_ctrl_message": {
         "element_id": "arch_ctrl_message",
         "kind": "controller",
-        "expected_version": 15,
+        "expected_version": 16,
         "expected_files": []
       },
       "arch_ctrl_attachment": {
@@ -91,7 +91,7 @@
       "arch_svc_message": {
         "element_id": "arch_svc_message",
         "kind": "service",
-        "expected_version": 25,
+        "expected_version": 26,
         "expected_files": []
       },
       "arch_svc_attachment": {
@@ -115,19 +115,19 @@
       "arch_dom_user": {
         "element_id": "arch_dom_user",
         "kind": "domain",
-        "expected_version": 1,
+        "expected_version": 2,
         "expected_files": []
       },
       "arch_dom_chat": {
         "element_id": "arch_dom_chat",
         "kind": "domain",
-        "expected_version": 4,
+        "expected_version": 5,
         "expected_files": []
       },
       "arch_dom_message": {
         "element_id": "arch_dom_message",
         "kind": "domain",
-        "expected_version": 5,
+        "expected_version": 6,
         "expected_files": []
       },
       "arch_dom_attachment": {
@@ -211,7 +211,7 @@
       "arch_queue": {
         "element_id": "arch_queue",
         "kind": "queue",
-        "expected_version": 5,
+        "expected_version": 6,
         "expected_files": []
       },
       "arch_fs": {

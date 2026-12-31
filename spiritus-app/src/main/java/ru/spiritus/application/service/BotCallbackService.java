@@ -58,6 +58,8 @@ public class BotCallbackService {
             throw ApiException.validation("data must be 1.." + MAX_DATA_LENGTH + " characters");
         }
         Message message = messages.getMessage(userId, chatId, messageId); // 403/404
+        // Удалённое сообщение: разметка в БД остаётся, но кнопки клиенту уже не показываются.
+        if (message.isDeleted()) throw ApiException.notFound("message not found");
         User author = users.findById(message.getSenderId()).orElseThrow(() -> ApiException.notFound("message not found"));
         if (author.isHuman()) throw ApiException.validation("message has no buttons");
         if (!hasCallbackButton(message.getReplyMarkup(), data)) {
