@@ -19,7 +19,7 @@ import ru.spiritus.android.ui.kit.Theme
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class BotButtonsViewTest {
-    private val json = """{"inline_keyboard":[[{"text":"A","callback_data":"a"},{"text":"S","switch_inline_query":"q"}]]}"""
+    private val json = """{"inline_keyboard":[[{"text":"A","callback_data":"a"},{"text":"S","weird":1}]]}"""
     private val rows get() = parseInlineKeyboard(Json.parseToJsonElement(json))
     private val ctx get() = ApplicationProvider.getApplicationContext<Application>()
 
