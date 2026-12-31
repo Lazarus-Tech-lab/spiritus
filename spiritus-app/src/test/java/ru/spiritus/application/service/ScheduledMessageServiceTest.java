@@ -40,9 +40,30 @@ class ScheduledMessageServiceTest {
     }
 
     private ScheduledMessage pending(UUID id) {
+        return pending(id, null);
+    }
+
+    private ScheduledMessage pending(UUID id, UUID topic) {
         Instant now = Instant.now();
-        return new ScheduledMessage(id, chat, author, "hi", null, now.minusSeconds(1),
+        return new ScheduledMessage(id, chat, author, "hi", null, topic, now.minusSeconds(1),
                 ScheduledMessage.Status.PENDING, null, null, now, now);
+    }
+
+    @Test
+    void topicIdIsPassedToSendMessage() {
+        UUID id = UUID.randomUUID(), topic = UUID.randomUUID();
+        when(repository.findDueIds(any(), any(), anyInt())).thenReturn(List.of(id));
+        when(repository.claim(any(), any(), any())).thenReturn(true);
+        when(repository.findById(id)).thenReturn(Optional.of(pending(id, topic)));
+        Message sent = mock(Message.class);
+        when(sent.getId()).thenReturn(UUID.randomUUID());
+        when(messageService.sendMessage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                eq(topic))).thenReturn(sent);
+
+        assertEquals(1, service.dispatchDue(Instant.now()));
+
+        verify(messageService).sendMessage(eq(author), eq(chat), eq("hi"), any(), any(), any(), any(), any(),
+                eq("sched:" + id), any(), any(), eq(topic));
     }
 
     @Test
@@ -55,9 +76,9 @@ class ScheduledMessageServiceTest {
         Message sent = mock(Message.class);
         UUID sentId = UUID.randomUUID();
         when(sent.getId()).thenReturn(sentId);
-        when(messageService.sendMessage(any(), any(), any(), any(), any(), any(), any(), any(), eq("sched:" + bad)))
+        when(messageService.sendMessage(any(), any(), any(), any(), any(), any(), any(), any(), eq("sched:" + bad), any(), any(), any()))
                 .thenThrow(ApiException.forbidden("not a chat participant"));
-        when(messageService.sendMessage(any(), any(), any(), any(), any(), any(), any(), any(), eq("sched:" + good)))
+        when(messageService.sendMessage(any(), any(), any(), any(), any(), any(), any(), any(), eq("sched:" + good), any(), any(), any()))
                 .thenReturn(sent);
 
         assertEquals(1, service.dispatchDue(Instant.now()));
@@ -80,7 +101,7 @@ class ScheduledMessageServiceTest {
     @Test
     void updateOfNonPendingIsConflict() {
         UUID id = UUID.randomUUID();
-        ScheduledMessage sent = new ScheduledMessage(id, chat, author, "hi", null, Instant.now(),
+        ScheduledMessage sent = new ScheduledMessage(id, chat, author, "hi", null, null, Instant.now(),
                 ScheduledMessage.Status.SENT, UUID.randomUUID(), null, Instant.now(), Instant.now());
         when(repository.findById(id)).thenReturn(Optional.of(sent));
 
@@ -109,6 +130,6 @@ class ScheduledMessageServiceTest {
     @Test
     void createRejectsBadSendAtAndBody() {
         when(chatRepository.findChatById(chat)).thenReturn(Optional.empty());
-        assertThrows(ApiException.class, () -> service.create(author, chat, "x", Instant.now().plus(Duration.ofHours(1)), null));
+        assertThrows(ApiException.class, () -> service.create(author, chat, "x", Instant.now().plus(Duration.ofHours(1)), null, null));
     }
 }

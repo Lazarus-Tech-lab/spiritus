@@ -48,8 +48,14 @@ public class ScheduledMessageService {
         this.tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    private ChatTopicService chatTopics;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setChatTopics(ChatTopicService chatTopics) { this.chatTopics = chatTopics; }
+
     @Transactional
-    public ScheduledMessage create(UUID userId, UUID chatId, String body, Instant sendAt, UUID replyToMessageId) {
+    public ScheduledMessage create(UUID userId, UUID chatId, String body, Instant sendAt, UUID replyToMessageId,
+                                   UUID topicId) {
         Chat chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         ChatParticipant participant = chatRepository.findParticipant(chatId, userId)
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
@@ -57,9 +63,13 @@ public class ScheduledMessageService {
             throw ApiException.forbidden("subscribers cannot post to a channel");
         }
         if (chat.isSecret()) throw ApiException.validation("scheduled messages are not available in secret chats");
+        if (topicId != null) {
+            if (chatTopics == null) throw ApiException.validation("chat is not a forum");
+            chatTopics.resolveFeed(chat, topicId); // 400: не форум / чужая тема
+        }
         Instant now = Instant.now();
         return repository.save(ScheduledMessage.create(chatId, userId, normalizeBody(body),
-                replyToMessageId, requireSendAt(sendAt, now), now));
+                replyToMessageId, topicId, requireSendAt(sendAt, now), now));
     }
 
     @Transactional(readOnly = true)
@@ -123,7 +133,7 @@ public class ScheduledMessageService {
     private void send(UUID id) {
         ScheduledMessage m = repository.findById(id).orElseThrow(() -> ApiException.notFound("scheduled message"));
         Message message = messageService.sendMessage(m.getAuthorId(), m.getChatId(), m.getBody(), List.of(), null, null,
-                null, m.getReplyToMessageId(), "sched:" + id);
+                null, m.getReplyToMessageId(), "sched:" + id, null, null, m.getTopicId());
         repository.markSent(id, message.getId(), Instant.now());
     }
 

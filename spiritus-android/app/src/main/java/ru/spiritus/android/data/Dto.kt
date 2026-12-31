@@ -17,14 +17,16 @@ data class ScheduledMessageResponse(
     val sendAt: String,
     val status: String? = null,
     val messageId: String? = null,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    val topicId: String? = null
 )
 
 @Serializable
 data class ScheduledMessageRequest(
     val body: String,
     val sendAt: String,
-    val replyToMessageId: String? = null
+    val replyToMessageId: String? = null,
+    val topicId: String? = null
 )
 
 @Serializable
