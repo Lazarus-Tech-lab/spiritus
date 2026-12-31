@@ -114,6 +114,16 @@ class BotSnapshotTest {
         Snapshots.save("bot_start_card", card, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
     }
 
+    @Test fun startCardWithDescription() {
+        Snapshots.theme(false)
+        val desc = "Показываю погоду по городу.\nНапишите /start, чтобы начать."
+        val card = BotStartCard(ctx).apply { bind("Погодный бот", "weather_bot", "b1", null, MainScope(), desc) }
+        Snapshots.save("bot_start_card_desc", card, 390, background = ru.spiritus.android.ui.kit.Theme.palette.chatBg)
+        assertTrue(visibleTexts(card).contains(desc)) // описание бота видно (#710)
+        card.bind("Погодный бот", "weather_bot", "b1", null, MainScope(), "  ")
+        assertTrue(visibleTexts(card).none { it == "  " }) // пробельное описание скрыто
+    }
+
     /** #708: reply-клавиатура бота — resize/не resize, светлая и тёмная. */
     @Test fun replyKeyboard() {
         val rows = listOf(listOf("Да", "Нет"), listOf("Подробнее"), listOf("Отмена", "Меню", "Помощь"))

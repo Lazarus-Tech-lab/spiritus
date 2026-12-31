@@ -109,6 +109,16 @@ public class BotRepositoryAdapter implements BotRepository {
 
     @Override public long countAll() { return bots.findByOwnerIdIsNotNull(org.springframework.data.domain.PageRequest.of(0, 1)).getTotalElements(); }
 
+    @Override public java.util.Map<UUID, String> findDescriptions(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) return java.util.Map.of();
+        java.util.Map<UUID, String> result = new java.util.HashMap<>();
+        for (Object[] row : bots.findDescriptions(ids)) {
+            String d = (String) row[1];
+            if (d != null && !d.isBlank()) result.put((UUID) row[0], d);
+        }
+        return result;
+    }
+
     static Bot toDomain(BotJpaEntity e) {
         return new Bot(e.getUserId(), e.getOwnerId(), e.getTokenHash(), e.getDescription(), e.getCreatedAt(), e.getUpdatedAt(),
                 e.isInlineEnabled(), e.getInlinePlaceholder())

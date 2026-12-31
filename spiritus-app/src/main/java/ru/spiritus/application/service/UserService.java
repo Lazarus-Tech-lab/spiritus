@@ -34,12 +34,14 @@ public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
     /** Профиль, обогащённый вычисляемым online (Redis presence EXISTS). */
-    public record ProfileView(User user, boolean online, String nowPlaying) {
-        /** #690: у BOT/SYSTEM нет присутствия и «слушаю». */
+    public record ProfileView(User user, boolean online, String nowPlaying, String botDescription) {
+        /** #690: у BOT/SYSTEM нет присутствия и «слушаю». #710: описание — только у бота, пустое — null. */
         public ProfileView {
             if (user != null && !user.isHuman()) { online = false; nowPlaying = null; }
+            if (user == null || !user.isBot() || botDescription == null || botDescription.isBlank()) botDescription = null;
         }
-        public ProfileView(User user, boolean online) { this(user, online, null); }
+        public ProfileView(User user, boolean online, String nowPlaying) { this(user, online, nowPlaying, null); }
+        public ProfileView(User user, boolean online) { this(user, online, null, null); }
     }
     public record PublicAvatar(InputStream input, String contentType) {}
     public record ChatFolderView(ChatFolder folder, long chatCount) {}
@@ -71,6 +73,12 @@ public class UserService {
         this.eventPublisher = eventPublisher;
     }
 
+    private ru.spiritus.application.port.out.BotRepository botRepository;
+
+    /** #710: описание ботов для карточки «Начать» (необязательная зависимость, чтобы не ломать конструктор). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBotRepository(ru.spiritus.application.port.out.BotRepository botRepository) { this.botRepository = botRepository; }
+
     @Transactional(readOnly = true)
     public User getProfile(UUID userId) {
         return userRepository.findById(userId)
@@ -85,14 +93,19 @@ public class UserService {
         java.util.Set<UUID> online = presencePort.onlineAmong(users.stream().map(User::getId).toList());
         java.util.Map<UUID, ProfileView> result = new java.util.HashMap<>();
         var music = presencePort.musicAmong(users.stream().map(User::getId).toList());
-        for (User u : users) result.put(u.getId(), new ProfileView(u, online.contains(u.getId()), music.get(u.getId())));
+        // #710: описания ботов — одним IN-запросом, и только если боты есть
+        var botIds = users.stream().filter(User::isBot).map(User::getId).toList();
+        Map<UUID, String> descriptions = botRepository == null || botIds.isEmpty() ? Map.of() : botRepository.findDescriptions(botIds);
+        for (User u : users) result.put(u.getId(), new ProfileView(u, online.contains(u.getId()), music.get(u.getId()), descriptions.get(u.getId())));
         return result;
     }
 
     @Transactional(readOnly = true)
     public ProfileView getProfileView(UUID userId) {
         User user = getProfile(userId);
-        return new ProfileView(user, presencePort.isOnline(userId), presencePort.musicAmong(java.util.List.of(userId)).get(userId));
+        String description = user.isBot() && botRepository != null
+                ? botRepository.findByUserId(userId).map(ru.spiritus.domain.Bot::getDescription).orElse(null) : null;
+        return new ProfileView(user, presencePort.isOnline(userId), presencePort.musicAmong(java.util.List.of(userId)).get(userId), description);
     }
 
     /** displayName и statusText: trim; статус после чистки до 255; HTML и управляющие символы — 400; пустая строка очищает статус. */

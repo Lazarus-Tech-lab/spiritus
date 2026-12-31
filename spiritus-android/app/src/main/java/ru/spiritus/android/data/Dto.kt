@@ -103,6 +103,8 @@ data class UserResponse(
     val kind: String = "USER",
     val isBot: Boolean = false,
     val isSystem: Boolean = false,
+    /** #710: описание бота (/setdescription); null для не-ботов и ботов без описания. */
+    val botDescription: String? = null,
 )
 
 /** #334: тело PUT /api/users/me/presence/music. */
@@ -161,6 +163,8 @@ data class ParticipantResponse(
     val kind: String = "USER",
     val isBot: Boolean = false,
     val isSystem: Boolean = false,
+    /** #710: описание бота (/setdescription); null для не-ботов и ботов без описания. */
+    val botDescription: String? = null,
 )
 
 @Serializable

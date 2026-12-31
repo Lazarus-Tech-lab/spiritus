@@ -3991,6 +3991,7 @@ export default function App() {
               {showStartCard && (
                 <BotStartCard
                   name={chatTitle(currentChat, meId, usersById)}
+                  description={(chatDetail?.participants || currentChat?.participants || []).find((p) => (p.isBot || p.kind === 'BOT') && p.userId !== meId)?.botDescription || null}
                   busy={sending}
                   onStart={() => { sendBotText(startText(startPayload?.chatId === selectedChatId ? startPayload.payload : '')); setStartPayload(null); }}
                 />

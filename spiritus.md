@@ -675,7 +675,7 @@ _Сценариев нет._
 **Поля:**
 | Поле | Тип |
 | --- | --- |
-| kind | USER \| BOT \| SYSTEM (колонка kind, #690, default USER; BOT — username оканчивается на «bot», регистрация обычных имён на «bot» без учёта регистра — 400 `username ending with "bot" is reserved for bots`; у BOT/SYSTEM нет присутствия/lastSeenAt, они не попадают в префиксный поиск (бот находится по точному username), в контакты и звонки (403)). В UserResponse/ParticipantResponse/ContactInfo: `kind`, `isBot`, `isSystem` |
+| kind | USER \| BOT \| SYSTEM (колонка kind, #690, default USER; BOT — username оканчивается на «bot», регистрация обычных имён на «bot» без учёта регистра — 400 `username ending with "bot" is reserved for bots`; у BOT/SYSTEM нет присутствия/lastSeenAt, они не попадают в префиксный поиск (бот находится по точному username), в контакты и звонки (403)). В UserResponse/ParticipantResponse/ContactInfo: `kind`, `isBot`, `isSystem`. #710: `botDescription` (UserResponse/ParticipantResponse) — описание бота из /setdescription для карточки «Начать»; null у людей, SYSTEM, ботов без описания; в поиске и контактах всегда null (чтобы не было N+1); в списке чатов описания грузятся одним IN-запросом |
 | tgNum | BIGINT UNIQUE NOT NULL (колонка tg_num, #690: числовой id из последовательности users_tg_num_seq, выдаётся один раз при создании; в API пока не отдаётся) |
 | id | UUID |
 | username | String |

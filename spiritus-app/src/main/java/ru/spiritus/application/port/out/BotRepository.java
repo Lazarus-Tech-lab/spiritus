@@ -35,6 +35,9 @@ public interface BotRepository {
 
     long countAll();
 
+    /** #710: описания ботов одним запросом (userId -> description); пустые и отсутствующие не включаются. */
+    java.util.Map<UUID, String> findDescriptions(Collection<UUID> botUserIds);
+
     /** #695: пользователь — бот? Ответ из кеша id ботов в памяти (без запроса в БД; сбрасывается в save/delete). */
     boolean isBot(UUID userId);
 }

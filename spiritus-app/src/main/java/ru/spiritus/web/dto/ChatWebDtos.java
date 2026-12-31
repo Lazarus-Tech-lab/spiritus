@@ -57,7 +57,9 @@ public final class ChatWebDtos {
             /** #690: USER | BOT | SYSTEM. */
             String kind,
             boolean isBot,
-            boolean isSystem) {}
+            boolean isSystem,
+            /** #710: описание бота; null, если не бот или описания нет. */
+            String botDescription) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(
