@@ -48,6 +48,14 @@ public class ChatJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** #690: числовой id чата (для GROUP/CHANNEL клиентам отдаётся с отрицательным смещением). */
+    @Column(name = "tg_num", unique = true, updatable = false)
+    private Long tgNum;
+
+    /** #690: счётчик сообщений чата; растёт только нативным UPDATE в {@code JpaChatRepository.bumpMessageSeq}. */
+    @Column(name = "message_seq", insertable = false, updatable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")
+    private Long messageSeq;
+
     protected ChatJpaEntity() {}
 
     public ChatJpaEntity(UUID id, ChatType type, String title, boolean allowComments, UUID createdBy, Instant createdAt, Instant updatedAt) {
@@ -67,6 +75,8 @@ public class ChatJpaEntity {
         this.allowComments = allowComments;
         this.createdBy = createdBy; this.createdAt = createdAt; this.updatedAt = updatedAt;
     }
+    public Long getTgNum() { return tgNum; }
+    public ChatJpaEntity withTgNum(Long tgNum) { this.tgNum = tgNum; return this; }
     public UUID getId() { return id; }
     public ChatType getType() { return type; }
     public String getTitle() { return title; }

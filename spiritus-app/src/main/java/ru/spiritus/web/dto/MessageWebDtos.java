@@ -104,11 +104,26 @@ public final class MessageWebDtos {
             /** #572: карточка-приглашение в группу/канал (null — обычное сообщение); body — запасной текст (название чата). */
             InviteInfo invite,
             /** #586: карточка контакта (null — обычное сообщение); имя/аватар — для получателя; body — запасной «@ник». */
-            ContactInfo contact) {}
+            ContactInfo contact,
+            /** #690: разметка кнопок бота/системы (inline_keyboard | keyboard | remove_keyboard | force_reply); null — нет. Хранится как есть. */
+            com.fasterxml.jackson.databind.JsonNode replyMarkup,
+            /** #690: сквозной порядковый номер сообщения в чате (1, 2, 3 …), выдаётся сервером. */
+            long chatSeq) {}
 
     /** #586: inContacts — пользователь в контактах получателя; avatarUrl null — нет аватара или скрыт приватностью. */
     public record ContactInfo(UUID userId, String username, String displayName, String avatarUrl,
-                              Instant updatedAt, boolean inContacts) {}
+                              Instant updatedAt, boolean inContacts,
+                              /** #690: USER | BOT | SYSTEM. */ String kind, boolean isBot, boolean isSystem) {}
+
+    /** #690: POST /api/chats/{c}/messages/{m}/callback. */
+    public record CallbackRequest(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max = 64) String data) {}
+
+    /** #690: ответ бота на нажатие кнопки; все поля необязательны ({} — «ничего показывать»). */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record CallbackAnswerResponse(String text, Boolean showAlert, String url) {}
+
+    /** #690: команда бота для подсказок «/». */
+    public record BotCommandResponse(UUID botUserId, String botUsername, String command, String description) {}
 
     /**
      * #572: адресное приглашение. chatType — GROUP | CHANNEL; status — PENDING | ACCEPTED | DECLINED | EXPIRED;

@@ -21,16 +21,22 @@ public class UserRepositoryAdapter implements UserRepository {
     private final JpaUserRepository jpa;
     private final JpaChatFolderRepository folders;
     private final JpaChatParticipantRepository participants;
+    private final TgNumSequences tgNums;
 
     public UserRepositoryAdapter(JpaUserRepository jpa, JpaChatFolderRepository folders,
-                                 JpaChatParticipantRepository participants) {
+                                 JpaChatParticipantRepository participants, TgNumSequences tgNums) {
+        this.tgNums = tgNums;
         this.jpa = jpa;
         this.folders = folders;
         this.participants = participants;
     }
 
-    @Override public User save(User user) {
-        return toDomain(jpa.save(toEntity(user)));
+    @Override @Transactional
+    public User save(User user) {
+        // #690: tg_num выдаётся один раз при первом insert (у существующей строки колонка не обновляется)
+        Long num = user.getTgNum();
+        if (num == null) num = jpa.findById(user.getId()).map(UserJpaEntity::getTgNum).orElseGet(tgNums::nextUserNum);
+        return toDomain(jpa.save(toEntity(user).withKindAndNum(user.getKind(), num)));
     }
     @Override public Optional<User> findById(UUID id) {
         return jpa.findById(id).map(UserRepositoryAdapter::toDomain);
@@ -108,13 +114,15 @@ public class UserRepositoryAdapter implements UserRepository {
         return new UserJpaEntity(u.getId(), u.getUsername(), u.getDisplayName(), u.getPasswordHash(), u.getRole(),
                 u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt())
                 .withPrivacy(u.getAvatarPrivacy(), u.getAvatarPrivacyExceptions(), u.getPublicAvatarStorageKey())
-                .withCallsPrivacy(u.getCallsPrivacy());
+                .withCallsPrivacy(u.getCallsPrivacy())
+                .withKindAndNum(u.getKind(), u.getTgNum());
     }
     static User toDomain(UserJpaEntity e) {
         return new User(e.getId(), e.getUsername(), e.getDisplayName(), e.getPasswordHash(), e.getRole(),
                 e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt())
                 .withPrivacy(e.getAvatarPrivacy(), e.getAvatarPrivacyExceptions(), e.getPublicAvatarStorageKey())
-                .withCallsPrivacy(e.getCallsPrivacy());
+                .withCallsPrivacy(e.getCallsPrivacy())
+                .withKind(e.getKind()).withTgNum(e.getTgNum());
     }
     static ChatFolderJpaEntity toFolderEntity(ChatFolder f) {
         return new ChatFolderJpaEntity(f.getId(), f.getUserId(), f.getTitle(), f.getColor(), f.getSortOrder(), f.getCreatedAt(), f.getUpdatedAt());

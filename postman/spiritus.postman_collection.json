@@ -4115,6 +4115,24 @@
           }
         }
       ]
+    },
+    {
+      "name": "Bots (#690)",
+      "item": [
+        {"name": "Press inline button (callback)", "request": {
+          "method": "POST",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"data\": \"yes\"\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/messages/{{messageId}}/callback", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "messages", "{{messageId}}", "callback"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Нажатие inline-кнопки сообщения бота/системы: data ≤ 64 символов, должна совпадать с callback_data одной из кнопок replyMarkup. 200 {text?, showAlert, url?} или {} (бот не ответил за 10 с). 400 — автор не BOT/SYSTEM или нет такой кнопки, 403 — не участник, 404 — нет сообщения."}},
+        {"name": "Bot commands of chat", "request": {
+          "method": "GET",
+          "header": [{"key": "Accept-Language", "value": "ru"}],
+          "url": {"raw": "{{baseUrlApp}}/api/chats/{{chatId}}/bot-commands", "host": ["{{baseUrlApp}}"], "path": ["api", "chats", "{{chatId}}", "bot-commands"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Команды ботов-участников чата для подсказок «/»: [{botUserId, botUsername, command, description}]. Язык — из Accept-Language, иначе команды без языка. 403 — не участник."}}
+      ]
     }
   ]
 }

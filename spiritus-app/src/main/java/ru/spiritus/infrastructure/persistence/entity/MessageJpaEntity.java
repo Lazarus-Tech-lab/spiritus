@@ -66,6 +66,14 @@ public class MessageJpaEntity {
     @Column(name = "contact_user_id")
     private UUID contactUserId;
 
+    /** #690: номер в чате; выдаётся при первом insert и не меняется (nullable на уровне JPA — тесты на H2 вставляют строки SQL-ом). */
+    @Column(name = "chat_seq", updatable = false)
+    private Long chatSeq;
+
+    /** #690: JSON разметки кнопок бота/системы, как есть. */
+    @Column(name = "reply_markup", columnDefinition = "TEXT")
+    private String replyMarkup;
+
     protected MessageJpaEntity() {}
 
     public MessageJpaEntity(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
@@ -85,6 +93,13 @@ public class MessageJpaEntity {
         this.quoteText = quoteText; this.quoteOffset = quoteOffset;
         this.topicId = topicId;
         this.contactUserId = contactUserId;
+    }
+    public Long getChatSeq() { return chatSeq; }
+    public String getReplyMarkup() { return replyMarkup; }
+    public MessageJpaEntity withBotFields(Long chatSeq, String replyMarkup) {
+        this.chatSeq = chatSeq;
+        this.replyMarkup = replyMarkup;
+        return this;
     }
     public UUID getId() { return id; }
     public UUID getChatId() { return chatId; }

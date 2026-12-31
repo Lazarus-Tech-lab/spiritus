@@ -26,19 +26,40 @@ public class MessageRepositoryAdapter implements MessageRepository {
     private final ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications;
     private final ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned;
     private final ru.spiritus.infrastructure.persistence.JpaMessageSendDedupRepository dedup;
+    private final ru.spiritus.infrastructure.persistence.JpaChatRepository chats;
 
     public MessageRepositoryAdapter(JpaMessageRepository jpa,
                                     ru.spiritus.infrastructure.persistence.JpaNotificationRepository notifications,
                                     ru.spiritus.infrastructure.persistence.JpaPinnedMessageRepository pinned,
-                                    ru.spiritus.infrastructure.persistence.JpaMessageSendDedupRepository dedup) {
+                                    ru.spiritus.infrastructure.persistence.JpaMessageSendDedupRepository dedup,
+                                    ru.spiritus.infrastructure.persistence.JpaChatRepository chats) {
+        this.chats = chats;
         this.jpa = jpa;
         this.notifications = notifications;
         this.pinned = pinned;
         this.dedup = dedup;
     }
 
-    @Override public Message save(Message message) {
-        return toDomain(jpa.save(toEntity(message)));
+    /**
+     * #690: chat_seq выдаётся при первом insert из счётчика chats.message_seq (строка чата блокируется UPDATE-ом
+     * до конца транзакции — номера монотонны и без дыр при откате). У существующего сообщения номер сохраняется.
+     */
+    @Override @org.springframework.transaction.annotation.Transactional
+    public Message save(Message message) {
+        Long seq = message.getChatSeq();
+        if (seq == null) {
+            var existing = jpa.findById(message.getId());
+            seq = existing.isPresent() ? existing.get().getChatSeq() : nextChatSeq(message.getChatId());
+        }
+        return toDomain(jpa.save(toEntity(message).withBotFields(seq, message.getReplyMarkup())));
+    }
+
+    private long nextChatSeq(UUID chatId) {
+        if (chats.bumpMessageSeq(chatId) > 0) {
+            Long v = chats.currentMessageSeq(chatId);
+            if (v != null) return v;
+        }
+        return jpa.maxChatSeq(chatId) + 1; // строки чата нет (синтетические данные) — не падаем
     }
     @Override public Optional<Message> findById(UUID id) {
         return jpa.findById(id).map(MessageRepositoryAdapter::toDomain);
@@ -292,6 +313,7 @@ public class MessageRepositoryAdapter implements MessageRepository {
                 e.getForwardedFromMessageId(), e.getForwardedFromUserId(), e.getForwardedFromNickname(),
                 e.getNonce(), e.getExpiresAt(),
                 e.getCreatedAt(), e.getEditedAt(), e.getDeletedAt(), e.getReplyToMessageId(),
-                e.getQuoteText(), e.getQuoteOffset(), e.getTopicId(), e.getContactUserId());
+                e.getQuoteText(), e.getQuoteOffset(), e.getTopicId(), e.getContactUserId())
+                .withBotFields(e.getChatSeq(), e.getReplyMarkup());
     }
 }

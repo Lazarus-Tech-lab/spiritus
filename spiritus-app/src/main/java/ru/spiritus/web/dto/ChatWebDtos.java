@@ -53,7 +53,11 @@ public final class ChatWebDtos {
             /** #333: настоящее имя, если я переименовал участника (иначе null). */
             String realDisplayName,
             /** #334: «Исполнитель — Трек» (null, если не играет или скрыто приватностью). */
-            String nowPlaying) {}
+            String nowPlaying,
+            /** #690: USER | BOT | SYSTEM. */
+            String kind,
+            boolean isBot,
+            boolean isSystem) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(

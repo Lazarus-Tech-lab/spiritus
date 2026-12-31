@@ -20,6 +20,20 @@ public class User {
     private String avatarPrivacy;
     private Boolean avatarPrivacyExceptions;
     private String publicAvatarStorageKey;
+    /** #690: тип записи; для BOT username обязан оканчиваться на «bot». */
+    private UserKind kind = UserKind.USER;
+    /** #690: числовой id (выдаёт хранилище при первом insert; null у ещё не сохранённого). */
+    private Long tgNum;
+
+    public Long getTgNum() { return tgNum; }
+    public User withTgNum(Long tgNum) { this.tgNum = tgNum; return this; }
+
+    /** Суффикс зарезервированных за ботами имён (без учёта регистра). */
+    public static final String BOT_SUFFIX = "bot";
+
+    public static boolean endsWithBotSuffix(String username) {
+        return username != null && username.trim().toLowerCase(java.util.Locale.ROOT).endsWith(BOT_SUFFIX);
+    }
 
     public User(UUID id, String username, String displayName, String passwordHash, SystemRole role,
                 String avatarStorageKey, String statusText, Instant lastSeenAt,
@@ -40,6 +54,27 @@ public class User {
         Instant now = Instant.now();
         return new User(UUID.randomUUID(), username, displayName, passwordHash, SystemRole.USER, null, null, null, now, now);
     }
+
+    /** #690: создать бота/системную запись (инварианты проверяются в {@link #withKind}). */
+    public static User createOfKind(UserKind kind, String username, String displayName, String passwordHash) {
+        return create(username, displayName, passwordHash).withKind(kind);
+    }
+
+    /** #690: загрузка/установка типа; BOT обязан иметь username на «bot». Не меняет updatedAt. */
+    public User withKind(UserKind kind) {
+        UserKind k = kind == null ? UserKind.USER : kind;
+        if (k == UserKind.BOT && !endsWithBotSuffix(username)) {
+            throw new IllegalArgumentException("bot username must end with \"bot\"");
+        }
+        this.kind = k;
+        return this;
+    }
+
+    public UserKind getKind() { return kind; }
+    public boolean isBot() { return kind == UserKind.BOT; }
+    public boolean isSystem() { return kind == UserKind.SYSTEM; }
+    /** #690: BOT/SYSTEM — не человек: без присутствия, поиска, контактов и звонков. */
+    public boolean isHuman() { return kind == UserKind.USER; }
 
     public void rename(String newDisplayName) {
         this.displayName = requireNonBlank(newDisplayName, "displayName");

@@ -85,11 +85,12 @@ public class ApiMapper {
         return new UserWebDtos.UserResponse(
                 user.getId(), user.getUsername(), displayName(user),
                 avatarUrl(user), user.getStatusText(), view.online(),
-                user.getLastSeenAt(), user.getUpdatedAt(), realName(user),
+                user.isHuman() ? user.getLastSeenAt() : null, user.getUpdatedAt(), realName(user),
                 userContacts != null && userContacts.inContactsFor(currentUserId(), user.getId()),
                 // #334: «слушаю» — по правилам фото профиля (#332)
                 view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
-                        ? view.nowPlaying() : null);
+                        ? view.nowPlaying() : null,
+                user.getKind().name(), user.isBot(), user.isSystem());
     }
 
     private ru.spiritus.application.service.UserContactService userContacts;
@@ -229,8 +230,23 @@ public class ApiMapper {
                 deleted ? null : message.getQuoteOffset(),
                 message.getTopicId(),
                 deleted ? null : inviteInfo(message),
-                deleted ? null : contactInfo(message, contactViews));
+                deleted ? null : contactInfo(message, contactViews),
+                deleted ? null : replyMarkup(message),
+                message.getChatSeq() == null ? 0L : message.getChatSeq());
     }
+
+    /** #690: reply_markup как JSON-объект (как хранится; битый JSON не ломает ленту). */
+    private com.fasterxml.jackson.databind.JsonNode replyMarkup(Message message) {
+        String raw = message.getReplyMarkup();
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return JSON.readTree(raw);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
     /** #586: карточка контакта; имя/аватар/inContacts — глазами текущего зрителя (override, приватность аватара). */
     private MessageWebDtos.ContactInfo contactInfo(Message message, java.util.Map<UUID, UserService.ProfileView> views) {
@@ -241,7 +257,8 @@ public class ApiMapper {
         if (view == null) return null;
         User u = view.user();
         return new MessageWebDtos.ContactInfo(u.getId(), u.getUsername(), displayName(u), avatarUrl(u), u.getUpdatedAt(),
-                userContacts != null && userContacts.inContactsFor(currentUserId(), u.getId()));
+                userContacts != null && userContacts.inContactsFor(currentUserId(), u.getId()),
+                u.getKind().name(), u.isBot(), u.isSystem());
     }
 
     private ru.spiritus.application.service.ChatInviteService chatInvites;
@@ -389,11 +406,12 @@ public class ApiMapper {
         User user = view.user();
         return new ChatWebDtos.ParticipantResponse(
                 participant.getUserId(), user.getUsername(), displayName(user),
-                avatarUrl(user), user.getStatusText(), view.online(), user.getLastSeenAt(),
+                avatarUrl(user), user.getStatusText(), view.online(), user.isHuman() ? user.getLastSeenAt() : null,
                 participant.getLastReadAt(),
                 participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user),
                 view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
-                        ? view.nowPlaying() : null);
+                        ? view.nowPlaying() : null,
+                user.getKind().name(), user.isBot(), user.isSystem());
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {
@@ -431,7 +449,7 @@ public class ApiMapper {
                 r.replyToMessageId(), r.replyTo() == null ? null : new MessageWebDtos.ReplyPreview(
                         r.replyTo().id(), r.replyTo().senderId(), r.replyTo().senderDisplayName(),
                         null, null, r.replyTo().kind(), r.replyTo().deleted()),
-                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null, null);
+                r.reactions(), null, r.linkPreview(), r.call(), null, null, r.topicId(), null, null, null, r.chatSeq());
     }
 
     public StickerWebDtos.StickerPackResponse toStickerPackResponse(ru.spiritus.application.service.StickerPackService.PackView view) {

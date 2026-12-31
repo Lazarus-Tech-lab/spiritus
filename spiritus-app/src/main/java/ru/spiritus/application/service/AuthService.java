@@ -64,6 +64,10 @@ public class AuthService {
         if (command.displayName() == null || command.displayName().isBlank()) throw ApiException.validation("displayName must not be blank");
         if (command.password() == null || command.password().length() < 8) throw ApiException.validation("password must be at least 8 characters");
         String username = command.username().trim();
+        // #690: имена на «bot» зарезервированы за ботами
+        if (User.endsWithBotSuffix(username)) {
+            throw ApiException.validation("username ending with \"bot\" is reserved for bots");
+        }
         if (userRepository.existsByUsername(username)) {
             throw ApiException.conflict("username is already taken");
         }

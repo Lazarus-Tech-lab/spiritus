@@ -24,14 +24,20 @@ import java.util.stream.Collectors;
 public class ChatRepositoryAdapter implements ChatRepository {
     private final JpaChatRepository chats;
     private final JpaChatParticipantRepository participants;
+    private final TgNumSequences tgNums;
 
-    public ChatRepositoryAdapter(JpaChatRepository chats, JpaChatParticipantRepository participants) {
+    public ChatRepositoryAdapter(JpaChatRepository chats, JpaChatParticipantRepository participants, TgNumSequences tgNums) {
+        this.tgNums = tgNums;
         this.chats = chats;
         this.participants = participants;
     }
 
-    @Override public Chat saveChat(Chat chat) {
-        return toDomain(chats.save(toEntity(chat)));
+    @Override @Transactional
+    public Chat saveChat(Chat chat) {
+        // #690: tg_num выдаётся один раз при первом insert
+        Long num = chat.getTgNum();
+        if (num == null) num = chats.findById(chat.getId()).map(ChatJpaEntity::getTgNum).orElseGet(tgNums::nextChatNum);
+        return toDomain(chats.save(toEntity(chat).withTgNum(num)));
     }
     /** #575: отложенные «хвостовые» touch: chatId → самое позднее пропущенное время (коалесцирование). */
     private final java.util.concurrent.ConcurrentHashMap<UUID, Instant> pendingTouch = new java.util.concurrent.ConcurrentHashMap<>();
@@ -154,7 +160,8 @@ public class ChatRepositoryAdapter implements ChatRepository {
     }
     static Chat toDomain(ChatJpaEntity e) {
         return new Chat(e.getId(), e.getType(), e.getTitle(), e.getDescription(), e.getAvatarStorageKey(),
-                e.isAllowComments(), e.isForum(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt());
+                e.isAllowComments(), e.isForum(), e.getCreatedBy(), e.getCreatedAt(), e.getUpdatedAt())
+                .withTgNum(e.getTgNum());
     }
     static ChatParticipantJpaEntity toParticipantEntity(ChatParticipant p) {
         return new ChatParticipantJpaEntity(p.getId(), p.getChatId(), p.getUserId(), p.getRole(), p.getChatFolderId(), p.getJoinedAt(), p.getLastReadAt(),

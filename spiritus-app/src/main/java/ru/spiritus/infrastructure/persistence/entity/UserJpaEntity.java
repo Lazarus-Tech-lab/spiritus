@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import ru.spiritus.domain.SystemRole;
+import ru.spiritus.domain.UserKind;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -56,6 +57,15 @@ public class UserJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** #690: USER | BOT | SYSTEM. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private UserKind kind = UserKind.USER;
+
+    /** #690: числовой id для клиентов/Bot API; выдаётся при первом insert, дальше не меняется. */
+    @Column(name = "tg_num", unique = true, updatable = false)
+    private Long tgNum;
+
     protected UserJpaEntity() {}
 
     public UserJpaEntity(UUID id, String username, String displayName, String passwordHash, SystemRole role,
@@ -79,6 +89,14 @@ public class UserJpaEntity {
     public String getAvatarPrivacy() { return avatarPrivacy; }
     public Boolean getAvatarPrivacyExceptions() { return avatarPrivacyExceptions; }
     public String getPublicAvatarStorageKey() { return publicAvatarStorageKey; }
+
+    public UserKind getKind() { return kind; }
+    public Long getTgNum() { return tgNum; }
+    public UserJpaEntity withKindAndNum(UserKind kind, Long tgNum) {
+        this.kind = kind == null ? UserKind.USER : kind;
+        this.tgNum = tgNum;
+        return this;
+    }
 
     /** #465: кто может звонить (null = CONTACTS). */
     @Column(name = "calls_privacy", length = 16)

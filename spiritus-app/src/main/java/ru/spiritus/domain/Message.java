@@ -28,6 +28,10 @@ public class Message {
     private UUID topicId;
     /** #586: сообщение-контакт — чей профиль отправили (null — обычное сообщение). */
     private UUID contactUserId;
+    /** #690: сквозной номер в чате (null — ещё не сохранено; выдаёт репозиторий при первом insert). */
+    private Long chatSeq;
+    /** #690: reply_markup как JSON-текст (ставит только серверный код BOT/SYSTEM). */
+    private String replyMarkup;
 
     public Message(UUID id, UUID chatId, UUID senderId, String body, UUID parentMessageId,
                    UUID forwardedFromMessageId, UUID forwardedFromUserId, String forwardedFromNickname,
@@ -89,6 +93,21 @@ public class Message {
         this.topicId = topicId;
         this.contactUserId = contactUserId;
     }
+
+    /** #690: загрузка из хранилища / установка разметки (не меняет editedAt). */
+    public Message withBotFields(Long chatSeq, String replyMarkup) {
+        this.chatSeq = chatSeq;
+        this.replyMarkup = replyMarkup;
+        return this;
+    }
+
+    public Message withReplyMarkup(String replyMarkup) {
+        this.replyMarkup = replyMarkup;
+        return this;
+    }
+
+    public Long getChatSeq() { return chatSeq; }
+    public String getReplyMarkup() { return replyMarkup; }
 
     /** #424: положить сообщение в тему (до сохранения); null — «General». */
     public void assignTopic(UUID topicId) {
