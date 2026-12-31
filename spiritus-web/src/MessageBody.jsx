@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { parseTextStyles, segmentText, safeUrl } from './lib/textStyles.js';
 import { withCustomEmoji } from './CustomEmoji.jsx';
+import { parseBotLink } from './lib/botLink.js';
 
 // Тело сообщения со стилями (#148/#159, паритет с Android MessageBodyText): жирный, курсив,
 // подчёркнутый, зачёркнутый, моно, блок кода, спойлер (скрыт до клика), цитаты, ссылки, хэштеги.
-export default function MessageBody({ body, raw = false, onHashtag }) {
+export default function MessageBody({ body, raw = false, onHashtag, onBotLink }) {
   const [revealed, setRevealed] = useState(false);
   const parsed = useMemo(() => (raw ? null : parseTextStyles(body)), [body, raw]);
   // #318: присланный с Android фон чата — в вебе только подпись (применять фон веб не умеет).
@@ -26,7 +27,11 @@ export default function MessageBody({ body, raw = false, onHashtag }) {
     if (k.has('ITALIC')) node = <em>{node}</em>;
     if (k.has('UNDERLINE')) node = <u>{node}</u>;
     if (k.has('STRIKE')) node = <s>{node}</s>;
-    if (seg.link) {
+    const botLink = seg.link && onBotLink ? parseBotLink(seg.link, window.location.host) : null;
+    if (botLink) {
+      // #693: ссылка на бота открывается внутри приложения
+      node = <a href={seg.link} onClick={(e) => { e.preventDefault(); onBotLink(botLink); }}>{node}</a>;
+    } else if (seg.link) {
       const href = safeUrl(seg.link);
       if (href) node = <a href={href} target="_blank" rel="noopener noreferrer nofollow">{node}</a>;
     } else if (seg.hashtag && onHashtag) {

@@ -108,11 +108,11 @@ export function parseTextStyles(src0) {
         }
       }
     }
-    if ((src.startsWith('http://', i) || src.startsWith('https://', i)) && (i === 0 || !isLetterOrDigit(src[i - 1]))) {
+    if ((src.startsWith('http://', i) || src.startsWith('https://', i) || src.startsWith('spiritus://bot/', i)) && (i === 0 || !isLetterOrDigit(src[i - 1]))) {
       let j = i;
       while (j < src.length && !isWhitespace(src[j]) && !'<>"\''.includes(src[j])) j++;
       while (j > i && '.,;:!?'.includes(src[j - 1])) j--;
-      if (j > i + 7) {
+      if (j > i + 7 || (src.startsWith('spiritus://bot/', i) && j > i + 15)) { // #693: spiritus://bot/…
         const start = plain.length;
         plain += src.slice(i, j);
         spans.push({ start, end: plain.length, kind: 'LINK', url: plain.slice(start) });
