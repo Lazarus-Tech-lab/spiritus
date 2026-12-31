@@ -14,18 +14,21 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.async.DeferredResult;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Диспетчер {@code /bot<token>/<method>} (GET/POST; json, form-urlencoded, multipart). Список методов — docs/BOT_API.md. */
 @RestController
 public class BotApiController {
     /** Методы, которые Spiritus принимает и ничего не делает: клиентские библиотеки вызывают их на старте. */
-    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "deletewebhook", "setmycommands",
+    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "setmycommands",
             "deletemycommands", "setmyname", "setmydescription", "setmyshortdescription", "setchatmenubutton",
             "setmydefaultadministratorrights", "sendchataction");
     static final int MAX_LIMIT = 100;
@@ -35,12 +38,15 @@ public class BotApiController {
     private final BotStore store;
     private final LongPollHub hub;
     private final AnswerPublisher answers;
+    private final WebhookDeliverer webhooks;
     private final ObjectMapper json;
 
-    public BotApiController(BotStore store, LongPollHub hub, AnswerPublisher answers, ObjectMapper json) {
+    public BotApiController(BotStore store, LongPollHub hub, AnswerPublisher answers, WebhookDeliverer webhooks,
+                            ObjectMapper json) {
         this.store = store;
         this.hub = hub;
         this.answers = answers;
+        this.webhooks = webhooks;
         this.json = json;
     }
 
@@ -54,7 +60,9 @@ public class BotApiController {
             if (NOOP_METHODS.contains(m)) return ok(json.getNodeFactory().booleanNode(true));
             return switch (m) {
                 case "getme" -> ok(getMe(bot));
-                case "getwebhookinfo" -> ok(webhookInfo());
+                case "setwebhook" -> ok(setWebhook(bot, Params.of(req, json), req));
+                case "deletewebhook" -> ok(deleteWebhook(bot, Params.of(req, json)));
+                case "getwebhookinfo" -> ok(webhookInfo(bot));
                 case "getupdates" -> getUpdates(bot, Params.of(req, json));
                 case "answercallbackquery" -> ok(answerCallback(Params.of(req, json)));
                 case "answerinlinequery" -> ok(answerInline(Params.of(req, json)));
@@ -84,17 +92,85 @@ public class BotApiController {
         return n;
     }
 
-    private JsonNode webhookInfo() {
+    // ---- webhook (#713) ----
+
+    static final Pattern SECRET = Pattern.compile("[A-Za-z0-9_-]{1,256}");
+
+    private JsonNode setWebhook(BotStore.BotInfo bot, Params p, HttpServletRequest req) {
+        String url = p.text("url");
+        if (url == null || url.isBlank()) return deleteWebhook(bot, p);
+        url = url.trim();
+        try {
+            URI u = new URI(url);
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("https") && !scheme.equals("http") || u.getHost() == null) {
+                throw BotApiException.badRequest("bad webhook: unsupported URL; only http and https with a host are allowed");
+            }
+        } catch (URISyntaxException e) {
+            throw BotApiException.badRequest("bad webhook: invalid URL");
+        }
+        String secret = p.text("secret_token");
+        if (secret != null && !SECRET.matcher(secret).matches()) {
+            throw BotApiException.badRequest("secret token contains unallowed characters or has wrong length (1-256, A-Z, a-z, 0-9, _ and -)");
+        }
+        String pem = Params.partText(req, "certificate");
+        if (pem == null) pem = p.text("certificate");
+        if (pem != null && pem.isBlank()) pem = null;
+        if (pem != null) {
+            try {
+                WebhookTls.parsePem(pem);
+            } catch (IllegalArgumentException e) {
+                throw BotApiException.badRequest("bad webhook: invalid certificate (PEM expected)");
+            }
+        }
+        Long maxRaw = p.longValue("max_connections");
+        int max = maxRaw == null ? 40 : (int) Math.max(1, Math.min(100, maxRaw));
+        JsonNode allowedRaw = p.node("allowed_updates");
+        String allowed = null;
+        if (allowedRaw != null) {
+            if (!allowedRaw.isArray()) throw BotApiException.badRequest("allowed_updates must be an array of strings");
+            for (JsonNode t : allowedRaw) {
+                if (!t.isTextual()) throw BotApiException.badRequest("allowed_updates must be an array of strings");
+            }
+            if (!allowedRaw.isEmpty()) allowed = allowedRaw.toString();
+        }
+        if (p.bool("drop_pending_updates")) store.deleteAllUpdates(bot.userId());
+        store.saveWebhook(bot.userId(), url, secret, pem, max, allowed);
+        webhooks.reset(bot.userId());
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode deleteWebhook(BotStore.BotInfo bot, Params p) {
+        store.clearWebhook(bot.userId());
+        if (p.bool("drop_pending_updates")) store.deleteAllUpdates(bot.userId());
+        webhooks.reset(bot.userId());
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode webhookInfo(BotStore.BotInfo bot) {
+        BotStore.Webhook wh = store.webhook(bot.userId()).orElse(null);
         ObjectNode n = json.createObjectNode();
-        n.put("url", "");
-        n.put("has_custom_certificate", false);
-        n.put("pending_update_count", 0);
+        boolean active = wh != null && wh.url() != null && !wh.url().isBlank();
+        n.put("url", active ? wh.url() : "");
+        n.put("has_custom_certificate", active && wh.certificate() != null && !wh.certificate().isBlank());
+        n.put("pending_update_count", store.pendingCount(bot.userId()));
+        if (active) {
+            n.put("max_connections", wh.maxConnections());
+            if (wh.allowedUpdates() != null) n.set("allowed_updates", json.valueToTree(parseTypes(wh.allowedUpdates())));
+            if (wh.lastErrorAt() != null) {
+                n.put("last_error_date", wh.lastErrorAt().getEpochSecond());
+                n.put("last_error_message", wh.lastErrorMessage());
+            }
+        }
         return n;
     }
 
     // ---- getUpdates ----
 
     private Object getUpdates(BotStore.BotInfo bot, Params p) {
+        if (bot.webhookUrl() != null && !bot.webhookUrl().isBlank()) {
+            throw new BotApiException(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first");
+        }
         Long offset = p.longValue("offset");
         long limitRaw = p.longValue("limit") == null ? MAX_LIMIT : p.longValue("limit");
         long timeoutRaw = p.longValue("timeout") == null ? 0 : p.longValue("timeout");

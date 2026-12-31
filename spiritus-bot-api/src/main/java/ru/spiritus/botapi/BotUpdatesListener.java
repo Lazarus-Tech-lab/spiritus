@@ -19,11 +19,13 @@ public class BotUpdatesListener {
     private final UpdateMapper mapper;
     private final BotStore store;
     private final LongPollHub hub;
+    private final WebhookDeliverer webhooks;
 
-    public BotUpdatesListener(UpdateMapper mapper, BotStore store, LongPollHub hub) {
+    public BotUpdatesListener(UpdateMapper mapper, BotStore store, LongPollHub hub, WebhookDeliverer webhooks) {
         this.mapper = mapper;
         this.store = store;
         this.hub = hub;
+        this.webhooks = webhooks;
     }
 
     @RabbitListener(queues = RabbitConfig.BOT_UPDATES_QUEUE)
@@ -43,6 +45,7 @@ public class BotUpdatesListener {
             }
             store.append(m.botUserId(), m.type(), m.payload(), Instant.now());
             hub.wake(m.botUserId());
+            webhooks.wake(m.botUserId());
         } catch (RuntimeException e) {
             log.warn("failed to store bot update {}: {}", routingKey, e.getMessage());
         }

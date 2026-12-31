@@ -22,7 +22,7 @@ import java.util.UUID;
 public class BotStore {
     /** Бот: users.* + bots.*. */
     public record BotInfo(UUID userId, long tgNum, String username, String displayName, boolean canJoinGroups,
-                          boolean privacyMode, boolean inlineEnabled, String allowedUpdates) {}
+                          boolean privacyMode, boolean inlineEnabled, String allowedUpdates, String webhookUrl) {}
 
     /** Пользователь для объекта User в Update. */
     public record UserInfo(long tgNum, String username, String displayName, boolean bot) {}
@@ -31,6 +31,10 @@ public class BotStore {
     public record ChatInfo(long tgNum, String type) {}
 
     public record StoredUpdate(long updateId, String type, String payload) {}
+
+    /** Настройки webhook бота (секрет и сертификат наружу не отдаются, в лог не пишутся). */
+    public record Webhook(UUID botUserId, String url, String secret, String certificate, int maxConnections,
+                          String allowedUpdates, Instant lastErrorAt, String lastErrorMessage) {}
 
     private final JdbcTemplate jdbc;
 
@@ -51,12 +55,12 @@ public class BotStore {
         if (token == null || token.isBlank()) return Optional.empty();
         List<BotInfo> r = jdbc.query("""
                 SELECT u.id, u.tg_num, u.username, u.display_name, b.can_join_groups, b.privacy_mode,
-                       b.inline_enabled, b.allowed_updates
+                       b.inline_enabled, b.allowed_updates, b.webhook_url
                 FROM bots b JOIN users u ON u.id = b.user_id
                 WHERE b.token_hash = ? AND b.revoked_at IS NULL""",
                 (rs, i) -> new BotInfo(rs.getObject("id", UUID.class), rs.getLong("tg_num"), rs.getString("username"),
                         rs.getString("display_name"), rs.getBoolean("can_join_groups"), rs.getBoolean("privacy_mode"),
-                        rs.getBoolean("inline_enabled"), rs.getString("allowed_updates")),
+                        rs.getBoolean("inline_enabled"), rs.getString("allowed_updates"), rs.getString("webhook_url")),
                 hash(token.trim()));
         return r.stream().findFirst();
     }
@@ -112,5 +116,85 @@ public class BotStore {
 
     public int deleteOlderThan(Instant cutoff) {
         return jdbc.update("DELETE FROM bot_updates WHERE created_at < ?", Timestamp.from(cutoff));
+    }
+
+    // ---- webhook (#713) ----
+
+    private static final String WEBHOOK_COLS = "user_id, webhook_url, webhook_secret, webhook_certificate, "
+            + "webhook_max_connections, webhook_allowed_updates, webhook_last_error_at, webhook_last_error_message";
+
+    private static Webhook webhookRow(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        Timestamp err = rs.getTimestamp("webhook_last_error_at");
+        return new Webhook(rs.getObject("user_id", UUID.class), rs.getString("webhook_url"),
+                rs.getString("webhook_secret"), rs.getString("webhook_certificate"),
+                rs.getInt("webhook_max_connections"), rs.getString("webhook_allowed_updates"),
+                err == null ? null : err.toInstant(), rs.getString("webhook_last_error_message"));
+    }
+
+    /** Webhook бота (url может быть null — не задан). Отозванный бот — empty. */
+    public Optional<Webhook> webhook(UUID botUserId) {
+        return jdbc.query("SELECT " + WEBHOOK_COLS + " FROM bots WHERE user_id = ? AND revoked_at IS NULL",
+                BotStore::webhookRow, botUserId).stream().findFirst();
+    }
+
+    /** Боты с активным webhook и непустой очередью (для периодического обхода). */
+    public List<UUID> botsWithPendingWebhook() {
+        return jdbc.query("""
+                SELECT b.user_id FROM bots b
+                WHERE b.webhook_url IS NOT NULL AND b.webhook_url <> '' AND b.revoked_at IS NULL
+                  AND EXISTS (SELECT 1 FROM bot_updates u WHERE u.bot_user_id = b.user_id)""",
+                (rs, i) -> rs.getObject(1, UUID.class));
+    }
+
+    public void saveWebhook(UUID botUserId, String url, String secret, String certificate, int maxConnections,
+                            String allowedUpdates) {
+        jdbc.update("""
+                UPDATE bots SET webhook_url = ?, webhook_secret = ?, webhook_certificate = ?,
+                    webhook_max_connections = ?, webhook_allowed_updates = ?,
+                    webhook_last_error_at = NULL, webhook_last_error_message = NULL, webhook_locked_until = NULL
+                WHERE user_id = ?""", url, secret, certificate, maxConnections, allowedUpdates, botUserId);
+    }
+
+    public void clearWebhook(UUID botUserId) {
+        jdbc.update("""
+                UPDATE bots SET webhook_url = NULL, webhook_secret = NULL, webhook_certificate = NULL,
+                    webhook_max_connections = 40, webhook_allowed_updates = NULL,
+                    webhook_last_error_at = NULL, webhook_last_error_message = NULL, webhook_locked_until = NULL
+                WHERE user_id = ?""", botUserId);
+    }
+
+    public int pendingCount(UUID botUserId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM bot_updates WHERE bot_user_id = ?", Integer.class, botUserId);
+        return n == null ? 0 : n;
+    }
+
+    public void deleteAllUpdates(UUID botUserId) {
+        jdbc.update("DELETE FROM bot_updates WHERE bot_user_id = ?", botUserId);
+    }
+
+    public void deleteUpdate(UUID botUserId, long updateId) {
+        jdbc.update("DELETE FROM bot_updates WHERE bot_user_id = ? AND update_id = ?", botUserId, updateId);
+    }
+
+    /** Первое обновление очереди (по update_id) или empty. */
+    public Optional<StoredUpdate> firstUpdate(UUID botUserId) {
+        return fetch(botUserId, 0, 1, null).stream().findFirst();
+    }
+
+    /** Захват бота на lease (защита от двух инстансов): true — захвачен. */
+    public boolean claimWebhook(UUID botUserId, Instant now, Instant until) {
+        return jdbc.update("""
+                UPDATE bots SET webhook_locked_until = ?
+                WHERE user_id = ? AND (webhook_locked_until IS NULL OR webhook_locked_until < ?)""",
+                Timestamp.from(until), botUserId, Timestamp.from(now)) == 1;
+    }
+
+    public void releaseWebhook(UUID botUserId) {
+        jdbc.update("UPDATE bots SET webhook_locked_until = NULL WHERE user_id = ?", botUserId);
+    }
+
+    public void recordWebhookError(UUID botUserId, Instant at, String message) {
+        jdbc.update("UPDATE bots SET webhook_last_error_at = ?, webhook_last_error_message = ? WHERE user_id = ?",
+                Timestamp.from(at), message, botUserId);
     }
 }
