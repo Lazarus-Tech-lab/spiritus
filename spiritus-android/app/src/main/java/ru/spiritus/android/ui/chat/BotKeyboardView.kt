@@ -37,7 +37,7 @@ class BotKeyboardView(context: Context) : ScrollView(context) {
         rows = newRows; this.resize = resize
         content.removeAllViews(); views.clear()
         newRows.forEachIndexed { ri, row ->
-            val rowView = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val rowView = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; minimumHeight = 48.dp }
             row.forEachIndexed { ci, label ->
                 val tv = context.textView(null, Type.Tab).apply {
                     gravity = Gravity.CENTER

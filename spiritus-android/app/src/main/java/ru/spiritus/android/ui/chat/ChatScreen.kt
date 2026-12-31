@@ -457,6 +457,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
         input.view.onMedia = { uris -> onMediaReceived(uris) }
         input.view.setOnFocusChangeListener { _, has -> if (has && panelOpen) closePanelForKeyboard() }
+        // #708: поле уже в фокусе (кнопка-сетка прячет IME, но не снимает фокус) — тап по нему возвращает системную клавиатуру.
+        input.view.setOnClickListener { if (panelOpen && panelMode == PanelMode.BOT) { closePanelForKeyboard(); input.focusAndShowKeyboard() } }
     }
 
     // ---------- Жизненный цикл ----------
@@ -868,8 +870,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         val canPost = (c?.canPost ?: true) && topicOpen
         composer.visible = selectedIds.isEmpty()
         composer.setReadOnly(!canPost, string(if (topicOpen) R.string.chat_readonly_channel else R.string.topic_closed_hint))
-        updateBotReply()
-        val ph = if (c?.type == "CHANNEL" || editing != null) "" else when (val m = botReply?.markup) {
+        updateBotReply(canPost)
+        val ph = if (c?.type == "CHANNEL" || editing != null || !canPost) "" else when (val m = botReply?.markup) {
             is ReplyKeyboard -> m.placeholder
             is ForceReply -> m.placeholder
             else -> ""
@@ -1173,7 +1175,8 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     }
 
     /** #708: пересчёт активной разметки бота — только при смене ленты/чата/фичи; сам открывает/закрывает клавиатуру. */
-    private fun updateBotReply() {
+    private fun updateBotReply(canPost: Boolean) {
+        botCanPost = canPost
         val msgs = timeline.displayMessages
         val c = chat
         val on = botsInChat()
@@ -1185,24 +1188,30 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             botReplyId = botReply?.let { msgs[it.index].id }
         }
         val kb = botReply?.markup as? ReplyKeyboard
-        if (kb == null) {
+        if (kb == null || !canPost) {
             if (panelOpen && panelMode == PanelMode.BOT) setPanel(false)
-            botReplyShownId = null
+            if (kb == null) botReplyShownId = null // писать нельзя — не «забываем» показанную, чтобы не открывать заново
             return
         }
         if (botReplyId != botReplyShownId) {
             botReplyShownId = botReplyId
             if (panelOpen && panelMode == PanelMode.BOT) setPanel(true, PanelMode.BOT) // новая раскладка
-            else if (!panelOpen && !input.view.hasFocus() && editing == null) { input.hideKeyboard(); setPanel(true, PanelMode.BOT) }
+            else if (!panelOpen && !input.view.hasFocus() && editing == null && selectedIds.isEmpty() && voice.state == "idle") {
+                input.hideKeyboard(); setPanel(true, PanelMode.BOT)
+            }
         }
     }
 
+    /** #708: писать в чат можно (не канал без прав, не закрытая тема) — иначе клавиатуры бота нет. */
+    private var botCanPost = true
+
     private fun renderBotKeyboardButton() {
-        val kb = botReply?.markup is ReplyKeyboard
+        val kb = botCanPost && botReply?.markup is ReplyKeyboard
         composer.setBotKeyboardButton(kb, panelOpen && panelMode == PanelMode.BOT)
     }
 
     private fun pressBotKey(label: String) {
+        if (!botCanPost) return
         val kb = botReply?.markup as? ReplyKeyboard ?: return
         launch { sendNow(label, emptyList()) }
         if (kb.oneTime) setPanel(false)
