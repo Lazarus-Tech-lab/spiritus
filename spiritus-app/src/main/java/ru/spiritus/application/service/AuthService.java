@@ -3,11 +3,14 @@ package ru.spiritus.application.service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.spiritus.application.event.AllSessionsRevoked;
+import ru.spiritus.application.event.NewSessionCreated;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.PasswordHasherPort;
 import ru.spiritus.application.port.out.TokenPort;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.application.port.out.UserSessionRepository;
+import ru.spiritus.domain.SystemAccount;
 import ru.spiritus.domain.SystemRole;
 import ru.spiritus.domain.User;
 import ru.spiritus.domain.UserSession;
@@ -40,12 +43,15 @@ public class AuthService {
     private final ChatService chatService;
     private final long refreshTokenTtlSeconds;
     private final Set<String> adminUsernames;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(UserRepository userRepository, UserSessionRepository sessionRepository,
                        PasswordHasherPort passwordHasher, TokenPort tokenPort, ChatService chatService,
                        @Value("${spiritus.security.refresh-token-ttl-days:7}") long refreshDays,
-                       @Value("${spiritus.admin.usernames:}") String adminUsernamesCsv) {
+                       @Value("${spiritus.admin.usernames:}") String adminUsernamesCsv,
+                       org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
         this.passwordHasher = passwordHasher;
@@ -67,6 +73,10 @@ public class AuthService {
         // #690: имена на «bot» зарезервированы за ботами
         if (User.endsWithBotSuffix(username)) {
             throw ApiException.validation("username ending with \"bot\" is reserved for bots");
+        }
+        // #691: имя системного аккаунта
+        if (SystemAccount.isReservedUsername(username)) {
+            throw ApiException.validation("username is reserved");
         }
         if (userRepository.existsByUsername(username)) {
             throw ApiException.conflict("username is already taken");
@@ -90,11 +100,17 @@ public class AuthService {
         if (command.password() == null || !passwordHasher.matches(command.password(), user.getPasswordHash())) {
             throw ApiException.unauthorized("invalid username or password");
         }
+        // #691: под ботом и системным аккаунтом не входят
+        if (!user.isHuman()) throw ApiException.unauthorized("invalid username or password");
         user = promoteIfBootstrapAdmin(user);
         // Backfill for accounts registered before SELF-chat creation existed:
         // idempotent (returns the existing SELF chat when present).
         chatService.createSelfChat(user.getId());
-        return issueTokens(user, new DeviceInfo(command.deviceName(), command.userAgent(), command.ipAddress()));
+        AuthResult result = issueTokens(user, new DeviceInfo(command.deviceName(), command.userAgent(), command.ipAddress()));
+        // #691: уведомление о новом входе от @spiritus — после коммита, отдельной транзакцией
+        events.publishEvent(new NewSessionCreated(user.getId(), result.sessionId(), truncate(command.deviceName(), 128),
+                truncate(command.userAgent(), 255), truncate(command.ipAddress(), 45), Instant.now()));
+        return result;
     }
 
     /** Ротация пары по сессии: сверить hash и срок, обновить lastActivityAt; reuse отозванной сессии — отозвать все сессии пользователя. */
@@ -142,6 +158,7 @@ public class AuthService {
     @Transactional
     public void logoutAll(UUID userId) {
         sessionRepository.revokeAllActive(userId, Instant.now());
+        events.publishEvent(new AllSessionsRevoked(userId)); // #691
     }
 
     /** Отозвать указанную сессию, только если она принадлежит текущему пользователю (иначе 404). */

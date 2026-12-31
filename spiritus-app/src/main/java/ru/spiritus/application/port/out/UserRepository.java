@@ -24,6 +24,9 @@ public interface UserRepository {
     default void lockForUpdate(Collection<UUID> userIds) {}
     /** Пачкой по идентификаторам (#59: список поставивших реакцию — без N+1). */
     List<User> findAllById(Collection<UUID> ids);
+    /** #691: id людей (kind=USER) по возрастанию id, строго после {@code afterId} (null — с начала), не больше limit. */
+    long countHumans();
+    List<UUID> findHumanIdsAfter(UUID afterId, int limit);
     /** normalizedLowerPrefix уже приведён сервисом к нижнему регистру и очищен от '@'. */
     List<User> searchByPrefix(String normalizedLowerPrefix, UUID excludeUserId, int limit);
 

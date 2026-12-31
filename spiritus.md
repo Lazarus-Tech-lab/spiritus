@@ -301,6 +301,7 @@ _Группы, помеченные как микросервисы, реали�
 | StickerPackController | DELETE | /api/users/me/sticker-packs/{packId} | Убрать стикерпак из профиля (сам пак не удаляется) |
 | StickerPackController | GET | /api/sticker-packs/{packId}/stickers/{stickerId}/content | Отдать стикер (WebP с альфой, старые — WebM) (публичный пак или свой/установленный) |
 | AdminController | GET | /api/admin/settings | Текущие настройки (maxUploadSizeMb) |
+| AdminController | POST | /api/admin/announce | #691: объявление от @spiritus всем людям. Тело `{text 1..4096, key 1..128}` -> `{created, recipients}`; повтор с тем же `key` — `created=false`, рассылки нет; не ADMIN — 403 |
 | AdminController | PUT | /api/admin/settings | Задать максимальный размер загрузки в МБ (1–4096, по умолчанию 4096) |
 
 **Контроллеры (авторизация):**
@@ -972,7 +973,7 @@ _Генерация артефактов не требуется._
 
 ## 7. История изменений
 
-- 2026-12-31 — #700 (эпик #689): контракт inline-режима ботов. bots.inline_enabled/inline_placeholder, messages.via_bot_id, MessageResponse.viaBot; GET /api/inline, POST /api/inline/send, GET /api/inline/{queryId}/results/{resultId}/preview, GET /api/inline/bot; события bot.update.inline_query / chosen_inline_result, очередь bot-inline-answers; callback на сообщении «via @bot» уходит via-боту. Миграция V20261231_5.
+- 2026-12-31 — #700 (эпик #689): контракт inline-режима ботов. bots.inline_enabled/inline_placeholder, messages.via_bot_id, MessageResponse.viaBot; GET /api/inline, POST /api/inline/send, GET /api/inline/{queryId}/results/{resultId}/preview, GET /api/inline/bot; события bot.update.inline_query / chosen_inline_result, очередь bot-inline-answers; callback на сообщении «via @bot» уходит via-боту. Миграция V20261231_6.
 - 2026-12-31 — #690 (эпик #689, фаза 0): фундамент ботов. users.kind (USER/BOT/SYSTEM), таблицы bots/bot_commands, числовые id users.tg_num/chats.tg_num (последовательности), messages.chat_seq (+ chats.message_seq) и messages.reply_markup; UserResponse/ParticipantResponse/ContactInfo получают kind/isBot/isSystem, MessageResponse — replyMarkup/chatSeq; POST /api/chats/{c}/messages/{m}/callback, GET /api/chats/{c}/bot-commands, /api/features → bots; username на «bot» зарезервированы за ботами (регистрация — 400). Миграции V20261231_1…4.
 - 2026-12-22 18:00:00 — backend 1.24.0 (#253): лента «Комментарии канала» — GET /api/chats/comment-threads, GET /api/chats/{chatId}/comments, POST /api/chats/{chatId}/comments/read (только OWNER/ADMIN); исправлена запись маркера прочтения комментариев (#83). Android 1.24.0: новый интерфейс для телефона и планшета, UI на Android View без Compose.
 - 2026-12-21 21:00:00 — backend 1.23.0: стикеры принимают WebM (видеостикеры VP9/VP8, сигнатура EBML или video/webm) — конвертируются в анимированный WebP 512 px ≤ 6 с (#240).

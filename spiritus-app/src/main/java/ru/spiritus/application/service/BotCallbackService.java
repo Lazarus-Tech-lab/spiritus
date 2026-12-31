@@ -53,7 +53,7 @@ public class BotCallbackService {
         this.timeoutMs = timeoutMs;
     }
 
-    public CompletableFuture<Answer> callback(UUID userId, UUID chatId, UUID messageId, String data) {
+    public CompletableFuture<Answer> callback(UUID userId, UUID sessionId, UUID chatId, UUID messageId, String data) {
         if (data == null || data.isEmpty() || data.length() > MAX_DATA_LENGTH) {
             throw ApiException.validation("data must be 1.." + MAX_DATA_LENGTH + " characters");
         }
@@ -70,7 +70,7 @@ public class BotCallbackService {
         if (author.isSystem()) {
             for (SystemCallbackHandler h : systemHandlers) {
                 if (h.supports(author, message)) {
-                    Answer a = h.handle(userId, author, message, data);
+                    Answer a = h.handle(userId, author, message, data, sessionId);
                     return CompletableFuture.completedFuture(a == null ? Answer.EMPTY : a);
                 }
             }
