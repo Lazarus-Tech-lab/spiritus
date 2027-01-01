@@ -26,6 +26,7 @@ class MainNavTest {
             Dest.CreateChannel,
             Dest.Folders,
             Dest.Sessions,
+            Dest.ChangePassword,
             Dest.Accounts,
             Dest.Admin,
             Dest.ThemePicker,
