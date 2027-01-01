@@ -781,6 +781,21 @@ class ApiClient(
             "/api/chats/$chatId/notifications"
         )
 
+    /** #697: сообщаем серверу версию клиента (204). */
+    suspend fun reportAppVersion(version: String) {
+        val path = "/api/users/me/app-version"
+        execute(builder(path).post(jsonBody(AppVersionRequest("android", version))).build()).requireSuccess(path).close()
+    }
+
+    suspend fun userNotificationSettings(): UserNotificationSettings =
+        requestJson(builder("/api/users/me/notification-settings").get().build(), "/api/users/me/notification-settings")
+
+    suspend fun setReleaseNotesOptOut(optOut: Boolean): UserNotificationSettings =
+        requestJson(
+            builder("/api/users/me/notification-settings").patch(jsonBody(UserNotificationSettings(optOut))).build(),
+            "/api/users/me/notification-settings"
+        )
+
     suspend fun pinChat(chatId: String): ChatResponse =
         requestJson(
             builder("/api/chats/$chatId/pin").put(ByteArray(0).toRequestBody(null)).build(),

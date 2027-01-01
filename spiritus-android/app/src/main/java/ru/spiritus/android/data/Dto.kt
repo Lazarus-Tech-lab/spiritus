@@ -284,6 +284,14 @@ data class StartUploadRequest(
     val waveform: String? = null
 )
 
+/** #697: версия клиента для заметок «Что нового». */
+@Serializable
+data class AppVersionRequest(val platform: String, val version: String)
+
+/** #697: настройки уведомлений пользователя (не путать с настройками чата). */
+@Serializable
+data class UserNotificationSettings(val releaseNotesOptOut: Boolean = false)
+
 /** #85: null-поля не отправляются (encodeDefaults=false) — сервер их не меняет; muted=false снимает mute. */
 @Serializable
 data class ChatNotificationSettingsRequest(

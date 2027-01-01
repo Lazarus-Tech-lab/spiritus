@@ -183,6 +183,9 @@ class SettingsStore(context: Context) {
     suspend fun setOnboardingDone(done: Boolean) = ds.edit { it[onboardingDoneKey] = done }
     suspend fun setDaemonEnabled(enabled: Boolean) = ds.edit { it[daemonEnabledKey] = enabled }
     suspend fun setScrollOnKeyboard(enabled: Boolean) = ds.edit { it[scrollOnKeyboardKey] = enabled }
+    /** #697: метка «аккаунт|версия», успешно отправленная серверу. */
+    suspend fun lastReportedVersion(): String? = ds.data.first()[stringPreferencesKey("last_reported_version")]
+    suspend fun setLastReportedVersion(marker: String) = ds.edit { it[stringPreferencesKey("last_reported_version")] = marker }
     suspend fun backgroundsCacheOnce(): String? = ds.data.first()[backgroundsCacheKey]
     suspend fun setBackgroundsCache(json: String) = ds.edit { it[backgroundsCacheKey] = json }
     suspend fun setStickerHints(enabled: Boolean) = ds.edit { it[stickerHintsKey] = enabled }
