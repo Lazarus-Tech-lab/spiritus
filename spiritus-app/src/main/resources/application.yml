@@ -45,9 +45,6 @@ spiritus:
     access-token-ttl-seconds: 1500
     refresh-token-ttl-days: 7
     cookie-secure: ${COOKIE_SECURE:false}
-  # #714: общий секрет внутреннего API /internal/bots/** (для spiritus-bot-api); пусто — путь закрыт (403).
-  bots:
-    internal-secret: ${BOT_INTERNAL_SECRET:}
   admin:
     usernames: ${SPIRITUS_ADMIN_USERNAMES:}
   storage:
@@ -56,6 +53,8 @@ spiritus:
     ttl-seconds: 150
   # #715: лимиты частоты (на пользователя / пару пользователь+бот) и хранилище inline (redis | memory)
   bots:
+    # #714: общий секрет внутреннего API /internal/bots/** (для spiritus-bot-api); пусто — путь закрыт (403).
+    internal-secret: ${BOT_INTERNAL_SECRET:}
     store: redis
     callback-rate-per-second: 5
     callback-rate-per-minute: 60
