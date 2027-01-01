@@ -276,7 +276,7 @@ class BotFatherIntegrationTest {
         press(alice, chat, list.get("id").asText(), open);
         JsonNode card = message(alice, chat, list.get("id").asText());
         assertTrue(card.get("body").asText().contains("@" + username));
-        for (String a : new String[]{"token", "revoke", "desc", "about", "cmds", "pic", "priv", "groups", "del"}) {
+        for (String a : new String[]{"token", "revoke", "desc", "about", "cmds", "pic", "priv", "groups", "inline", "del"}) {
             assertEquals("bf:" + a + ":" + num, button(card, "bf:" + a + ":"));
         }
 
@@ -296,6 +296,33 @@ class BotFatherIntegrationTest {
         press(alice, chat, card.get("id").asText(), "bf:delyes:" + num);
         assertEquals(0, bots.countByOwner(alice.userId()));
         assertTrue(users.findByUsernameIgnoreCase(username).isEmpty(), "username освобождён");
+    }
+
+    @Test
+    void setInlineEnablesAndDisables() throws Exception {
+        Auth alice = register("al" + sfx());
+        UUID chat = chatWithBotFather(alice);
+        String username = "in" + sfx() + "bot";
+        newBot(alice, chat, username);
+        assertFalse(botOf(username).isInlineEnabled());
+
+        JsonNode pick = say(alice, chat, "/setinline");
+        Set<String> before = ids(botMessages(alice, chat));
+        press(alice, chat, pick.get("id").asText(), button(pick, "bf:inline:"));
+        assertTrue(awaitNew(alice, chat, before).get("body").asText().contains("сейчас выключен"));
+        assertTrue(say(alice, chat, "x".repeat(65)).get("body").asText().contains("от 1 до 64"));
+        assertFalse(botOf(username).isInlineEnabled(), "длинная подсказка не включает режим");
+        assertTrue(say(alice, chat, "Поиск…").get("body").asText().contains("включён"));
+        assertTrue(botOf(username).isInlineEnabled());
+        assertEquals("Поиск…", botOf(username).getInlinePlaceholder());
+        mockMvc.perform(get("/api/inline/bot").param("username", username).header("Authorization", bearer(alice)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.placeholder").value("Поиск…"));
+
+        JsonNode again = say(alice, chat, "/setinline");
+        press(alice, chat, again.get("id").asText(), button(again, "bf:inline:"));
+        assertTrue(say(alice, chat, "-").get("body").asText().contains("выключен"));
+        assertFalse(botOf(username).isInlineEnabled());
+        assertTrue(botOf(username).getInlinePlaceholder() == null);
     }
 
     @Test

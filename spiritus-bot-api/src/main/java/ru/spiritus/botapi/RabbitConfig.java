@@ -48,8 +48,16 @@ public class RabbitConfig {
         return QueueBuilder.durable(BOT_INLINE_ANSWERS_QUEUE).withArgument("x-message-ttl", BOT_QUEUE_TTL_MS).build();
     }
 
+    /**
+     * #736: app кладёт в заголовок {@code __TypeId__} свои классы ({@code BotUpdatePublisher$MessageUpdate} и т.п.),
+     * которых в bot-api нет. Слушатели принимают {@code JsonNode} — абстрактный тип, и без
+     * {@code alwaysConvertToInferredType} конвертер шёл по заголовку и падал с ClassNotFoundException:
+     * ни одно обновление не доходило до ботов.
+     */
     @Bean
     public MessageConverter messageConverter() {
-        return new Jackson2JsonMessageConverter();
+        Jackson2JsonMessageConverter c = new Jackson2JsonMessageConverter();
+        c.setAlwaysConvertToInferredType(true);
+        return c;
     }
 }

@@ -114,6 +114,9 @@ class BotMediaTest extends AbstractAppStubTest {
         assertTrue(r.getResponse().getContentAsString(StandardCharsets.UTF_8).contains(KNOWN.toString().replace("-", "")));
         mvc.perform(get("/file/bot" + TOKEN + "/" + KNOWN + "/known.pdf")).andExpect(status().isOk())
                 .andExpect(content().bytes("hello".getBytes(StandardCharsets.UTF_8)));
+        // #736: python-telegram-bot 22 кодирует путь (urllib.parse.quote): «:» токена приходит как %3A
+        mvc.perform(get(java.net.URI.create("/file/bot" + TOKEN.replace(":", "%3A") + "/" + KNOWN + "/known.pdf")))
+                .andExpect(status().isOk()).andExpect(content().bytes("hello".getBytes(StandardCharsets.UTF_8)));
         // чужой файл — 400 wrong file_id
         mvc.perform(get("/file/bot" + TOKEN + "/" + UUID.randomUUID() + "/x.bin")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.description").value("Bad Request: wrong file_id"));

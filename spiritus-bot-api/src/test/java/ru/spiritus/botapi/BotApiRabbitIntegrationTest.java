@@ -116,6 +116,25 @@ class BotApiRabbitIntegrationTest {
         assertEquals("https://t.me/x", answer.get("url").asText());
     }
 
+    /** #736: app шлёт __TypeId__ своего класса, которого в bot-api нет — событие всё равно доходит до бота. */
+    @Test
+    void updateWithAppTypeIdHeaderIsAccepted() throws Exception {
+        UUID callbackId = UUID.randomUUID();
+        String body = """
+                {"callbackId":"%s","botUserId":"%s","fromUserId":"%s","chatId":"%s","messageId":"%s",
+                 "chatSeq":3,"data":"typed","createdAt":"2026-12-31T10:00:00Z"}"""
+                .formatted(callbackId, BOT, HUMAN, CHAT, UUID.randomUUID());
+        org.springframework.amqp.core.MessageProperties props = new org.springframework.amqp.core.MessageProperties();
+        props.setContentType("application/json");
+        props.setHeader("__TypeId__", "ru.spiritus.application.port.out.BotUpdatePublisher$CallbackQuery");
+        rabbit.send(RabbitConfig.EXCHANGE, "bot.update.callback_query",
+                new Message(body.getBytes(StandardCharsets.UTF_8), props));
+
+        JsonNode cq = pollUpdate("callback_query").get("callback_query");
+        assertEquals(callbackId.toString(), cq.get("id").asText());
+        assertEquals("typed", cq.get("data").asText());
+    }
+
     @Test
     void inlineQueryReachesBotAndAnswerReachesQueue() throws Exception {
         UUID queryId = UUID.randomUUID();

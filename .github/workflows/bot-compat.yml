@@ -1,0 +1,71 @@
+# #736: совместимость Bot API с python-telegram-bot, aiogram, Telegraf и grammY против настоящего стека.
+# Отдельный workflow: запускается только в PR и push, затрагивающих ботов, и вручную. Обязательной проверкой
+# для мёржа не делать (решение владельца в #736) — это сигнал, а не гейт.
+name: bot-compat
+
+on:
+  pull_request:
+    paths:
+      - "spiritus-bot-api/**"
+      - "bot-compat/**"
+      - "scripts/harness/bot-compat.sh"
+      - ".github/workflows/bot-compat.yml"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Bot*"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Inline*"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Callback*"
+      - "docs/BOT_API.md"
+  push:
+    branches: [master]
+    paths:
+      - "spiritus-bot-api/**"
+      - "bot-compat/**"
+      - "scripts/harness/bot-compat.sh"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Bot*"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Inline*"
+      - "spiritus-app/src/main/java/ru/spiritus/**/*Callback*"
+  workflow_dispatch:
+
+concurrency:
+  group: bot-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: Bot API ↔ PTB / aiogram / Telegraf / grammY
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # ~/.m2 кэшируется: 2027-01-01 job Backend упал на 429 от Maven Central.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: jar-ы spiritus-app и spiritus-bot-api
+        run: mvn -B -ntp -q -pl spiritus-app,spiritus-bot-api -am package -DskipTests
+      - uses: docker/setup-buildx-action@v4
+      # Образ раннера (pip + npm с закреплёнными версиями) — из кэша слоёв GitHub Actions.
+      - name: Образ раннера
+        uses: docker/build-push-action@v7
+        with:
+          context: bot-compat
+          load: true
+          tags: spiritus-botcompat-runner:local
+          cache-from: type=gha,scope=bot-compat-runner
+          cache-to: type=gha,mode=max,scope=bot-compat-runner
+      - name: Сценарии всех библиотек
+        env:
+          BOT_COMPAT_SKIP_MVN: "1"
+          BOT_COMPAT_NO_BUILD: "1"
+        run: bash scripts/harness/bot-compat.sh
+      - name: Логи стека при падении
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bot-compat-logs
+          path: .harness/logs/bot-compat-*.log
+          retention-days: 7
