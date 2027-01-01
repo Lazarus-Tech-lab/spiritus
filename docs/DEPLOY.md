@@ -57,6 +57,8 @@ sudo git clone https://github.com/Lazarus-Tech-lab/spiritus.git /opt/spiritus
 cd /opt/spiritus
 cp .env.example .env
 # в .env обязательно: JWT_SECRET=$(openssl rand -base64 48)
+# в .env для Bot API: BOT_INTERNAL_SECRET=$(openssl rand -base64 32) — общий секрет spiritus-bot-api и spiritus-app (#714);
+#   пусто — sendMessage у ботов не работает (app отвечает 403 на /internal/**), остальное работает; nginx отдаёт /internal/ -> 404
 # сертификат nginx: nginx/certs/server.crt и server.key (как сейчас)
 
 ./scripts/server-update.sh          # первый запуск: скачает образы и поднимет всё
