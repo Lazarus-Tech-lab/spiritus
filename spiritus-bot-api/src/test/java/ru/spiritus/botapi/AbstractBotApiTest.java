@@ -38,6 +38,8 @@ abstract class AbstractBotApiTest {
     void seed() {
         jdbc.update("DELETE FROM bot_updates");
         jdbc.update("DELETE FROM bots");
+        jdbc.update("DELETE FROM messages");
+        jdbc.update("DELETE FROM chat_participants");
         jdbc.update("DELETE FROM chats");
         jdbc.update("DELETE FROM users");
         jdbc.update("INSERT INTO users (id, tg_num, username, display_name, kind) VALUES (?, 111, 'testbot', 'Test Bot', 'BOT')", BOT);

@@ -16,6 +16,8 @@ public interface JpaBotCommandRepository extends JpaRepository<BotCommandJpaEnti
     @Query("delete from BotCommandJpaEntity c where c.botUserId = :botId")
     void deleteByBot(@Param("botId") UUID botId);
 
+    List<BotCommandJpaEntity> findByBotUserId(UUID botUserId);
+
     @Query("""
             select c from BotCommandJpaEntity c
             where c.botUserId in :botIds

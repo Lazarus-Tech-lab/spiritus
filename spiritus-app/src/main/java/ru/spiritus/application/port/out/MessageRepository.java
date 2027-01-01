@@ -84,4 +84,7 @@ public interface MessageRepository {
     Optional<Message> findByClientNonce(UUID senderId, UUID chatId, String clientNonce);
     /** Запомнить ключ идемпотентности (в одной TX с созданием сообщения). */
     void saveClientNonce(UUID senderId, UUID chatId, String clientNonce, UUID messageId);
+
+    /** #696: есть ли в чате сообщение не от senderId (человек уже писал — боту можно отвечать). */
+    boolean existsFromOtherSender(UUID chatId, UUID senderId);
 }

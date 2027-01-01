@@ -130,6 +130,9 @@ class InternalBotApiTest {
         Auth alice = register();
         User bot = newBot();
         String chat = direct(alice, bot.getId().toString());
+        // #696: бот не пишет первым — сначала человек (как «Начать»)
+        mockMvc.perform(post("/api/chats/" + chat + "/messages").header("Authorization", alice.bearer())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"/start\"}")).andExpect(status().isCreated());
 
         JsonNode first = json(send(bot.getId(), SECRET, chat, "hello").andExpect(status().isCreated()).andReturn());
         assertEquals(chat, first.get("chatId").asText());

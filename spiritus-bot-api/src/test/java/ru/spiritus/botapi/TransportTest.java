@@ -36,7 +36,7 @@ class TransportTest extends AbstractBotApiTest {
 
     @Test
     void logOutCloseAndHarmlessMethodsAreOk() throws Exception {
-        for (String m : new String[]{"logOut", "close", "deleteWebhook", "setMyCommands", "sendChatAction"}) {
+        for (String m : new String[]{"logOut", "close", "deleteWebhook", "setMyName", "setChatMenuButton"}) {
             mvc.perform(post("/bot" + TOKEN + "/" + m).contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true))
                     .andExpect(jsonPath("$.result").value(true));

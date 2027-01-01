@@ -28,9 +28,8 @@ import java.util.regex.Pattern;
 @RestController
 public class BotApiController {
     /** Методы, которые Spiritus принимает и ничего не делает: клиентские библиотеки вызывают их на старте. */
-    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "setmycommands",
-            "deletemycommands", "setmyname", "setmydescription", "setmyshortdescription", "setchatmenubutton",
-            "setmydefaultadministratorrights", "sendchataction");
+    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "setmyname",
+            "setmydescription", "setmyshortdescription", "setchatmenubutton", "setmydefaultadministratorrights");
     static final int MAX_LIMIT = 100;
     static final int MAX_TIMEOUT = 50;
     static final String UNKNOWN_METHOD = "Not Found: method not supported by Spiritus";
@@ -69,6 +68,14 @@ public class BotApiController {
                 case "getwebhookinfo" -> ok(webhookInfo(bot));
                 case "getupdates" -> getUpdates(bot, Params.of(req, json));
                 case "sendmessage" -> ok(sendMessage(bot, Params.of(req, json)));
+                case "editmessagetext" -> ok(editMessage(bot, Params.of(req, json), false));
+                case "editmessagereplymarkup" -> ok(editMessage(bot, Params.of(req, json), true));
+                case "deletemessage" -> ok(deleteMessage(bot, Params.of(req, json)));
+                case "sendchataction" -> ok(chatAction(bot, Params.of(req, json)));
+                case "setmycommands" -> ok(setCommands(bot, Params.of(req, json)));
+                case "getmycommands" -> ok(getCommands(bot, Params.of(req, json)));
+                case "deletemycommands" -> ok(deleteCommands(bot, Params.of(req, json)));
+                case "getchat" -> ok(getChat(bot, Params.of(req, json)));
                 case "answercallbackquery" -> ok(answerCallback(bot, Params.of(req, json)));
                 case "answerinlinequery" -> ok(answerInline(bot, Params.of(req, json)));
                 default -> throw new BotApiException(404, UNKNOWN_METHOD);
@@ -250,9 +257,46 @@ public class BotApiController {
         String text = p.text("text");
         if (text == null || text.isBlank()) throw BotApiException.badRequest("message text is empty");
         BotStore.ChatRef chat = store.chatByTgId(chatNum).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+        String markup = replyMarkup(p);
+        UUID replyTo = null;
+        Long replySeq = replySeq(p);
+        if (replySeq != null) {
+            replyTo = store.messageIdBySeq(chat.id(), replySeq)
+                    .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
+        }
+        TgFormat.Result f = TgFormat.format(text, p.text("parse_mode"), p.node("entities"));
         String type = UpdateMapper.chatType(chat.type());
         throttle(bot, chat.id(), type == null || "private".equals(type));
-        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), text);
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f.rich(), markup, replyTo);
+        return messageJson(bot, chat, sent, f);
+    }
+
+    private static Long replySeq(Params p) {
+        Long id = p.longValue("reply_to_message_id");
+        if (id != null) return id;
+        JsonNode rp = p.node("reply_parameters");
+        return rp != null && rp.path("message_id").canConvertToLong() ? rp.get("message_id").asLong() : null;
+    }
+
+    /** reply_markup: ровно один из inline_keyboard / keyboard / remove_keyboard / force_reply; до 8 КБ. */
+    private String replyMarkup(Params p) {
+        JsonNode m = p.node("reply_markup");
+        if (m == null) return null;
+        boolean ok = m.isObject() && (m.path("inline_keyboard").isArray() || m.path("keyboard").isArray()
+                || m.path("remove_keyboard").asBoolean(false) || m.path("force_reply").asBoolean(false));
+        if (ok && m.path("inline_keyboard").isArray()) {
+            for (JsonNode row : m.get("inline_keyboard")) ok &= row.isArray();
+        }
+        if (!ok) throw BotApiException.badRequest("can't parse reply keyboard markup JSON object");
+        String raw = m.toString();
+        if (raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8 * 1024) {
+            throw BotApiException.badRequest("reply markup is too long");
+        }
+        return raw;
+    }
+
+    /** Message для ответа: text без разметки + entities; reply_markup — только inline_keyboard (как у Telegram). */
+    private ObjectNode messageJson(BotStore.BotInfo bot, BotStore.ChatRef chat, AppClient.Sent sent, TgFormat.Result f) {
         ObjectNode m = json.createObjectNode();
         m.put("message_id", sent.chatSeq());
         ObjectNode from = m.putObject("from");
@@ -261,11 +305,161 @@ public class BotApiController {
         from.put("first_name", bot.displayName());
         from.put("username", bot.username());
         ObjectNode c = m.putObject("chat");
+        String type = UpdateMapper.chatType(chat.type());
         c.put("id", chat.tgNum());
         c.put("type", type == null ? "private" : type);
         m.put("date", sent.createdAt() == null ? java.time.Instant.now().getEpochSecond() : sent.createdAt().getEpochSecond());
-        m.put("text", text);
+        if (sent.editedAt() != null) m.put("edit_date", sent.editedAt().getEpochSecond());
+        if (f != null) {
+            m.put("text", f.plain());
+            if (!f.spans().isEmpty()) {
+                ArrayNode ents = m.putArray("entities");
+                for (TgFormat.Span sp : f.spans()) {
+                    ObjectNode e = ents.addObject();
+                    e.put("type", sp.type());
+                    e.put("offset", sp.start());
+                    e.put("length", sp.end() - sp.start());
+                    if (sp.url() != null) e.put("url", sp.url());
+                    if (sp.language() != null) e.put("language", sp.language());
+                }
+            }
+        }
+        if (sent.replyMarkup() != null) {
+            try {
+                JsonNode mk = json.readTree(sent.replyMarkup());
+                if (mk.path("inline_keyboard").isArray()) m.set("reply_markup", mk);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+                // разметка сохранена как есть; в ответ не попадает
+            }
+        }
         return m;
+    }
+
+    // ---- правка, удаление, «печатает» (#696) ----
+
+    private JsonNode editMessage(BotStore.BotInfo bot, Params p, boolean markupOnly) {
+        if (p.has("inline_message_id")) throw BotApiException.badRequest("inline_message_id is not supported");
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        UUID messageId = store.messageIdBySeq(chat.id(), seq)
+                .orElseThrow(() -> BotApiException.badRequest("message to edit not found"));
+        String markup = replyMarkup(p);
+        TgFormat.Result f = null;
+        if (!markupOnly) {
+            String text = p.text("text");
+            if (text == null || text.isBlank()) throw BotApiException.badRequest("message text is empty");
+            f = TgFormat.format(text, p.text("parse_mode"), p.node("entities"));
+        }
+        throttle(bot, null, false);
+        AppClient.Sent sent = app.editMessage(bot.userId(), chat.id(), messageId, f == null ? null : f.rich(), markup, markupOnly);
+        return messageJson(bot, chat, sent, f);
+    }
+
+    private JsonNode deleteMessage(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        UUID messageId = store.messageIdBySeq(chat.id(), seq)
+                .orElseThrow(() -> BotApiException.badRequest("message to delete not found"));
+        throttle(bot, null, false);
+        app.deleteMessage(bot.userId(), chat.id(), messageId);
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    /** Любой action — «печатает…» (отдельных «отправляет фото» и т.п. в Spiritus нет). */
+    private JsonNode chatAction(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        String action = p.text("action");
+        if (action == null || action.isBlank()) throw BotApiException.badRequest("action is empty");
+        throttle(bot, null, false);
+        app.typing(bot.userId(), chat.id());
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private BotStore.ChatRef requireChat(Params p) {
+        Long chatNum = p.longValue("chat_id");
+        if (chatNum == null) throw BotApiException.badRequest("chat_id is empty");
+        return store.chatByTgId(chatNum).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+    }
+
+    // ---- команды (#696) ----
+
+    /** Область для app: DEFAULT или CHAT (+ id чата). */
+    private record Scope(String scope, UUID chatId) {}
+
+    /** default/all_* -> DEFAULT; chat, chat_administrators, chat_member -> CHAT (chat_id из scope). */
+    private Scope scope(Params p) {
+        JsonNode sc = p.node("scope");
+        String type = sc == null ? "default" : sc.path("type").asText("default");
+        if (type.equals("default") || type.startsWith("all_")) return new Scope("DEFAULT", null);
+        if (type.equals("chat") || type.equals("chat_administrators") || type.equals("chat_member")) {
+            JsonNode id = sc.path("chat_id");
+            if (!id.canConvertToLong()) throw BotApiException.badRequest("chat_id is empty");
+            BotStore.ChatRef chat = store.chatByTgId(id.asLong()).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+            return new Scope("CHAT", chat.id());
+        }
+        throw BotApiException.badRequest("wrong scope type");
+    }
+
+    private static String language(Params p) {
+        String l = p.text("language_code");
+        return l == null || l.isBlank() ? null : l.trim();
+    }
+
+    private JsonNode setCommands(BotStore.BotInfo bot, Params p) {
+        JsonNode raw = p.node("commands");
+        if (raw == null || !raw.isArray()) throw BotApiException.badRequest("commands must be an array");
+        if (raw.size() > 100) throw BotApiException.badRequest("too many commands specified");
+        List<AppClient.Command> list = new ArrayList<>();
+        for (JsonNode c : raw) {
+            if (!c.path("command").isTextual() || !c.path("description").isTextual()) {
+                throw BotApiException.badRequest("command and description are required");
+            }
+            list.add(new AppClient.Command(c.get("command").asText(), c.get("description").asText()));
+        }
+        Scope sc = scope(p);
+        throttle(bot, null, false);
+        app.setCommands(bot.userId(), sc.scope(), sc.chatId(), language(p), list);
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode getCommands(BotStore.BotInfo bot, Params p) {
+        Scope sc = scope(p);
+        ArrayNode out = json.createArrayNode();
+        for (AppClient.Command c : app.getCommands(bot.userId(), sc.scope(), sc.chatId(), language(p))) {
+            out.addObject().put("command", c.command()).put("description", c.description());
+        }
+        return out;
+    }
+
+    private JsonNode deleteCommands(BotStore.BotInfo bot, Params p) {
+        Scope sc = scope(p);
+        throttle(bot, null, false);
+        app.deleteCommands(bot.userId(), sc.scope(), sc.chatId(), language(p));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    // ---- getChat (#696) ----
+
+    private JsonNode getChat(BotStore.BotInfo bot, Params p) {
+        Long chatNum = p.longValue("chat_id");
+        if (chatNum == null) throw BotApiException.badRequest("chat_id is empty");
+        BotStore.ChatView chat = store.chatForBot(chatNum, bot.userId())
+                .orElseThrow(() -> BotApiException.badRequest("chat not found"));
+        ObjectNode n = json.createObjectNode();
+        String type = UpdateMapper.chatType(chat.type());
+        n.put("id", chat.tgNum());
+        n.put("type", type == null ? "private" : type);
+        if ("private".equals(n.get("type").asText())) {
+            if (chat.peer() != null) {
+                n.put("first_name", chat.peer().displayName());
+                if (chat.peer().username() != null) n.put("username", chat.peer().username());
+            }
+        } else if (chat.title() != null) {
+            n.put("title", chat.title());
+        }
+        return n;
     }
 
     /** 429 с retry_after; chatId == null — лимит только на бота. */

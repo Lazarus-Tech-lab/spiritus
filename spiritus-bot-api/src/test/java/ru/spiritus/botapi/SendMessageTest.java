@@ -93,6 +93,59 @@ class SendMessageTest extends AbstractBotApiTest {
     }
 
     @Test
+    void htmlIsConvertedToRichMarkdown() throws Exception {
+        mvc.perform(post("/bot" + TOKEN + "/sendMessage").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chat_id\":333,\"text\":\"<b>hi</b> <i>you</i>\",\"parse_mode\":\"HTML\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.text").value("hi you"))
+                .andExpect(jsonPath("$.result.entities[0].type").value("bold"))
+                .andExpect(jsonPath("$.result.entities[0].offset").value(0))
+                .andExpect(jsonPath("$.result.entities[0].length").value(2))
+                .andExpect(jsonPath("$.result.entities[1].type").value("italic"));
+        assertEquals(true, BODIES.get(0).contains("\"text\":\"**hi** __you__\""), BODIES.get(0));
+    }
+
+    @Test
+    void brokenHtmlIsSentAsIs() throws Exception {
+        mvc.perform(post("/bot" + TOKEN + "/sendMessage").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chat_id\":333,\"text\":\"<b>oops\",\"parse_mode\":\"HTML\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.text").value("<b>oops"));
+        assertEquals(true, BODIES.get(0).contains("\"text\":\"<b>oops\""), BODIES.get(0));
+    }
+
+    @Test
+    void replyMarkupAndReplyAreForwarded() throws Exception {
+        UUID reply = UUID.randomUUID();
+        jdbc.update("INSERT INTO messages (id, chat_id, chat_seq) VALUES (?, ?, 7)", reply, CHAT);
+        mvc.perform(post("/bot" + TOKEN + "/sendMessage").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chat_id\":333,\"text\":\"x\",\"reply_parameters\":{\"message_id\":7},"
+                                + "\"reply_markup\":{\"inline_keyboard\":[[{\"text\":\"A\",\"callback_data\":\"a\"}]]}}"))
+                .andExpect(status().isOk());
+        String body = BODIES.get(0);
+        assertEquals(true, body.contains("\"replyToMessageId\":\"" + reply + "\""), body);
+        assertEquals(true, body.contains("inline_keyboard"), body);
+        // form-encoded: reply_markup приходит строкой JSON
+        mvc.perform(post("/bot" + TOKEN + "/sendMessage").param("chat_id", "333").param("text", "y")
+                        .param("reply_to_message_id", "7").param("reply_markup", "{\"remove_keyboard\":true}"))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void badReplyMarkupAndUnknownReplyAre400() throws Exception {
+        for (String markup : List.of("{\"foo\":1}", "[1]", "{\"inline_keyboard\":[1]}",
+                "{\"inline_keyboard\":[[{\"text\":\"" + "x".repeat(9000) + "\"}]]}")) {
+            mvc.perform(post("/bot" + TOKEN + "/sendMessage").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"chat_id\":333,\"text\":\"x\",\"reply_markup\":" + markup + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/bot" + TOKEN + "/sendMessage").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chat_id\":333,\"text\":\"x\",\"reply_to_message_id\":999}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: message to be replied not found"));
+        assertEquals(0, HEADERS.size());
+    }
+
+    @Test
     void unknownChatIs400() throws Exception {
         send(999, "x").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
