@@ -273,9 +273,25 @@ def scenario_commands(ctx):
         raise Fail(f"setMyCommands: {names}")
 
 
+def scenario_channel(ctx):
+    """#698: бота добавили админом в канал -> my_chat_member -> бот публикует пост (только aiogram)."""
+    user = ctx["user"]
+    reader = User()
+    channel = api("POST", "/api/chats", user.token,
+                  {"type": "CHANNEL", "title": "compat " + secrets.token_hex(2), "participantIds": [reader.id]})["id"]
+    api("POST", f"/api/chats/{channel}/participants", user.token, {"userId": ctx["bot_id"], "role": "ADMIN"})
+    post = user.from_user(channel, ctx["bot_id"], lambda m: (m["body"] or "").startswith("joined:"),
+                          "пост бота после my_chat_member")
+    if post["body"] != "joined:administrator":
+        raise Fail("my_chat_member: ожидали joined:administrator, получили " + str(post["body"]))
+
+
+scenario_channel.only = {"aiogram"}
+
 SCENARIOS = [("команды (setMyCommands)", scenario_commands), ("эхо + reply + HTML", scenario_echo),
              ("кнопки + callback", scenario_buttons), ("файлы туда-обратно", scenario_files),
-             ("inline (+медиа, chosen)", scenario_inline), ("правка/удаление", scenario_edit_delete)]
+             ("inline (+медиа, chosen)", scenario_inline), ("правка/удаление", scenario_edit_delete),
+             ("канал: my_chat_member + пост бота", scenario_channel)]
 
 
 def wait_stack():
@@ -303,6 +319,8 @@ def run_lib(lib):
         wait(f"{lib}: бот запустился (READY)", lambda: (bot.check(), any(l.startswith("READY") for l in bot.lines))[1],
              timeout=60)
         for name, fn in SCENARIOS:
+            if lib not in getattr(fn, "only", {lib}):
+                continue
             try:
                 fn(ctx)
                 time.sleep(1.2)  # лимит sendMessage: 1 в секунду на личный чат

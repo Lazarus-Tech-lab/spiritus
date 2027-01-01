@@ -41,6 +41,11 @@ public class AppClient {
     /** Команда бота (setMyCommands/getMyCommands). */
     public record Command(String command, String description) {}
 
+    /** #698: участник чата — id пользователя и статус creator/administrator/member/left. */
+    public record Member(UUID userId, String status) {}
+
+    public record MemberCount(long count) {}
+
     private final RestClient http;
     private final String secret;
     private final String base;
@@ -175,6 +180,20 @@ public class AppClient {
         } catch (RestClientException | java.io.UncheckedIOException e) {
             throw new BotApiException(500, "Internal Server Error: Spiritus is unavailable");
         }
+    }
+
+    public Member member(UUID botUserId, UUID chatId, UUID userId) {
+        return call(HttpMethod.GET, "/internal/bots/" + botUserId + "/chats/" + chatId + "/members/" + userId, null, Member.class);
+    }
+
+    public List<Member> admins(UUID botUserId, UUID chatId) {
+        return call(HttpMethod.GET, "/internal/bots/" + botUserId + "/chats/" + chatId + "/admins", null,
+                new TypeReference<List<Member>>() {});
+    }
+
+    public long memberCount(UUID botUserId, UUID chatId) {
+        MemberCount c = call(HttpMethod.GET, "/internal/bots/" + botUserId + "/chats/" + chatId + "/member-count", null, MemberCount.class);
+        return c == null ? 0 : c.count();
     }
 
     public void deleteMessage(UUID botUserId, UUID chatId, UUID messageId) {

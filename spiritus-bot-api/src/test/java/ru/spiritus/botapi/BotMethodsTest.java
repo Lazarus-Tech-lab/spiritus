@@ -54,6 +54,13 @@ class BotMethodsTest extends AbstractBotApiTest {
                         + "\"createdAt\":\"2026-12-31T10:00:00Z\",\"replyMarkup\":null,\"editedAt\":\"2026-12-31T10:05:00Z\"}";
             } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/profile")) {
                 out = "{\"name\":\"Test Bot\",\"description\":\"D\",\"shortDescription\":\"S\"}";
+            } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().contains("/members/")) {
+                String path = ex.getRequestURI().getPath();
+                out = "{\"userId\":\"" + path.substring(path.lastIndexOf('/') + 1) + "\",\"status\":\"administrator\"}";
+            } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/admins")) {
+                out = "[{\"userId\":\"" + HUMAN + "\",\"status\":\"creator\"},{\"userId\":\"" + BOT + "\",\"status\":\"administrator\"}]";
+            } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/member-count")) {
+                out = "{\"count\":5}";
             } else if (ex.getRequestMethod().equals("GET")) {
                 out = "[{\"command\":\"start\",\"description\":\"Go\"}]";
             } else {
@@ -209,6 +216,38 @@ class BotMethodsTest extends AbstractBotApiTest {
         jdbc.update("INSERT INTO chats (id, tg_num, type) VALUES (?, 666, 'SECRET')", secret);
         jdbc.update("INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?)", secret, BOT);
         call("getChat", "{\"chat_id\":666}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
+    }
+
+    @Test
+    void chatMemberMethods() throws Exception {
+        UUID channel = UUID.randomUUID();
+        jdbc.update("INSERT INTO chats (id, tg_num, type, title) VALUES (?, 777, 'CHANNEL', 'News')", channel);
+        jdbc.update("INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?)", channel, BOT);
+        call("getChatMember", "{\"chat_id\":777,\"user_id\":222}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("administrator"))
+                .andExpect(jsonPath("$.result.user.id").value(222))
+                .andExpect(jsonPath("$.result.can_post_messages").value(true))
+                .andExpect(jsonPath("$.result.can_be_edited").value(false));
+        assertTrue(CALLS.get(0).startsWith("GET /internal/bots/" + BOT + "/chats/" + channel + "/members/" + HUMAN), CALLS.get(0));
+        call("getChatAdministrators", "{\"chat_id\":777}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.result[0].status").value("creator"))
+                .andExpect(jsonPath("$.result[0].is_anonymous").value(false))
+                .andExpect(jsonPath("$.result[1].user.is_bot").value(true));
+        call("getChatMemberCount", "{\"chat_id\":777}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").value(5));
+
+        // бот не участник / SECRET / неизвестный пользователь
+        jdbc.update("INSERT INTO chats (id, tg_num, type, title) VALUES (?, 888, 'GROUP', 'Other')", UUID.randomUUID());
+        call("getChatMember", "{\"chat_id\":888,\"user_id\":222}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
+        call("getChatAdministrators", "{\"chat_id\":888}").andExpect(status().isBadRequest());
+        call("getChatMemberCount", "{\"chat_id\":888}").andExpect(status().isBadRequest());
+        call("getChatMember", "{\"chat_id\":777,\"user_id\":999999}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: user not found"));
+        RESPONSE_CODE.set(404);
+        call("getChatMemberCount", "{\"chat_id\":777}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
     }
 

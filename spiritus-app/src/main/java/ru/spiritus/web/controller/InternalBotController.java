@@ -280,6 +280,37 @@ public class InternalBotController {
         return sc;
     }
 
+    // ---- участники чата (#698) ----
+
+    /** Статус одного пользователя в чате; не участник — left. */
+    @GetMapping("/chats/{chatId}/members/{userId}")
+    public ru.spiritus.web.dto.InternalBotWebDtos.MemberDto member(@PathVariable UUID botUserId, @PathVariable UUID chatId,
+                                                                   @PathVariable UUID userId) {
+        requireBot(botUserId);
+        var participants = policy.requireBotMember(botUserId, chatId);
+        var role = participants.stream().filter(p -> p.getUserId().equals(userId)).findFirst()
+                .map(ru.spiritus.domain.ChatParticipant::getRole).orElse(null);
+        return new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(userId, ru.spiritus.application.service.BotUpdateRouting.status(role));
+    }
+
+    /** Администраторы и владелец чата (creator первым). */
+    @GetMapping("/chats/{chatId}/admins")
+    public List<ru.spiritus.web.dto.InternalBotWebDtos.MemberDto> admins(@PathVariable UUID botUserId, @PathVariable UUID chatId) {
+        requireBot(botUserId);
+        return policy.requireBotMember(botUserId, chatId).stream()
+                .filter(p -> ru.spiritus.application.service.BotUpdateRouting.isAdminRole(p.getRole()))
+                .sorted(java.util.Comparator.comparing((ru.spiritus.domain.ChatParticipant p) -> p.getRole() != ru.spiritus.domain.ParticipantRole.OWNER))
+                .map(p -> new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(p.getUserId(),
+                        ru.spiritus.application.service.BotUpdateRouting.status(p.getRole())))
+                .toList();
+    }
+
+    @GetMapping("/chats/{chatId}/member-count")
+    public ru.spiritus.web.dto.InternalBotWebDtos.CountDto memberCount(@PathVariable UUID botUserId, @PathVariable UUID chatId) {
+        requireBot(botUserId);
+        return new ru.spiritus.web.dto.InternalBotWebDtos.CountDto(policy.requireBotMember(botUserId, chatId).size());
+    }
+
     @GetMapping("/commands")
     public List<CommandDto> commands(@PathVariable UUID botUserId, @RequestParam(required = false) String scope,
                                      @RequestParam(required = false) UUID chatId,

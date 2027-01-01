@@ -77,7 +77,18 @@ async def repost(post: Message):
     if post.bot is tg_bot:
         await sp_bot.send_message(SP_CHANNEL_ID, post.html_text, parse_mode="HTML")
 ```
-Ограничение: `chat_id` канала Spiritus (`chats.tg_num`) сейчас нигде не показывается, а `channel_post`/`my_chat_member` боту в Spiritus не приходят — узнать `SP_CHANNEL_ID` без доступа к БД нельзя (#743). Направление Spiritus → Telegram пока невозможно по той же причине.
+`SP_CHANNEL_ID` (`chats.tg_num`) бот узнаёт сам: когда владелец добавляет его в канал Spiritus (участник канала, роль «Администратор» для публикации), боту приходит `my_chat_member` с `chat.id` (#698, закрывает #743). Обратное направление — Spiritus → Telegram — тоже работает: посты канала Spiritus приходят боту-участнику как `channel_post`:
+```python
+@dp.my_chat_member()
+async def joined(ev: ChatMemberUpdated):
+    print("канал Spiritus:", ev.chat.id, ev.new_chat_member.status)   # сохранить как SP_CHANNEL_ID
+
+@dp.channel_post(F.text)
+async def to_telegram(post: Message):
+    if post.bot is sp_bot:
+        await tg_bot.send_message(TG_CHANNEL_ID, post.html_text, parse_mode="HTML")
+```
+Публиковать в канал Spiritus может только бот с ролью «Администратор» (подписчику — 403 `Forbidden`).
 
 ### Проверка совместимости
 `bash scripts/harness/bot-compat.sh [ptb aiogram telegraf grammy]` поднимает тестовый стек (`bot-compat/docker-compose.yml`: postgres, redis, rabbitmq, app, bot-api, nginx с самоподписанным TLS), создаёт ботов через @botfather и прогоняет на каждой библиотеке сценарии: `setMyCommands`, эхо с `parse_mode=HTML` и `reply_parameters`, кнопки + `answerCallbackQuery` + `editMessageText`, inline (`answerInlineQuery` и отправка результата), файл туда-обратно (`getFile` + скачивание + `sendDocument`, сверка SHA-256), правка и удаление. Проверяются полученные сообщения и ответы, любая ошибка внутри бота — провал. В CI — workflow `bot-compat` на PR, затрагивающих ботов (не обязательная проверка).
@@ -92,7 +103,7 @@ async def repost(post: Message):
 | Кнопки | `answerCallbackQuery`, `reply_markup` всех четырёх видов | поддержано; `cache_time` игнорируется |
 | Inline | `answerInlineQuery` | частично: `article`, `photo`, файлы самого бота; gif/sticker/document — #740 |
 | Команды и профиль | `setMyCommands`/`getMyCommands`/`deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription` и `get*` | поддержано; `language_code` — только у команд |
-| Чаты | `getChat` | частично: только id, тип, название/имя; `getChatMember`, `getChatAdministrators`, бан, приглашения — нет |
+| Чаты | `getChat`, `getChatMember`, `getChatAdministrators`, `getChatMemberCount` (#698) | `getChat` — id, тип, название/имя; статусы `creator`/`administrator`/`member`/`left`; бан/`restrictChatMember`, закрепление, приглашения — нет |
 | Заглушки | `setChatMenuButton`, `setMyDefaultAdministratorRights` | отвечают `true`, ничего не делают |
 | Нет | `sendMediaGroup`, `sendLocation`, `sendContact`, `sendPoll`, `editMessageMedia`/`Caption`, `pinChatMessage`, платежи, игры, стикер-паки, форумы, `setMessageReaction` | `404 Not Found: method not supported by Spiritus` |
 
@@ -121,6 +132,9 @@ async def repost(post: Message):
 | `deleteMessage` | `chat_id`, `message_id` -> `true`. Своё — всегда, чужое — только если бот админ группы или канала, иначе 400 `message can't be deleted`; неизвестный id — 400 `message to delete not found` |
 | `sendChatAction` | любое `action` -> «печатает…» (`chat.typing`), `true` |
 | `setMyCommands` / `getMyCommands` / `deleteMyCommands` | `commands` (до 100, `command` = `[a-z0-9_]{1,32}`, описание 1..256, иначе 400), `scope` (`default`, `all_*` -> для всех чатов; `chat`, `chat_administrators`, `chat_member` -> только этот чат), `language_code`. Команды видны в «/» приложения |
+| `getChatMember` | `chat_id`, `user_id` -> `ChatMember` (`creator`/`administrator`/`member`/`left`; у `administrator` все `can_*` заполнены, в канале `can_post_messages`/`can_edit_messages` = `true`). Пользователь не в чате — `left`. Бот не участник, чат SECRET — 400 `chat not found`; неизвестный пользователь — 400 `user not found` (#698) |
+| `getChatAdministrators` | `chat_id` -> `ChatMember[]`: владелец (`creator`) и администраторы (в канале — и «публикующие») (#698) |
+| `getChatMemberCount` | `chat_id` -> число участников (#698) |
 | `getChat` | `chat_id` -> `Chat{id, type, title или first_name/username}`; бот не участник или чат SECRET — 400 `chat not found` |
 | `sendPhoto` / `sendDocument` / `sendVoice` / `sendVideo` / `sendAudio` / `sendSticker` | файл в поле `photo` / `document` / `voice` / `video` / `audio` / `sticker`: multipart-часть (до 50 МБ) или `attach://<часть>`, `file_id` (UUID вложения, см. «Файлы») или http(s)-URL. Плюс `chat_id`, `caption`+`parse_mode` или `caption_entities`, `reply_markup`, `reply_to_message_id`/`reply_parameters`, у `sendVoice` `duration` (по умолчанию 1). Ответ — `Message` с `photo[]` / `document` / `voice` / `video` / `audio` / `sticker` и `caption`/`caption_entities`. Отправка идёт так же, как `sendMessage` (права, 403, лимиты) |
 | `getFile` | `file_id` -> `File{file_id, file_unique_id, file_size, file_path}`; скачать — `GET /file/bot<token>/<file_path>`. Чужой файл — 400 `wrong file_id` |
@@ -166,7 +180,9 @@ async def repost(post: Message):
 
 | Тип | Telegram-объект | Примечания |
 |---|---|---|
-| `message` | `Update.message` | только личка с ботом; у сообщения с файлом — `photo[]`/`document`/`voice`/`video`/`audio`/`sticker`/`video_note` с `file_id` и `caption` вместо `text` (если вложений несколько — отдаётся первое); `message_id` = `messages.chat_seq`, `chat.id` = `chats.tg_num`, `chat.type` = `private`; `/команда` -> entity `bot_command`; `reply_markup`, `reply_to_message` (минимальный) |
+| `message` | `Update.message` | личка с ботом и группы, где бот участник (#698: у группы `chat.type` = `group`, `chat.title`; **privacy mode** включён — боту приходят только `/cmd`, `/cmd@этотбот`, сообщения с `@этотбот` и ответы на сообщения бота; выключен (`/setprivacy`) или бот — администратор группы — приходит всё; свои сообщения бот не получает; `@ник` в тексте группы — entity `mention`); у сообщения с файлом — `photo[]`/`document`/`voice`/`video`/`audio`/`sticker`/`video_note` с `file_id` и `caption` вместо `text` (если вложений несколько — отдаётся первое); `message_id` = `messages.chat_seq`, `chat.id` = `chats.tg_num`, `chat.type` = `private`; `/команда` -> entity `bot_command`; `reply_markup`, `reply_to_message` (минимальный) |
+| `channel_post` | `Update.channel_post` | #698: новый пост канала, где бот участник (любой роли); без `from`, есть `sender_chat` (канал), `chat.type` = `channel`; собственные посты бота не приходят |
+| `my_chat_member` | `Update.my_chat_member` | #698: бота добавили в группу или канал, удалили (`kicked`), он вышел сам (`left`) или ему сменили роль. `old_chat_member`/`new_chat_member` со статусами `creator`/`administrator`/`member`/`left`/`kicked`; `chat{id,type,title}` (отсюда берётся `chat_id`), `from` — кто изменил |
 | `callback_query` | `Update.callback_query` | `id` = UUID колбэка (его же ждёт `answerCallbackQuery`), `message` — сообщение с кнопками, `chat_instance` = `chats.tg_num` |
 | `inline_query` | `Update.inline_query` | `id` = UUID запроса, `chat_type` по типу чата |
 | `chosen_inline_result` | `Update.chosen_inline_result` | `result_id`, `from`, `query` (`inline_message_id` нет) |
@@ -182,7 +198,9 @@ async def repost(post: Message):
 - `logOut` не «выводит» бота на другой сервер и не блокирует токен на 10 минут (как в Telegram): токен остаётся рабочим, а `close` не закрывает процесс. Оба метода безопасны при повторном вызове.
 - Параллельные `getUpdates` одного бота не конфликтуют (нет 409).
 - Идентификаторы колбэков, inline-запросов и файлов — UUID-строки.
-- `message` приходит только в личке с ботом; пересылки, контакты и сообщения в группах боту пока не уходят.
+- `message` приходит в личке с ботом и в группах (по правилам privacy mode); пересылки и контакты боту пока не уходят. Темы форума (`message_thread_id`), `edited_message`/`edited_channel_post`, `chat_member` и `message_reaction` не поддержаны (B2–B4 в #698).
+- Бота в группу или канал добавляет владелец чата выбором участника (как человека, без подтверждения — подтвердить некому); если у бота выключено «Присоединение к группам» (`can_join_groups`), ответ 403. Канал: роль «Администратор» (публикует) или «Подписчик» (только читает).
+- Кеш ботов-участников группы обновляется сразу при изменении состава или роли; смена privacy mode у @botfather применяется до минуты.
 - `forwardMessage`/`copyMessage` в личку с другим ботом не порождают у него `message` (как и пересылка людьми).
 - У сообщения с несколькими вложениями в `message` уходит только первое; `width`/`height` у фото, видео и стикеров — 0 (размеры не хранятся).
 - Лимит `sendMessage` в личке — строго 1 в секунду (скользящее окно), Telegram допускает короткие всплески: бот, отвечающий двумя сообщениями подряд, получит `429` с `retry_after`. Все четыре проверенные библиотеки разбирают его штатно (`RetryAfter` / `TelegramRetryAfter` / `429` в Telegraf и grammY), но повтор не делают — нужен свой ретрай или пауза.

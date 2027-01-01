@@ -69,6 +69,50 @@ public class ChatService {
         this.fileStorage = fileStorage;
     }
 
+    private ru.spiritus.application.port.out.BotRepository botRepository;
+    private ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBotUpdates(ru.spiritus.application.port.out.BotRepository botRepository,
+                       ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher) {
+        this.botRepository = botRepository;
+        this.botUpdatePublisher = botUpdatePublisher;
+    }
+
+    /** #698: бот добавлен или сменил роль (oldRole == null — вступил) — my_chat_member после коммита. */
+    private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, ParticipantRole oldRole, ParticipantRole newRole) {
+        publishMyChatMember(chatId, userId, actorId, oldRole == null ? BotUpdateRouting.LEFT : BotUpdateRouting.status(oldRole),
+                BotUpdateRouting.status(newRole));
+    }
+
+    private void publishMyChatMemberRemoved(UUID chatId, UUID userId, UUID actorId, ParticipantRole oldRole, String newStatus) {
+        publishMyChatMember(chatId, userId, actorId, BotUpdateRouting.status(oldRole), newStatus);
+    }
+
+    private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, String oldStatus, String newStatus) {
+        messageService.invalidateChatBots(chatId);
+        var bots = botRepository;
+        var publisher = botUpdatePublisher;
+        if (bots == null || publisher == null || !bots.isBot(userId)) return;
+        if (userId.equals(ru.spiritus.domain.SystemAccount.ID) || userId.equals(ru.spiritus.domain.BotFather.ID)) return;
+        var update = new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
+                chatId, userId, actorId, oldStatus, newStatus, Instant.now());
+        Runnable task = () -> {
+            try {
+                publisher.publishMyChatMember(update);
+            } catch (RuntimeException e) {
+                log.warn("failed to publish bot.update.my_chat_member for chat {}: {}", chatId, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { task.run(); }
+            });
+        } else {
+            task.run();
+        }
+    }
+
     /** #48: лёгкое chat.updated после коммита — участникам перечитать список/чат; в БД не пишется. */
     private void publishChatUpdated(UUID chatId, UUID actorId) {
         eventPublisher.publishChatEvent(new ChatEvent(
@@ -145,12 +189,13 @@ public class ChatService {
             throw ApiException.validation("group chat requires at least one other participant");
         }
         for (UUID id : others) {
-            userRepository.findById(id).orElseThrow(() -> ApiException.notFound("user"));
+            requireMayJoinGroups(userRepository.findById(id).orElseThrow(() -> ApiException.notFound("user")));
         }
         Chat chat = chatRepository.saveChat(Chat.createGroup(title, creatorId));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         for (UUID id : others) {
             chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), id, ParticipantRole.MEMBER));
+            publishMyChatMember(chat.getId(), id, creatorId, null, ParticipantRole.MEMBER);
         }
         List<UUID> all = new ArrayList<>(others);
         all.add(creatorId);
@@ -172,17 +217,25 @@ public class ChatService {
         addWithRole(others, posterIds, ParticipantRole.ADMIN, creatorId, true);
         addWithRole(others, adminIds, ParticipantRole.ADMIN, creatorId, true);
         for (UUID id : others.keySet()) {
-            userRepository.findById(id).orElseThrow(() -> ApiException.notFound("user"));
+            requireMayJoinGroups(userRepository.findById(id).orElseThrow(() -> ApiException.notFound("user")));
         }
         Chat chat = chatRepository.saveChat(Chat.createChannel(title, creatorId, allowComments == null || allowComments));
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         for (var entry : others.entrySet()) {
             chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), entry.getKey(), entry.getValue()));
+            publishMyChatMember(chat.getId(), entry.getKey(), creatorId, null, entry.getValue());
         }
         List<UUID> all = new ArrayList<>(others.keySet());
         all.add(creatorId);
         publishChatUpdated(chat.getId(), creatorId);
         return getChatView(creatorId, chat.getId());
+    }
+
+    /** #698: бота с выключенным can_join_groups нельзя добавить в группу/канал — и при создании чата. */
+    private void requireMayJoinGroups(ru.spiritus.domain.User user) {
+        if (!user.isBot() || botRepository == null) return;
+        var bot = botRepository.findByUserId(user.getId());
+        if (bot.isPresent() && !bot.get().isCanJoinGroups()) throw ApiException.forbidden("bot can't be added to groups");
     }
 
     private void addWithRole(Map<UUID, ParticipantRole> target, Collection<UUID> ids,
@@ -231,9 +284,22 @@ public class ChatService {
         requireManageableGroupOrChannel(chat);
         requireOwner(currentUserId, chatId);
         ParticipantRole role = resolveAddRole(chat, requestedRole);
-        userRepository.findById(userId).orElseThrow(() -> ApiException.notFound("user"));
+        var invited = userRepository.findById(userId).orElseThrow(() -> ApiException.notFound("user"));
         if (userId.equals(currentUserId) || chatRepository.findParticipant(chatId, userId).isPresent()) {
             throw ApiException.conflict("user is already a participant");
+        }
+        if (invited.isBot() && botRepository != null) {
+            var bot = botRepository.findByUserId(userId).orElse(null);
+            if (bot != null) {
+                // #698: бота подтверждать некому — добавляется сразу (как в Telegram), если владелец разрешил группы.
+                if (!bot.isCanJoinGroups()) throw ApiException.forbidden("bot can't be added to groups");
+                chatRepository.saveParticipant(ChatParticipant.create(chatId, userId, role));
+                chat.touch(Instant.now());
+                chatRepository.saveChat(chat);
+                publishChatUpdated(chatId, currentUserId);
+                publishMyChatMember(chatId, userId, currentUserId, null, role);
+                return getChatView(currentUserId, chatId);
+            }
         }
         // #53: участник не создаётся — вступает приглашённый сам.
         // #572: приглашение адресное — карточка в личке (MessageResponse.invite), общая ссылка не создаётся;
@@ -272,6 +338,7 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, userId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
+        publishMyChatMemberRemoved(chatId, userId, currentUserId, target.getRole(), BotUpdateRouting.KICKED);
         // #48: событие получат оставшиеся участники и автор; удалённого уведомляем только через перечитку на переднем плане.
         publishChatUpdated(chatId, currentUserId);
     }
@@ -300,8 +367,10 @@ public class ChatService {
         if (target.isOwner() && newRole != ParticipantRole.OWNER && countOwners(chatId) <= 1) {
             throw ApiException.validation("cannot demote the last owner");
         }
+        ParticipantRole previousRole = target.getRole();
         target.setRole(newRole);
         chatRepository.saveParticipant(target);
+        if (previousRole != newRole) publishMyChatMember(chatId, userId, currentUserId, previousRole, newRole);
         publishChatUpdated(chatId, currentUserId);
         return getChatView(currentUserId, chatId);
     }
@@ -612,6 +681,7 @@ public class ChatService {
         chatRepository.deleteParticipant(chatId, currentUserId);
         chat.touch(Instant.now());
         chatRepository.saveChat(chat);
+        publishMyChatMemberRemoved(chatId, currentUserId, currentUserId, me.getRole(), BotUpdateRouting.LEFT);
         publishChatUpdated(chatId, currentUserId, List.of(currentUserId));
     }
 

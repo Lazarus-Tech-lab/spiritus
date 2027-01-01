@@ -51,4 +51,12 @@ public class BotActionPolicy {
             throw ApiException.forbidden("bot was blocked by the user");
         }
     }
+
+    /** #698: чат доступен и бот в нём участник; иначе 404 (для Bot API - «chat not found»). */
+    public java.util.List<ChatParticipant> requireBotMember(UUID botId, UUID chatId) {
+        requireAccessible(chatId);
+        var participants = chats.findParticipants(chatId);
+        if (participants.stream().noneMatch(p -> p.getUserId().equals(botId))) throw ApiException.notFound("chat");
+        return participants;
+    }
 }

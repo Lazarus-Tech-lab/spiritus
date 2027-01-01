@@ -28,7 +28,9 @@ public class BotStore {
     public record UserInfo(long tgNum, String username, String displayName, boolean bot) {}
 
     /** Чат для объекта Chat в Update. */
-    public record ChatInfo(long tgNum, String type) {}
+    public record ChatInfo(long tgNum, String type, String title) {
+        public ChatInfo(long tgNum, String type) { this(tgNum, type, null); }
+    }
 
     public record StoredUpdate(long updateId, String type, String payload) {}
 
@@ -74,8 +76,18 @@ public class BotStore {
 
     public Optional<ChatInfo> chat(UUID id) {
         if (id == null) return Optional.empty();
-        return jdbc.query("SELECT tg_num, type FROM chats WHERE id = ?",
-                (rs, i) -> new ChatInfo(rs.getLong("tg_num"), rs.getString("type")), id).stream().findFirst();
+        return jdbc.query("SELECT tg_num, type, title FROM chats WHERE id = ?",
+                (rs, i) -> new ChatInfo(rs.getLong("tg_num"), rs.getString("type"), rs.getString("title")), id).stream().findFirst();
+    }
+
+    /** #698: пользователь по user_id Bot API (= users.tg_num). */
+    public Optional<UUID> userIdByTgNum(long tgNum) {
+        return jdbc.query("SELECT id FROM users WHERE tg_num = ?", (rs, i) -> rs.getObject(1, UUID.class), tgNum)
+                .stream().findFirst();
+    }
+
+    public Optional<UserInfo> userByTgNum(long tgNum) {
+        return userIdByTgNum(tgNum).flatMap(this::user);
     }
 
     /** Чат для Bot API по chat_id (= chats.tg_num): внутренний UUID и тип. */

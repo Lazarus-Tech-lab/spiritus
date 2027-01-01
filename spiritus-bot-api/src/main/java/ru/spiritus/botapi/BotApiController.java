@@ -40,9 +40,11 @@ public class BotApiController {
     private final ObjectMapper json;
     private final AppClient app;
     private final RateLimiter limiter;
+    private final UpdateMapper mapper;
 
     public BotApiController(BotStore store, LongPollHub hub, AnswerPublisher answers, WebhookDeliverer webhooks,
-                            ObjectMapper json, AppClient app, RateLimiter limiter) {
+                            ObjectMapper json, AppClient app, RateLimiter limiter, UpdateMapper mapper) {
+        this.mapper = mapper;
         this.app = app;
         this.limiter = limiter;
         this.store = store;
@@ -92,6 +94,9 @@ public class BotApiController {
                 case "getmycommands" -> ok(getCommands(bot, Params.of(req, json)));
                 case "deletemycommands" -> ok(deleteCommands(bot, Params.of(req, json)));
                 case "getchat" -> ok(getChat(bot, Params.of(req, json)));
+                case "getchatmember" -> ok(getChatMember(bot, Params.of(req, json)));
+                case "getchatadministrators" -> ok(getChatAdministrators(bot, Params.of(req, json)));
+                case "getchatmembercount" -> ok(getChatMemberCount(bot, Params.of(req, json)));
                 case "answercallbackquery" -> ok(answerCallback(bot, Params.of(req, json)));
                 case "answerinlinequery" -> ok(answerInline(bot, Params.of(req, json)));
                 default -> throw new BotApiException(404, UNKNOWN_METHOD);
@@ -684,6 +689,40 @@ public class BotApiController {
             n.put("title", chat.title());
         }
         return n;
+    }
+
+    // ---- участники чата (#698) ----
+
+    private BotStore.ChatView memberChat(BotStore.BotInfo bot, Params p) {
+        Long chatNum = p.longValue("chat_id");
+        if (chatNum == null) throw BotApiException.badRequest("chat_id is empty");
+        return store.chatForBot(chatNum, bot.userId()).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+    }
+
+    private ObjectNode chatMemberJson(AppClient.Member m, boolean channel) {
+        BotStore.UserInfo u = store.user(m.userId()).orElseThrow(() -> BotApiException.badRequest("user not found"));
+        return mapper.chatMember(u, m.status(), channel);
+    }
+
+    private JsonNode getChatMember(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatView chat = memberChat(bot, p);
+        Long userNum = p.longValue("user_id");
+        if (userNum == null) throw BotApiException.badRequest("user_id is empty");
+        UUID userId = store.userIdByTgNum(userNum).orElseThrow(() -> BotApiException.badRequest("user not found"));
+        return chatMemberJson(app.member(bot.userId(), chat.id(), userId), "channel".equals(UpdateMapper.chatType(chat.type())));
+    }
+
+    private JsonNode getChatAdministrators(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatView chat = memberChat(bot, p);
+        boolean channel = "channel".equals(UpdateMapper.chatType(chat.type()));
+        ArrayNode out = json.createArrayNode();
+        for (AppClient.Member m : app.admins(bot.userId(), chat.id())) out.add(chatMemberJson(m, channel));
+        return out;
+    }
+
+    private JsonNode getChatMemberCount(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatView chat = memberChat(bot, p);
+        return json.getNodeFactory().numberNode(app.memberCount(bot.userId(), chat.id()));
     }
 
     /** 429 с retry_after; chatId == null — лимит только на бота. */

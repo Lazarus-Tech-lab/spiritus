@@ -14,7 +14,15 @@ public interface BotUpdatePublisher {
 
     /** #695: новое сообщение человека в личном чате с ботом (bot.update.message). replyMarkup — JSON или null. */
     record MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
-                         String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments) {
+                         String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
+                         String chatType, UUID replyToSenderId) {
+        /** #698: chatType (DIRECT/GROUP/CHANNEL, null = DIRECT) и replyToSenderId (автор сообщения, на которое ответили). */
+        public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
+                             String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments) {
+            this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt,
+                    attachments, null, null);
+        }
+
         public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
                              String replyMarkup, Long replyToSeq, Instant createdAt) {
             this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt, List.of());
@@ -25,6 +33,15 @@ public interface BotUpdatePublisher {
     record FileInfo(UUID fileId, String kind, String fileName, String contentType, long sizeBytes, Integer durationSec) {}
 
     void publishMessage(MessageUpdate update);
+
+    /** #698: пост канала боту-участнику (bot.update.channel_post). По умолчанию ничего не делает. */
+    default void publishChannelPost(MessageUpdate update) {}
+
+    /** #698: изменение членства бота (bot.update.my_chat_member); статусы: creator/administrator/member/left/kicked. */
+    record ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
+                            Instant createdAt) {}
+
+    default void publishMyChatMember(ChatMemberUpdate update) {}
 
     /** #700: inline-запрос «@bot запрос»; chatId/chatType — null, если запрос не из чата. */
     record InlineQuery(UUID queryId, UUID botUserId, UUID fromUserId, String query, String offset,
