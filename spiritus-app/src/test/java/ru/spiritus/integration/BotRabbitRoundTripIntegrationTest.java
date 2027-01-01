@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.AmqpHeaders;
+import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,8 +14,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
-import org.springframework.messaging.handler.annotation.Header;
-import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -33,7 +31,6 @@ import ru.spiritus.domain.UserKind;
 
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -71,8 +68,14 @@ class BotRabbitRoundTripIntegrationTest {
 
         BotStub(RabbitTemplate rabbit, ObjectMapper json) { this.rabbit = rabbit; this.json = json; }
 
+        /**
+         * Тело разбираем сами из байтов: конвертер app по заголовку __TypeId__ восстановил бы record из
+         * BotUpdatePublisher, а настоящий bot-api этих классов не знает и читает голый JSON.
+         */
         @RabbitListener(queues = "bot-updates")
-        public void onUpdate(@Payload JsonNode body, @Header(AmqpHeaders.RECEIVED_ROUTING_KEY) String key) {
+        public void onUpdate(org.springframework.amqp.core.Message raw) throws java.io.IOException {
+            String key = raw.getMessageProperties().getReceivedRoutingKey();
+            JsonNode body = json.readTree(raw.getBody());
             switch (key) {
                 case "bot.update.callback_query" -> {
                     boolean wrong = "wrong".equals(body.path("data").asText());
@@ -81,7 +84,7 @@ class BotRabbitRoundTripIntegrationTest {
                     a.put("text", "Принято " + body.path("data").asText());
                     a.put("showAlert", true);
                     a.put("url", "https://t.me/x");
-                    rabbit.convertAndSend("bot-callback-answers", a);
+                    send("bot-callback-answers", a);
                 }
                 case "bot.update.inline_query" -> {
                     boolean wrong = "wrong".equals(body.path("query").asText());
@@ -90,10 +93,18 @@ class BotRabbitRoundTripIntegrationTest {
                     a.putArray("results").addObject().put("type", "article").put("id", "a1").put("title", "T")
                             .putObject("message").put("text", "hello " + body.path("query").asText());
                     a.put("cacheTime", 30);
-                    rabbit.convertAndSend("bot-inline-answers", a);
+                    send("bot-inline-answers", a);
                 }
                 default -> { }
             }
+        }
+
+        /** Голый JSON без __TypeId__ — так публикует настоящий bot-api. */
+        private void send(String queue, ObjectNode body) throws java.io.IOException {
+            MessageProperties p = new MessageProperties();
+            p.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+            p.setContentEncoding("UTF-8");
+            rabbit.send(queue, new org.springframework.amqp.core.Message(json.writeValueAsBytes(body), p));
         }
     }
 
@@ -171,6 +182,5 @@ class BotRabbitRoundTripIntegrationTest {
     @Test
     void inlineWithForeignIdTimesOutEmpty() throws Exception {
         inline(setup(), "wrong").andExpect(status().isOk()).andExpect(content().json("{\"results\":[]}", true));
-        assertEquals(1, 1);
     }
 }
