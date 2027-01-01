@@ -56,4 +56,20 @@ public final class InternalBotWebDtos {
 
     /** #698: число участников чата. */
     public record CountDto(long count) {}
+
+    /** #749: POST .../polls. */
+    public record PollRequest(UUID chatId, String question, List<String> options, boolean multiple, boolean anonymous,
+                              UUID replyToMessageId) {}
+
+    public record PollOptionDto(String text, long votes) {}
+
+    /** #749: опрос глазами Bot API. */
+    public record PollDto(UUID id, String question, boolean multiple, boolean anonymous, boolean closed, long voters,
+                          List<PollOptionDto> options) {}
+
+    /** #749: ответ sendPoll — сообщение и опрос. */
+    public record PollSendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, PollDto poll) {}
+
+    /** #749: PUT .../messages/{id}/reaction. */
+    public record ReactionRequest(UUID chatId, String emoji) {}
 }

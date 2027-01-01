@@ -23,6 +23,10 @@ public class UpdateMapper {
     public static final String CALLBACK_QUERY = "callback_query";
     public static final String INLINE_QUERY = "inline_query";
     public static final String CHOSEN_INLINE_RESULT = "chosen_inline_result";
+    public static final String MESSAGE_REACTION = "message_reaction";
+
+    /** Типы, которые Telegram не присылает без явного allowed_updates (#749). */
+    public static final java.util.List<String> EXCLUDED_BY_DEFAULT = java.util.List.of(MESSAGE_REACTION, "chat_member");
 
     /** Готовое к сохранению обновление: тип, бот-получатель и функция «update_id -> JSON Update». */
     public record Mapped(UUID botUserId, String type, java.util.function.LongFunction<String> payload) {}
@@ -47,6 +51,7 @@ public class UpdateMapper {
             case CALLBACK_QUERY -> callback(e, bot);
             case INLINE_QUERY -> inline(e);
             case CHOSEN_INLINE_RESULT -> chosen(e);
+            case MESSAGE_REACTION -> reaction(e);
             default -> null;
         };
         if (body == null) return null;
@@ -182,6 +187,27 @@ public class UpdateMapper {
         c.put("chat_instance", Long.toString(chat.get().tgNum()));
         c.put("data", e.path("data").asText(""));
         return c;
+    }
+
+    /** #749: message_reaction — человек поставил/сменил/снял реакцию (old_reaction/new_reaction — ReactionTypeEmoji). */
+    private ObjectNode reaction(JsonNode e) {
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "userId"));
+        Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
+        if (from.isEmpty() || chat.isEmpty() || !e.path("messageId").isTextual()) return null;
+        ObjectNode n = json.createObjectNode();
+        n.set("chat", chat(chat.get(), from.get()));
+        n.put("message_id", e.path("chatSeq").asLong());
+        n.set("user", user(from.get()));
+        n.put("date", epochSeconds(e.get("createdAt")));
+        for (String[] f : new String[][]{{"oldEmoji", "old_reaction"}, {"newEmoji", "new_reaction"}}) {
+            ArrayNode arr = n.putArray(f[1]);
+            if (e.path(f[0]).isTextual() && !e.get(f[0]).asText().isBlank()) {
+                ObjectNode r = arr.addObject();
+                r.put("type", "emoji");
+                r.put("emoji", e.get(f[0]).asText());
+            }
+        }
+        return n;
     }
 
     private ObjectNode inline(JsonNode e) {

@@ -51,6 +51,12 @@ public interface BotUpdatePublisher {
     record ChosenInlineResult(UUID queryId, String resultId, UUID botUserId, UUID fromUserId, String query,
                               UUID chatId, UUID messageId, long chatSeq, Instant createdAt) {}
 
+    /** #749: человек поставил/сменил/снял реакцию (bot.update.message_reaction); oldEmoji/newEmoji — null, если не было/снята. */
+    record ReactionUpdate(UUID botUserId, UUID chatId, String chatType, UUID messageId, long chatSeq, UUID userId,
+                          String oldEmoji, String newEmoji, Instant createdAt) {}
+
+    default void publishMessageReaction(ReactionUpdate update) {}
+
     void publishInlineQuery(InlineQuery update);
 
     void publishChosenInlineResult(ChosenInlineResult update);

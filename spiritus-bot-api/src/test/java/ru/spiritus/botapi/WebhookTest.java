@@ -336,4 +336,22 @@ class WebhookTest extends AbstractBotApiTest {
         assertFalse(store.botsWithPendingWebhook().contains(BOT));
         assertEquals(1, pending());
     }
+
+    @Test
+    void messageReactionIsNotDeliveredWithoutExplicitAllowedUpdates() throws Exception {
+        Receiver r = http();
+        setWebhook("{\"url\":\"" + r.url("http") + "\"}").andExpect(status().isOk());
+        insertRaw(5, "message_reaction", Instant.now()); // без явного allowed_updates: пропускается и удаляется
+        deliver("message", messageEvent(1, "hello"));
+        assertTrue(await(() -> !r.hits.isEmpty() && pending() == 0));
+        assertEquals(1, r.hits.size());
+        assertTrue(r.hits.get(0).body().contains("\"text\":\"hello\""), r.hits.get(0).body());
+
+        Receiver r2 = http();
+        setWebhook("{\"url\":\"" + r2.url("http") + "\",\"allowed_updates\":[\"message_reaction\"]}").andExpect(status().isOk());
+        insertRaw(6, "message_reaction", Instant.now());
+        deliver("message", messageEvent(2, "filtered")); // будит доставку; message не входит в allowed_updates
+        assertTrue(await(() -> !r2.hits.isEmpty() && pending() == 0));
+        assertEquals(1, r2.hits.size());
+    }
 }

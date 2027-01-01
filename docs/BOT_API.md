@@ -105,7 +105,7 @@ async def to_telegram(post: Message):
 | Команды и профиль | `setMyCommands`/`getMyCommands`/`deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription` и `get*` | поддержано; `language_code` — только у команд |
 | Чаты | `getChat`, `getChatMember`, `getChatAdministrators`, `getChatMemberCount` (#698) | `getChat` — id, тип, название/имя; статусы `creator`/`administrator`/`member`/`left`; бан/`restrictChatMember`, закрепление, приглашения — нет |
 | Заглушки | `setChatMenuButton`, `setMyDefaultAdministratorRights` | отвечают `true`, ничего не делают |
-| Нет | `sendMediaGroup`, `sendLocation`, `sendContact`, `sendPoll`, `editMessageMedia`/`Caption`, `pinChatMessage`, платежи, игры, стикер-паки, форумы, `setMessageReaction` | `404 Not Found: method not supported by Spiritus` |
+| Нет | `sendMediaGroup`, `sendLocation`, `sendContact`, `editMessageMedia`/`Caption`, `pinChatMessage`, платежи, игры, стикер-паки, форумы, quiz-опросы, апдейты `poll`/`poll_answer` | `404 Not Found: method not supported by Spiritus` |
 
 ## Транспорт
 - `GET` и `POST` на `/bot<token>/<method>`; параметры — в query, `application/x-www-form-urlencoded`, `multipart/form-data` или `application/json`. Структурные поля в form/multipart (`allowed_updates`, `results`) — JSON-строкой.
@@ -183,6 +183,7 @@ async def to_telegram(post: Message):
 | `message` | `Update.message` | личка с ботом и группы, где бот участник (#698: у группы `chat.type` = `group`, `chat.title`; **privacy mode** включён — боту приходят только `/cmd`, `/cmd@этотбот`, сообщения с `@этотбот` и ответы на сообщения бота; выключен (`/setprivacy`) или бот — администратор группы — приходит всё; свои сообщения бот не получает; `@ник` в тексте группы — entity `mention`); у сообщения с файлом — `photo[]`/`document`/`voice`/`video`/`audio`/`sticker`/`video_note` с `file_id` и `caption` вместо `text` (если вложений несколько — отдаётся первое); `message_id` = `messages.chat_seq`, `chat.id` = `chats.tg_num`, `chat.type` = `private`; `/команда` -> entity `bot_command`; `reply_markup`, `reply_to_message` (минимальный) |
 | `channel_post` | `Update.channel_post` | #698: новый пост канала, где бот участник (любой роли); без `from`, есть `sender_chat` (канал), `chat.type` = `channel`; собственные посты бота не приходят |
 | `my_chat_member` | `Update.my_chat_member` | #698: бота добавили в группу или канал, удалили (`kicked`), он вышел сам (`left`) или ему сменили роль. `old_chat_member`/`new_chat_member` со статусами `creator`/`administrator`/`member`/`left`/`kicked`; `chat{id,type,title}` (отсюда берётся `chat_id`), `from` — кто изменил |
+| `message_reaction` | `Update.message_reaction` | #749: человек поставил, сменил или снял реакцию в личке с ботом или в группе, где бот владелец/админ. `chat`, `message_id`, `user`, `date`, `old_reaction[]`, `new_reaction[]` (`ReactionTypeEmoji`). Как в Telegram, приходит **только при явном** `allowed_updates` (без списка или с пустым — нет; то же для webhook). Реакции самого бота и реакции в каналах не доставляются |
 | `callback_query` | `Update.callback_query` | `id` = UUID колбэка (его же ждёт `answerCallbackQuery`), `message` — сообщение с кнопками, `chat_instance` = `chats.tg_num` |
 | `inline_query` | `Update.inline_query` | `id` = UUID запроса, `chat_type` по типу чата |
 | `chosen_inline_result` | `Update.chosen_inline_result` | `result_id`, `from`, `query` (`inline_message_id` нет) |
@@ -205,3 +206,9 @@ async def to_telegram(post: Message):
 - У сообщения с несколькими вложениями в `message` уходит только первое; `width`/`height` у фото, видео и стикеров — 0 (размеры не хранятся).
 - Лимит `sendMessage` в личке — строго 1 в секунду (скользящее окно), Telegram допускает короткие всплески: бот, отвечающий двумя сообщениями подряд, получит `429` с `retry_after`. Все четыре проверенные библиотеки разбирают его штатно (`RetryAfter` / `TelegramRetryAfter` / `429` в Telegraf и grammY), но повтор не делают — нужен свой ретрай или пауза.
 - Текст с `parse_mode`/entities экранируется под разметку клиентов (`\_\_init\_\_` остаётся `__init__`, `--help` не станет подчёркиванием).
+
+## Опросы и реакции (#749)
+
+- `sendPoll` — `chat_id`, `question`, `options` (строки или `{text}`, 2..12), `is_anonymous` (по умолчанию `true`), `allows_multiple_answers`, ответ на сообщение; `type=quiz` и SECRET-чат — 400. Возвращает `Message` с `poll`. Лимиты — как у `sendMessage`.
+- `stopPoll` — закрывает опрос бота; чужой или не опрос — 400 `message can't be stopped`.
+- `setMessageReaction` — одна `ReactionTypeEmoji`; пустой массив или его отсутствие снимает реакцию, больше одной — 400 `REACTION_INVALID`, `custom_emoji`/`paid` — 400. Лимит только на бота (30/с). Клиенты видят реакцию бота как обычную.
