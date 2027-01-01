@@ -48,6 +48,8 @@ import ReadTicks from './ReadTicks.jsx';
 import { bubbleTicks, chatListTicks } from './lib/receipts.js';
 import { pastedFiles } from './lib/pasteFiles.js';
 import { initSounds, playSound } from './lib/sound.js';
+import { currentAppVersion, reportVersionIfChanged } from './lib/appVersion.js';
+import ReleaseNotesToggle from './ReleaseNotesToggle.jsx';
 
 // Клиент по контракту бэка (spiritus.md / web DTO):
 //  - Поиск собеседника — GET /api/users/search?q= (префикс @username, без учёта
@@ -1530,6 +1532,18 @@ export default function App() {
       return null;
     }
   }, []);
+
+  // Версия веб-сборки → сервер (#697), после входа: раз за загрузку страницы на пользователя, не чаще раза в сутки.
+  const signedInUserId = user?.id;
+  useEffect(() => {
+    if (!signedInUserId) return;
+    reportVersionIfChanged({
+      version: currentAppVersion(),
+      userId: signedInUserId,
+      storage: typeof localStorage !== 'undefined' ? localStorage : null,
+      send: (v) => api.reportAppVersion('web', v),
+    });
+  }, [signedInUserId]);
 
   // --- Загрузка сессии: токен из localStorage, иначе api сам попробует refresh по cookie ---
   useEffect(() => {
@@ -4410,6 +4424,10 @@ export default function App() {
                 <span>Устройства</span>
                 <span className="muted"><Icon name="next" size={16} /></span>
               </button>
+            </section>
+            <section className="settings-card">
+              <h3>Уведомления</h3>
+              <ReleaseNotesToggle onToast={showToast} />
             </section>
             <button type="button" className="danger-button" onClick={logout}>Выйти (локально)</button>
           </div>

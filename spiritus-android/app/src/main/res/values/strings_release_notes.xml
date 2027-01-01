@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_release_notes">What\'s new</string>
+    <string name="notif_release_notes_desc">Release notes from @spiritus after app updates</string>
+    <string name="notif_release_notes_failed">Could not save the setting</string>
+</resources>

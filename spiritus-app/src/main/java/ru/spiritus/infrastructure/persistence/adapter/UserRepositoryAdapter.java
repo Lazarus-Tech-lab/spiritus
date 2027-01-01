@@ -120,6 +120,7 @@ public class UserRepositoryAdapter implements UserRepository {
                 u.getAvatarStorageKey(), u.getStatusText(), u.getLastSeenAt(), u.getCreatedAt(), u.getUpdatedAt())
                 .withPrivacy(u.getAvatarPrivacy(), u.getAvatarPrivacyExceptions(), u.getPublicAvatarStorageKey())
                 .withCallsPrivacy(u.getCallsPrivacy())
+                .withReleaseNotesOptout(u.isReleaseNotesOptout())
                 .withKindAndNum(u.getKind(), u.getTgNum());
     }
     static User toDomain(UserJpaEntity e) {
@@ -127,6 +128,7 @@ public class UserRepositoryAdapter implements UserRepository {
                 e.getAvatarStorageKey(), e.getStatusText(), e.getLastSeenAt(), e.getCreatedAt(), e.getUpdatedAt())
                 .withPrivacy(e.getAvatarPrivacy(), e.getAvatarPrivacyExceptions(), e.getPublicAvatarStorageKey())
                 .withCallsPrivacy(e.getCallsPrivacy())
+                .withReleaseNotesOptout(e.isReleaseNotesOptout())
                 .withKind(e.getKind()).withTgNum(e.getTgNum());
     }
     static ChatFolderJpaEntity toFolderEntity(ChatFolder f) {

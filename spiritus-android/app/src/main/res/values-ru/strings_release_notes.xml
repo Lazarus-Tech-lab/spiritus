@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_release_notes">Что нового</string>
+    <string name="notif_release_notes_desc">Заметки об изменениях от @spiritus после обновления приложения</string>
+    <string name="notif_release_notes_failed">Не удалось сохранить настройку</string>
+</resources>

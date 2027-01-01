@@ -242,6 +242,32 @@ public class UserController {
         return toPrivacyResponse(principal.userId(), s);
     }
 
+    // ---------- #697: «Что нового» от @spiritus ----------
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.ReleaseNotesService releaseNotes;
+
+    @PostMapping("/me/app-version")
+    @Operation(summary = "Клиент сообщает платформу (android|web) и версию; при обновлении — заметки «Что нового» от @spiritus")
+    public ResponseEntity<Void> appVersion(@AuthenticationPrincipal AuthenticatedUser principal,
+                                           @Valid @RequestBody UserWebDtos.AppVersionRequest r) {
+        releaseNotes.reportVersion(principal.userId(), r.platform(), r.version());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me/notification-settings")
+    @Operation(summary = "Настройки уведомлений: отписка от «Что нового»")
+    public UserWebDtos.NotificationSettings notificationSettings(@AuthenticationPrincipal AuthenticatedUser principal) {
+        return new UserWebDtos.NotificationSettings(releaseNotes.isOptOut(principal.userId()));
+    }
+
+    @PatchMapping("/me/notification-settings")
+    @Operation(summary = "Изменить настройки уведомлений")
+    public UserWebDtos.NotificationSettings setNotificationSettings(@AuthenticationPrincipal AuthenticatedUser principal,
+                                                                    @RequestBody UserWebDtos.NotificationSettings r) {
+        return new UserWebDtos.NotificationSettings(releaseNotes.setOptOut(principal.userId(), r.releaseNotesOptOut()));
+    }
+
     // ---------- #465: кто может мне звонить ----------
 
     @org.springframework.beans.factory.annotation.Autowired

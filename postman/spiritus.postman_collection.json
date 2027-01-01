@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.34",
+    "version": "1.36.35",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -4170,6 +4170,26 @@
     {
       "name": "Bots (#690)",
       "item": [
+        {"name": "App version report (#697)", "request": {
+          "method": "POST",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"platform\": \"android\",\n  \"version\": \"1.38.77\"\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/app-version", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "app-version"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Клиент сообщает платформу (android|web) и версию (^\\d+(\\.\\d+){0,3}$). 204. Сервер один раз шлёт от @spiritus «Что нового» (склейка пропущенных версий; первый отчёт — только текущая версия). Для web текущей считается новейшая версия каталога. 400 — неверные platform/version."}},
+        {"name": "Notification settings - get", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/notification-settings", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "notification-settings"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "{releaseNotesOptOut: boolean} — отписан ли пользователь от «Что нового» (#697)."}},
+        {"name": "Notification settings - patch", "request": {
+          "method": "PATCH",
+          "header": [{"key": "Content-Type", "value": "application/json"}],
+          "body": {"mode": "raw", "raw": "{\n  \"releaseNotesOptOut\": true\n}", "options": {"raw": {"language": "json"}}},
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/notification-settings", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "notification-settings"]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "Переключатель «Что нового» (#697); отвечает тем же телом. Кнопка под заметкой — callback_data rn:optout."}},
         {"name": "Press inline button (callback)", "request": {
           "method": "POST",
           "header": [{"key": "Content-Type", "value": "application/json"}],
