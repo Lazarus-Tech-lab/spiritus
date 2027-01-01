@@ -62,9 +62,9 @@ public class ReleaseNotesService {
             // веб после деплоя всегда свежий: текущей считаем новейшую версию каталога, присланная только валидируется
             String current = "web".equals(platform) ? catalog.latest().orElse(null) : version;
             if (current == null) return;
-            List<String> todo = pending(deliveries.deliveredVersions(userId), current);
+            // выбор и запись версий — в одной транзакции под блокировкой строки пользователя (без гонки платформ)
+            List<String> todo = deliveries.claim(userId, platform, delivered -> pending(delivered, current), Instant.now());
             if (todo.isEmpty()) return;
-            if (!deliveries.tryInsertAll(userId, platform, todo, Instant.now())) return; // параллельный запрос уже учёл
             User user = users.findById(userId).orElse(null);
             if (user == null || user.isReleaseNotesOptout()) return;
             try {

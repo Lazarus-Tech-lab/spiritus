@@ -35,8 +35,11 @@ class ReleaseNotesServiceTest {
                 "1.9.0", "заметка 1.9", "1.10.0", "заметка 1.10", "1.11.0", "заметка 1.11", "1.13.0", "заметка 1.13"));
         ReleaseNoteDeliveryRepository repo = new ReleaseNoteDeliveryRepository() {
             public Set<String> deliveredVersions(UUID userId) { return new HashSet<>(store); }
-            public boolean tryInsertAll(UUID userId, String platform, Collection<String> versions, Instant now) {
-                return store.addAll(versions);
+            public java.util.List<String> claim(UUID userId, String platform,
+                    java.util.function.Function<Set<String>, java.util.List<String>> selector, Instant now) {
+                java.util.List<String> todo = selector.apply(new HashSet<>(store));
+                store.addAll(todo);
+                return todo;
             }
             public void deleteAll(UUID userId, String platform, Collection<String> versions) { store.removeAll(versions); }
         };
