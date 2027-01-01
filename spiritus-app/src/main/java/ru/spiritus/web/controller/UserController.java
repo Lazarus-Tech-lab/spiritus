@@ -55,6 +55,21 @@ public class UserController {
         this.chatBackgroundService = chatBackgroundService;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.application.service.AuthService authService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.spiritus.infrastructure.security.SessionStatusCache sessionStatus;
+
+    /** #704: смена пароля; остальные сеансы отзываются, текущий остаётся. */
+    @PostMapping("/me/password")
+    @Operation(summary = "Сменить пароль (остальные сеансы завершаются)")
+    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal AuthenticatedUser principal,
+                                               @Valid @RequestBody UserWebDtos.ChangePasswordRequest req) {
+        authService.changePassword(principal.userId(), principal.sessionId(), req.currentPassword(), req.newPassword());
+        sessionStatus.clear();
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/me")
     @Operation(summary = "Мой профиль")
     public UserWebDtos.UserResponse me(@AuthenticationPrincipal AuthenticatedUser principal) {

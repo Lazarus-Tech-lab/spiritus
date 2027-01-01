@@ -79,6 +79,49 @@ class AuthServiceTest {
         verify(sessionRepository).save(any(UserSession.class));
     }
 
+    private User cpUser() {
+        User user = new User(UUID.randomUUID(), "alice", "Alice", "hash", SystemRole.USER, null, null, null, Instant.now(), Instant.now());
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        return user;
+    }
+
+    @Test
+    void changePasswordWrongCurrentIs400WrongPassword() {
+        User user = cpUser();
+        when(passwordHasher.matches("bad", "hash")).thenReturn(false);
+        ApiException ex = assertThrows(ApiException.class,
+                () -> service.changePassword(user.getId(), UUID.randomUUID(), "bad", "newpassword1"));
+        assertEquals(400, ex.getHttpStatus());
+        assertEquals("err_wrong_password", ex.getCode());
+        verify(userRepository, never()).save(any());
+        verify(sessionRepository, never()).revokeAllActiveExcept(any(), any(), any());
+    }
+
+    @Test
+    void changePasswordRejectsShortLongAndSame() {
+        User user = cpUser();
+        when(passwordHasher.matches("password123", "hash")).thenReturn(true);
+        for (String bad : new String[]{"short", "x".repeat(73), "password123"}) {
+            ApiException ex = assertThrows(ApiException.class,
+                    () -> service.changePassword(user.getId(), UUID.randomUUID(), "password123", bad));
+            assertEquals("err_validation", ex.getCode());
+        }
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void changePasswordSuccessRevokesOthersAndPublishesOnlyPasswordChanged() {
+        User user = cpUser();
+        UUID sid = UUID.randomUUID();
+        when(passwordHasher.matches("password123", "hash")).thenReturn(true);
+        service.changePassword(user.getId(), sid, "password123", "newpassword1");
+        assertEquals("bcrypt-hash", user.getPasswordHash());
+        verify(userRepository).save(user);
+        verify(sessionRepository).revokeAllActiveExcept(eq(user.getId()), eq(sid), any(Instant.class));
+        verify(events).publishEvent(new ru.spiritus.application.event.PasswordChanged(user.getId()));
+        verify(events, never()).publishEvent(any(ru.spiritus.application.event.AllSessionsRevoked.class));
+    }
+
     @Test
     void loginBadPasswordIsUnauthorized() {
         User user = new User(UUID.randomUUID(), "alice", "Alice", "hash", SystemRole.USER, null, null, null, Instant.now(), Instant.now());

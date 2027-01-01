@@ -38,6 +38,14 @@ public class UserSessionRepositoryAdapter implements UserSessionRepository {
         jpa.flush();
     }
 
+    @Override @Transactional
+    public void revokeAllActiveExcept(UUID userId, UUID keepId, Instant now) {
+        jpa.findByUserIdAndRevokedAtIsNullAndExpiresAtAfterOrderByLastActivityAtDesc(userId, Instant.EPOCH).stream()
+                .filter(e -> keepId == null || !keepId.equals(e.getId()))
+                .forEach(e -> e.setRevokedAt(now));
+        jpa.flush();
+    }
+
     static UserSessionJpaEntity toEntity(UserSession s) {
         return new UserSessionJpaEntity(s.getId(), s.getUserId(), s.getDeviceName(), s.getUserAgent(), s.getIpAddress(),
                 s.getRefreshTokenHash(), s.getLastActivityAt(), s.getExpiresAt(), s.getRevokedAt(), s.getCreatedAt());

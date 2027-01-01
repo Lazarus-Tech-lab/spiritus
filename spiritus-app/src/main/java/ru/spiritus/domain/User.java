@@ -131,6 +131,11 @@ public class User {
     public String getUsername() { return username; }
     public String getDisplayName() { return displayName; }
     public String getPasswordHash() { return passwordHash; }
+    /** #704: смена пароля (хэш уже посчитан). */
+    public void changePasswordHash(String newHash) {
+        this.passwordHash = requireNonBlank(newHash, "passwordHash");
+        this.updatedAt = Instant.now();
+    }
     public SystemRole getRole() { return role; }
     public void setRole(SystemRole role) { this.role = Objects.requireNonNull(role, "role"); }
     public boolean isAdmin() { return role == SystemRole.ADMIN; }
