@@ -82,7 +82,7 @@ run_one() {
   [ -d "$wt" ] || bash scripts/harness/worktree.sh new "$n" task "$kind" >/dev/null
   local prompt="Выполни задачу GitHub issue #$n по проектному скиллу feature (вызови Skill feature с аргументом $n). Ты уже в worktree задачи на ветке от свежего origin/master — новый worktree не создавай. Доведи до PR с Closes #$n, не мёржи. Если нужен ответ владельца — остановись и напиши вопрос последней строкой «ВОПРОС: …». После PR — автомёрж по шагу 6 скилла feature (bash scripts/harness/automerge.sh <PR>). Про разрешения: ты в корне worktree — не делай cd, не используй абсолютные пути и цепочки через && ; | — запускай «bash scripts/harness/gate.sh», «python3 scripts/harness/llmflow.py …», «git add …», «git commit …», «git push -u origin <ветка>», «gh pr create …», «bash scripts/harness/automerge.sh <PR>» отдельными командами; Gradle — только «bash scripts/harness/gradle.sh <задачи>» (общая очередь сборок), иначе команда не пройдёт allowlist. Субагентов запускай ТОЛЬКО на переднем плане (run_in_background не использовать) и дожидайся результата в том же ходе: сессия завершается, не дожидаясь фоновых. Правки файлов — инструментами Edit/Write, а не скриптами в Bash."
   # #718: каждая попытка — свой jsonl (живой лог), ничего не перезаписывается; status.sh читает их
-  local att; att=$(( $(ls .harness/logs/run-"$n".*.jsonl 2>/dev/null | wc -l) + 1 ))
+  local att; att=$(( $({ ls .harness/logs/run-"$n".*.jsonl 2>/dev/null || true; } | wc -l) + 1 ))
   local jl=".harness/logs/run-$n.$att.jsonl"
   ( cd "$wt" && SPIRITUS_HARNESS_CHILD=1 claude -p "$prompt" --model "$MODEL" --permission-mode acceptEdits \
       --max-turns "$TURNS" --max-budget-usd "$BUDGET" --output-format stream-json --verbose \
