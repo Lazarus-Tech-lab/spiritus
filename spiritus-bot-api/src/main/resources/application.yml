@@ -10,6 +10,11 @@ spring:
       ddl-auto: none
   flyway:
     enabled: false
+  servlet:
+    multipart:
+      # #735: файлы ботов в multipart — до 50 МБ (как у Telegram)
+      max-file-size: 50MB
+      max-request-size: 55MB
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

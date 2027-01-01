@@ -343,7 +343,7 @@ final class TgFormat {
 
     static String toRich(String plain, List<Span> input) {
         List<Span> spans = normalize(plain, input);
-        if (spans.isEmpty()) return plain;
+        if (spans.isEmpty()) return escape(plain, 0, plain.length(), spans, (char) 0);
         List<Mark> marks = new ArrayList<>();
         int idx = 0;
         for (Span sp : spans) {
@@ -421,31 +421,102 @@ final class TgFormat {
         int last = 0;
         for (var e : byPos.entrySet()) {
             int p = Math.min(e.getKey(), plain.length());
-            sb.append(inCode(plain.substring(last, p), spans, last));
-            sb.append(e.getValue());
+            StringBuilder mark = e.getValue();
+            sb.append(escape(plain, last, p, spans, mark.length() == 0 ? (char) 0 : mark.charAt(0)));
+            sb.append(mark);
             last = p;
         }
-        sb.append(inCode(plain.substring(last), spans, last));
+        sb.append(escape(plain, last, plain.length(), spans, (char) 0));
         return sb.toString();
     }
 
-    /** Внутри inline-кода обратный апостроф заменяется на «'» (как в RichMarkdown клиентов). */
-    private static String inCode(String chunk, List<Span> spans, int offset) {
-        if (chunk.indexOf('`') < 0) return chunk;
-        StringBuilder sb = new StringBuilder(chunk);
-        for (int i = 0; i < chunk.length(); i++) {
-            if (chunk.charAt(i) != '`') continue;
-            int pos = offset + i;
-            for (Span sp : spans) {
-                if (sp.type().equals(CODE) && pos >= sp.start() && pos < sp.end()) { sb.setCharAt(i, '\''); break; }
+    private static final String ESCAPABLE = "\\*_~|`[]<>";
+
+    private static boolean inCodeAt(List<Span> spans, int pos) {
+        for (Span sp : spans) {
+            if ((sp.type().equals(CODE) || sp.type().equals(PRE)) && pos >= sp.start() && pos < sp.end()) return true;
+        }
+        return false;
+    }
+
+    private static boolean inInlineCodeAt(List<Span> spans, int pos) {
+        for (Span sp : spans) {
+            if (sp.type().equals(CODE) && pos >= sp.start() && pos < sp.end()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Участок plain [from, to) для RichMarkdown: внутри inline-кода обратный апостроф заменяется на «'» (как в клиентах),
+     * вне кода экранируется минимально, чтобы набранное текстом не стало разметкой (контракт #735): пары ** __ ~~ ||,
+     * одиночный ` и [, <u>/</u>, "> " в начале строки и обратный слеш перед символом разметки.
+     * next — первый символ вставки, идущей сразу за участком (для слеша на конце участка).
+     */
+    private static String escape(String plain, int from, int to, List<Span> spans, char next) {
+        StringBuilder sb = new StringBuilder(to - from + 8);
+        for (int i = from; i < to; i++) {
+            char c = plain.charAt(i);
+            if (inCodeAt(spans, i)) {
+                sb.append(c == '`' && inInlineCodeAt(spans, i) ? '\'' : c);
+                continue;
             }
+            char nx = i + 1 < to ? plain.charAt(i + 1) : next;
+            boolean esc = switch (c) {
+                case '*', '_', '~', '|' -> (i > 0 && plain.charAt(i - 1) == c && !inCodeAt(spans, i - 1))
+                        || (i + 1 < plain.length() && plain.charAt(i + 1) == c && !inCodeAt(spans, i + 1));
+                case '`', '[' -> true;
+                case '<' -> plain.startsWith("<u>", i) || plain.startsWith("</u>", i);
+                case '>' -> (i == 0 || plain.charAt(i - 1) == '\n') && i + 1 < plain.length() && plain.charAt(i + 1) == ' ';
+                case '\\' -> nx != 0 && ESCAPABLE.indexOf(nx) >= 0;
+                default -> false;
+            };
+            if (esc) sb.append('\\');
+            sb.append(c);
         }
         return sb.toString();
+    }
+
+    /** Граница внутри суррогатной пары сдвигается наружу; пересекающиеся диапазоны режутся и становятся вложенными. */
+    private static List<Span> nest(String plain, List<Span> input) {
+        List<Span> spans = new ArrayList<>();
+        for (Span sp : input) {
+            int a = sp.start();
+            int b = sp.end();
+            if (a > 0 && a < plain.length() && Character.isLowSurrogate(plain.charAt(a)) && Character.isHighSurrogate(plain.charAt(a - 1))) a--;
+            if (b > 0 && b < plain.length() && Character.isLowSurrogate(plain.charAt(b)) && Character.isHighSurrogate(plain.charAt(b - 1))) b++;
+            spans.add(new Span(sp.type(), a, b, sp.url(), sp.language()));
+        }
+        boolean changed = true;
+        int guard = 0;
+        while (changed && guard++ < 200) {
+            changed = false;
+            outer:
+            for (int x = 0; x < spans.size(); x++) {
+                for (int y = 0; y < spans.size(); y++) {
+                    Span a = spans.get(x);
+                    Span b = spans.get(y);
+                    if (x == y || !(a.start() < b.start() && b.start() < a.end() && a.end() < b.end())) continue;
+                    boolean bCode = b.type().equals(CODE) || b.type().equals(PRE);
+                    boolean aCode = a.type().equals(CODE) || a.type().equals(PRE);
+                    if (bCode && !aCode) {
+                        spans.set(x, new Span(a.type(), a.start(), b.start(), a.url(), a.language()));
+                        spans.add(new Span(a.type(), b.start(), a.end(), a.url(), a.language()));
+                    } else {
+                        spans.set(y, new Span(b.type(), b.start(), a.end(), b.url(), b.language()));
+                        spans.add(new Span(b.type(), a.end(), b.end(), b.url(), b.language()));
+                    }
+                    changed = true;
+                    break outer;
+                }
+            }
+        }
+        return spans;
     }
 
     /** Отбрасывает пустые диапазоны и стили внутри кода/блока кода (код не вкладывается). */
     private static List<Span> normalize(String plain, List<Span> input) {
         List<Span> out = new ArrayList<>();
+        input = nest(plain, input);
         for (Span sp : input) {
             if (sp.end() <= sp.start() || sp.start() < 0 || sp.end() > plain.length()) continue;
             if (sp.type().equals(LINK) && sp.url() == null) continue;

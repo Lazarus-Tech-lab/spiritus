@@ -29,14 +29,14 @@ class TransportTest extends AbstractBotApiTest {
 
     @Test
     void unknownMethodIs404WithTelegramShape() throws Exception {
-        mvc.perform(get("/bot" + TOKEN + "/sendPhoto")).andExpect(status().isNotFound())
+        mvc.perform(get("/bot" + TOKEN + "/sendInvoice")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.ok").value(false)).andExpect(jsonPath("$.error_code").value(404))
                 .andExpect(jsonPath("$.description").value("Not Found: method not supported by Spiritus"));
     }
 
     @Test
     void logOutCloseAndHarmlessMethodsAreOk() throws Exception {
-        for (String m : new String[]{"logOut", "close", "deleteWebhook", "setMyName", "setChatMenuButton"}) {
+        for (String m : new String[]{"logOut", "close", "deleteWebhook", "setChatMenuButton"}) {
             mvc.perform(post("/bot" + TOKEN + "/" + m).contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(true))
                     .andExpect(jsonPath("$.result").value(true));
@@ -51,8 +51,8 @@ class TransportTest extends AbstractBotApiTest {
     }
 
     @Test
-    void fileEndpointIsRoutedAndRejectedForNow() throws Exception {
-        mvc.perform(get("/file/bot" + TOKEN + "/photos/a.jpg")).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.ok").value(false));
+    void fileEndpointIsRoutedAndRejectsUnknownFileId() throws Exception {
+        mvc.perform(get("/file/bot" + TOKEN + "/photos/a.jpg")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.ok").value(false)).andExpect(jsonPath("$.description").value("Bad Request: wrong file_id"));
     }
 }

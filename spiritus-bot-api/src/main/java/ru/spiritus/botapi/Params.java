@@ -89,6 +89,22 @@ public final class Params {
         }
     }
 
+    /** Файл из multipart (#735): содержимое, имя и тип, как прислал клиент. */
+    public record Upload(byte[] bytes, String fileName, String contentType) {}
+
+    /** Файловая часть multipart целиком в памяти (размер режет spring.servlet.multipart, 50 МБ) или null, если части нет. */
+    public static Upload partFile(HttpServletRequest req, String name) {
+        String ct = req.getContentType();
+        if (ct == null || !ct.toLowerCase().contains("multipart")) return null;
+        try {
+            jakarta.servlet.http.Part part = req.getPart(name);
+            if (part == null || part.getSubmittedFileName() == null) return null;
+            return new Upload(part.getInputStream().readAllBytes(), part.getSubmittedFileName(), part.getContentType());
+        } catch (IOException | jakarta.servlet.ServletException | IllegalStateException e) {
+            throw BotApiException.badRequest("can't read multipart part \"" + name + "\"");
+        }
+    }
+
     /** Содержимое файловой части multipart (UTF-8) или null, если запрос не multipart / части нет. */
     public static String partText(HttpServletRequest req, String name) {
         String ct = req.getContentType();

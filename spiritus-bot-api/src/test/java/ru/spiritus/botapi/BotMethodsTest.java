@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.io.IOException;
@@ -20,7 +21,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,6 +52,8 @@ class BotMethodsTest extends AbstractBotApiTest {
             } else if (ex.getRequestMethod().equals("PATCH")) {
                 out = "{\"messageId\":\"" + MSG + "\",\"chatId\":\"" + CHAT + "\",\"chatSeq\":42,"
                         + "\"createdAt\":\"2026-12-31T10:00:00Z\",\"replyMarkup\":null,\"editedAt\":\"2026-12-31T10:05:00Z\"}";
+            } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/profile")) {
+                out = "{\"name\":\"Test Bot\",\"description\":\"D\",\"shortDescription\":\"S\"}";
             } else if (ex.getRequestMethod().equals("GET")) {
                 out = "[{\"command\":\"start\",\"description\":\"Go\"}]";
             } else {
@@ -205,5 +210,77 @@ class BotMethodsTest extends AbstractBotApiTest {
         jdbc.update("INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?)", secret, BOT);
         call("getChat", "{\"chat_id\":666}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
+    }
+
+    // ---- #735: имя и описания ----
+
+    @Test
+    void setAndGetNameAndDescriptions() throws Exception {
+        call("setMyName", "{\"name\":\"New Name\"}").andExpect(status().isOk()).andExpect(jsonPath("$.result").value(true));
+        assertTrue(CALLS.get(0).startsWith("PUT /internal/bots/" + BOT + "/profile"), CALLS.get(0));
+        assertTrue(CALLS.get(0).contains("\"name\":\"New Name\""), CALLS.get(0));
+        call("setMyDescription", "{\"description\":\"About me\"}").andExpect(status().isOk());
+        assertTrue(CALLS.get(1).contains("\"description\":\"About me\""), CALLS.get(1));
+        call("setMyShortDescription", "{\"short_description\":\"Short\"}").andExpect(status().isOk());
+        assertTrue(CALLS.get(2).contains("\"shortDescription\":\"Short\""), CALLS.get(2));
+        call("setMyDescription", "{}").andExpect(status().isOk()); // пусто — очистка
+        assertTrue(CALLS.get(3).contains("\"description\":\"\""), CALLS.get(3));
+
+        call("getMyName", "{}").andExpect(jsonPath("$.result.name").value("Test Bot"));
+        call("getMyDescription", "{}").andExpect(jsonPath("$.result.description").value("D"));
+        call("getMyShortDescription", "{}").andExpect(jsonPath("$.result.short_description").value("S"));
+    }
+
+    @Test
+    void nameAndDescriptionLimits() throws Exception {
+        call("setMyName", "{\"name\":\"" + "n".repeat(65) + "\"}").andExpect(status().isBadRequest());
+        call("setMyName", "{\"name\":\" \"}").andExpect(status().isBadRequest());
+        call("setMyDescription", "{\"description\":\"" + "d".repeat(513) + "\"}").andExpect(status().isBadRequest());
+        call("setMyShortDescription", "{\"short_description\":\"" + "s".repeat(121) + "\"}").andExpect(status().isBadRequest());
+        call("setMyName", "{\"name\":\"" + "n".repeat(64) + "\"}").andExpect(status().isOk());
+        call("setMyDescription", "{\"description\":\"" + "d".repeat(512) + "\"}").andExpect(status().isOk());
+        call("setMyShortDescription", "{\"short_description\":\"" + "s".repeat(120) + "\"}").andExpect(status().isOk());
+        assertEquals(3, CALLS.size());
+    }
+
+    @Test
+    void languageCodeIsAcceptedButChangesNothing() throws Exception {
+        call("setMyName", "{\"name\":\"X\",\"language_code\":\"ru\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").value(true));
+        call("setMyDescription", "{\"description\":\"X\",\"language_code\":\"ru\"}").andExpect(status().isOk());
+        call("setMyShortDescription", "{\"short_description\":\"X\",\"language_code\":\"ru\"}").andExpect(status().isOk());
+        assertEquals(0, CALLS.size());
+        call("getMyName", "{\"language_code\":\"ru\"}").andExpect(jsonPath("$.result.name").value("Test Bot"));
+    }
+
+    @Test
+    void languageCodeReachesAppUnchanged() throws Exception {
+        call("setMyCommands", "{\"commands\":[],\"language_code\":\"a%b\"}").andExpect(status().isOk());
+        String uri = CALLS.get(0).split(" ")[1];
+        assertTrue(uri.contains("language=a%25b"), uri);
+        assertEquals("a%b", java.net.URI.create(uri).getQuery().replaceAll(".*language=", ""));
+    }
+
+    // ---- #735: logOut / close ----
+
+    @Test
+    void logOutClearsWebhookKeepsQueueAndReleasesLongPoll() throws Exception {
+        jdbc.update("UPDATE bots SET webhook_url = 'https://example.com/hook' WHERE user_id = ?", BOT);
+        insertRaw(5, "message", java.time.Instant.now());
+        call("close", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.result").value(true));
+        assertEquals("https://example.com/hook", jdbc.queryForObject("SELECT webhook_url FROM bots WHERE user_id = ?", String.class, BOT));
+        call("logOut", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.result").value(true));
+        assertEquals(null, jdbc.queryForObject("SELECT webhook_url FROM bots WHERE user_id = ?", String.class, BOT));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM bot_updates", Integer.class));
+    }
+
+    @Test
+    void closeAndLogOutFinishWaitingGetUpdates() throws Exception {
+        for (String method : new String[]{"close", "logOut"}) {
+            MvcResult pending = mvc.perform(post("/bot" + TOKEN + "/getUpdates").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"timeout\":30,\"offset\":1000}")).andExpect(request().asyncStarted()).andReturn();
+            call(method, "{}").andExpect(status().isOk());
+            mvc.perform(asyncDispatch(pending)).andExpect(status().isOk()).andExpect(jsonPath("$.result.length()").value(0));
+        }
     }
 }
