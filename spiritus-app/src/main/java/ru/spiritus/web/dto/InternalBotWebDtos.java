@@ -10,9 +10,14 @@ public final class InternalBotWebDtos {
 
     /** POST /internal/bots/{botUserId}/messages: текст (RichMarkdown), кнопки (JSON-строка) и ответ на сообщение (#696). */
     public record SendRequest(UUID chatId, String text, String replyMarkup, UUID replyToMessageId,
-                              List<UUID> attachmentIds, UUID stickerId) {
+                              List<UUID> attachmentIds, UUID stickerId, UUID topicId) {
         public SendRequest(UUID chatId, String text, String replyMarkup, UUID replyToMessageId) {
-            this(chatId, text, replyMarkup, replyToMessageId, null, null);
+            this(chatId, text, replyMarkup, replyToMessageId, null, null, null);
+        }
+
+        public SendRequest(UUID chatId, String text, String replyMarkup, UUID replyToMessageId,
+                           List<UUID> attachmentIds, UUID stickerId) {
+            this(chatId, text, replyMarkup, replyToMessageId, attachmentIds, stickerId, null);
         }
     }
 
@@ -23,11 +28,18 @@ public final class InternalBotWebDtos {
     public record UrlFileRequest(String url, String kind, Integer durationSec) {}
 
     /** POST .../messages/forward. */
-    public record ForwardRequest(UUID chatId, UUID fromChatId, UUID messageId) {}
+    public record ForwardRequest(UUID chatId, UUID fromChatId, UUID messageId, UUID topicId) {
+        public ForwardRequest(UUID chatId, UUID fromChatId, UUID messageId) { this(chatId, fromChatId, messageId, null); }
+    }
 
     /** POST .../messages/copy: replaceCaption — подставить caption (в т.ч. пустой) вместо исходного текста. */
     public record CopyRequest(UUID chatId, UUID fromChatId, UUID messageId, boolean replaceCaption, String caption,
-                              String replyMarkup, UUID replyToMessageId) {}
+                              String replyMarkup, UUID replyToMessageId, UUID topicId) {
+        public CopyRequest(UUID chatId, UUID fromChatId, UUID messageId, boolean replaceCaption, String caption,
+                           String replyMarkup, UUID replyToMessageId) {
+            this(chatId, fromChatId, messageId, replaceCaption, caption, replyMarkup, replyToMessageId, null);
+        }
+    }
 
     /** GET|PUT .../profile: name — display_name бота, description — bots.description, shortDescription — bots.about; null — не менять. */
     public record ProfileDto(String name, String description, String shortDescription) {}
@@ -45,9 +57,14 @@ public final class InternalBotWebDtos {
 
     /** chatSeq — номер сообщения в чате (message_id в Bot API); replyMarkup/editedAt — для ответа на правку. */
     public record SendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt,
-                               String replyMarkup, Instant editedAt, List<FileResponse> attachments) {
+                               String replyMarkup, Instant editedAt, List<FileResponse> attachments, Long topicThreadNum) {
+        public SendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt,
+                            List<FileResponse> attachments) {
+            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, attachments, null);
+        }
+
         public SendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt) {
-            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of());
+            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of(), null);
         }
     }
 
@@ -59,7 +76,12 @@ public final class InternalBotWebDtos {
 
     /** #749: POST .../polls. */
     public record PollRequest(UUID chatId, String question, List<String> options, boolean multiple, boolean anonymous,
-                              UUID replyToMessageId) {}
+                              UUID replyToMessageId, UUID topicId) {
+        public PollRequest(UUID chatId, String question, List<String> options, boolean multiple, boolean anonymous,
+                           UUID replyToMessageId) {
+            this(chatId, question, options, multiple, anonymous, replyToMessageId, null);
+        }
+    }
 
     public record PollOptionDto(String text, long votes) {}
 
@@ -68,7 +90,12 @@ public final class InternalBotWebDtos {
                           List<PollOptionDto> options) {}
 
     /** #749: ответ sendPoll — сообщение и опрос. */
-    public record PollSendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, PollDto poll) {}
+    public record PollSendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, PollDto poll,
+                                   Long topicThreadNum) {
+        public PollSendResponse(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, PollDto poll) {
+            this(messageId, chatId, chatSeq, createdAt, poll, null);
+        }
+    }
 
     /** #749: PUT .../messages/{id}/reaction. */
     public record ReactionRequest(UUID chatId, String emoji) {}

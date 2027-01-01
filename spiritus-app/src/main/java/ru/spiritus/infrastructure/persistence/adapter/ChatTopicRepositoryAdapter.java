@@ -43,7 +43,16 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
         this.notifications = notifications;
     }
 
-    @Override public ChatTopic save(ChatTopic topic) {
+    @Override @Transactional
+    public ChatTopic save(ChatTopic topic) {
+        if (topic.getThreadNum() == null) {
+            if (topic.isGeneral()) {
+                topic.assignThreadNum(1L);
+            } else {
+                topics.lockChat(topic.getChatId());
+                topic.assignThreadNum(topics.maxThreadNum(topic.getChatId()) + 1);
+            }
+        }
         return toDomain(topics.save(toEntity(topic)));
     }
 
@@ -148,11 +157,12 @@ public class ChatTopicRepositoryAdapter implements ChatTopicRepository {
 
     static ChatTopicJpaEntity toEntity(ChatTopic t) {
         return new ChatTopicJpaEntity(t.getId(), t.getChatId(), t.getTitle(), t.getIconColor(), t.getIconEmoji(),
-                t.getCreatedBy(), t.getCreatedAt(), t.getClosedAt(), t.isGeneral(), t.getLastMessageAt());
+                t.getCreatedBy(), t.getCreatedAt(), t.getClosedAt(), t.isGeneral(), t.getLastMessageAt(),
+                t.getThreadNum() == null ? 0L : t.getThreadNum());
     }
 
     static ChatTopic toDomain(ChatTopicJpaEntity e) {
         return new ChatTopic(e.getId(), e.getChatId(), e.getTitle(), e.getIconColor(), e.getIconEmoji(),
-                e.getCreatedBy(), e.getCreatedAt(), e.getClosedAt(), e.isGeneral(), e.getLastMessageAt());
+                e.getCreatedBy(), e.getCreatedAt(), e.getClosedAt(), e.isGeneral(), e.getLastMessageAt(), e.getThreadNum());
     }
 }

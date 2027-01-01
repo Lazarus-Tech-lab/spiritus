@@ -15,12 +15,20 @@ public interface BotUpdatePublisher {
     /** #695: новое сообщение человека в личном чате с ботом (bot.update.message). replyMarkup — JSON или null. */
     record MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
                          String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
-                         String chatType, UUID replyToSenderId) {
+                         String chatType, UUID replyToSenderId, Long threadNum) {
+        /** #750: threadNum — номер темы форума (message_thread_id); null — не тема (General или не форум). */
+        public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
+                             String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
+                             String chatType, UUID replyToSenderId) {
+            this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt,
+                    attachments, chatType, replyToSenderId, null);
+        }
+
         /** #698: chatType (DIRECT/GROUP/CHANNEL, null = DIRECT) и replyToSenderId (автор сообщения, на которое ответили). */
         public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
                              String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments) {
             this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt,
-                    attachments, null, null);
+                    attachments, null, null, null);
         }
 
         public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,

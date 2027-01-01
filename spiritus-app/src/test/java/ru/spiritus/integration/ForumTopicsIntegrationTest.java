@@ -377,4 +377,34 @@ class ForumTopicsIntegrationTest {
         for (JsonNode c : items) if (chat.equals(c.get("id").asText())) return c;
         throw new AssertionError("чат " + chat + " не найден в списке");
     }
+
+    private long threadNum(String topicId) {
+        return jdbc.queryForObject("SELECT thread_num FROM chat_topics WHERE id = ?", Long.class, java.util.UUID.fromString(topicId));
+    }
+
+    /** #750: номер темы стабилен: General = 1, остальные по порядку создания, удалённые номера не переиспользуются. */
+    @Test
+    void threadNumbersAreStablePerChat() throws Exception {
+        Auth owner = register("frmnum1"), member = register("frmnum2");
+        String chat = group(owner, member);
+        forum(owner, chat, true, 200);
+        String general = generalId(owner, chat);
+        String a = createTopic(owner, chat, "A", 201).get("id").asText();
+        String b = createTopic(member, chat, "B", 201).get("id").asText();
+        assertEquals(1L, threadNum(general));
+        assertEquals(2L, threadNum(a));
+        assertEquals(3L, threadNum(b));
+
+        mockMvc.perform(delete("/api/chats/{c}/topics/{t}", chat, b).header("Authorization", bearer(owner))).andExpect(status().isNoContent());
+        String c = createTopic(owner, chat, "C", 201).get("id").asText();
+        assertEquals(4L, threadNum(c));
+
+        // повторное включение форума не меняет номера; в другом чате нумерация своя
+        forum(owner, chat, false, 200);
+        forum(owner, chat, true, 200);
+        assertEquals(1L, threadNum(generalId(owner, chat)));
+        String other = group(owner, member);
+        forum(owner, other, true, 200);
+        assertEquals(2L, threadNum(createTopic(owner, other, "X", 201).get("id").asText()));
+    }
 }

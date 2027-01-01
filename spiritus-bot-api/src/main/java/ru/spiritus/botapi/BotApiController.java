@@ -78,6 +78,7 @@ public class BotApiController {
                 case "getupdates" -> getUpdates(bot, Params.of(req, json));
                 case "sendmessage" -> ok(sendMessage(bot, Params.of(req, json)));
                 case "sendphoto" -> ok(sendMedia(bot, Params.of(req, json), req, "photo", "IMAGE", false));
+                case "sendmediagroup" -> ok(sendMediaGroup(bot, Params.of(req, json), req));
                 case "senddocument" -> ok(sendMedia(bot, Params.of(req, json), req, "document", "DOCUMENT", false));
                 case "sendvoice" -> ok(sendMedia(bot, Params.of(req, json), req, "voice", "VOICE", false));
                 case "sendvideo" -> ok(sendMedia(bot, Params.of(req, json), req, "video", "VIDEO", false));
@@ -365,11 +366,19 @@ public class BotApiController {
             replyTo = store.messageIdBySeq(chat.id(), replySeq)
                     .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
         }
+        UUID topic = topicOf(chat, p);
         TgFormat.Result f = TgFormat.format(text, p.text("parse_mode"), p.node("entities"));
         String type = UpdateMapper.chatType(chat.type());
         throttle(bot, chat.id(), type == null || "private".equals(type));
-        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f.rich(), markup, replyTo);
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f.rich(), markup, replyTo, List.of(), topic);
         return messageJson(bot, chat, sent, f);
+    }
+
+    /** #750: message_thread_id -> UUID темы; нет такой темы (не форум, удалена, чужая) — 400 «message thread not found». */
+    private UUID topicOf(BotStore.ChatRef chat, Params p) {
+        Long num = p.longValue("message_thread_id");
+        if (num == null) return null;
+        return store.topicIdByNum(chat.id(), num).orElseThrow(() -> BotApiException.badRequest("message thread not found"));
     }
 
     private static Long replySeq(Params p) {
@@ -417,6 +426,10 @@ public class BotApiController {
         c.put("type", type == null ? "private" : type);
         m.put("date", sent.createdAt() == null ? java.time.Instant.now().getEpochSecond() : sent.createdAt().getEpochSecond());
         if (sent.editedAt() != null) m.put("edit_date", sent.editedAt().getEpochSecond());
+        if (sent.topicThreadNum() != null) {
+            m.put("message_thread_id", sent.topicThreadNum());
+            m.put("is_topic_message", true);
+        }
         if (media) BotMedia.put(m, sent.attachments(), asSticker);
         if (f != null) {
             m.put(media ? "caption" : "text", f.plain());
@@ -492,13 +505,122 @@ public class BotApiController {
                     .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
         }
         String caption = p.text("caption");
+        UUID topic = topicOf(chat, p);
         TgFormat.Result f = caption == null || caption.isBlank() ? null
                 : TgFormat.format(caption, p.text("parse_mode"), p.node("caption_entities"));
         String type = UpdateMapper.chatType(chat.type());
         throttle(bot, chat.id(), type == null || "private".equals(type));
         UUID fileId = resolveFile(bot, p, req, field, kind, dur);
-        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f == null ? null : f.rich(), markup, replyTo, List.of(fileId));
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f == null ? null : f.rich(), markup, replyTo,
+                List.of(fileId), topic);
         return messageJson(bot, chat, sent, f, sticker);
+    }
+
+    // ---- sendMediaGroup (#750): альбом = одно сообщение Spiritus с N вложениями ----
+
+    static final int MIN_GROUP = 2;
+    static final int MAX_GROUP = 10;
+    private static final String BAD_SOURCE = "wrong file identifier/HTTP URL specified";
+
+    /** Тип InputMedia -> вид вложения Spiritus. */
+    private static String groupKind(String type) {
+        return switch (type == null ? "" : type) {
+            case "photo" -> "IMAGE";
+            case "video" -> "VIDEO";
+            case "document" -> "DOCUMENT";
+            case "audio" -> "AUDIO";
+            default -> null;
+        };
+    }
+
+    /** Источник одного элемента альбома: attach://часть multipart, http(s)-URL или file_id. */
+    private UUID resolveGroupFile(BotStore.BotInfo bot, HttpServletRequest req, String value, String kind) {
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) throw BotApiException.badRequest(BAD_SOURCE);
+        if (v.startsWith("attach://")) {
+            Params.Upload part = Params.partFile(req, v.substring("attach://".length()));
+            if (part == null) throw BotApiException.badRequest(BAD_SOURCE);
+            if (part.bytes().length == 0) throw BotApiException.badRequest("file must be non-empty");
+            return app.upload(bot.userId(), part.bytes(), part.fileName(), kind, part.contentType(), null).fileId();
+        }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return app.uploadByUrl(bot.userId(), v, kind, null).fileId();
+        }
+        if (FILE_ID.matcher(v).matches()) {
+            try {
+                return app.file(bot.userId(), UUID.fromString(v)).fileId();
+            } catch (IllegalArgumentException ignored) {
+                // падаем ниже
+            }
+        }
+        throw BotApiException.badRequest(BAD_SOURCE);
+    }
+
+    private JsonNode sendMediaGroup(BotStore.BotInfo bot, Params p, HttpServletRequest req) {
+        BotStore.ChatRef chat = requireChat(p);
+        JsonNode media = p.node("media");
+        if (media == null) throw BotApiException.badRequest("media is empty");
+        if (!media.isArray()) throw BotApiException.badRequest("can't parse InputMedia: media must be an array");
+        if (media.size() < MIN_GROUP || media.size() > MAX_GROUP) {
+            throw BotApiException.badRequest("wrong number of media in the group: must be " + MIN_GROUP + "-" + MAX_GROUP);
+        }
+        List<String> kinds = new ArrayList<>();
+        for (JsonNode item : media) {
+            String type = item.isObject() && item.path("type").isTextual() ? item.get("type").asText() : null;
+            String kind = groupKind(type);
+            if (kind == null) throw BotApiException.badRequest("can't parse InputMedia: wrong type of the media");
+            if (!item.path("media").isTextual() || item.get("media").asText().isBlank()) {
+                throw BotApiException.badRequest(BAD_SOURCE);
+            }
+            kinds.add(kind);
+        }
+        boolean docs = kinds.contains("DOCUMENT");
+        boolean audio = kinds.contains("AUDIO");
+        if (docs && kinds.stream().anyMatch(k -> !k.equals("DOCUMENT"))) {
+            throw BotApiException.badRequest("document can be grouped only with documents");
+        }
+        if (audio && kinds.stream().anyMatch(k -> !k.equals("AUDIO"))) {
+            throw BotApiException.badRequest("audio can be grouped only with audio");
+        }
+        UUID replyTo = null;
+        Long replySeq = replySeq(p);
+        if (replySeq != null) {
+            replyTo = store.messageIdBySeq(chat.id(), replySeq)
+                    .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
+        }
+        UUID topic = topicOf(chat, p);
+        // подпись альбома — у первого элемента, где она задана (у Spiritus подпись одна на сообщение)
+        int captionIdx = -1;
+        TgFormat.Result f = null;
+        for (int i = 0; i < media.size() && captionIdx < 0; i++) {
+            JsonNode item = media.get(i);
+            if (item.path("caption").isTextual() && !item.get("caption").asText().isBlank()) {
+                captionIdx = i;
+                String mode = item.path("parse_mode").isTextual() ? item.get("parse_mode").asText() : p.text("parse_mode");
+                JsonNode ents = item.has("caption_entities") ? item.get("caption_entities") : null;
+                f = TgFormat.format(item.get("caption").asText(), mode, ents);
+            }
+        }
+        String type = UpdateMapper.chatType(chat.type());
+        throttle(bot, chat.id(), type == null || "private".equals(type));
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < media.size(); i++) {
+            ids.add(resolveGroupFile(bot, req, media.get(i).get("media").asText(), kinds.get(i)));
+        }
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f == null ? null : f.rich(), null, replyTo, ids, topic);
+        // app клонирует уже прикреплённые файлы под новым id, поэтому сопоставляем по позиции (порядок сохраняется)
+        List<AppClient.File> files = sent.attachments() == null ? List.of() : sent.attachments();
+        ArrayNode out = json.createArrayNode();
+        for (int i = 0; i < ids.size(); i++) {
+            AppClient.File file = i < files.size() ? files.get(i) : null;
+            AppClient.Sent one = new AppClient.Sent(sent.messageId(), sent.chatId(), sent.chatSeq(), sent.createdAt(),
+                    null, sent.editedAt(), file == null ? List.of() : List.of(file), sent.topicThreadNum());
+            ObjectNode m = messageJson(bot, chat, one, i == captionIdx ? f : null);
+            m.put("media_group_id", Long.toString(sent.chatSeq()));
+            out.add(m);
+        }
+        return out;
     }
 
     private JsonNode getFile(BotStore.BotInfo bot, Params p) {
@@ -527,7 +649,7 @@ public class BotApiController {
     }
 
     /** Общие проверки forward/copy: оба чата доступны боту (участник, не SECRET), сообщение найдено. */
-    private record Transfer(BotStore.ChatRef target, BotStore.ChatRef source, UUID messageId) {}
+    private record Transfer(BotStore.ChatRef target, BotStore.ChatRef source, UUID messageId, UUID topicId) {}
 
     private Transfer transfer(BotStore.BotInfo bot, Params p, String what) {
         BotStore.ChatRef target = requireBotChat(bot, p, "chat_id");
@@ -536,14 +658,15 @@ public class BotApiController {
         if (seq == null) throw BotApiException.badRequest("message_id is empty");
         UUID id = store.messageIdBySeq(source.id(), seq)
                 .orElseThrow(() -> BotApiException.badRequest("message to " + what + " not found"));
+        UUID topic = topicOf(target, p);
         String type = UpdateMapper.chatType(target.type());
         throttle(bot, target.id(), type == null || "private".equals(type));
-        return new Transfer(target, source, id);
+        return new Transfer(target, source, id, topic);
     }
 
     private JsonNode forwardMessage(BotStore.BotInfo bot, Params p) {
         Transfer t = transfer(bot, p, "forward");
-        AppClient.Sent sent = app.forward(bot.userId(), t.target().id(), t.source().id(), t.messageId());
+        AppClient.Sent sent = app.forward(bot.userId(), t.target().id(), t.source().id(), t.messageId(), t.topicId());
         return messageJson(bot, t.target(), sent, null, false);
     }
 
@@ -561,7 +684,7 @@ public class BotApiController {
                     .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
         }
         AppClient.Sent sent = app.copy(bot.userId(), t.target().id(), t.source().id(), t.messageId(), replace,
-                replace ? (f == null ? "" : f.rich()) : null, markup, replyTo);
+                replace ? (f == null ? "" : f.rich()) : null, markup, replyTo, t.topicId());
         ObjectNode n = json.createObjectNode();
         n.put("message_id", sent.chatSeq());
         return n;
@@ -626,11 +749,13 @@ public class BotApiController {
             replyTo = store.messageIdBySeq(chat.id(), replySeq)
                     .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
         }
+        UUID topic = topicOf(chat, p);
         String chatType = UpdateMapper.chatType(chat.type());
         throttle(bot, chat.id(), chatType == null || "private".equals(chatType));
         AppClient.PollSent sent = app.sendPoll(bot.userId(), chat.id(), question, options,
-                p.bool("allows_multiple_answers"), anonymous, replyTo);
-        AppClient.Sent base = new AppClient.Sent(sent.messageId(), sent.chatId(), sent.chatSeq(), sent.createdAt(), null, null);
+                p.bool("allows_multiple_answers"), anonymous, replyTo, topic);
+        AppClient.Sent base = new AppClient.Sent(sent.messageId(), sent.chatId(), sent.chatSeq(), sent.createdAt(), null, null,
+                List.of(), sent.topicThreadNum());
         ObjectNode m = messageJson(bot, chat, base, null);
         m.set("poll", pollJson(sent.poll()));
         return m;
@@ -785,6 +910,7 @@ public class BotApiController {
         } else if (chat.title() != null) {
             n.put("title", chat.title());
         }
+        if (chat.forum()) n.put("is_forum", true);
         return n;
     }
 

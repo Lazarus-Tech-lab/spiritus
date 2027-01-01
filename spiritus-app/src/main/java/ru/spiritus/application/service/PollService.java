@@ -64,6 +64,13 @@ public class PollService {
     @Transactional
     public Message create(UUID userId, UUID chatId, String kind, String question, List<String> options,
                           boolean multiple, boolean anonymous, String clientNonce, UUID replyToMessageId) {
+        return create(userId, chatId, kind, question, options, multiple, anonymous, clientNonce, replyToMessageId, null);
+    }
+
+    /** #750: то же, в тему форума (topicId). */
+    @Transactional
+    public Message create(UUID userId, UUID chatId, String kind, String question, List<String> options,
+                          boolean multiple, boolean anonymous, String clientNonce, UUID replyToMessageId, UUID topicId) {
         Chat chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         if (chat.isSecret()) throw ApiException.validation("polls are not available in secret chats");
         String k = kind == null ? Poll.POLL : kind.trim().toUpperCase(java.util.Locale.ROOT);
@@ -80,7 +87,8 @@ public class PollService {
         int min = Poll.CHECKLIST.equals(k) ? 1 : 2;
         if (opts.size() < min || opts.size() > Poll.MAX_OPTIONS) throw ApiException.validation("options: " + min + ".." + Poll.MAX_OPTIONS);
         if (Poll.POLL.equals(k) && new LinkedHashSet<>(opts).size() != opts.size()) throw ApiException.validation("options must be unique");
-        Message message = messageService.sendMessage(userId, chatId, q, List.of(), null, null, null, replyToMessageId, clientNonce);
+        Message message = messageService.sendMessage(userId, chatId, q, List.of(), null, null, null, replyToMessageId, clientNonce,
+                null, null, topicId);
         if (polls.findByMessageId(message.getId()).isPresent()) return message; // повтор с тем же clientNonce
         Poll poll = polls.save(new Poll(UUID.randomUUID(), message.getId(), k, q, Poll.POLL.equals(k) && multiple,
                 Poll.POLL.equals(k) && anonymous, false, Instant.now()));

@@ -210,6 +210,13 @@ public class ChatTopicService {
         topics.touchLastMessage(target.getId(), message.getCreatedAt());
     }
 
+    /** #750: номер темы сообщения (message_thread_id Bot API); null — сообщение вне темы (General/не форум). */
+    @Transactional(readOnly = true)
+    public Long threadNumOf(Message message) {
+        if (message.getTopicId() == null) return null;
+        return topics.findById(message.getTopicId()).map(ChatTopic::getThreadNum).orElse(null);
+    }
+
     /** Сообщения без маршрутизации (пересылка, служебные): в форуме двигают last_message_at General. */
     @Transactional
     public void touchGeneral(Chat chat, Instant at) {

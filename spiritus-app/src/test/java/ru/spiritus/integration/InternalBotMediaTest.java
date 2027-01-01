@@ -163,6 +163,32 @@ class InternalBotMediaTest {
     }
 
     @Test
+    void mixedAlbumKeepsRequestOrder() throws Exception {
+        Auth alice = register();
+        User bot = newBot();
+        String chat = chatWithBot(alice, bot);
+        String known = json(upload(bot, "a.png", "IMAGE", "image/png", new byte[]{1}).andExpect(status().isCreated()))
+                .get("fileId").asText();
+        ObjectNode first = om.createObjectNode().put("chatId", chat);
+        first.putArray("attachmentIds").add(known);
+        raw(post("/internal/bots/" + bot.getId() + "/messages"), first).andExpect(status().isCreated());
+        String fresh1 = json(upload(bot, "b.png", "IMAGE", "image/png", new byte[]{2}).andExpect(status().isCreated()))
+                .get("fileId").asText();
+        String fresh2 = json(upload(bot, "c.png", "IMAGE", "image/png", new byte[]{3}).andExpect(status().isCreated()))
+                .get("fileId").asText();
+        // known (клон) между двумя новыми: порядок ответа должен совпасть с порядком запроса
+        ObjectNode album = om.createObjectNode().put("chatId", chat);
+        album.putArray("attachmentIds").add(fresh1).add(known).add(fresh2);
+        JsonNode sent = json(raw(post("/internal/bots/" + bot.getId() + "/messages"), album).andExpect(status().isCreated()));
+        JsonNode at = sent.get("attachments");
+        assertEquals(3, at.size());
+        assertEquals(fresh1, at.get(0).get("fileId").asText());
+        assertEquals("a.png", at.get(1).get("fileName").asText());
+        assertNotEquals(known, at.get(1).get("fileId").asText());
+        assertEquals(fresh2, at.get(2).get("fileId").asText());
+    }
+
+    @Test
     void foreignFileIsWrongFileId() throws Exception {
         Auth alice = register();
         User bot = newBot();

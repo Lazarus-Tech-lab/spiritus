@@ -28,8 +28,9 @@ public class BotStore {
     public record UserInfo(long tgNum, String username, String displayName, boolean bot) {}
 
     /** Чат для объекта Chat в Update. */
-    public record ChatInfo(long tgNum, String type, String title) {
-        public ChatInfo(long tgNum, String type) { this(tgNum, type, null); }
+    public record ChatInfo(long tgNum, String type, String title, boolean forum) {
+        public ChatInfo(long tgNum, String type, String title) { this(tgNum, type, title, false); }
+        public ChatInfo(long tgNum, String type) { this(tgNum, type, null, false); }
     }
 
     public record StoredUpdate(long updateId, String type, String payload) {}
@@ -76,8 +77,9 @@ public class BotStore {
 
     public Optional<ChatInfo> chat(UUID id) {
         if (id == null) return Optional.empty();
-        return jdbc.query("SELECT tg_num, type, title FROM chats WHERE id = ?",
-                (rs, i) -> new ChatInfo(rs.getLong("tg_num"), rs.getString("type"), rs.getString("title")), id).stream().findFirst();
+        return jdbc.query("SELECT tg_num, type, title, is_forum FROM chats WHERE id = ?",
+                (rs, i) -> new ChatInfo(rs.getLong("tg_num"), rs.getString("type"), rs.getString("title"),
+                        rs.getBoolean("is_forum")), id).stream().findFirst();
     }
 
     /** #698: пользователь по user_id Bot API (= users.tg_num). */
@@ -105,8 +107,26 @@ public class BotStore {
                 (rs, i) -> rs.getObject(1, UUID.class), chatId, seq).stream().findFirst();
     }
 
-    /** Чат для getChat: тип, название и (для личного чата) собеседник бота. */
-    public record ChatView(UUID id, long tgNum, String type, String title, UserInfo peer) {}
+    /** #750: тема форума по message_thread_id (= chat_topics.thread_num, General = 1); удалённая тема — empty. */
+    public Optional<UUID> topicIdByNum(UUID chatId, long threadNum) {
+        return jdbc.query("SELECT id FROM chat_topics WHERE chat_id = ? AND thread_num = ? AND deleted_at IS NULL",
+                (rs, i) -> rs.getObject(1, UUID.class), chatId, threadNum).stream().findFirst();
+    }
+
+    /** #750: message_thread_id сообщения; null — сообщение вне темы (General или чат без форума). */
+    public Long threadNumOfMessage(UUID messageId) {
+        if (messageId == null) return null;
+        return jdbc.query("SELECT t.thread_num FROM messages m JOIN chat_topics t ON t.id = m.topic_id "
+                + "WHERE m.id = ? AND t.is_general = FALSE",
+                (rs, i) -> rs.getLong(1), messageId).stream().findFirst().orElse(null);
+    }
+
+    /** Чат для getChat: тип, название, (для личного чата) собеседник бота и признак форума (#750). */
+    public record ChatView(UUID id, long tgNum, String type, String title, UserInfo peer, boolean forum) {
+        public ChatView(UUID id, long tgNum, String type, String title, UserInfo peer) {
+            this(id, tgNum, type, title, peer, false);
+        }
+    }
 
     /** Чат по chat_id Bot API, только если бот — участник; иначе empty. */
     public Optional<ChatView> chatForBot(long tgNum, UUID botUserId) {
@@ -116,6 +136,7 @@ public class BotStore {
                 Integer.class, ref.get().id(), botUserId);
         if (member == null || member == 0) return Optional.empty();
         String title = jdbc.queryForObject("SELECT title FROM chats WHERE id = ?", String.class, ref.get().id());
+        Boolean forum = jdbc.queryForObject("SELECT is_forum FROM chats WHERE id = ?", Boolean.class, ref.get().id());
         UserInfo peer = null;
         String type = UpdateMapper.chatType(ref.get().type());
         if ("private".equals(type)) {
@@ -126,7 +147,7 @@ public class BotStore {
                             "BOT".equalsIgnoreCase(rs.getString("kind"))), ref.get().id(), botUserId)
                     .stream().findFirst().orElse(null);
         }
-        return Optional.of(new ChatView(ref.get().id(), ref.get().tgNum(), ref.get().type(), title, peer));
+        return Optional.of(new ChatView(ref.get().id(), ref.get().tgNum(), ref.get().type(), title, peer, Boolean.TRUE.equals(forum)));
     }
 
     /** Атомарно выдаёт следующий update_id (UPDATE берёт блокировку строки бота) и пишет обновление. */

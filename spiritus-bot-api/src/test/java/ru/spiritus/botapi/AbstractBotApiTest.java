@@ -39,6 +39,7 @@ abstract class AbstractBotApiTest {
         jdbc.update("DELETE FROM bot_updates");
         jdbc.update("DELETE FROM bots");
         jdbc.update("DELETE FROM messages");
+        jdbc.update("DELETE FROM chat_topics");
         jdbc.update("DELETE FROM chat_participants");
         jdbc.update("DELETE FROM chats");
         jdbc.update("DELETE FROM users");

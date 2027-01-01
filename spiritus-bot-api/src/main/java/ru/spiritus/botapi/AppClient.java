@@ -23,9 +23,14 @@ public class AppClient {
 
     /** Ответ app на отправку/правку: chatSeq = message_id Bot API; replyMarkup — JSON кнопок как сохранён. */
     public record Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt,
-                       List<File> attachments) {
+                       List<File> attachments, Long topicThreadNum) {
+        public Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt,
+                    List<File> attachments) {
+            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, attachments, null);
+        }
+
         public Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt) {
-            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of());
+            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of(), null);
         }
     }
 
@@ -50,7 +55,7 @@ public class AppClient {
     public record PollOption(String text, long votes) {}
     public record Poll(UUID id, String question, boolean multiple, boolean anonymous, boolean closed, long voters,
                        List<PollOption> options) {}
-    public record PollSent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, Poll poll) {}
+    public record PollSent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, Poll poll, Long topicThreadNum) {}
 
     private final RestClient http;
     private final String secret;
@@ -77,12 +82,19 @@ public class AppClient {
     /** text — подпись, если есть файлы (fileIds — id вложений: загруженных или известных боту). */
     public Sent sendMessage(UUID botUserId, UUID chatId, String text, String replyMarkup, UUID replyToMessageId,
                             List<UUID> fileIds) {
+        return sendMessage(botUserId, chatId, text, replyMarkup, replyToMessageId, fileIds, null);
+    }
+
+    /** #750: topicId — тема форума (null — General/обычный чат). */
+    public Sent sendMessage(UUID botUserId, UUID chatId, String text, String replyMarkup, UUID replyToMessageId,
+                            List<UUID> fileIds, UUID topicId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("chatId", chatId.toString());
         if (text != null) body.put("text", text);
         if (fileIds != null && !fileIds.isEmpty()) body.put("attachmentIds", fileIds.stream().map(UUID::toString).toList());
         if (replyMarkup != null) body.put("replyMarkup", replyMarkup);
         if (replyToMessageId != null) body.put("replyToMessageId", replyToMessageId.toString());
+        if (topicId != null) body.put("topicId", topicId.toString());
         return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/messages", body, Sent.class);
     }
 
@@ -97,7 +109,12 @@ public class AppClient {
     }
 
     public Sent forward(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId) {
+        return forward(botUserId, chatId, fromChatId, messageId, null);
+    }
+
+    public Sent forward(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId, UUID topicId) {
         Map<String, Object> body = new LinkedHashMap<>();
+        if (topicId != null) body.put("topicId", topicId.toString());
         body.put("chatId", chatId.toString());
         body.put("fromChatId", fromChatId.toString());
         body.put("messageId", messageId.toString());
@@ -107,7 +124,13 @@ public class AppClient {
     /** caption == null и !replaceCaption — текст источника без изменений. */
     public Sent copy(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId, boolean replaceCaption, String caption,
                      String replyMarkup, UUID replyToMessageId) {
+        return copy(botUserId, chatId, fromChatId, messageId, replaceCaption, caption, replyMarkup, replyToMessageId, null);
+    }
+
+    public Sent copy(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId, boolean replaceCaption, String caption,
+                     String replyMarkup, UUID replyToMessageId, UUID topicId) {
         Map<String, Object> body = new LinkedHashMap<>();
+        if (topicId != null) body.put("topicId", topicId.toString());
         body.put("chatId", chatId.toString());
         body.put("fromChatId", fromChatId.toString());
         body.put("messageId", messageId.toString());
@@ -204,7 +227,13 @@ public class AppClient {
 
     public PollSent sendPoll(UUID botUserId, UUID chatId, String question, List<String> options, boolean multiple,
                              boolean anonymous, UUID replyToMessageId) {
+        return sendPoll(botUserId, chatId, question, options, multiple, anonymous, replyToMessageId, null);
+    }
+
+    public PollSent sendPoll(UUID botUserId, UUID chatId, String question, List<String> options, boolean multiple,
+                             boolean anonymous, UUID replyToMessageId, UUID topicId) {
         Map<String, Object> body = new LinkedHashMap<>();
+        if (topicId != null) body.put("topicId", topicId.toString());
         body.put("chatId", chatId.toString());
         body.put("question", question);
         body.put("options", options);
@@ -300,6 +329,10 @@ public class AppClient {
         }
     }
 
+    /** #750: ошибки app про тему -> Telegram «message thread not found» (чат не форум, чужая/удалённая тема). */
+    private static final java.util.Set<String> THREAD_ERRORS = java.util.Set.of(
+            "chat is not a forum", "topicId does not belong to this chat", "topicId is not allowed for comments");
+
     private BotApiException map(int code, String body) {
         String message = "";
         try {
@@ -309,10 +342,12 @@ public class AppClient {
             // тело не JSON — описание остаётся пустым
         }
         return switch (code) {
-            case 403 -> new BotApiException(403, "Forbidden: " + (message.isBlank() ? "bot can't send messages to this chat" : message));
+            case 403 -> message.equals("topic is closed") ? BotApiException.badRequest("TOPIC_CLOSED")
+                    : new BotApiException(403, "Forbidden: " + (message.isBlank() ? "bot can't send messages to this chat" : message));
             case 404 -> BotApiException.badRequest("chat not found");
             case 413 -> BotApiException.badRequest("file is too big");
-            case 400 -> BotApiException.badRequest(message.isBlank() ? "invalid request" : message);
+            case 400 -> BotApiException.badRequest(message.isBlank() ? "invalid request"
+                    : THREAD_ERRORS.contains(message) ? "message thread not found" : message);
             default -> new BotApiException(500, "Internal Server Error");
         };
     }

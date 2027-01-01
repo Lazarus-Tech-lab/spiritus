@@ -35,8 +35,18 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
     static volatile String lastName = "a.png";
     static volatile String lastType = "image/png";
     static volatile long lastLength = 3;
+    /** #750: true - каждая загрузка получает свой fileId (альбомы), иначе всегда {@link #UPLOADED}. */
+    static volatile boolean uniqueUploads;
+    /** #750: «код:сообщение» - ошибка app на POST .../messages (тема закрыта, не форум и т.п.). */
+    static volatile String sendError;
+    /** #750: true - app клонирует известный файл при отправке и отдаёт его под другим id. */
+    static volatile boolean cloneKnownOnSend;
+    static final UUID CLONED = UUID.fromString("00000000-0000-0000-0000-0000000c10ed");
+    static final java.util.Map<UUID, String> FILES = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.concurrent.atomic.AtomicInteger UPLOAD_SEQ = new java.util.concurrent.atomic.AtomicInteger();
 
     private static final Pattern ATTACH = Pattern.compile("\"attachmentIds\":\\[\"([0-9a-f-]{36})\"");
+    private static final Pattern ATTACH_ID = Pattern.compile("\"([0-9a-f]{8}-[0-9a-f-]{27})\"");
     private static final Pattern KIND = Pattern.compile("\"kind\":\"(\\w+)\"");
 
     static {
@@ -60,7 +70,11 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                 lastLength = in.length;
                 CALLS.add("UPLOAD " + lastKind + " " + lastName + " " + lastType + " " + in.length);
                 code = 201;
-                out = file(UPLOADED, lastKind, lastName, lastType, in.length);
+                UUID id = uniqueUploads
+                        ? UUID.fromString(String.format("00000000-0000-0000-0000-00000001%04d", UPLOAD_SEQ.incrementAndGet()))
+                        : UPLOADED;
+                out = file(id, lastKind, lastName, lastType, in.length);
+                FILES.put(id, out);
             } else if (method.equals("POST") && path.endsWith("/files/url")) {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 Matcher k = KIND.matcher(body);
@@ -98,7 +112,7 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 code = 201;
                 out = "{\"messageId\":\"" + UUID.randomUUID() + "\",\"chatId\":\"" + CHAT + "\",\"chatSeq\":60,"
-                        + "\"createdAt\":\"2026-12-31T10:00:00Z\",\"poll\":" + poll(false) + "}";
+                        + "\"createdAt\":\"2026-12-31T10:00:00Z\",\"poll\":" + poll(false) + topic(body) + "}";
             } else if (method.equals("POST") && path.endsWith("/poll/close")) {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 if (pollStopError) {
@@ -110,18 +124,32 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
             } else if (method.equals("POST") && (path.endsWith("/messages/forward") || path.endsWith("/messages/copy"))) {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 code = 201;
-                out = sent(path.endsWith("/copy") ? 77 : 78, "");
+                out = sent(path.endsWith("/copy") ? 77 : 78, "", body);
             } else if (method.equals("POST") && path.endsWith("/messages")) {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 Matcher m = ATTACH.matcher(body);
                 String files = "";
                 if (m.find()) {
-                    UUID id = UUID.fromString(m.group(1));
-                    files = id.equals(KNOWN) ? file(KNOWN, "DOCUMENT", "known.pdf", "application/pdf", 5)
-                            : file(id, lastKind, lastName, lastType, lastLength);
+                    int from = body.indexOf("\"attachmentIds\":[");
+                    String list = body.substring(from, body.indexOf(']', from));
+                    List<String> all = new java.util.ArrayList<>();
+                    Matcher ids = ATTACH_ID.matcher(list);
+                    while (ids.find()) {
+                        UUID id = UUID.fromString(ids.group(1));
+                        all.add(id.equals(KNOWN) && cloneKnownOnSend ? file(CLONED, "DOCUMENT", "known.pdf", "application/pdf", 5)
+                                : id.equals(KNOWN) ? file(KNOWN, "DOCUMENT", "known.pdf", "application/pdf", 5)
+                                : FILES.containsKey(id) && uniqueUploads ? FILES.get(id)
+                                : file(id, lastKind, lastName, lastType, lastLength));
+                    }
+                    files = String.join(",", all);
                 }
-                code = 201;
-                out = sent(50, files);
+                if (sendError != null) {
+                    code = Integer.parseInt(sendError.substring(0, 3));
+                    out = "{\"message\":\"" + sendError.substring(4) + "\"}";
+                } else {
+                    code = 201;
+                    out = sent(50, files, body);
+                }
             } else {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 code = 204;
@@ -147,10 +175,19 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                 + "{\"text\":\"b\",\"votes\":0}]}";
     }
 
+    /** Поле topicThreadNum (тема № 5), если запрос содержит topicId. */
+    static String topic(String body) {
+        return body.contains("\"topicId\"") && !body.contains("00000000-0000-0000-0000-0000000000e1") ? ",\"topicThreadNum\":5" : "";
+    }
+
     static String sent(int seq, String file) {
+        return sent(seq, file, "");
+    }
+
+    static String sent(int seq, String file, String requestBody) {
         return "{\"messageId\":\"" + UUID.randomUUID() + "\",\"chatId\":\"" + CHAT + "\",\"chatSeq\":" + seq
                 + ",\"createdAt\":\"2026-12-31T10:00:00Z\",\"replyMarkup\":null,\"editedAt\":null,\"attachments\":["
-                + file + "]}";
+                + file + "]" + topic(requestBody) + "}";
     }
 
     @DynamicPropertySource
@@ -172,6 +209,10 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
         CALLS.clear();
         urlError = null;
         pollStopError = false;
+        uniqueUploads = false;
+        sendError = null;
+        cloneKnownOnSend = false;
+        FILES.clear();
         lastKind = "IMAGE";
         lastName = "a.png";
         lastType = "image/png";
