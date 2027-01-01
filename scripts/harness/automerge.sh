@@ -102,6 +102,17 @@ for attempt in 1 2 3 4 5; do
     say "конфликт с master — разрешите вручную (git merge origin/master) и запустите снова"; exit 3
   fi
   msg=$(bump_versions) || { say "не удалось поднять версии"; exit 2; }
+  if [ -n "$msg" ]; then
+    # #732: черновик патчнота из заголовка PR → release-notes/next.md; при подъёме Android — в <версия>.md
+    # повтор после подъёма версии: прежний черновик версии возвращаем в next.md и собираем заново
+    mapfile -t prev < <(git diff --name-only --diff-filter=A origin/master...HEAD -- 'release-notes/*.md' | grep -v '^release-notes/next.md$')
+    [ ${#prev[@]} -gt 0 ] && python3 -I scripts/harness/release_notes.py reclaim "${prev[@]}"
+    title=$(gh pr view "$PR" --json title --jq .title 2>/dev/null)
+    av=$(printf '%s' "$msg" | sed -n 's/^Android \([0-9.]*\) .*/\1/p')
+    if [ -n "$av" ]; then python3 -I scripts/harness/release_notes.py draft "$title" --version "$av"
+    else python3 -I scripts/harness/release_notes.py draft "$title"; fi
+    git add -A release-notes 2>/dev/null
+  fi
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     git add -u
     git commit -q -m "release: $msg (#$PR)" -m "Поднято scripts/harness/automerge.sh перед мёржем." \
