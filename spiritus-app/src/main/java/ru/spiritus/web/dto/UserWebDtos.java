@@ -8,6 +8,13 @@ import java.util.UUID;
 
 /** DTO профиля и папок чатов (dto_user_response, dto_chat_folder_request/response). */
 public final class UserWebDtos {
+    /** #697: клиент сообщает платформу и версию (после обновления). */
+    public record AppVersionRequest(@jakarta.validation.constraints.NotBlank String platform,
+                                    @jakarta.validation.constraints.NotBlank String version) {}
+
+    /** #697: настройки уведомлений (GET/PATCH). */
+    public record NotificationSettings(boolean releaseNotesOptOut) {}
+
     private UserWebDtos() {}
 
     /** PATCH /api/users/me: пустая строка statusText очищает статус. */

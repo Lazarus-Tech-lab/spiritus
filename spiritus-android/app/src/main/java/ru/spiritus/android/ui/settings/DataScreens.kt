@@ -39,6 +39,7 @@ class NotificationSettingsScreen : SettingsScreenBase() {
     override val titleRes: Int get() = R.string.notif_settings_title
     private var values = List(5) { true }
     private var push = false
+    private var releaseOptOut = false
     private var pushState = 0
     private var distributors: List<Pair<String, String>> = emptyList()
 
@@ -48,6 +49,7 @@ class NotificationSettingsScreen : SettingsScreenBase() {
         combine(vm.settings.pushEnabled, vm.settings.pushEndpointUrl, vm.settings.pushRegistrationId) { e, u, r -> Triple(e, u, r) }.watch { (e, u, r) ->
             push = e; pushState = if (r != null) 2 else if (u != null) 1 else 0; rebuild()
         }
+        launch { runCatching { vm.api.userNotificationSettings() }.onSuccess { releaseOptOut = it.releaseNotesOptOut; rebuild() } }
         launch { distributors = withContext(Dispatchers.IO) { UnifiedPush.findDistributors(context) }; rebuild() }
     }
 
@@ -64,6 +66,20 @@ class NotificationSettingsScreen : SettingsScreenBase() {
             switchRow(string(R.string.notif_group), checked = values[2]) { v -> launch { vm.settings.setNotifGroup(v) } }
             switchRow(string(R.string.notif_channel), checked = values[3]) { v -> launch { vm.settings.setNotifChannel(v) } }
             switchRow(string(R.string.notif_show_text), checked = values[4]) { v -> launch { vm.settings.setNotifShowText(v) } }
+        }
+        // #697: заметки «Что нового» от @spiritus (включено = не отписан).
+        col.settingsGroup(null) {
+            switchRow(string(R.string.notif_release_notes), string(R.string.notif_release_notes_desc), !releaseOptOut) { on ->
+                val prev = releaseOptOut
+                releaseOptOut = !on
+                launch {
+                    runCatching { vm.api.setReleaseNotesOptOut(!on) }.onFailure {
+                        releaseOptOut = prev
+                        Toast.makeText(context, R.string.notif_release_notes_failed, Toast.LENGTH_LONG).show()
+                        rebuild()
+                    }
+                }
+            }
         }
         // #11: UnifiedPush — пуш без вечного демона (без Google).
         col.settingsGroup(string(R.string.push_settings_title)) {

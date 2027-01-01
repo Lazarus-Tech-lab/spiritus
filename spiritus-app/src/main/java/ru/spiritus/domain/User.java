@@ -159,6 +159,11 @@ public class User {
     public String getCallsPrivacy() { return callsPrivacy; }
     public User withCallsPrivacy(String callsPrivacy) { this.callsPrivacy = callsPrivacy; return this; }
 
+    /** #697: отписка от заметок «Что нового» от @spiritus. */
+    private boolean releaseNotesOptout;
+    public boolean isReleaseNotesOptout() { return releaseNotesOptout; }
+    public User withReleaseNotesOptout(boolean v) { this.releaseNotesOptout = v; return this; }
+
     public void setPublicAvatarStorageKey(String key) {
         this.publicAvatarStorageKey = key;
         this.updatedAt = Instant.now();

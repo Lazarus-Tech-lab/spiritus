@@ -105,6 +105,13 @@ public class UserJpaEntity {
     public String getCallsPrivacy() { return callsPrivacy; }
     public UserJpaEntity withCallsPrivacy(String callsPrivacy) { this.callsPrivacy = callsPrivacy; return this; }
 
+    /** #697: отписка от «Что нового». */
+    @Column(name = "release_notes_optout", nullable = false)
+    private boolean releaseNotesOptout;
+
+    public boolean isReleaseNotesOptout() { return releaseNotesOptout; }
+    public UserJpaEntity withReleaseNotesOptout(boolean v) { this.releaseNotesOptout = v; return this; }
+
     public UserJpaEntity withPrivacy(String avatarPrivacy, Boolean exceptions, String publicAvatarStorageKey) {
         this.avatarPrivacy = avatarPrivacy;
         this.avatarPrivacyExceptions = exceptions;

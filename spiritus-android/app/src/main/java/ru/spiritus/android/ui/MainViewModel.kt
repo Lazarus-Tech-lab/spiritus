@@ -260,8 +260,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (hasToken) syncPush()
     }
 
+    /** #697: версия клиента — серверу, только при изменении; ошибки не мешают старту. */
+    private suspend fun reportAppVersion() {
+        runCatching {
+            if (!_loggedIn.value) return
+            val userId = _selfUser.value?.id
+            val version = ru.spiritus.android.BuildConfig.VERSION_NAME
+            val last = settings.lastReportedVersion()
+            if (!ru.spiritus.android.core.AppVersionReport.shouldReport(userId, version, last)) return
+            api.reportAppVersion(version)
+            settings.setLastReportedVersion(ru.spiritus.android.core.AppVersionReport.marker(userId!!, version))
+        }
+    }
+
     /** #11 (UnifiedPush): перевешиваем известный endpoint на сервере (после переустановки/смены токена). */
     suspend fun syncPush() {
+        reportAppVersion()
         runCatching {
             if (!_loggedIn.value) return
             if (!settings.pushEnabled.first()) return
@@ -438,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _selfUser.value = me
             _addAccountMode.value = false // #492
             restartDaemonForCurrentServer()
+            syncPush() // #697: версия приложения уходит сразу после регистрации
             Result.success(me)
         } catch (e: ApiException) {
             Result.failure(e)
