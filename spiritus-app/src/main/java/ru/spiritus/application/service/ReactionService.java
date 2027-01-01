@@ -10,6 +10,7 @@ import ru.spiritus.application.port.out.MessageRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.domain.Message;
 import ru.spiritus.domain.MessageReaction;
+import ru.spiritus.domain.SystemAccount;
 import ru.spiritus.domain.User;
 import ru.spiritus.application.exception.ApiException;
 
@@ -73,15 +74,18 @@ public class ReactionService {
         }
         reactionRepository.save(MessageReaction.create(messageId, userId, normalized));
         publish(chatId, eventActor(message, userId), messageId);
+        publishToBots(message, userId, existing.map(MessageReaction::getEmoji).orElse(null), normalized);
         return message;
     }
 
     @Transactional
     public Message unreact(UUID userId, UUID chatId, UUID messageId) {
         Message message = requireReactable(userId, chatId, messageId);
-        if (reactionRepository.find(messageId, userId).isPresent()) {
+        var existing = reactionRepository.find(messageId, userId);
+        if (existing.isPresent()) {
             reactionRepository.delete(messageId, userId);
             publish(chatId, eventActor(message, userId), messageId);
+            publishToBots(message, userId, existing.get().getEmoji(), null);
         }
         return message;
     }
@@ -211,5 +215,76 @@ public class ReactionService {
 
     private void publish(UUID chatId, UUID userId, UUID messageId) {
         eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.MESSAGE_REACTIONS, chatId, userId, messageId, Instant.now()));
+    }
+
+    // ---- #749: message_reaction для ботов ----
+
+    private ru.spiritus.application.port.out.BotRepository botRepository;
+    private ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBotUpdates(ru.spiritus.application.port.out.BotRepository botRepository,
+                       ru.spiritus.application.port.out.BotUpdatePublisher botUpdatePublisher) {
+        this.botRepository = botRepository;
+        this.botUpdatePublisher = botUpdatePublisher;
+    }
+
+    private record ChatBots(List<UUID> recipients, boolean group) {}
+
+    /** Получатели: бот-собеседник в DIRECT или бот-администратор GROUP; каналы и системные аккаунты — нет. Без кеша. */
+    private ChatBots chatBots(UUID chatId) {
+        var chat = chatRepository.findChatById(chatId).orElse(null);
+        List<UUID> list = new ArrayList<>();
+        boolean group = chat != null && chat.isGroup();
+        if (chat != null && (chat.isDirect() || group)) {
+            for (var p : chatRepository.findParticipants(chatId)) {
+                UUID uid = p.getUserId();
+                if (!botRepository.isBot(uid) || uid.equals(SystemAccount.ID) || uid.equals(ru.spiritus.domain.BotFather.ID)) continue;
+                if (group && !(p.getRole() == ru.spiritus.domain.ParticipantRole.OWNER
+                        || p.getRole() == ru.spiritus.domain.ParticipantRole.ADMIN)) continue;
+                list.add(uid);
+            }
+        }
+        return new ChatBots(List.copyOf(list), group);
+    }
+
+    /** После коммита, в try/catch: сбой брокера не роняет реакцию. Реакции самих ботов не доставляются. */
+    private void publishToBots(Message message, UUID reactorId, String oldEmoji, String newEmoji) {
+        var bots = botRepository;
+        var publisher = botUpdatePublisher;
+        if (bots == null || publisher == null || message.getChatSeq() == null) return;
+        try {
+            if (bots.isBot(reactorId)) return;
+            ChatBots cb = chatBots(message.getChatId());
+            if (cb.recipients().isEmpty()) return;
+            String type = cb.group() ? "GROUP" : "DIRECT";
+            Instant now = Instant.now();
+            List<ru.spiritus.application.port.out.BotUpdatePublisher.ReactionUpdate> updates = cb.recipients().stream()
+                    .filter(b -> !b.equals(reactorId))
+                    .map(b -> new ru.spiritus.application.port.out.BotUpdatePublisher.ReactionUpdate(b, message.getChatId(),
+                            type, message.getId(), message.getChatSeq(), reactorId, oldEmoji, newEmoji, now))
+                    .toList();
+            if (updates.isEmpty()) return;
+            Runnable task = () -> {
+                for (var u : updates) {
+                    try {
+                        publisher.publishMessageReaction(u);
+                    } catch (RuntimeException e) {
+                        org.slf4j.LoggerFactory.getLogger(ReactionService.class)
+                                .warn("failed to publish bot.update.message_reaction for chat {}: {}", u.chatId(), e.getMessage());
+                    }
+                }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCommit() { task.run(); }
+                        });
+            } else {
+                task.run();
+            }
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(ReactionService.class).warn("bot reaction routing failed: {}", e.getMessage());
+        }
     }
 }

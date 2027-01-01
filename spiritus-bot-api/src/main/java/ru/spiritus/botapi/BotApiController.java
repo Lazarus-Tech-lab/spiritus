@@ -89,6 +89,9 @@ public class BotApiController {
                 case "editmessagetext" -> ok(editMessage(bot, Params.of(req, json), false));
                 case "editmessagereplymarkup" -> ok(editMessage(bot, Params.of(req, json), true));
                 case "deletemessage" -> ok(deleteMessage(bot, Params.of(req, json)));
+                case "sendpoll" -> ok(sendPoll(bot, Params.of(req, json)));
+                case "stoppoll" -> ok(stopPoll(bot, Params.of(req, json)));
+                case "setmessagereaction" -> ok(setMessageReaction(bot, Params.of(req, json)));
                 case "sendchataction" -> ok(chatAction(bot, Params.of(req, json)));
                 case "setmycommands" -> ok(setCommands(bot, Params.of(req, json)));
                 case "getmycommands" -> ok(getCommands(bot, Params.of(req, json)));
@@ -593,6 +596,100 @@ public class BotApiController {
                 .orElseThrow(() -> BotApiException.badRequest("message to delete not found"));
         throttle(bot, null, false);
         app.deleteMessage(bot.userId(), chat.id(), messageId);
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    // ---- опросы и реакции (#749) ----
+
+    private JsonNode sendPoll(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        String question = p.text("question");
+        if (question == null || question.isBlank()) throw BotApiException.badRequest("poll question is empty");
+        String type = p.text("type");
+        if (type != null && !type.isBlank() && !"regular".equals(type)) {
+            throw BotApiException.badRequest("poll type " + type + " is not supported");
+        }
+        JsonNode raw = p.node("options");
+        if (raw == null || !raw.isArray()) throw BotApiException.badRequest("poll options must be an array");
+        List<String> options = new ArrayList<>();
+        for (JsonNode o : raw) {
+            String t = o.isTextual() ? o.asText() : o.isObject() && o.path("text").isTextual() ? o.get("text").asText() : null;
+            if (t == null || t.isBlank()) throw BotApiException.badRequest("poll option text is empty");
+            options.add(t);
+        }
+        if (options.size() < 2) throw BotApiException.badRequest("poll must have at least 2 options");
+        if (options.size() > 12) throw BotApiException.badRequest("poll can't have more than 12 options");
+        boolean anonymous = !p.has("is_anonymous") || p.bool("is_anonymous");
+        UUID replyTo = null;
+        Long replySeq = replySeq(p);
+        if (replySeq != null) {
+            replyTo = store.messageIdBySeq(chat.id(), replySeq)
+                    .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
+        }
+        String chatType = UpdateMapper.chatType(chat.type());
+        throttle(bot, chat.id(), chatType == null || "private".equals(chatType));
+        AppClient.PollSent sent = app.sendPoll(bot.userId(), chat.id(), question, options,
+                p.bool("allows_multiple_answers"), anonymous, replyTo);
+        AppClient.Sent base = new AppClient.Sent(sent.messageId(), sent.chatId(), sent.chatSeq(), sent.createdAt(), null, null);
+        ObjectNode m = messageJson(bot, chat, base, null);
+        m.set("poll", pollJson(sent.poll()));
+        return m;
+    }
+
+    private JsonNode stopPoll(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        UUID messageId = store.messageIdBySeq(chat.id(), seq)
+                .orElseThrow(() -> BotApiException.badRequest("message with poll to stop not found"));
+        throttle(bot, null, false);
+        try {
+            return pollJson(app.stopPoll(bot.userId(), chat.id(), messageId));
+        } catch (BotApiException e) {
+            if (e.code() == 400) throw BotApiException.badRequest("message can't be stopped");
+            throw e;
+        }
+    }
+
+    private ObjectNode pollJson(AppClient.Poll poll) {
+        ObjectNode n = json.createObjectNode();
+        n.put("id", poll.id().toString());
+        n.put("question", poll.question());
+        ArrayNode opts = n.putArray("options");
+        for (AppClient.PollOption o : poll.options()) {
+            ObjectNode on = opts.addObject();
+            on.put("text", o.text());
+            on.put("voter_count", o.votes());
+        }
+        n.put("total_voter_count", poll.voters());
+        n.put("is_closed", poll.closed());
+        n.put("is_anonymous", poll.anonymous());
+        n.put("type", "regular");
+        n.put("allows_multiple_answers", poll.multiple());
+        return n;
+    }
+
+    private JsonNode setMessageReaction(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        JsonNode raw = p.node("reaction");
+        String emoji = null;
+        if (raw != null && !raw.isArray()) throw BotApiException.badRequest("reaction must be an array");
+        if (raw != null && raw.size() > 1) throw BotApiException.badRequest("REACTION_INVALID");
+        if (raw != null && raw.size() == 1) {
+            JsonNode r = raw.get(0);
+            if (!r.isObject() || !"emoji".equals(r.path("type").asText()) || !r.path("emoji").isTextual()
+                    || r.get("emoji").asText().isBlank()) {
+                throw BotApiException.badRequest("REACTION_INVALID");
+            }
+            emoji = r.get("emoji").asText();
+        }
+        UUID messageId = store.messageIdBySeq(chat.id(), seq)
+                .orElseThrow(() -> BotApiException.badRequest("message to react not found"));
+        throttle(bot, null, false);
+        if (emoji == null) app.removeReaction(bot.userId(), chat.id(), messageId);
+        else app.setReaction(bot.userId(), chat.id(), messageId, emoji);
         return json.getNodeFactory().booleanNode(true);
     }
 

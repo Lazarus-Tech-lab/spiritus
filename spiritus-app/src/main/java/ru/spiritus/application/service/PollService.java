@@ -57,6 +57,13 @@ public class PollService {
     @Transactional
     public Message create(UUID userId, UUID chatId, String kind, String question, List<String> options,
                           boolean multiple, boolean anonymous, String clientNonce) {
+        return create(userId, chatId, kind, question, options, multiple, anonymous, clientNonce, null);
+    }
+
+    /** #749: то же, с ответом на сообщение (опрос от бота через Bot API sendPoll). */
+    @Transactional
+    public Message create(UUID userId, UUID chatId, String kind, String question, List<String> options,
+                          boolean multiple, boolean anonymous, String clientNonce, UUID replyToMessageId) {
         Chat chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         if (chat.isSecret()) throw ApiException.validation("polls are not available in secret chats");
         String k = kind == null ? Poll.POLL : kind.trim().toUpperCase(java.util.Locale.ROOT);
@@ -73,7 +80,7 @@ public class PollService {
         int min = Poll.CHECKLIST.equals(k) ? 1 : 2;
         if (opts.size() < min || opts.size() > Poll.MAX_OPTIONS) throw ApiException.validation("options: " + min + ".." + Poll.MAX_OPTIONS);
         if (Poll.POLL.equals(k) && new LinkedHashSet<>(opts).size() != opts.size()) throw ApiException.validation("options must be unique");
-        Message message = messageService.sendMessage(userId, chatId, q, List.of(), null, null, null, null, clientNonce);
+        Message message = messageService.sendMessage(userId, chatId, q, List.of(), null, null, null, replyToMessageId, clientNonce);
         if (polls.findByMessageId(message.getId()).isPresent()) return message; // повтор с тем же clientNonce
         Poll poll = polls.save(new Poll(UUID.randomUUID(), message.getId(), k, q, Poll.POLL.equals(k) && multiple,
                 Poll.POLL.equals(k) && anonymous, false, Instant.now()));
@@ -120,6 +127,28 @@ public class PollService {
         if (!m.getSenderId().equals(userId)) throw ApiException.forbidden("only the author can close the poll");
         if (!poll.closed()) polls.save(poll.close());
         updated(chatId, userId, messageId);
+    }
+
+    /** #749: stopPoll бота — закрыть опрос своего сообщения (чужой или не опрос — 400). */
+    @Transactional
+    public PollView closeByBot(UUID botId, UUID chatId, UUID messageId) {
+        chatRepository.findParticipant(chatId, botId).orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        Message m = messageRepository.findById(messageId).filter(x -> x.getChatId().equals(chatId) && !x.isDeleted())
+                .orElseThrow(() -> ApiException.notFound("message"));
+        Poll poll = polls.findByMessageId(m.getId()).filter(p -> !p.isChecklist() && botId.equals(m.getSenderId()))
+                .orElseThrow(() -> ApiException.validation("message can't be stopped"));
+        if (!poll.closed()) polls.save(poll.close());
+        updated(chatId, botId, messageId);
+        return view(messageId);
+    }
+
+    /** #749: сводка опроса без зрителя (для бота chosen всегда false). */
+    @Transactional(readOnly = true)
+    public PollView view(UUID messageId) {
+        forget(messageId);
+        PollView v = forMessage(messageId, new UUID(0, 0));
+        forget(messageId);
+        return v;
     }
 
     /** Кто за что голосовал — только в открытых опросах. */

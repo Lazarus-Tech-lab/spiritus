@@ -19,8 +19,16 @@ import ru.spiritus.application.port.out.ChatRepository;
 import ru.spiritus.application.port.out.UserRepository;
 import ru.spiritus.application.service.BotActionPolicy;
 import ru.spiritus.application.service.MessageService;
+import ru.spiritus.application.service.PollService;
+import ru.spiritus.application.service.ReactionService;
+import ru.spiritus.web.dto.InternalBotWebDtos.PollDto;
+import ru.spiritus.web.dto.InternalBotWebDtos.PollOptionDto;
+import ru.spiritus.web.dto.InternalBotWebDtos.PollRequest;
+import ru.spiritus.web.dto.InternalBotWebDtos.PollSendResponse;
+import ru.spiritus.web.dto.InternalBotWebDtos.ReactionRequest;
 import ru.spiritus.domain.BotCommand;
 import ru.spiritus.domain.Message;
+import ru.spiritus.domain.Poll;
 import ru.spiritus.domain.User;
 import ru.spiritus.web.dto.InternalBotWebDtos.CommandDto;
 import ru.spiritus.web.dto.InternalBotWebDtos.CommandsRequest;
@@ -68,10 +76,14 @@ public class InternalBotController {
     private final ChatRepository chats;
     private final AttachmentService attachments;
     private final UserService userService;
+    private final PollService pollService;
+    private final ReactionService reactionService;
 
     public InternalBotController(MessageService messageService, BotRepository bots, UserRepository users,
                                  BotActionPolicy policy, ChatRepository chats, AttachmentService attachments,
-                                 UserService userService) {
+                                 UserService userService, PollService pollService, ReactionService reactionService) {
+        this.pollService = pollService;
+        this.reactionService = reactionService;
         this.attachments = attachments;
         this.userService = userService;
         this.messageService = messageService;
@@ -117,6 +129,50 @@ public class InternalBotController {
         Message m = messageService.sendMessage(botUserId, request.chatId(), request.text(), files, null,
                 request.stickerId(), null, request.replyToMessageId(), null, null, null, null, null, request.replyMarkup());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponseWithFiles(m));
+    }
+
+    // ---- опросы и реакции (#749) ----
+
+    private static PollDto toPoll(PollService.PollView v) {
+        return new PollDto(v.id(), v.question(), v.multiple(), v.anonymous(), v.closed(), v.voters(),
+                v.options().stream().map(o -> new PollOptionDto(o.text(), o.votes())).toList());
+    }
+
+    @PostMapping("/polls")
+    public ResponseEntity<PollSendResponse> sendPoll(@PathVariable UUID botUserId, @RequestBody PollRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.chatId() == null) throw ApiException.validation("chatId is required");
+        policy.checkSend(botUserId, request.chatId());
+        Message m = pollService.create(botUserId, request.chatId(), Poll.POLL, request.question(), request.options(),
+                request.multiple(), request.anonymous(), null, request.replyToMessageId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(new PollSendResponse(m.getId(), m.getChatId(),
+                m.getChatSeq() == null ? 0L : m.getChatSeq(), m.getCreatedAt(), toPoll(pollService.view(m.getId()))));
+    }
+
+    @PostMapping("/messages/{messageId}/poll/close")
+    public PollDto stopPoll(@PathVariable UUID botUserId, @PathVariable UUID messageId, @RequestParam UUID chatId) {
+        requireBot(botUserId);
+        policy.requireAccessible(chatId);
+        return toPoll(pollService.closeByBot(botUserId, chatId, messageId));
+    }
+
+    @PutMapping("/messages/{messageId}/reaction")
+    public ResponseEntity<Void> react(@PathVariable UUID botUserId, @PathVariable UUID messageId,
+                                      @RequestBody ReactionRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.chatId() == null) throw ApiException.validation("chatId is required");
+        policy.requireAccessible(request.chatId());
+        reactionService.react(botUserId, request.chatId(), messageId, request.emoji());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/messages/{messageId}/reaction")
+    public ResponseEntity<Void> unreact(@PathVariable UUID botUserId, @PathVariable UUID messageId,
+                                        @RequestParam UUID chatId) {
+        requireBot(botUserId);
+        policy.requireAccessible(chatId);
+        reactionService.unreact(botUserId, chatId, messageId);
+        return ResponseEntity.noContent().build();
     }
 
     // ---- пересылка и копирование (#735) ----

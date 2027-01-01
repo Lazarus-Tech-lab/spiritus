@@ -30,6 +30,7 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
     static final UUID UPLOADED = UUID.fromString("00000000-0000-0000-0000-00000000f001");
     static final UUID KNOWN = UUID.fromString("00000000-0000-0000-0000-00000000f002");
     static volatile String urlError;
+    static volatile boolean pollStopError;
     static volatile String lastKind = "IMAGE";
     static volatile String lastName = "a.png";
     static volatile String lastType = "image/png";
@@ -93,6 +94,19 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                     code = 400;
                     out = "{\"message\":\"wrong file_id\"}";
                 }
+            } else if (method.equals("POST") && path.endsWith("/polls")) {
+                CALLS.add(method + " " + ex.getRequestURI() + " " + body);
+                code = 201;
+                out = "{\"messageId\":\"" + UUID.randomUUID() + "\",\"chatId\":\"" + CHAT + "\",\"chatSeq\":60,"
+                        + "\"createdAt\":\"2026-12-31T10:00:00Z\",\"poll\":" + poll(false) + "}";
+            } else if (method.equals("POST") && path.endsWith("/poll/close")) {
+                CALLS.add(method + " " + ex.getRequestURI() + " " + body);
+                if (pollStopError) {
+                    code = 400;
+                    out = "{\"message\":\"message can't be stopped\"}";
+                } else {
+                    out = poll(true);
+                }
             } else if (method.equals("POST") && (path.endsWith("/messages/forward") || path.endsWith("/messages/copy"))) {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
                 code = 201;
@@ -127,6 +141,12 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                 + type + "\",\"sizeBytes\":" + size + ",\"durationSec\":" + ("VOICE".equals(kind) ? 7 : "null") + "}";
     }
 
+    static String poll(boolean closed) {
+        return "{\"id\":\"" + UUID.randomUUID() + "\",\"question\":\"Q\",\"multiple\":false,\"anonymous\":true,"
+                + "\"closed\":" + closed + ",\"voters\":0,\"options\":[{\"text\":\"a\",\"votes\":0},"
+                + "{\"text\":\"b\",\"votes\":0}]}";
+    }
+
     static String sent(int seq, String file) {
         return "{\"messageId\":\"" + UUID.randomUUID() + "\",\"chatId\":\"" + CHAT + "\",\"chatSeq\":" + seq
                 + ",\"createdAt\":\"2026-12-31T10:00:00Z\",\"replyMarkup\":null,\"editedAt\":null,\"attachments\":["
@@ -151,6 +171,7 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
         limiter.reset();
         CALLS.clear();
         urlError = null;
+        pollStopError = false;
         lastKind = "IMAGE";
         lastName = "a.png";
         lastType = "image/png";

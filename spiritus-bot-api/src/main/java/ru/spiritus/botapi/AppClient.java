@@ -46,6 +46,12 @@ public class AppClient {
 
     public record MemberCount(long count) {}
 
+    /** #749: опрос и ответ sendPoll. */
+    public record PollOption(String text, long votes) {}
+    public record Poll(UUID id, String question, boolean multiple, boolean anonymous, boolean closed, long voters,
+                       List<PollOption> options) {}
+    public record PollSent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, Poll poll) {}
+
     private final RestClient http;
     private final String secret;
     private final String base;
@@ -194,6 +200,33 @@ public class AppClient {
     public long memberCount(UUID botUserId, UUID chatId) {
         MemberCount c = call(HttpMethod.GET, "/internal/bots/" + botUserId + "/chats/" + chatId + "/member-count", null, MemberCount.class);
         return c == null ? 0 : c.count();
+    }
+
+    public PollSent sendPoll(UUID botUserId, UUID chatId, String question, List<String> options, boolean multiple,
+                             boolean anonymous, UUID replyToMessageId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chatId", chatId.toString());
+        body.put("question", question);
+        body.put("options", options);
+        body.put("multiple", multiple);
+        body.put("anonymous", anonymous);
+        if (replyToMessageId != null) body.put("replyToMessageId", replyToMessageId.toString());
+        return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/polls", body, PollSent.class);
+    }
+
+    public Poll stopPoll(UUID botUserId, UUID chatId, UUID messageId) {
+        return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/messages/" + messageId + "/poll/close?chatId=" + chatId,
+                null, Poll.class);
+    }
+
+    public void setReaction(UUID botUserId, UUID chatId, UUID messageId, String emoji) {
+        call(HttpMethod.PUT, "/internal/bots/" + botUserId + "/messages/" + messageId + "/reaction",
+                Map.of("chatId", chatId.toString(), "emoji", emoji), Void.class);
+    }
+
+    public void removeReaction(UUID botUserId, UUID chatId, UUID messageId) {
+        call(HttpMethod.DELETE, "/internal/bots/" + botUserId + "/messages/" + messageId + "/reaction?chatId=" + chatId,
+                null, Void.class);
     }
 
     public void deleteMessage(UUID botUserId, UUID chatId, UUID messageId) {

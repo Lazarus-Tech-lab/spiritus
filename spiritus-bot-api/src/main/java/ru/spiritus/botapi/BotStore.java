@@ -145,14 +145,21 @@ public class BotStore {
         jdbc.update("DELETE FROM bot_updates WHERE bot_user_id = ? AND update_id < ?", botUserId, offset);
     }
 
-    /** Обновления с update_id >= from (по возрастанию); allowed — фильтр по типам, null/пусто — все. */
+    /** Обновления с update_id >= from (по возрастанию); allowed — фильтр по типам, null/пусто — все, кроме {@link UpdateMapper#EXCLUDED_BY_DEFAULT}. */
     public List<StoredUpdate> fetch(UUID botUserId, long from, int limit, List<String> allowed) {
+        return fetch(botUserId, from, limit, allowed, true);
+    }
+
+    private List<StoredUpdate> fetch(UUID botUserId, long from, int limit, List<String> allowed, boolean defaultFilter) {
         StringBuilder sql = new StringBuilder(
                 "SELECT update_id, type, payload FROM bot_updates WHERE bot_user_id = ? AND update_id >= ?");
         List<Object> args = new ArrayList<>(List.of(botUserId, from));
         if (allowed != null && !allowed.isEmpty()) {
             sql.append(" AND type IN (").append(String.join(",", allowed.stream().map(a -> "?").toList())).append(")");
             args.addAll(allowed);
+        } else if (defaultFilter) {
+            // как в Telegram: без явного allowed_updates message_reaction и chat_member не приходят (#749)
+            sql.append(" AND type NOT IN ('" + String.join("','", UpdateMapper.EXCLUDED_BY_DEFAULT) + "')");
         }
         sql.append(" ORDER BY update_id LIMIT ?");
         args.add(limit);
@@ -229,7 +236,7 @@ public class BotStore {
 
     /** Первое обновление очереди (по update_id) или empty. */
     public Optional<StoredUpdate> firstUpdate(UUID botUserId) {
-        return fetch(botUserId, 0, 1, null).stream().findFirst();
+        return fetch(botUserId, 0, 1, null, false).stream().findFirst();
     }
 
     /** Захват бота на lease (защита от двух инстансов): true — захвачен. */

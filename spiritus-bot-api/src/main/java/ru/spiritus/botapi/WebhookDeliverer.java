@@ -169,13 +169,14 @@ public class WebhookDeliverer {
     }
 
     private static boolean allowed(BotStore.Webhook wh, String type) {
-        if (wh.allowedUpdates() == null || wh.allowedUpdates().isBlank()) return true;
+        boolean byDefault = !UpdateMapper.EXCLUDED_BY_DEFAULT.contains(type); // #749: message_reaction — только явно
+        if (wh.allowedUpdates() == null || wh.allowedUpdates().isBlank()) return byDefault;
         try {
             List<String> types = new ArrayList<>();
             JSON.readTree(wh.allowedUpdates()).forEach(t -> types.add(t.asText()));
-            return types.isEmpty() || types.contains(type);
+            return types.isEmpty() ? byDefault : types.contains(type);
         } catch (JsonProcessingException e) {
-            return true;
+            return byDefault;
         }
     }
 

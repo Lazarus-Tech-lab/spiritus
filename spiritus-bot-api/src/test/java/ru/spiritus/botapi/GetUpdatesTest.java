@@ -124,4 +124,30 @@ class GetUpdatesTest extends AbstractBotApiTest {
         assertEquals(1, count());
         assertTrue(store.fetch(BOT, 0, 10, null).stream().allMatch(u -> u.updateId() == 2));
     }
+
+    @Test
+    void messageReactionOnlyWithExplicitAllowedUpdates() throws Exception {
+        deliver("message", messageEvent(1, "a"));
+        var r = json.createObjectNode();
+        r.put("botUserId", BOT.toString());
+        r.put("chatId", CHAT.toString());
+        r.put("messageId", java.util.UUID.randomUUID().toString());
+        r.put("chatSeq", 1);
+        r.put("userId", HUMAN.toString());
+        r.put("newEmoji", "\uD83D\uDC4D");
+        r.put("createdAt", "2026-12-31T10:00:00Z");
+        deliver("message_reaction", r);
+        assertEquals(2, count());
+        // по умолчанию реакции не приходят, а message - приходит
+        mvc.perform(get(url("getUpdates"))).andExpect(jsonPath("$.result.length()").value(1))
+                .andExpect(jsonPath("$.result[0].message.text").value("a"));
+        mvc.perform(post(url("getUpdates")).contentType(MediaType.APPLICATION_JSON).content("{\"allowed_updates\":[]}"))
+                .andExpect(jsonPath("$.result.length()").value(1));
+        // явный запрос - приходят; список запоминается
+        mvc.perform(post(url("getUpdates")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowed_updates\":[\"message\",\"message_reaction\"]}"))
+                .andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.result[1].message_reaction.new_reaction[0].emoji").value("\uD83D\uDC4D"));
+        mvc.perform(get(url("getUpdates"))).andExpect(jsonPath("$.result.length()").value(2));
+    }
 }

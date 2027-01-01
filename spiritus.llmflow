@@ -2729,7 +2729,7 @@
           "y": 1020.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Реакции на сообщения (#9). Ставить может любой участник чата (в канале — и подписчик), одна реакция на пользователя: новая заменяет прежнюю, повтор той же — без изменений и без события. Удалённое сообщение — 400, чужой чат/истёкшее — 404, не участник — 403. После коммита — ChatEvent message.reactions. Плюс reactedUsers (#59): GET …/messages/{id}/reactions — [{userId, displayName, username, avatarUrl, emoji, createdAt}], свежие сверху. #404: reactedUsers на пост канала (parentMessageId null) — только OWNER/ADMIN, остальным 403: реакции на посты анонимны. #408: ReactionSummary.userIds — кто поставил (≤ 3, свежие первыми), только если на сообщении всего ≤ AVATAR_LIMIT (3) поставивших и не пост канала (сообщения и чаты — пачкой); событие message.reactions на пост канала — actorId автора поста, не поставившего (не раскрывать анонимные реакции).",
+          "notes": "Реакции на сообщения (#9). Ставить может любой участник чата (в канале — и подписчик), одна реакция на пользователя: новая заменяет прежнюю, повтор той же — без изменений и без события. Удалённое сообщение — 400, чужой чат/истёкшее — 404, не участник — 403. После коммита — ChatEvent message.reactions. Плюс reactedUsers (#59): GET …/messages/{id}/reactions — [{userId, displayName, username, avatarUrl, emoji, createdAt}], свежие сверху. #404: reactedUsers на пост канала (parentMessageId null) — только OWNER/ADMIN, остальным 403: реакции на посты анонимны. #408: ReactionSummary.userIds — кто поставил (≤ 3, свежие первыми), только если на сообщении всего ≤ AVATAR_LIMIT (3) поставивших и не пост канала (сообщения и чаты — пачкой); событие message.reactions на пост канала — actorId автора поста, не поставившего (не раскрывать анонимные реакции). ReactionService: react/unreact вызывают publishToBots(message, userId, oldEmoji, newEmoji) — после коммита, с try/catch; chatBots(chatId) выбирает получателей (без каналов, SystemAccount и BotFather, реакции самих ботов не доставляются); сеттер setBotUpdates (BotRepository, BotUpdatePublisher, необязательный).",
           "desc": "Стикерпаки: создание паков любыми пользователями (название, описание), загрузка PNG с синхронной конвертацией в WebP с альфой, каталог, установка пака в профиль и снапшоты отправленных стикеров.",
           "group_id": "grp_application",
           "db_type": "",
@@ -2774,7 +2774,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3250,7 +3250,7 @@
           "y": 980.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "#327: опросы (POLL: 2..12 вариантов, один/несколько ответов, анонимный/открытый) и списки задач (CHECKLIST: 1..12 пунктов). create — сообщение через MessageService.sendMessage (текст = вопрос, clientNonce — идемпотентность), не в SECRET (400); vote — замена моих голосов (пусто — отозвать; один ответ — ≤1; закрыт — 409); toggle — пункт списка (в канале — авторы); close — только автор; voters — только открытые. Изменения — message.updated. forMessages — сводка батчем на страницу (кэш запроса).",
+          "notes": "#327: опросы (POLL: 2..12 вариантов, один/несколько ответов, анонимный/открытый) и списки задач (CHECKLIST: 1..12 пунктов). create — сообщение через MessageService.sendMessage (текст = вопрос, clientNonce — идемпотентность), не в SECRET (400); vote — замена моих голосов (пусто — отозвать; один ответ — ≤1; закрыт — 409); toggle — пункт списка (в канале — авторы); close — только автор; voters — только открытые. Изменения — message.updated. forMessages — сводка батчем на страницу (кэш запроса). PollService: перегрузка create(..., clientNonce, replyToMessageId) для sendPoll бота (старая сигнатура делегирует с null); closeByBot(botId, chatId, messageId) — только своё сообщение-опрос, не чеклист (иначе 400), участник обязателен; view(messageId) — сводка без зрителя (chosen=false).",
           "desc": "Отправка (текст, вложения любого вида, стикеры, комментарии к постам, секретные E2EE-сообщения с TTL 24 часа на сервере), пересылка, поиск и фильтры, read-receipts по lastReadAt: проверка участника и права писать, привязка вложений и стикер-снапшотов, публикация события после коммита.",
           "group_id": "grp_application",
           "db_type": "",
@@ -3262,7 +3262,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 1,
+          "template_version": 2,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3772,7 +3772,7 @@
           "y": 440.0,
           "width": 176,
           "height": 78,
-          "notes": "#690: обмен общий (RabbitConfig.EXCHANGE), обновления ботам публикуются с ключами bot.update.* в очередь bot-updates (TTL 60 с): callback_query (#690), inline_query и chosen_inline_result (#700). Ответы ботов: bot-callback-answers (#690) и bot-inline-answers (#700) — слушают BotCallbackAnswerListener / BotInlineAnswerListener в spiritus-app. Очереди объявлены только в app. План: #695 — потребитель bot-updates — spiritus-bot-api (getUpdates и webhook-доставка). Новый ключ bot.update.message (RabbitBotUpdatePublisher.publishMessage, тип MessageUpdate) публикуется из MessageService после коммита. Потребитель очереди bot-updates — BotUpdatesListener в spiritus-bot-api (раньше план). Ответы ботов: AnswerPublisher в spiritus-bot-api публикует в bot-callback-answers и bot-inline-answers. Интеграционные тесты пути callback/inline на настоящем RabbitMQ (Testcontainers, rabbitmq:3.13): bot-api — BotApiRabbitIntegrationTest (событие в spiritus.events → getUpdates → answer* → bot-callback-answers/bot-inline-answers), app — BotRabbitRoundTripIntegrationTest (заглушка бота на bot-updates, голый JSON без __TypeId__, как bot-api). Без Docker пропускаются. testcontainers.version=1.21.4 в корневом pom (1.20.x не работает с Docker 29+). BotUpdatePublisher.MessageUpdate: новое поле attachments (id, вид, имя, тип, размер, длительность). Событие bot.update.message остаётся JSON без __TypeId__; получатели без поля его игнорируют. BotUpdatePublisher: MessageUpdate получает поля chatType (GROUP или CHANNEL, null — личный чат) и replyToSenderId; новые default-методы publishChannelPost(MessageUpdate) и publishMyChatMember(ChatMemberUpdate); record ChatMemberUpdate(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt). RabbitBotUpdatePublisher отправляет в routing key bot.update.channel_post и bot.update.my_chat_member. Формат JSON как у bot.update.message, тесты: ChatMemberBotEventTest.",
+          "notes": "#690: обмен общий (RabbitConfig.EXCHANGE), обновления ботам публикуются с ключами bot.update.* в очередь bot-updates (TTL 60 с): callback_query (#690), inline_query и chosen_inline_result (#700). Ответы ботов: bot-callback-answers (#690) и bot-inline-answers (#700) — слушают BotCallbackAnswerListener / BotInlineAnswerListener в spiritus-app. Очереди объявлены только в app. План: #695 — потребитель bot-updates — spiritus-bot-api (getUpdates и webhook-доставка). Новый ключ bot.update.message (RabbitBotUpdatePublisher.publishMessage, тип MessageUpdate) публикуется из MessageService после коммита. Потребитель очереди bot-updates — BotUpdatesListener в spiritus-bot-api (раньше план). Ответы ботов: AnswerPublisher в spiritus-bot-api публикует в bot-callback-answers и bot-inline-answers. Интеграционные тесты пути callback/inline на настоящем RabbitMQ (Testcontainers, rabbitmq:3.13): bot-api — BotApiRabbitIntegrationTest (событие в spiritus.events → getUpdates → answer* → bot-callback-answers/bot-inline-answers), app — BotRabbitRoundTripIntegrationTest (заглушка бота на bot-updates, голый JSON без __TypeId__, как bot-api). Без Docker пропускаются. testcontainers.version=1.21.4 в корневом pom (1.20.x не работает с Docker 29+). BotUpdatePublisher.MessageUpdate: новое поле attachments (id, вид, имя, тип, размер, длительность). Событие bot.update.message остаётся JSON без __TypeId__; получатели без поля его игнорируют. BotUpdatePublisher: MessageUpdate получает поля chatType (GROUP или CHANNEL, null — личный чат) и replyToSenderId; новые default-методы publishChannelPost(MessageUpdate) и publishMyChatMember(ChatMemberUpdate); record ChatMemberUpdate(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt). RabbitBotUpdatePublisher отправляет в routing key bot.update.channel_post и bot.update.my_chat_member. Формат JSON как у bot.update.message, тесты: ChatMemberBotEventTest. BotUpdatePublisher: новый ReactionUpdate(botUserId, chatId, chatType, messageId, chatSeq, userId, oldEmoji, newEmoji, createdAt) и publishMessageReaction; RabbitBotUpdatePublisher отправляет в routing key bot.update.message_reaction. Тесты: ReactionBotEventTest.",
           "desc": "Очереди ботов в RabbitMQ: обновления ботам (bot.update.*) и ответы ботов на callback и inline-запросы.",
           "group_id": "grp_infra",
           "db_type": "",
@@ -3784,7 +3784,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 5,
+          "template_version": 6,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3814,7 +3814,7 @@
           "y": 300.0,
           "width": 176,
           "height": 78,
-          "notes": "План: #695 — отдельный сервис spiritus-bot-api; nginx проксирует /bot<token>/<method> и /file/bot<token>/<path>. Аутентификация — токен бота (сверка с bots.token_hash). Методы (docs/plans/BOTS.md): #696 волна A — личка с ботом: getMe, getUpdates, setWebhook/deleteWebhook/getWebhookInfo, sendMessage, editMessageText/ReplyMarkup, deleteMessage, answerCallbackQuery, sendChatAction, set/get/deleteMyCommands, медиа (sendPhoto/Document/Voice/Video/Audio/Sticker, getFile), forward/copyMessage, getChat, setMyName/Description; тест совместимости в CI. #698 волна B — группы и каналы: privacy mode, /cmd@botname, бот-админ канала, getChatMember/Administrators, ban/restrict, pin, опросы, реакции, sendMediaGroup, темы форума, chat_member-апдейты. Волна C (по необходимости): answerInlineQuery, Web Apps, editMessageMedia, sendLocation/sendContact. Неподдерживаемый метод — 404 «method not supported by Spiritus». Отправка сообщений — через внутренний API spiritus-app (общий поток MessageService). Пока не реализовано. Модуль spiritus-bot-api (порт 8083). BotApiController: /bot<token>/<method>, проверка токена через BotStore.authenticate (SHA-256, отозванный — отказ). Методы getMe, getUpdates (long polling через LongPollHub), answerCallbackQuery и answerInlineQuery (AnswerPublisher -> bot-callback-answers / bot-inline-answers). Params, BotApiException, UpdateMapper (событие очереди -> Telegram Update). Остальные методы (send*, getChat, группы и т.д.) пока не реализованы — 404. Добавлены методы setWebhook (url, certificate, secret_token, max_connections, allowed_updates; без allowed_updates прежний список сохраняется), deleteWebhook и getWebhookInfo. Параметр certificate больше 1 МБ или невалидный → 400. getUpdates при активном webhook → 409. Изменены BotApiController и Params (параметры webhook). Клиенты (Android/web) не менялись. Новые классы: AppClient (POST /internal/bots/{botUserId}/messages на spiritus-app с заголовком X-Spiritus-Internal-Secret; ошибки app маппятся в BotApiException, 403/404/400 → Telegram-подобные коды, прочее → 500), RateLimiter (окна по боту, по паре бот+чат в личке и в группе; при превышении 429 с retry_after). Изменены BotApiController (метод sendMessage, только text; chat_id → чат через BotStore.chatByTgId), BotStore (chatByTgId). Конфиг: spiritus.app.url (SPIRITUS_APP_URL, по умолчанию http://spiritus-app:8080), spiritus.app.internal-secret (BOT_INTERNAL_SECRET); docker-compose передаёт оба в spiritus-bot-api. Тесты: RateLimiterTest, SendMessageTest, TransportTest (правка). Добавлены TgFormat (parse_mode HTML/MarkdownV2/Markdown и entities → RichMarkdown Spiritus; при ошибке разбора уходит исходный текст) и методы editMessageText, editMessageReplyMarkup, deleteMessage, sendChatAction, setMyCommands, getMyCommands, deleteMyCommands, getChat; NOOP_METHODS (logout, close и др.). sendMessage принимает reply_markup (до 8 КБ) и reply_to. BotApiController, BotStore (messageIdBySeq, chatForBot/ChatView), AppClient — вызовы arch_ctrl_internalbot вместо прямой отправки в app. Тесты: TgFormatTest, BotMethodsTest, SendMessageTest, InternalBotActionsTest (app). BotApiController: отправка медиа через sendMedia (фото, документы, аудио, видео, голос, видеосообщения, стикеры; multipart, file_id или URL), getFile и GET /file/bot<token>/<path> (BotMedia, AppClient.FileContent), forwardMessage, copyMessage, getMyName/setMyName, getMyDescription/setMyDescription, getMyShortDescription/setMyShortDescription, logOut, close (logOut и close — приватные обработчики, снимают ждущие getUpdates). Params: partFile для multipart-полей. AppClient: sendMessage с fileIds, forward, copy, getProfile/setProfile, upload, uploadByUrl, file, fileContent, commandsUri. BotMedia: выбор поля по виду и сборка файлов ответа и обновления. TgFormat: экранирование спецсимволов по набору Telegram, суррогатные пары, entities → разметка Spiritus; набранная разметка не экранируется; -- экранируется. application.yml: multipart до 50 МБ на файл, 55 МБ на запрос. Тесты: BotMediaTest, BotForwardCopyTest, BotMethodsTest, BotUrlFetchTest, TgFormatTest, UpdateMapperTest, TransportTest. BotApiController (file-эндпоинт /file/bot<token>/<path>): uri = UriUtils.decode(req.getRequestURI(), UTF-8) перед поиском префикса токена и пути. Остальное без изменений. answerInlineQuery: медиа-результаты photo/gif/mpeg4_gif/document по *_url и *_file_id (и sticker_file_id) переводятся во вложения бота (URL скачивает app через SafeHttpFetcher); до 50 результатов; недоступный файл отбрасывает результат, миниатюру — нет BotApiController: case-ветки getchatmember, getchatadministrators, getchatmembercount; memberChat(bot, params) берет чат по chat_id, иначе bad request chat not found. Конструктор получает UpdateMapper. AppClient: member, admins, memberCount (records Member и MemberCount) ходят во внутренний API app. Тесты: BotMethodsTest.",
+          "notes": "BotApiController: case-ветки sendpoll, stoppoll, setmessagereaction. AppClient: вызовы внутреннего API polls, poll/close и reaction (PUT/DELETE). UpdateMapper: MESSAGE_REACTION, EXCLUDED_BY_DEFAULT (message_reaction, chat_member), метод reaction(e) → old_reaction/new_reaction. BotStore.fetch: фильтр EXCLUDED_BY_DEFAULT при пустом allowed_updates; firstUpdate без фильтра. Тесты: BotPollTest, BotReactionTest, UpdateMapperTest, GetUpdatesTest.",
           "desc": "План: #695/#696 — HTTP Bot API, совместимый по форме с Telegram Bot API: /bot<token>/<method> и /file/bot<token>/<path>.",
           "group_id": "grp_bot_api",
           "db_type": "",
@@ -3826,7 +3826,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 10,
+          "template_version": 12,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3898,7 +3898,7 @@
           "y": 580.0,
           "width": 176,
           "height": 78,
-          "notes": "План: #695/#696 — POST обновлений на URL из setWebhook с ретраями и секретом (X-Telegram-Bot-Api-Secret-Token-совместимый заголовок); сертификат бота (параметр certificate setWebhook) — доверие именно к нему для этого URL. Пока не реализовано. Реализовано: WebhookDeliverer — последовательная доставка на URL из setWebhook, бэкофф 1→60 с, без редиректов, таймаут 10 с, заголовок X-Telegram-Bot-Api-Secret-Token; claim через bots.webhook_locked_until с продлением перед каждой попыткой; ошибки в webhook_last_error_*. WebhookTls — при заданном certificate доверие только ему, иначе системные CA. Пункт «пока не реализовано» выше снят.",
+          "notes": "План: #695/#696 — POST обновлений на URL из setWebhook с ретраями и секретом (X-Telegram-Bot-Api-Secret-Token-совместимый заголовок); сертификат бота (параметр certificate setWebhook) — доверие именно к нему для этого URL. Пока не реализовано. Реализовано: WebhookDeliverer — последовательная доставка на URL из setWebhook, бэкофф 1→60 с, без редиректов, таймаут 10 с, заголовок X-Telegram-Bot-Api-Secret-Token; claim через bots.webhook_locked_until с продлением перед каждой попыткой; ошибки в webhook_last_error_*. WebhookTls — при заданном certificate доверие только ему, иначе системные CA. Пункт «пока не реализовано» выше снят. WebhookDeliverer.allowed: типы из UpdateMapper.EXCLUDED_BY_DEFAULT (message_reaction, chat_member) без явного allowed_updates не доставляются; при пустом списке или ошибке парсинга — тот же default.",
           "desc": "План: #695/#696 — доставка обновлений на webhook бота (setWebhook), в т.ч. с самоподписанным сертификатом бота.",
           "group_id": "grp_bot_api",
           "db_type": "",
@@ -3910,7 +3910,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -4066,7 +4066,7 @@
           "y": 1854.0,
           "width": 176,
           "height": 78,
-          "notes": "Эндпоинты /internal/bots/{botUserId}/…, которые вызывает spiritus-bot-api (доступ по общему секрету, InternalSecretFilter, @Hidden). Отправка сообщения, ответ, правка текста и кнопок, удаление, «печатает», команды бота (setMyCommands/getMyCommands/deleteMyCommands), кнопки callback. Права и события — через MessageService; правила 403/404 — BotActionPolicy; лимит команд MAX_COMMANDS=100. Новые эндпоинты InternalBotController: POST /files (тело application/octet-stream), POST /files/url (загрузка по URL), GET /files/{fileId} (метаданные), GET /files/{fileId}/content (байты), POST /messages/forward и POST /messages/copy (MessageService.forwardByBot и copyByBot), GET и PUT /profile (name, description, shortDescription). Отправка сообщения принимает attachmentIds, подпись — text. DTO в InternalBotWebDtos: FileResponse, UrlFileRequest, ForwardRequest, CopyRequest, ProfileDto. Доступ к файлам проверяет AttachmentService.requireBotAccess. Все эндпоинты за InternalSecretFilter. InternalBotController: GET /internal/bots/{botUserId}/chats/{chatId}/members/{userId}, .../admins и .../member-count (за InternalSecretFilter). Проверка requireBot и policy.requireBotMember, не участник — 404. Ответы: InternalBotWebDtos.MemberDto(userId, status) и CountDto(count); admins — владелец первым. Статусы: creator, administrator, member, left.",
+          "notes": "InternalBotController: POST /internal/bots/{botUserId}/polls (201, сводка сообщения с опросом), POST .../messages/{id}/poll/close?chatId= (poll), PUT и DELETE .../messages/{id}/reaction?chatId= (204). InternalBotWebDtos: PollRequest, PollSendResponse, PollDto, PollOptionDto, ReactionRequest. Все за InternalSecretFilter. Тесты: InternalBotPollTest.",
           "desc": "",
           "group_id": null,
           "db_type": "",
@@ -4078,7 +4078,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -16398,6 +16398,54 @@
       "at": "2027-01-01 21:10:51",
       "kind": "feat",
       "text": "#698: чтение названия чата и поиск пользователя по user_id Bot API для новых апдейтов."
+    },
+    {
+      "id": "changelog_749_feat",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "Bot API B3: sendPoll/stopPoll, setMessageReaction/deleteMessageReaction-совместимые методы; message_reaction в getUpdates только при явном allowed_updates."
+    },
+    {
+      "id": "changelog_749_feat_2",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "Внутренний API для бота: создание опроса, закрытие опроса и реакции бота (#749)."
+    },
+    {
+      "id": "changelog_749_feat_3",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "Обновления message_reaction ботам через RabbitMQ (#749)."
+    },
+    {
+      "id": "changelog_749_feat_4",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "Опросы от бота через Bot API и закрытие ботом (#749)."
+    },
+    {
+      "id": "changelog_749_feat_5",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "message_reaction для ботов (#749): реакции людей в DIRECT и в GROUP, где бот OWNER/ADMIN, уходят в очередь бота."
+    },
+    {
+      "id": "changelog_749_feat_6",
+      "at": "2027-01-01 21:52:49",
+      "kind": "feat",
+      "text": "Webhook: message_reaction доставляется только при явном allowed_updates (#749)."
+    },
+    {
+      "id": "changelog_749_feat_7",
+      "at": "2027-01-01 21:52:59",
+      "kind": "feat",
+      "text": "Bot API B3: методы sendPoll, stopPoll и setMessageReaction; message_reaction в getUpdates только при явном allowed_updates."
+    },
+    {
+      "id": "changelog_749_feat_8",
+      "at": "2027-01-01 21:53:02",
+      "kind": "feat",
+      "text": "Внутренний API для бота: создание опроса, закрытие опроса и реакции бота (#749)."
     }
   ],
   "saved_services": [

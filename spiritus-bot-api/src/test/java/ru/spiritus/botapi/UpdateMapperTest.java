@@ -223,4 +223,30 @@ class UpdateMapperTest extends AbstractBotApiTest {
         e.remove("newStatus");
         assertNull(mapper.map("my_chat_member", e));
     }
+
+    @Test
+    void messageReactionMapsOldAndNewEmoji() throws Exception {
+        ObjectNode e = json.createObjectNode();
+        e.put("botUserId", BOT.toString());
+        e.put("chatId", CHAT.toString());
+        e.put("messageId", UUID.randomUUID().toString());
+        e.put("chatSeq", 9);
+        e.put("userId", HUMAN.toString());
+        e.put("newEmoji", "\uD83D\uDC4D");
+        e.put("createdAt", "2026-12-31T10:00:00Z");
+        JsonNode r = map("message_reaction", e).get("message_reaction");
+        assertEquals(9, r.get("message_id").asLong());
+        assertEquals(333, r.get("chat").get("id").asLong());
+        assertEquals(222, r.get("user").get("id").asLong());
+        assertEquals(0, r.get("old_reaction").size());
+        assertEquals("emoji", r.get("new_reaction").get(0).get("type").asText());
+        assertEquals("\uD83D\uDC4D", r.get("new_reaction").get(0).get("emoji").asText());
+        e.put("oldEmoji", "\uD83D\uDC4D");
+        e.putNull("newEmoji");
+        r = map("message_reaction", e).get("message_reaction");
+        assertEquals(1, r.get("old_reaction").size());
+        assertEquals(0, r.get("new_reaction").size());
+        e.remove("userId");
+        assertNull(mapper.map("message_reaction", e));
+    }
 }
