@@ -3772,7 +3772,7 @@
           "y": 440.0,
           "width": 176,
           "height": 78,
-          "notes": "#690: обмен общий (RabbitConfig.EXCHANGE), обновления ботам публикуются с ключами bot.update.* в очередь bot-updates (TTL 60 с): callback_query (#690), inline_query и chosen_inline_result (#700). Ответы ботов: bot-callback-answers (#690) и bot-inline-answers (#700) — слушают BotCallbackAnswerListener / BotInlineAnswerListener в spiritus-app. Очереди объявлены только в app. План: #695 — потребитель bot-updates — spiritus-bot-api (getUpdates и webhook-доставка). Новый ключ bot.update.message (RabbitBotUpdatePublisher.publishMessage, тип MessageUpdate) публикуется из MessageService после коммита. Потребитель очереди bot-updates — BotUpdatesListener в spiritus-bot-api (раньше план). Ответы ботов: AnswerPublisher в spiritus-bot-api публикует в bot-callback-answers и bot-inline-answers.",
+          "notes": "#690: обмен общий (RabbitConfig.EXCHANGE), обновления ботам публикуются с ключами bot.update.* в очередь bot-updates (TTL 60 с): callback_query (#690), inline_query и chosen_inline_result (#700). Ответы ботов: bot-callback-answers (#690) и bot-inline-answers (#700) — слушают BotCallbackAnswerListener / BotInlineAnswerListener в spiritus-app. Очереди объявлены только в app. План: #695 — потребитель bot-updates — spiritus-bot-api (getUpdates и webhook-доставка). Новый ключ bot.update.message (RabbitBotUpdatePublisher.publishMessage, тип MessageUpdate) публикуется из MessageService после коммита. Потребитель очереди bot-updates — BotUpdatesListener в spiritus-bot-api (раньше план). Ответы ботов: AnswerPublisher в spiritus-bot-api публикует в bot-callback-answers и bot-inline-answers. Интеграционные тесты пути callback/inline на настоящем RabbitMQ (Testcontainers, rabbitmq:3.13): bot-api — BotApiRabbitIntegrationTest (событие в spiritus.events → getUpdates → answer* → bot-callback-answers/bot-inline-answers), app — BotRabbitRoundTripIntegrationTest (заглушка бота на bot-updates, голый JSON без __TypeId__, как bot-api). Без Docker пропускаются. testcontainers.version=1.21.4 в корневом pom (1.20.x не работает с Docker 29+).",
           "desc": "Очереди ботов в RabbitMQ: обновления ботам (bot.update.*) и ответы ботов на callback и inline-запросы.",
           "group_id": "grp_infra",
           "db_type": "",
@@ -3784,7 +3784,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -16001,30 +16001,6 @@
       "text": "Redis хранит счётчики лимита частоты, кеш inline-ответов и реестр queryId (#715)"
     },
     {
-      "id": "changelog_714_feat",
-      "at": "2027-01-01 10:51:24",
-      "kind": "feat",
-      "text": "Bot API получил sendMessage (только текст) через внутренний API spiritus-app и лимиты частоты (30/с на бота, 1/с в личку, 20/мин в группу; 429 с retry_after)."
-    },
-    {
-      "id": "changelog_714_feat_2",
-      "at": "2027-01-01 10:51:24",
-      "kind": "feat",
-      "text": "Добавлена отдельная цепочка безопасности для /internal/** с общим секретом вместо JWT — только для внутреннего API ботов."
-    },
-    {
-      "id": "changelog_714_feat_3",
-      "at": "2027-01-01 10:51:25",
-      "kind": "feat",
-      "text": "Внутренний эндпоинт POST /internal/bots/{botUserId}/messages для spiritus-bot-api: отправка текста от имени бота через MessageService.sendMessage."
-    },
-    {
-      "id": "changelog_714_feat_4",
-      "at": "2027-01-01 10:51:25",
-      "kind": "feat",
-      "text": "Внутренний API ботов /internal/** закрыт на периметре: nginx отдаёт 404."
-    },
-    {
       "id": "changelog_697_release-notes",
       "at": "2027-01-01 11:02:26",
       "kind": "feat",
@@ -16071,6 +16047,36 @@
       "at": "2027-01-01 11:02:48",
       "kind": "docs",
       "text": "Уточнение отчёта версии по клиентам."
+    },
+    {
+      "id": "changelog_716_chore",
+      "at": "2027-01-01 10:54:38",
+      "kind": "chore",
+      "text": "Интеграционные тесты пути callback/inline на настоящем RabbitMQ (Testcontainers, rabbitmq:3.13): bot-api — BotApiRabbitIntegrationTest (событие в spiritus.events → getUpdates → answer* → bot-callback-answers/bot-inline-answers), app — BotRabbitRoundTripIntegrationTest (заглушка бота на bot-updates, голый JSON без __TypeId__, как bot-api). Без Docker пропускаются. testcontainers.version=1.21.4 в корневом pom (1.20.x не работает с Docker 29+)."
+    },
+    {
+      "id": "changelog_714_feat",
+      "at": "2027-01-01 10:51:24",
+      "kind": "feat",
+      "text": "Bot API получил sendMessage (только текст) через внутренний API spiritus-app и лимиты частоты (30/с на бота, 1/с в личку, 20/мин в группу; 429 с retry_after)."
+    },
+    {
+      "id": "changelog_714_feat_2",
+      "at": "2027-01-01 10:51:24",
+      "kind": "feat",
+      "text": "Добавлена отдельная цепочка безопасности для /internal/** с общим секретом вместо JWT — только для внутреннего API ботов."
+    },
+    {
+      "id": "changelog_714_feat_3",
+      "at": "2027-01-01 10:51:25",
+      "kind": "feat",
+      "text": "Внутренний эндпоинт POST /internal/bots/{botUserId}/messages для spiritus-bot-api: отправка текста от имени бота через MessageService.sendMessage."
+    },
+    {
+      "id": "changelog_714_feat_4",
+      "at": "2027-01-01 10:51:25",
+      "kind": "feat",
+      "text": "Внутренний API ботов /internal/** закрыт на периметре: nginx отдаёт 404."
     },
     {
       "id": "changelog_714_fix",
