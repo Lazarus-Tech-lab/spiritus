@@ -9,9 +9,9 @@ import sys
 import traceback
 
 from telegram import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InlineQueryResultArticle,
-                      InputTextMessageContent, ReplyParameters, Update)
-from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, InlineQueryHandler,
-                          MessageHandler, filters)
+                      InlineQueryResultCachedDocument, InputTextMessageContent, ReplyParameters, Update)
+from telegram.ext import (Application, CallbackQueryHandler, ChosenInlineResultHandler, CommandHandler, ContextTypes,
+                          InlineQueryHandler, MessageHandler, filters)
 from telegram.request import HTTPXRequest
 
 URL = os.environ["SPIRITUS_URL"].rstrip("/")
@@ -19,6 +19,9 @@ TOKEN = os.environ["BOT_TOKEN"]
 # Самоподписанный сертификат сервера: доверяем только ему (cert.pem из /api/server-cert.pem).
 SSL = ssl.create_default_context(cafile=os.environ["SPIRITUS_CA"])
 
+
+# #740: file_id своего документа (для inline-результата) и последний chosen_inline_result
+STATE = {"file_id": None, "chosen": None}
 
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx пишет URL с токеном на INFO
 
@@ -69,15 +72,27 @@ async def document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     doc = update.effective_message.document
     data = bytes(await (await doc.get_file()).download_as_bytearray())
     assert len(data) == doc.file_size, (len(data), doc.file_size)
-    await update.effective_message.reply_document(document=data, filename="back-" + doc.file_name,
-                                                  caption="sha256:" + hashlib.sha256(data).hexdigest())
+    sent = await update.effective_message.reply_document(document=data, filename="back-" + doc.file_name,
+                                                         caption="sha256:" + hashlib.sha256(data).hexdigest())
+    STATE["file_id"] = sent.document.file_id
 
 
 async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.inline_query
-    await q.answer([InlineQueryResultArticle(id="r1", title="Upper",
-                                             input_message_content=InputTextMessageContent(q.query.upper()))],
-                   cache_time=0)
+    results = [InlineQueryResultArticle(id="r1", title="Upper",
+                                        input_message_content=InputTextMessageContent(q.query.upper()))]
+    if STATE["file_id"]:
+        results.append(InlineQueryResultCachedDocument(id="r2", title="Doc", document_file_id=STATE["file_id"]))
+    await q.answer(results, cache_time=0)
+
+
+async def on_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    c = update.chosen_inline_result
+    STATE["chosen"] = f"{c.result_id}:{c.query}"
+
+
+async def chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text("chosen:" + str(STATE["chosen"]))
 
 
 async def on_error(update, context: ContextTypes.DEFAULT_TYPE):
@@ -93,6 +108,8 @@ def main():
     app.add_handler(CommandHandler("buttons", buttons))
     app.add_handler(CommandHandler("edit", edit))
     app.add_handler(CommandHandler("delete", delete))
+    app.add_handler(CommandHandler("chosen", chosen))
+    app.add_handler(ChosenInlineResultHandler(on_chosen))
     app.add_handler(MessageHandler(filters.Document.ALL, document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo))
     app.add_handler(CallbackQueryHandler(on_callback))

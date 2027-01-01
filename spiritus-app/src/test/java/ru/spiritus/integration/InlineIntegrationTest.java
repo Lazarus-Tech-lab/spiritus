@@ -278,6 +278,13 @@ class InlineIntegrationTest {
         JsonNode items = list.isArray() ? list : list.get("items");
         assertEquals(s.bot().getUsername(), items.get(0).get("viaBot").get("username").asText());
 
+        // #740: «via @bot» сохраняется при пересылке
+        mockMvc.perform(post("/api/chats/{c}/messages/forward", s.chatId()).header("Authorization", bearer(s.alice()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceMessageId\":\"" + msg.get("id").asText() + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.viaBot.username").value(s.bot().getUsername()));
+
         // чужой resultId — 404
         mockMvc.perform(post("/api/inline/send").header("Authorization", bearer(s.alice()))
                         .contentType(MediaType.APPLICATION_JSON)

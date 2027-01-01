@@ -205,6 +205,31 @@ def scenario_inline(ctx):
                {"queryId": res["queryId"], "resultId": "r1", "chatId": ctx["chat"]})
     if (sent.get("viaBot") or {}).get("username") != ctx["username"] or sent["body"] != q.upper():
         raise Fail(f"отправка inline-результата: {sent}")
+    # #740: медиа-результат по file_id (кеш-вариант document) и chosen_inline_result для всех библиотек
+    q2 = "query " + secrets.token_hex(2)
+    res2 = api("GET", "/api/inline?" + urllib.parse.urlencode(
+        {"botUsername": ctx["username"], "q": q2, "chatId": ctx["chat"]}), user.token)
+    doc = next((r for r in res2.get("results") or [] if r.get("id") == "r2"), None)
+    if not doc or doc.get("type") != "document":
+        raise Fail(f"нет медиа-результата r2 (document): {res2}")
+    sent2 = api("POST", "/api/inline/send", user.token,
+                {"queryId": res2["queryId"], "resultId": "r2", "chatId": ctx["chat"]})
+    if (sent2.get("viaBot") or {}).get("username") != ctx["username"] or not sent2.get("attachments"):
+        raise Fail(f"отправка медиа-результата: {sent2}")
+    # chosen_inline_result приходит боту асинхронно: спрашиваем /chosen, пока не увидим r2 (ответы бота — не чаще раза в секунду)
+    want, seen, last = "chosen:r2:" + q2, set(), None
+    for _ in range(6):
+        time.sleep(1.2)  # лимит бота на sendMessage в один чат
+        user.send(ctx["chat"], "/chosen")
+        reply = user.from_user(ctx["chat"], ctx["bot_id"],
+                               lambda m: (m["body"] or "").startswith("chosen:") and m["id"] not in seen,
+                               "ответ бота на /chosen", timeout=30)
+        seen.add(reply["id"])
+        last = reply["body"]
+        if last == want:
+            break
+    else:
+        raise Fail(f"chosen_inline_result: {last} (ожидали {want})")
 
 
 def scenario_files(ctx):
@@ -249,8 +274,8 @@ def scenario_commands(ctx):
 
 
 SCENARIOS = [("команды (setMyCommands)", scenario_commands), ("эхо + reply + HTML", scenario_echo),
-             ("кнопки + callback", scenario_buttons), ("inline", scenario_inline),
-             ("файлы туда-обратно", scenario_files), ("правка/удаление", scenario_edit_delete)]
+             ("кнопки + callback", scenario_buttons), ("файлы туда-обратно", scenario_files),
+             ("inline (+медиа, chosen)", scenario_inline), ("правка/удаление", scenario_edit_delete)]
 
 
 def wait_stack():

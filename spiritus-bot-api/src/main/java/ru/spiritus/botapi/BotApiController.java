@@ -709,10 +709,94 @@ public class BotApiController {
         JsonNode results = p.node("results");
         if (results == null || !results.isArray()) throw BotApiException.badRequest("results must be an array");
         Long cache = p.longValue("cache_time");
-        answers.inline(new AnswerPublisher.InlineAnswer(id, AnswerPublisher.convertResults(results),
+        answers.inline(new AnswerPublisher.InlineAnswer(id, AnswerPublisher.convertResults(resolveInlineMedia(bot, results)),
                 cache == null ? null : (int) Math.max(0, Math.min(cache, Integer.MAX_VALUE)),
                 p.bool("is_personal"), p.text("next_offset"), AnswerPublisher.switchPm(json, p)));
         return json.getNodeFactory().booleanNode(true);
+    }
+
+    private static final int MAX_INLINE_RESULTS = 50;
+    /** Сколько URL скачивается за один answerInlineQuery (остальные — только file_id). */
+    private static final int MAX_INLINE_URL_FETCHES = 10;
+    /** После этого срока (мс от начала ответа) новые URL не скачиваются; уже идущая загрузка ограничена таймаутом app. */
+    private static final long INLINE_URL_DEADLINE_MS = 8_000;
+
+    /**
+     * #740: медиа-результаты Bot API (photo/gif/mpeg4_gif/document; *_url и *_file_id) -> {type, attachment_id,
+     * thumb_attachment_id}. URL скачивает spiritus-app через SafeHttpFetcher (SSRF-защита) и кладёт вложением бота;
+     * клиентам превью отдаётся с нашего сервера, внешний адрес они не трогают. Результат, чей файл не получен,
+     * отбрасывается, миниатюра — нет (результат остаётся без неё). sticker_file_id -> sticker_id.
+     */
+    private ArrayNode resolveInlineMedia(BotStore.BotInfo bot, JsonNode results) {
+        ArrayNode out = json.createArrayNode();
+        // один ответ не держит запрос дольше разумного (клиент ждёт секунды): {осталось скачиваний, срок (мс)}
+        long[] urlBudget = {MAX_INLINE_URL_FETCHES, System.currentTimeMillis() + INLINE_URL_DEADLINE_MS};
+        for (JsonNode r : results) {
+            if (out.size() >= MAX_INLINE_RESULTS) break;
+            if (!(r instanceof ObjectNode src)) continue;
+            String type = src.path("type").asText("");
+            String prefix = switch (type) {
+                case "photo" -> "photo";
+                case "gif" -> "gif";
+                case "mpeg4_gif" -> "mpeg4";
+                case "document" -> "document";
+                default -> null;
+            };
+            if (type.equals("sticker") && src.path("sticker_file_id").isTextual() && !src.has("sticker_id")) {
+                ObjectNode o = src.deepCopy();
+                o.put("sticker_id", o.remove("sticker_file_id").asText());
+                out.add(o);
+                continue;
+            }
+            if (prefix == null || src.has("attachment_id")) {
+                out.add(r);
+                continue;
+            }
+            String source = firstText(src, prefix + "_file_id", prefix + "_url");
+            if (source == null) continue;
+            UUID attachment = inlineFile(bot, source, urlBudget);
+            if (attachment == null) continue;
+            ObjectNode o = src.deepCopy();
+            o.put("type", type.equals("mpeg4_gif") ? "gif" : type);
+            o.put("attachment_id", attachment.toString());
+            String thumb = firstText(src, "thumbnail_url", "thumb_url");
+            if (thumb != null) {
+                UUID t = inlineFile(bot, thumb, urlBudget);
+                if (t != null) o.put("thumb_attachment_id", t.toString());
+            }
+            if (prefix.equals("gif") || prefix.equals("mpeg4")) {
+                if (src.path(prefix + "_width").isInt()) o.set("width", src.get(prefix + "_width"));
+                if (src.path(prefix + "_height").isInt()) o.set("height", src.get(prefix + "_height"));
+            } else if (prefix.equals("photo")) {
+                if (src.path("photo_width").isInt()) o.set("width", src.get("photo_width"));
+                if (src.path("photo_height").isInt()) o.set("height", src.get("photo_height"));
+            }
+            out.add(o);
+        }
+        return out;
+    }
+
+    private static String firstText(ObjectNode n, String... fields) {
+        for (String f : fields) {
+            if (n.path(f).isTextual() && !n.get(f).asText().isBlank()) return n.get(f).asText().trim();
+        }
+        return null;
+    }
+
+    /** file_id (UUID) или http(s)-URL -> id вложения бота; не получилось — null. */
+    private UUID inlineFile(BotStore.BotInfo bot, String v, long[] urlBudget) {
+        try {
+            String lower = v.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                // лимит скачиваний или срок за ответ исчерпан — результат без этого файла
+                if (urlBudget[0]-- <= 0 || System.currentTimeMillis() > urlBudget[1]) return null;
+                return app.uploadByUrl(bot.userId(), v, null, null).fileId();
+            }
+            if (FILE_ID.matcher(v).matches()) return app.file(bot.userId(), UUID.fromString(v)).fileId();
+        } catch (BotApiException | IllegalArgumentException e) {
+            // файл недоступен — результат/миниатюра отбрасываются
+        }
+        return null;
     }
 
     private static UUID queryId(String raw) {

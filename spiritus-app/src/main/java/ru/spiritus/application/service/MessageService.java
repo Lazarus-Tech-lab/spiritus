@@ -534,6 +534,7 @@ public class MessageService {
                 .map(u -> u.getUsername()).orElse("unknown");
         Message copy = Message.createForward(targetChatId, senderId, source.getBody(),
                 source.getId(), source.getSenderId(), nickname, source.getContactUserId());
+        copy.withViaBotId(source.getViaBotId()); // #740: «via @bot» сохраняется при пересылке
         copy = messageRepository.save(copy);
         for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
