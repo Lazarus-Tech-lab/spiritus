@@ -15,6 +15,9 @@ public final class UserWebDtos {
     /** #697: настройки уведомлений (GET/PATCH). */
     public record NotificationSettings(boolean releaseNotesOptOut) {}
 
+    /** #733: заметки «Что нового» для диалога обновления (text = null — заметок нет). */
+    public record ReleaseNotesResponse(String text) {}
+
     private UserWebDtos() {}
 
     /** PATCH /api/users/me: пустая строка statusText очищает статус. */

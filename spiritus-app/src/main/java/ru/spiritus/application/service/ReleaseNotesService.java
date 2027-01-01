@@ -92,6 +92,22 @@ public class ReleaseNotesService {
         return sb.toString();
     }
 
+    /**
+     * #733: заметки для диалога обновления — склейка версий каталога (from, to], от новой к старой.
+     * Формат как в сообщении @spiritus, без заголовка. Нет заметок — null.
+     */
+    public String notesBetween(String from, String to) {
+        if (from == null || !ReleaseNotesCatalog.VERSION.matcher(from).matches()) throw ApiException.validation("from");
+        if (to == null || !ReleaseNotesCatalog.VERSION.matcher(to).matches()) throw ApiException.validation("to");
+        List<String> range = new ArrayList<>();
+        for (String v : catalog.versions()) {
+            if (ReleaseNotesCatalog.compare(v, from) > 0 && ReleaseNotesCatalog.compare(v, to) <= 0) range.add(v);
+        }
+        if (range.isEmpty()) return null;
+        String text = compose(range);
+        return text.substring(text.indexOf("\n\n") + 2);
+    }
+
     static String optoutMarkup() {
         ObjectNode root = JSON.createObjectNode();
         root.putArray("inline_keyboard").addArray().addObject()

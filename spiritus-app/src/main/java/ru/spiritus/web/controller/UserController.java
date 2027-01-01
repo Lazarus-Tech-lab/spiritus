@@ -255,6 +255,12 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/me/release-notes")
+    @Operation(summary = "Заметки «Что нового» версий (from, to] для диалога обновления; text=null — заметок нет")
+    public UserWebDtos.ReleaseNotesResponse releaseNotesBetween(@RequestParam("from") String from, @RequestParam("to") String to) {
+        return new UserWebDtos.ReleaseNotesResponse(releaseNotes.notesBetween(from, to));
+    }
+
     @GetMapping("/me/notification-settings")
     @Operation(summary = "Настройки уведомлений: отписка от «Что нового»")
     public UserWebDtos.NotificationSettings notificationSettings(@AuthenticationPrincipal AuthenticatedUser principal) {
