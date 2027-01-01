@@ -141,6 +141,7 @@ class TgFormatTest {
         assertEquals("a > b", f("a > b", "HTML").rich());
         assertEquals("\\\\*x", f("\\*x", "HTML").rich());
         assertEquals("a\\b", f("a\\b", "HTML").rich());
+        assertEquals("run \\-\\-help, a - b", f("run --help, a - b", "HTML").rich());
     }
 
     @Test

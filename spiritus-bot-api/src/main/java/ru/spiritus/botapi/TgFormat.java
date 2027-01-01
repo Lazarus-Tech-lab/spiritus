@@ -430,7 +430,8 @@ final class TgFormat {
         return sb.toString();
     }
 
-    private static final String ESCAPABLE = "\\*_~|`[]<>";
+    /** Подмножество набора экранирования клиентов (TextStyles.ESCAPABLE), нужное для разметки. */
+    private static final String ESCAPABLE = "\\*_~|`[]<>-";
 
     private static boolean inCodeAt(List<Span> spans, int pos) {
         for (Span sp : spans) {
@@ -448,7 +449,7 @@ final class TgFormat {
 
     /**
      * Участок plain [from, to) для RichMarkdown: внутри inline-кода обратный апостроф заменяется на «'» (как в клиентах),
-     * вне кода экранируется минимально, чтобы набранное текстом не стало разметкой (контракт #735): пары ** __ ~~ ||,
+     * вне кода экранируется минимально, чтобы набранное текстом не стало разметкой (контракт #735): пары ** __ ~~ || --,
      * одиночный ` и [, <u>/</u>, "> " в начале строки и обратный слеш перед символом разметки.
      * next — первый символ вставки, идущей сразу за участком (для слеша на конце участка).
      */
@@ -462,7 +463,7 @@ final class TgFormat {
             }
             char nx = i + 1 < to ? plain.charAt(i + 1) : next;
             boolean esc = switch (c) {
-                case '*', '_', '~', '|' -> (i > 0 && plain.charAt(i - 1) == c && !inCodeAt(spans, i - 1))
+                case '*', '_', '~', '|', '-' -> (i > 0 && plain.charAt(i - 1) == c && !inCodeAt(spans, i - 1))
                         || (i + 1 < plain.length() && plain.charAt(i + 1) == c && !inCodeAt(spans, i + 1));
                 case '`', '[' -> true;
                 case '<' -> plain.startsWith("<u>", i) || plain.startsWith("</u>", i);

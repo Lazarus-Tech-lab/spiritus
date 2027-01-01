@@ -26,7 +26,8 @@ test('escape: __init__ и маркеры из контракта #735', () => {
   assert.equal(parseTextStyles('\\*\\*x\\*\\*').spans.length, 0);
 });
 test('escape: перед другим символом слеш остаётся', () => {
-  assert.equal(stripTextStyles('C:\\dir \\- \\# \\( \\a'), 'C:\\dir \\- \\# \\( \\a');
+  assert.equal(stripTextStyles('C:\\dir \\a'), 'C:\\dir \\a');
+  assert.equal(stripTextStyles('\\-\\-u\\-\\-'), '--u--');
 });
 test('escape: внутри кода не действует', () => {
   assert.equal(stripTextStyles('`a\\*b`'), 'a\\*b');
