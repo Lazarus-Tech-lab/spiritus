@@ -452,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _selfUser.value = me
             _addAccountMode.value = false // #492
             restartDaemonForCurrentServer()
+            syncPush() // #697: версия приложения уходит сразу после регистрации
             Result.success(me)
         } catch (e: ApiException) {
             Result.failure(e)
