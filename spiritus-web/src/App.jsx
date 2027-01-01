@@ -16,6 +16,7 @@ import { loadEmojiPrefs, loadRecents, pushRecent, saveEmojiPref, loadStickerRece
 import StickerSuggest from './StickerSuggest.jsx';
 import EmojiManager from './EmojiManager.jsx';
 import SessionsManager from './SessionsManager.jsx';
+import ChangePasswordForm from './ChangePasswordForm.jsx';
 import ProfilePhotos from './ProfilePhotos.jsx';
 import { pairOf } from './lib/stickerLogic.js';
 import { typingLabel, TYPING_SEND_INTERVAL_MS, TYPING_TTL_MS } from './lib/typing.js';
@@ -1314,6 +1315,7 @@ export default function App() {
   const [contactProfile, setContactProfile] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false); // #550
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false); // #704
   const [newChatOpen, setNewChatOpen] = useState(false);
   // #541: тема (system/light/dark; отсутствие ключа = system, старое 'dark' от #602 работает)
   // и размер текста (compact/normal/large → --font-scale). Логика — src/lib/theme.js.
@@ -4424,6 +4426,10 @@ export default function App() {
                 <span>Устройства</span>
                 <span className="muted"><Icon name="next" size={16} /></span>
               </button>
+              <button type="button" className="settings-row" onClick={() => { setSettingsOpen(false); setChangePasswordOpen(true); }}>
+                <span>Сменить пароль</span>
+                <span className="muted"><Icon name="next" size={16} /></span>
+              </button>
             </section>
             <section className="settings-card">
               <h3>Уведомления</h3>
@@ -4441,6 +4447,8 @@ export default function App() {
           onToast={showToast}
         />
       )}
+
+      {changePasswordOpen && <ChangePasswordForm onClose={() => setChangePasswordOpen(false)} onToast={showToast} />}
 
       {emojiManagerOpen && <EmojiManager selfId={meId} onClose={() => setEmojiManagerOpen(false)} onToast={showToast} />}
 

@@ -238,6 +238,11 @@ class ApiClient {
     return this.del(`/api/auth/sessions/${sessionId}`);
   }
 
+  /** Смена пароля (#704): 204; err_wrong_password / err_validation (400). Другие сессии бэк отзывает. */
+  changePassword(currentPassword, newPassword) {
+    return this.post('/api/users/me/password', { currentPassword, newPassword });
+  }
+
   /** Завершить все сессии, включая текущую (204). */
   logoutAll() {
     return this.post('/api/auth/logout-all');
