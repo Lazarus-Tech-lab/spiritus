@@ -455,14 +455,17 @@ public class AttachmentService {
     public List<UUID> resolveForBotSend(UUID botId, Collection<UUID> fileIds) {
         List<UUID> out = new java.util.ArrayList<>();
         if (fileIds == null) return out;
+        // #750: порядок вложений = сортировка по createdAt; ставим всем (и новым, и копиям) монотонные метки по порядку запроса
+        java.time.Instant base = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        int i = 0;
         for (UUID id : fileIds) {
             if (id == null) continue;
             Attachment a = requireBotAccess(botId, id);
-            if (!a.isAttached() && a.getUploaderId().equals(botId)) {
-                out.add(a.getId());
-            } else {
-                out.add(attachmentRepository.save(a.copyFor(botId, null)).getId());
+            if (!(!a.isAttached() && a.getUploaderId().equals(botId))) {
+                a = a.copyFor(botId, null);
             }
+            a.restamp(base.plus(i++, java.time.temporal.ChronoUnit.MICROS));
+            out.add(attachmentRepository.save(a).getId());
         }
         return out;
     }

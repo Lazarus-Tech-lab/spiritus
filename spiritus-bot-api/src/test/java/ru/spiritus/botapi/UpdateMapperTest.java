@@ -249,4 +249,57 @@ class UpdateMapperTest extends AbstractBotApiTest {
         e.remove("userId");
         assertNull(mapper.map("message_reaction", e));
     }
+
+    private void forumChat() {
+        jdbc.update("UPDATE chats SET type = 'GROUP', is_forum = TRUE, title = 'Forum' WHERE id = ?", CHAT);
+    }
+
+    @Test
+    void messageFromForumTopicCarriesThread() throws Exception {
+        forumChat();
+        ObjectNode e = messageEvent(11, "hi");
+        e.put("threadNum", 5);
+        JsonNode m = map("message", e).get("message");
+        assertEquals(5, m.get("message_thread_id").asLong());
+        assertTrue(m.get("is_topic_message").asBoolean());
+        assertTrue(m.get("chat").get("is_forum").asBoolean());
+    }
+
+    @Test
+    void generalOrNonForumMessageHasNoThread() throws Exception {
+        forumChat();
+        JsonNode general = map("message", messageEvent(12, "hi")).get("message");
+        assertNull(general.get("message_thread_id"));
+        assertNull(general.get("is_topic_message"));
+        assertTrue(general.get("chat").get("is_forum").asBoolean());
+        jdbc.update("UPDATE chats SET is_forum = FALSE WHERE id = ?", CHAT);
+        ObjectNode e = messageEvent(13, "hi");
+        e.put("threadNum", 5);
+        JsonNode plain = map("message", e).get("message");
+        assertNull(plain.get("message_thread_id"));
+        assertNull(plain.get("chat").get("is_forum"));
+    }
+
+    @Test
+    void callbackMessageFromTopicCarriesThread() throws Exception {
+        forumChat();
+        UUID topic = UUID.randomUUID();
+        UUID msg = UUID.randomUUID();
+        jdbc.update("INSERT INTO chat_topics (id, chat_id, thread_num, is_general) VALUES (?, ?, 6, FALSE)", topic, CHAT);
+        jdbc.update("INSERT INTO messages (id, chat_id, chat_seq, topic_id) VALUES (?, ?, 21, ?)", msg, CHAT, topic);
+        ObjectNode e = json.createObjectNode();
+        e.put("callbackId", UUID.randomUUID().toString());
+        e.put("botUserId", BOT.toString());
+        e.put("fromUserId", HUMAN.toString());
+        e.put("chatId", CHAT.toString());
+        e.put("messageId", msg.toString());
+        e.put("chatSeq", 21);
+        e.put("data", "x");
+        e.put("createdAt", "2026-12-31T10:00:00Z");
+        JsonNode m = map("callback_query", e).get("callback_query").get("message");
+        assertEquals(6, m.get("message_thread_id").asLong());
+        assertTrue(m.get("is_topic_message").asBoolean());
+        e.put("messageId", UUID.randomUUID().toString());
+        assertNull(map("callback_query", e).get("callback_query").get("message").get("message_thread_id"));
+    }
 }

@@ -19,9 +19,16 @@ public class ChatTopic {
     private Instant closedAt;
     private final boolean general;
     private Instant lastMessageAt;
+    /** #750: номер темы внутри чата (message_thread_id Bot API); General = 1; null — ещё не выдан (выдаёт адаптер при сохранении). */
+    private Long threadNum;
 
     public ChatTopic(UUID id, UUID chatId, String title, Integer iconColor, String iconEmoji, UUID createdBy,
                      Instant createdAt, Instant closedAt, boolean general, Instant lastMessageAt) {
+        this(id, chatId, title, iconColor, iconEmoji, createdBy, createdAt, closedAt, general, lastMessageAt, null);
+    }
+
+    public ChatTopic(UUID id, UUID chatId, String title, Integer iconColor, String iconEmoji, UUID createdBy,
+                     Instant createdAt, Instant closedAt, boolean general, Instant lastMessageAt, Long threadNum) {
         this.id = Objects.requireNonNull(id, "id");
         this.chatId = Objects.requireNonNull(chatId, "chatId");
         this.title = normalizeTitle(title);
@@ -32,6 +39,7 @@ public class ChatTopic {
         this.closedAt = closedAt;
         this.general = general;
         this.lastMessageAt = lastMessageAt;
+        this.threadNum = threadNum;
     }
 
     public static ChatTopic create(UUID chatId, String title, Integer iconColor, String iconEmoji, UUID createdBy) {
@@ -90,4 +98,6 @@ public class ChatTopic {
     public Instant getClosedAt() { return closedAt; }
     public boolean isGeneral() { return general; }
     public Instant getLastMessageAt() { return lastMessageAt; }
+    public Long getThreadNum() { return threadNum; }
+    public void assignThreadNum(long num) { if (threadNum == null) this.threadNum = num; }
 }

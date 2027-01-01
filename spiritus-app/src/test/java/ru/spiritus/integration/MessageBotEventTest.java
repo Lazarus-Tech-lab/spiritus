@@ -199,4 +199,34 @@ class MessageBotEventTest {
         assertEquals("still delivered", sent.get("body").asText());
         assertTrue(publisher.messages.isEmpty());
     }
+
+    /** #750: сообщение из темы форума публикуется боту с номером темы; General - без. */
+    @Test
+    void groupMessageFromTopicCarriesThreadNum() throws Exception {
+        Auth owner = register();
+        User bot = users.save(User.createOfKind(UserKind.BOT, "mb" + sfx() + "bot", "Grp Bot", "hash"));
+        Bot cfg = Bot.create(bot, null, null, "bot");
+        cfg.setPrivacyMode(false);
+        cfg.setCanJoinGroups(true);
+        bots.save(cfg);
+        com.fasterxml.jackson.databind.node.ObjectNode n = objectMapper.createObjectNode().put("type", "GROUP").put("title", "g" + sfx());
+        n.putArray("participantIds").add(register().userId()).add(bot.getId().toString());
+        String chat = json(mockMvc.perform(post("/api/chats").header("Authorization", owner.bearer())
+                .contentType(MediaType.APPLICATION_JSON).content(n.toString())).andExpect(status().isCreated()).andReturn()).get("id").asText();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/chats/{c}/forum", chat)
+                .header("Authorization", owner.bearer()).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String topic = json(mockMvc.perform(post("/api/chats/{c}/topics", chat).header("Authorization", owner.bearer())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Т\"}")).andExpect(status().isCreated()).andReturn()).get("id").asText();
+        publisher.messages.clear();
+
+        mockMvc.perform(post("/api/chats/" + chat + "/messages").header("Authorization", owner.bearer())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"в теме\",\"topicId\":\"" + topic + "\"}"))
+                .andExpect(status().isCreated());
+        send(owner, chat, "в General");
+
+        assertEquals(2, publisher.messages.size());
+        assertEquals(2L, publisher.messages.get(0).threadNum());
+        assertNull(publisher.messages.get(1).threadNum());
+    }
 }

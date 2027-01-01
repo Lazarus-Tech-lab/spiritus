@@ -10,7 +10,15 @@ CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY,
     tg_num BIGINT NOT NULL UNIQUE,
     type VARCHAR(16) NOT NULL,
-    title VARCHAR(255)
+    title VARCHAR(255),
+    is_forum BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE TABLE IF NOT EXISTS chat_topics (
+    id UUID PRIMARY KEY,
+    chat_id UUID NOT NULL,
+    thread_num BIGINT NOT NULL,
+    is_general BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at TIMESTAMP WITH TIME ZONE
 );
 CREATE TABLE IF NOT EXISTS chat_participants (
     chat_id UUID NOT NULL,
@@ -20,7 +28,8 @@ CREATE TABLE IF NOT EXISTS chat_participants (
 CREATE TABLE IF NOT EXISTS messages (
     id UUID PRIMARY KEY,
     chat_id UUID NOT NULL,
-    chat_seq BIGINT
+    chat_seq BIGINT,
+    topic_id UUID
 );
 CREATE TABLE IF NOT EXISTS bots (
     user_id UUID PRIMARY KEY,

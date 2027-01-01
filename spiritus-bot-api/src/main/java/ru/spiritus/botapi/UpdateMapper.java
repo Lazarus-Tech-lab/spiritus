@@ -100,6 +100,11 @@ public class UpdateMapper {
         }
         JsonNode markup = markup(e.get("replyMarkup"));
         if (markup != null) m.set("reply_markup", markup);
+        if (e.path("threadNum").isNumber() && chat.get().forum()) {
+            // #750: сообщение из темы форума (у General номера темы в событии нет)
+            m.put("message_thread_id", e.get("threadNum").asLong());
+            m.put("is_topic_message", true);
+        }
         if (e.path("replyToSeq").isNumber()) {
             // минимальный Message: автор и текст исходного сообщения событие не несёт
             ObjectNode reply = m.putObject("reply_to_message");
@@ -184,6 +189,13 @@ public class UpdateMapper {
         msg.set("from", user(botUser.get()));
         msg.set("chat", chat(chat.get(), from.get()));
         msg.put("date", epochSeconds(e.get("createdAt")));
+        if (chat.get().forum()) {
+            Long thread = store.threadNumOfMessage(uuid(e, "messageId"));
+            if (thread != null) {
+                msg.put("message_thread_id", thread);
+                msg.put("is_topic_message", true);
+            }
+        }
         c.put("chat_instance", Long.toString(chat.get().tgNum()));
         c.put("data", e.path("data").asText(""));
         return c;
@@ -253,6 +265,7 @@ public class UpdateMapper {
         } else if (c.title() != null) {
             n.put("title", c.title());
         }
+        if (c.forum()) n.put("is_forum", true);
         return n;
     }
 

@@ -78,10 +78,13 @@ public class InternalBotController {
     private final UserService userService;
     private final PollService pollService;
     private final ReactionService reactionService;
+    private final ru.spiritus.application.service.ChatTopicService chatTopics;
 
     public InternalBotController(MessageService messageService, BotRepository bots, UserRepository users,
                                  BotActionPolicy policy, ChatRepository chats, AttachmentService attachments,
-                                 UserService userService, PollService pollService, ReactionService reactionService) {
+                                 UserService userService, PollService pollService, ReactionService reactionService,
+                                 ru.spiritus.application.service.ChatTopicService chatTopics) {
+        this.chatTopics = chatTopics;
         this.pollService = pollService;
         this.reactionService = reactionService;
         this.attachments = attachments;
@@ -99,15 +102,16 @@ public class InternalBotController {
         if (users.findById(botUserId).map(User::isSystem).orElse(true)) throw ApiException.forbidden("bot is not allowed");
     }
 
-    private static SendResponse toResponse(Message m) {
+    private SendResponse toResponse(Message m) {
         return new SendResponse(m.getId(), m.getChatId(), m.getChatSeq() == null ? 0L : m.getChatSeq(),
-                m.getCreatedAt(), m.getReplyMarkup(), m.getEditedAt());
+                m.getCreatedAt(), m.getReplyMarkup(), m.getEditedAt(), List.of(), chatTopics.threadNumOf(m));
     }
 
     private SendResponse toResponseWithFiles(Message m) {
         return new SendResponse(m.getId(), m.getChatId(), m.getChatSeq() == null ? 0L : m.getChatSeq(),
                 m.getCreatedAt(), m.getReplyMarkup(), m.getEditedAt(),
-                attachments.forMessage(m.getId()).stream().map(InternalBotController::toFile).toList());
+                attachments.forMessage(m.getId()).stream().map(InternalBotController::toFile).toList(),
+                chatTopics.threadNumOf(m));
     }
 
     private static FileResponse toFile(Attachment a) {
@@ -127,7 +131,7 @@ public class InternalBotController {
         policy.checkSend(botUserId, request.chatId());
         List<UUID> files = attachments.resolveForBotSend(botUserId, request.attachmentIds());
         Message m = messageService.sendMessage(botUserId, request.chatId(), request.text(), files, null,
-                request.stickerId(), null, request.replyToMessageId(), null, null, null, null, null, request.replyMarkup());
+                request.stickerId(), null, request.replyToMessageId(), null, null, null, request.topicId(), null, request.replyMarkup());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponseWithFiles(m));
     }
 
@@ -144,9 +148,10 @@ public class InternalBotController {
         if (request == null || request.chatId() == null) throw ApiException.validation("chatId is required");
         policy.checkSend(botUserId, request.chatId());
         Message m = pollService.create(botUserId, request.chatId(), Poll.POLL, request.question(), request.options(),
-                request.multiple(), request.anonymous(), null, request.replyToMessageId());
+                request.multiple(), request.anonymous(), null, request.replyToMessageId(), request.topicId());
         return ResponseEntity.status(HttpStatus.CREATED).body(new PollSendResponse(m.getId(), m.getChatId(),
-                m.getChatSeq() == null ? 0L : m.getChatSeq(), m.getCreatedAt(), toPoll(pollService.view(m.getId()))));
+                m.getChatSeq() == null ? 0L : m.getChatSeq(), m.getCreatedAt(), toPoll(pollService.view(m.getId())),
+                chatTopics.threadNumOf(m)));
     }
 
     @PostMapping("/messages/{messageId}/poll/close")
@@ -185,7 +190,8 @@ public class InternalBotController {
         }
         policy.checkSend(botUserId, request.chatId());
         policy.requireAccessible(request.fromChatId());
-        Message m = messageService.forwardByBot(botUserId, request.chatId(), request.fromChatId(), request.messageId());
+        Message m = messageService.forwardByBot(botUserId, request.chatId(), request.fromChatId(), request.messageId(),
+                request.topicId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponseWithFiles(m));
     }
 
@@ -198,7 +204,7 @@ public class InternalBotController {
         policy.checkSend(botUserId, request.chatId());
         policy.requireAccessible(request.fromChatId());
         Message m = messageService.copyByBot(botUserId, request.chatId(), request.fromChatId(), request.messageId(),
-                request.replaceCaption(), request.caption(), request.replyMarkup(), request.replyToMessageId());
+                request.replaceCaption(), request.caption(), request.replyMarkup(), request.replyToMessageId(), request.topicId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(m));
     }
 

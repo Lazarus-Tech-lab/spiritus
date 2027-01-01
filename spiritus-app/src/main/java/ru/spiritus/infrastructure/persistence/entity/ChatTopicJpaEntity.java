@@ -47,10 +47,15 @@ public class ChatTopicJpaEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** #750: номер темы внутри чата (General = 1). */
+    @Column(name = "thread_num", nullable = false)
+    private long threadNum;
+
     protected ChatTopicJpaEntity() {}
 
     public ChatTopicJpaEntity(UUID id, UUID chatId, String title, Integer iconColor, String iconEmoji, UUID createdBy,
-                              Instant createdAt, Instant closedAt, boolean general, Instant lastMessageAt) {
+                              Instant createdAt, Instant closedAt, boolean general, Instant lastMessageAt, long threadNum) {
+        this.threadNum = threadNum;
         this.id = id; this.chatId = chatId; this.title = title; this.iconColor = iconColor; this.iconEmoji = iconEmoji;
         this.createdBy = createdBy; this.createdAt = createdAt; this.closedAt = closedAt; this.general = general;
         this.lastMessageAt = lastMessageAt;
@@ -66,6 +71,7 @@ public class ChatTopicJpaEntity {
     public Instant getClosedAt() { return closedAt; }
     public boolean isGeneral() { return general; }
     public Instant getLastMessageAt() { return lastMessageAt; }
+    public long getThreadNum() { return threadNum; }
     public Instant getDeletedAt() { return deletedAt; }
     public void markDeleted(Instant at) { this.deletedAt = at; }
 }

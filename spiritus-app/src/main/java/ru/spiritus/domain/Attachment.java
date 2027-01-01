@@ -106,6 +106,9 @@ public class Attachment {
         return copy;
     }
 
+    /** #750: переставить метку времени, чтобы порядок вложений (сортировка по createdAt) был заданным. */
+    public void restamp(Instant createdAt) { this.createdAt = Objects.requireNonNull(createdAt, "createdAt"); }
+
     /** Форма волны допустима только у VOICE: base64, 1..100 байт. null/пусто — без волны. */
     public void setWaveform(String waveform) {
         if (waveform == null || waveform.isBlank()) {

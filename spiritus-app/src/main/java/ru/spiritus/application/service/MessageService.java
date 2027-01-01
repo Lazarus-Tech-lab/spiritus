@@ -411,6 +411,7 @@ public class MessageService {
                 .map(a -> new ru.spiritus.application.port.out.BotUpdatePublisher.FileInfo(a.getId(), a.getKind().name(),
                         a.getFileName(), a.getContentType(), a.getSizeBytes(), a.getDurationSec()))
                 .toList();
+        Long threadNum = chatTopics == null ? null : chatTopics.threadNumOf(message);
         java.util.List<ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate> updates = new java.util.ArrayList<>();
         for (BotMember b : members) {
             if (b.userId().equals(senderId)) continue;
@@ -418,7 +419,7 @@ public class MessageService {
                     b.username(), b.userId().equals(replySender))) continue;
             updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
                     b.userId(), senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(),
-                    files, channel ? "CHANNEL" : "GROUP", replySender));
+                    files, channel ? "CHANNEL" : "GROUP", replySender, threadNum));
         }
         if (updates.isEmpty()) return;
         runAfterCommit(() -> {
@@ -604,6 +605,12 @@ public class MessageService {
     /** Пересылка: участник обоих чатов; в канал — только с правом писать; из/в SECRET запрещено (403). */
     @Transactional
     public Message forwardMessage(UUID senderId, UUID targetChatId, UUID sourceMessageId) {
+        return forwardMessage(senderId, targetChatId, sourceMessageId, null);
+    }
+
+    /** #750: то же, в тему форума (topicId; null — как раньше: General/обычный чат). */
+    @Transactional
+    public Message forwardMessage(UUID senderId, UUID targetChatId, UUID sourceMessageId, UUID topicId) {
         Message source = messageRepository.findById(sourceMessageId)
                 .orElseThrow(() -> ApiException.notFound("message"));
         if (source.isDeleted()) {
@@ -623,12 +630,16 @@ public class MessageService {
         Message copy = Message.createForward(targetChatId, senderId, source.getBody(),
                 source.getId(), source.getSenderId(), nickname, source.getContactUserId());
         copy.withViaBotId(source.getViaBotId()); // #740: «via @bot» сохраняется при пересылке
+        if (topicId != null) {
+            if (chatTopics == null) throw ApiException.validation("chat is not a forum");
+            chatTopics.routeMessage(targetChat, targetParticipant, topicId, copy);
+        }
         copy = messageRepository.save(copy);
         for (Attachment original : attachmentRepository.findByMessageId(source.getId())) {
             attachmentRepository.save(original.copyForMessage(copy.getId()));
         }
         syncMentions(copy.getId(), targetChat, senderId, copy.getBody());
-        if (chatTopics != null) chatTopics.touchGeneral(targetChat, copy.getCreatedAt());
+        if (chatTopics != null && topicId == null) chatTopics.touchGeneral(targetChat, copy.getCreatedAt());
         chatRepository.touchChatIfStale(targetChatId, copy.getCreatedAt()); // #575
         messageEventPublisher.publishMessageCreated(copy);
         messageEventPublisher.publishChatEvent(new ChatEvent(
@@ -649,9 +660,15 @@ public class MessageService {
     /** #735: пересылка ботом (forwardMessage) — бот участник обоих чатов, SECRET недоступен (404), остальное как у людей. */
     @Transactional
     public Message forwardByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId) {
+        return forwardByBot(botId, targetChatId, fromChatId, messageId, null);
+    }
+
+    /** #750: то же, в тему форума. */
+    @Transactional
+    public Message forwardByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId, UUID topicId) {
         if (requireChat(targetChatId).isSecret()) throw ApiException.notFound("chat");
         botSource(botId, fromChatId, messageId, "forward");
-        return forwardMessage(botId, targetChatId, messageId);
+        return forwardMessage(botId, targetChatId, messageId, topicId);
     }
 
     /**
@@ -661,6 +678,14 @@ public class MessageService {
     @Transactional
     public Message copyByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId, boolean replaceCaption,
                              String caption, String replyMarkup, UUID replyToMessageId) {
+        return copyByBot(botId, targetChatId, fromChatId, messageId, replaceCaption, caption, replyMarkup,
+                replyToMessageId, null);
+    }
+
+    /** #750: то же, в тему форума (topicId). */
+    @Transactional
+    public Message copyByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId, boolean replaceCaption,
+                             String caption, String replyMarkup, UUID replyToMessageId, UUID topicId) {
         requireMarkupSize(replyMarkup);
         Chat target = requireChat(targetChatId);
         if (target.isSecret()) throw ApiException.notFound("chat");
@@ -677,7 +702,8 @@ public class MessageService {
         }
         Message message = Message.create(targetChatId, botId, normalized, null, replyToMessageId);
         if (replyMarkup != null && !replyMarkup.isBlank()) message.withReplyMarkup(replyMarkup);
-        if (chatTopics != null) chatTopics.routeMessage(target, participant, null, message);
+        if (chatTopics == null && topicId != null) throw ApiException.validation("chat is not a forum");
+        if (chatTopics != null) chatTopics.routeMessage(target, participant, topicId, message);
         message = messageRepository.save(message);
         for (Attachment original : files) attachmentRepository.save(original.copyForMessage(message.getId()));
         syncMentions(message.getId(), target, botId, message.getBody());
