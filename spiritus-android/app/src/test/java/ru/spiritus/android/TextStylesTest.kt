@@ -170,6 +170,8 @@ class TextStylesMarkdownTest {
     }
 
     @org.junit.Test fun backslashBeforeOrdinaryCharStaysLiteral() {
+        org.junit.Assert.assertEquals("a\\-b", ru.spiritus.android.core.TextStyles.strip("a\\-b"))
+        org.junit.Assert.assertEquals("a\\*b", ru.spiritus.android.core.TextStyles.strip("`a\\*b`"))
         org.junit.Assert.assertEquals("C:\\dir\\file", ru.spiritus.android.core.TextStyles.strip("C:\\dir\\file"))
     }
 

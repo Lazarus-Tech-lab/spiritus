@@ -4,7 +4,9 @@ package ru.spiritus.android.core
  * Поле ввода с предпросмотром стилей (EditText + span'ы): модель «текст без маркеров + стили»
  * и преобразование в разметку [TextStyles] и обратно. Пользователь видит жирный жирным, а на
  * сервер уходит та же разметка, что и раньше (`**`, `__`, `<u>`, `~~`, `` ` ``, ```` ``` ````,
- * `||`, `[текст](url)`, `> `). Маркеры, набранные руками, — обычный текст и уходят как есть.
+ * `||`, `[текст](url)`, `> `). Маркеры, набранные руками, — обычный текст:
+ * [toMarkdown] экранирует их минимально (пары `** __ ~~ ||`, `` ` ``, `[`, `<u>`, `> ` в начале строки,
+ * `\` перед символом набора), [fromMarkdown] снимает экранирование (#735).
  */
 enum class RichKind { BOLD, ITALIC, UNDERLINE, STRIKE, CODE, PRE, SPOILER, LINK, QUOTE }
 
@@ -23,6 +25,20 @@ object RichMarkdown {
         RichKind.BOLD -> "**"; RichKind.ITALIC -> "__"; RichKind.UNDERLINE -> "</u>"
         RichKind.STRIKE -> "~~"; RichKind.SPOILER -> "||"; RichKind.LINK -> "](${s.url.orEmpty()})"
         else -> ""
+    }
+
+    /** Нужен ли `\` перед символом [i] обычного текста, чтобы парсер не принял его за разметку. */
+    private fun needsEscape(p: String, i: Int): Boolean {
+        val c = p[i]
+        val next = p.getOrNull(i + 1)
+        return when (c) {
+            '*', '_', '~', '|' -> next == c || p.getOrNull(i - 1) == c
+            '`', '[' -> true
+            '<' -> p.startsWith("<u>", i) || p.startsWith("</u>", i)
+            '>' -> i == 0 || p[i - 1] == '\n'
+            '\\' -> next != null && next in TextStyles.ESCAPABLE
+            else -> false
+        }
     }
 
     /** Текст + стили → разметка. Стили через перевод строки режутся на строки (как читает парсер). */
@@ -91,6 +107,7 @@ object RichMarkdown {
                     .sortedWith(compareByDescending<RichSpan> { it.end }.thenBy { INLINE_ORDER.indexOf(it.kind) })
                 for (sp in starting) { out.append(open(sp)); stack += sp }
             }
+            if (needsEscape(plain, i)) out.append('\\')
             out.append(c)
             i++
         }
