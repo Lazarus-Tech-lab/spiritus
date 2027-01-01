@@ -87,6 +87,36 @@ public class BotStore {
                 tgNum).stream().findFirst();
     }
 
+    /** UUID сообщения по message_id Bot API (= messages.chat_seq) в чате. */
+    public Optional<UUID> messageIdBySeq(UUID chatId, long seq) {
+        return jdbc.query("SELECT id FROM messages WHERE chat_id = ? AND chat_seq = ?",
+                (rs, i) -> rs.getObject(1, UUID.class), chatId, seq).stream().findFirst();
+    }
+
+    /** Чат для getChat: тип, название и (для личного чата) собеседник бота. */
+    public record ChatView(UUID id, long tgNum, String type, String title, UserInfo peer) {}
+
+    /** Чат по chat_id Bot API, только если бот — участник; иначе empty. */
+    public Optional<ChatView> chatForBot(long tgNum, UUID botUserId) {
+        Optional<ChatRef> ref = chatByTgId(tgNum);
+        if (ref.isEmpty() || "SECRET".equalsIgnoreCase(ref.get().type())) return Optional.empty();
+        Integer member = jdbc.queryForObject("SELECT COUNT(*) FROM chat_participants WHERE chat_id = ? AND user_id = ?",
+                Integer.class, ref.get().id(), botUserId);
+        if (member == null || member == 0) return Optional.empty();
+        String title = jdbc.queryForObject("SELECT title FROM chats WHERE id = ?", String.class, ref.get().id());
+        UserInfo peer = null;
+        String type = UpdateMapper.chatType(ref.get().type());
+        if ("private".equals(type)) {
+            peer = jdbc.query("""
+                    SELECT u.tg_num, u.username, u.display_name, u.kind FROM chat_participants p
+                    JOIN users u ON u.id = p.user_id WHERE p.chat_id = ? AND p.user_id <> ?""",
+                    (rs, i) -> new UserInfo(rs.getLong("tg_num"), rs.getString("username"), rs.getString("display_name"),
+                            "BOT".equalsIgnoreCase(rs.getString("kind"))), ref.get().id(), botUserId)
+                    .stream().findFirst().orElse(null);
+        }
+        return Optional.of(new ChatView(ref.get().id(), ref.get().tgNum(), ref.get().type(), title, peer));
+    }
+
     /** Атомарно выдаёт следующий update_id (UPDATE берёт блокировку строки бота) и пишет обновление. */
     @Transactional
     public long append(UUID botUserId, String type, java.util.function.LongFunction<String> payload, Instant now) {

@@ -30,6 +30,12 @@ public interface BotRepository {
     /** Заменяет все команды бота (пустой список — удаляет). */
     void replaceCommands(UUID botUserId, List<BotCommand> commands);
 
+    /** #696: команды бота одной области (scope DEFAULT — chatId игнорируется) и языка (null — без языка). */
+    List<BotCommand> findCommands(UUID botUserId, BotCommand.Scope scope, UUID chatId, String language);
+
+    /** #696: заменяет команды бота только в указанной области и языке; остальные не трогает. */
+    void replaceCommands(UUID botUserId, BotCommand.Scope scope, UUID chatId, String language, List<BotCommand> commands);
+
     /** Боты с владельцем, новые первыми. */
     List<Bot> findAll(int page, int size);
 

@@ -137,6 +137,21 @@ class MessageBotEventTest {
     }
 
     @Test
+    void secretChatDoesNotPublishBotUpdate() throws Exception {
+        // #696: bot.update.* из SECRET не публикуются (человек ↔ человек; бот в SECRET не попадает)
+        Auth alice = register();
+        Auth bob = register();
+        String secret = json(mockMvc.perform(post("/api/chats").header("Authorization", alice.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"SECRET\",\"participantIds\":[\"" + bob.userId() + "\"]}"))
+                .andExpect(status().isCreated()).andReturn()).get("id").asText();
+        mockMvc.perform(post("/api/chats/" + secret + "/messages").header("Authorization", alice.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"c2VjcmV0\",\"nonce\":\"bm9uY2U=\"}"))
+                .andExpect(status().isCreated());
+        assertTrue(publisher.messages.isEmpty());
+    }
+
+    @Test
     void publisherFailureDoesNotBreakSending() throws Exception {
         Auth alice = register();
         User bot = newBot();

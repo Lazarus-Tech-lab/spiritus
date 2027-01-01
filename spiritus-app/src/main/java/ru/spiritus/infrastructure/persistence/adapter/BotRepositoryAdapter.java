@@ -101,6 +101,28 @@ public class BotRepositoryAdapter implements BotRepository {
         for (BotCommand c : list) saveCommand(c);
     }
 
+    private List<BotCommandJpaEntity> inArea(UUID botUserId, BotCommand.Scope scope, UUID chatId, String language) {
+        BotCommand.Scope sc = scope == null ? BotCommand.Scope.DEFAULT : scope;
+        String lang = language == null || language.isBlank() ? null : language.trim().toLowerCase(java.util.Locale.ROOT);
+        return commands.findByBotUserId(botUserId).stream()
+                .filter(e -> e.getScope() == sc)
+                .filter(e -> sc == BotCommand.Scope.DEFAULT || java.util.Objects.equals(e.getChatId(), chatId))
+                .filter(e -> java.util.Objects.equals(e.getLanguage(), lang))
+                .toList();
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<BotCommand> findCommands(UUID botUserId, BotCommand.Scope scope, UUID chatId, String language) {
+        return inArea(botUserId, scope, chatId, language).stream().map(BotRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override @org.springframework.transaction.annotation.Transactional
+    public void replaceCommands(UUID botUserId, BotCommand.Scope scope, UUID chatId, String language, List<BotCommand> list) {
+        commands.deleteAll(inArea(botUserId, scope, chatId, language));
+        commands.flush();
+        for (BotCommand c : list) saveCommand(c);
+    }
+
     @Override public List<Bot> findAll(int page, int size) {
         return bots.findByOwnerIdIsNotNull(org.springframework.data.domain.PageRequest.of(page, size,
                 org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt")))
