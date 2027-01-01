@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import html
+import logging
 import os
 import ssl
 import sys
@@ -17,6 +18,9 @@ URL = os.environ["SPIRITUS_URL"].rstrip("/")
 TOKEN = os.environ["BOT_TOKEN"]
 # Самоподписанный сертификат сервера: доверяем только ему (cert.pem из /api/server-cert.pem).
 SSL = ssl.create_default_context(cafile=os.environ["SPIRITUS_CA"])
+
+
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx пишет URL с токеном на INFO
 
 
 def request():
