@@ -288,6 +288,10 @@ data class StartUploadRequest(
 @Serializable
 data class AppVersionRequest(val platform: String, val version: String)
 
+/** #733: заметки «Что нового» для диалога обновления (склейка версий собрана сервером; null — заметок нет). */
+@Serializable
+data class ReleaseNotesResponse(val text: String? = null)
+
 /** #697: настройки уведомлений пользователя (не путать с настройками чата). */
 @Serializable
 data class UserNotificationSettings(val releaseNotesOptOut: Boolean = false)

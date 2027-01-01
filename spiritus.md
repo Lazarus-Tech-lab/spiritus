@@ -1088,6 +1088,7 @@ relay 49160–49200 UDP; relay в приватные сети и multicast за�
   `user_contacts`); отказ (и блокировка — порт `UserBlockPolicy`, пока заглушка) — 403 `err_call_privacy`, звонок не создаётся. Колонка `users.calls_privacy`.
 - «Что нового» от @spiritus (#697): `POST /api/users/me/app-version {platform: android|web, version: ^\d+(\.\d+){0,3}$}` → 204 (400 при неверных);
   `GET/PATCH /api/users/me/notification-settings {releaseNotesOptOut}`; колонка `users.release_notes_optout`, таблица `release_note_deliveries(user_id, platform, version)`.
+  `GET /api/users/me/release-notes?from=<установленная>&to=<новая>` → `{text}` (склейка версий (from,to], от новой к старой; `text=null` — заметок нет; 400 при неверных версиях) — для диалога обновления Android (#733).
   Заметки — `spiritus-app/src/main/resources/release-notes/<версия>.md`; сообщение «Что нового в X» склеивает версии (последняя доставленная, текущая], от новой к старой;
   без истории — только текущая; web: текущая = новейшая версия каталога. Кнопка `rn:optout` → отписка, тост «Больше не пришлю».
 - SSE (имя события = `type`; поля `callId, chatId, actorId, fromUserId, state, reason, video, acceptedSessionId, kind, sdp, candidate, sdpMid, sdpMLineIndex, at`):

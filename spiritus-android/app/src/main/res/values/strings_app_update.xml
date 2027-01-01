@@ -7,4 +7,5 @@
     <string name="update_banner_downloading">Downloading update… %1$d%%</string>
     <string name="update_banner_downloading_unknown">Downloading update…</string>
     <string name="update_banner_ready">Update the app</string>
+    <string name="update_whats_new">What\'s new</string>
 </resources>
