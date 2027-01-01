@@ -29,7 +29,7 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 Остальное (файлы и др.) — `404`; появится в следующих задачах эпика.
 
 ### Лимиты (#714)
-`sendMessage`, `answerCallbackQuery`, `answerInlineQuery`: ~30 запросов в секунду на бота; `sendMessage` дополнительно 1 в секунду на личный чат и 20 в минуту на группу или канал. Превышение — `429 {"ok":false,"error_code":429,"description":"Too Many Requests: retry after N","parameters":{"retry_after":N}}`, N — целое, >= 1. Окна скользящие, в памяти одного инстанса bot-api. `getUpdates` и `getMe` не ограничиваются.
+`sendMessage`, `answerCallbackQuery`, `answerInlineQuery`: ~30 запросов в секунду на бота; `sendMessage` дополнительно 1 в секунду на личный чат и 20 в минуту на группу или канал. Превышение — `429 {"ok":false,"error_code":429,"description":"Too Many Requests: retry after N","parameters":{"retry_after":N}}`, N — целое, >= 1. Окна скользящие, в памяти одного инстанса bot-api. `getUpdates` и `getMe` не ограничиваются. Попытка засчитывается до обращения к Spiritus: неудачный `sendMessage` (403/400/500) тоже тратит лимит.
 
 ### getUpdates
 - Обновления лежат в `bot_updates` (PK `bot_user_id, update_id`); `update_id` = `++bots.last_update_id` (атомарно, строка бота блокируется на время `UPDATE`).
