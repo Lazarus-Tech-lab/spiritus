@@ -871,17 +871,23 @@ public class MessageService {
         if (sameBody && java.util.Objects.equals(message.getReplyMarkup(), newMarkup)) {
             throw ApiException.validation("message is not modified");
         }
-        try {
-            message.edit(body, Instant.now());
-        } catch (IllegalArgumentException e) {
-            throw ApiException.validation(e.getMessage());
+        Instant now = Instant.now();
+        // Правка одних кнопок (листание страниц) не ставит «изменено» — как в Telegram.
+        if (!sameBody) {
+            try {
+                message.edit(body, now);
+            } catch (IllegalArgumentException e) {
+                throw ApiException.validation(e.getMessage());
+            }
         }
         message.withReplyMarkup(newMarkup);
         Message saved = messageRepository.save(message);
-        syncMentions(messageId, chat, botId, saved.getBody());
-        scheduleLinkPreview(chatId, messageId, botId, saved.getBody());
+        if (!sameBody) {
+            syncMentions(messageId, chat, botId, saved.getBody());
+            scheduleLinkPreview(chatId, messageId, botId, saved.getBody());
+        }
         messageEventPublisher.publishChatEvent(new ChatEvent(
-                ChatEvent.MESSAGE_UPDATED, chatId, botId, messageId, saved.getEditedAt()));
+                ChatEvent.MESSAGE_UPDATED, chatId, botId, messageId, now));
         return saved;
     }
 

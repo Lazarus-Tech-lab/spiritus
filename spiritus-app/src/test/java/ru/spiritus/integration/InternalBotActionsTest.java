@@ -188,6 +188,9 @@ class InternalBotActionsTest {
         JsonNode e2 = json(edit(bot, id, chat, null, KB, true).andExpect(status().isOk()));
         assertEquals(KB, e2.get("replyMarkup").asText());
         edit(bot, id, chat, null, KB, true).andExpect(status().isBadRequest());
+        // правка одних кнопок не ставит «изменено»
+        String fresh = json(send(bot, sendBody(chat, "pages")).andExpect(status().isCreated())).get("messageId").asText();
+        assertTrue(json(edit(bot, fresh, chat, null, KB, true).andExpect(status().isOk())).get("editedAt").isNull());
         // чужое сообщение
         assertEquals("message can't be edited", desc(edit(bot, h, chat, "x", null, false).andExpect(status().isBadRequest())));
 
