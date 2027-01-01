@@ -78,6 +78,15 @@ public class BotStore {
                 (rs, i) -> new ChatInfo(rs.getLong("tg_num"), rs.getString("type")), id).stream().findFirst();
     }
 
+    /** Чат для Bot API по chat_id (= chats.tg_num): внутренний UUID и тип. */
+    public record ChatRef(UUID id, long tgNum, String type) {}
+
+    public Optional<ChatRef> chatByTgId(long tgNum) {
+        return jdbc.query("SELECT id, tg_num, type FROM chats WHERE tg_num = ?",
+                (rs, i) -> new ChatRef(rs.getObject("id", UUID.class), rs.getLong("tg_num"), rs.getString("type")),
+                tgNum).stream().findFirst();
+    }
+
     /** Атомарно выдаёт следующий update_id (UPDATE берёт блокировку строки бота) и пишет обновление. */
     @Transactional
     public long append(UUID botUserId, String type, java.util.function.LongFunction<String> payload, Instant now) {

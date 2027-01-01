@@ -20,12 +20,16 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 | `getUpdates` | `offset`, `limit` (1..100, по умолчанию 100), `timeout` (0..50), `allowed_updates` |
 | `answerCallbackQuery` | `callback_query_id` (UUID из `callback_query.id`), `text`, `show_alert`, `url` -> очередь `bot-callback-answers`; `cache_time` игнорируется |
 | `answerInlineQuery` | `inline_query_id`, `results` (массив), `cache_time`, `is_personal`, `next_offset`, `switch_pm_text`+`switch_pm_parameter` или `button{text,start_parameter}` -> очередь `bot-inline-answers` |
+| `sendMessage` | `chat_id` (= `chats.tg_num`), `text` (только текст; разметка, ответы, правка, удаление и медиа — позже). Ответ — `Message{message_id=chat_seq, from=бот, chat{id,type}, date, text}`. Нет чата — 400 `Bad Request: chat not found`, бот не участник или не может писать (канал) — 403 `Forbidden: …`, пустой текст — 400. Отправка идёт через внутренний API app, события и push — как у обычного сообщения |
 | `setWebhook` | `url` (http/https, любой адрес, в т.ч. внутренний; пустой — удаление), `certificate` (multipart-файл или PEM-строка), `secret_token` (1-256, `[A-Za-z0-9_-]`, иначе 400), `allowed_updates`, `max_connections` (1..100, по умолчанию 40; хранится и отдаётся, параллельная доставка не реализована), `drop_pending_updates`. Подробности - раздел «Webhook» |
 | `deleteWebhook` | очищает настройки webhook; `drop_pending_updates=true` ещё и удаляет очередь `bot_updates` |
 | `getWebhookInfo` | `url`, `has_custom_certificate`, `pending_update_count` (число записей в `bot_updates`), `max_connections`, `allowed_updates`, `last_error_date`/`last_error_message` (только если была ошибка доставки) |
 | безвредные, всегда `{"ok":true,"result":true}` | `logOut`, `close`, `setMyCommands`, `deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription`, `setChatMenuButton`, `setMyDefaultAdministratorRights`, `sendChatAction` |
 
-Остальное (`sendMessage` и др., файлы) — `404`; появится в следующих задачах эпика.
+Остальное (файлы и др.) — `404`; появится в следующих задачах эпика.
+
+### Лимиты (#714)
+`sendMessage`, `answerCallbackQuery`, `answerInlineQuery`: ~30 запросов в секунду на бота; `sendMessage` дополнительно 1 в секунду на личный чат и 20 в минуту на группу или канал. Превышение — `429 {"ok":false,"error_code":429,"description":"Too Many Requests: retry after N","parameters":{"retry_after":N}}`, N — целое, >= 1. Окна скользящие, в памяти одного инстанса bot-api. `getUpdates` и `getMe` не ограничиваются. Попытка засчитывается до обращения к Spiritus: неудачный `sendMessage` (403/400/500) тоже тратит лимит.
 
 ### getUpdates
 - Обновления лежат в `bot_updates` (PK `bot_user_id, update_id`); `update_id` = `++bots.last_update_id` (атомарно, строка бота блокируется на время `UPDATE`).
@@ -59,7 +63,7 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 `answerInlineQuery.results` переводятся во внутренний формат app: `article` — `input_message_content.message_text` -> `message.text`, `reply_markup` -> `message.replyMarkup`; для остальных типов snake_case-поля превращаются в camelCase (`attachment_id` -> `attachmentId`, `sticker_id` -> `stickerId`, `thumb_attachment_id`). Внешних URL файлов нет: только вложения самого бота.
 
 ## Известные отличия от Telegram
-- Нет вебхуков, лимитов (429), `sendMessage`, файлов — позже.
+- `sendMessage` только с текстом (без разметки, ответов, markup), нет файлов — позже.
 - Параллельные `getUpdates` одного бота не конфликтуют (нет 409).
 - Идентификаторы колбэков и inline-запросов — UUID-строки.
 - `message` приходит только для текстовых сообщений (и подписи медиа) в личке с ботом; стикеры, пересылки и контакты боту пока не уходят. Сообщения в группах — позже.

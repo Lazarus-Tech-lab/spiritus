@@ -53,6 +53,8 @@ spiritus:
     ttl-seconds: 150
   # #715: лимиты частоты (на пользователя / пару пользователь+бот) и хранилище inline (redis | memory)
   bots:
+    # #714: общий секрет внутреннего API /internal/bots/** (для spiritus-bot-api); пусто — путь закрыт (403).
+    internal-secret: ${BOT_INTERNAL_SECRET:}
     store: redis
     callback-rate-per-second: 5
     callback-rate-per-minute: 60
