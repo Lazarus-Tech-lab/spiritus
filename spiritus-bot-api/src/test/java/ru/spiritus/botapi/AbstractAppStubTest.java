@@ -41,6 +41,8 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
     static volatile String sendError;
     /** #750: true - app клонирует известный файл при отправке и отдаёт его под другим id. */
     static volatile boolean cloneKnownOnSend;
+    /** #748: «код:сообщение» - ошибка app на прочие вызовы (ban/unban/pin). */
+    static volatile String genericError;
     static final UUID CLONED = UUID.fromString("00000000-0000-0000-0000-0000000c10ed");
     static final java.util.Map<UUID, String> FILES = new java.util.concurrent.ConcurrentHashMap<>();
     static final java.util.concurrent.atomic.AtomicInteger UPLOAD_SEQ = new java.util.concurrent.atomic.AtomicInteger();
@@ -152,8 +154,13 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
                 }
             } else {
                 CALLS.add(method + " " + ex.getRequestURI() + " " + body);
-                code = 204;
-                out = "";
+                if (genericError != null) {
+                    code = Integer.parseInt(genericError.substring(0, 3));
+                    out = "{\"message\":\"" + genericError.substring(4) + "\"}";
+                } else {
+                    code = 204;
+                    out = "";
+                }
             }
             byte[] bytes = raw != null ? raw : out.getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", raw != null ? "application/pdf" : "application/json");
@@ -212,6 +219,7 @@ abstract class AbstractAppStubTest extends AbstractBotApiTest {
         uniqueUploads = false;
         sendError = null;
         cloneKnownOnSend = false;
+        genericError = null;
         FILES.clear();
         lastKind = "IMAGE";
         lastName = "a.png";

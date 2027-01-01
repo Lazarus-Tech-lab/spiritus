@@ -101,6 +101,11 @@ public class BotApiController {
                 case "getchatmember" -> ok(getChatMember(bot, Params.of(req, json)));
                 case "getchatadministrators" -> ok(getChatAdministrators(bot, Params.of(req, json)));
                 case "getchatmembercount" -> ok(getChatMemberCount(bot, Params.of(req, json)));
+                case "banchatmember" -> ok(banChatMember(bot, Params.of(req, json)));
+                case "unbanchatmember" -> ok(unbanChatMember(bot, Params.of(req, json)));
+                case "pinchatmessage" -> ok(pinChatMessage(bot, Params.of(req, json)));
+                case "unpinchatmessage" -> ok(unpinChatMessage(bot, Params.of(req, json), false));
+                case "unpinallchatmessages" -> ok(unpinChatMessage(bot, Params.of(req, json), true));
                 case "answercallbackquery" -> ok(answerCallback(bot, Params.of(req, json)));
                 case "answerinlinequery" -> ok(answerInline(bot, Params.of(req, json)));
                 default -> throw new BotApiException(404, UNKNOWN_METHOD);
@@ -946,6 +951,50 @@ public class BotApiController {
     private JsonNode getChatMemberCount(BotStore.BotInfo bot, Params p) {
         BotStore.ChatView chat = memberChat(bot, p);
         return json.getNodeFactory().numberNode(app.memberCount(bot.userId(), chat.id()));
+    }
+
+    // ---- модерация и закрепление (#748) ----
+
+    private UUID requireUser(Params p) {
+        Long userNum = p.longValue("user_id");
+        if (userNum == null) throw BotApiException.badRequest("user_id is empty");
+        return store.userIdByTgNum(userNum).orElseThrow(() -> BotApiException.badRequest("user not found"));
+    }
+
+    /** until_date — Unix-время; 0 или нет — навсегда. revoke_messages не поддерживается и игнорируется. */
+    private JsonNode banChatMember(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        UUID userId = requireUser(p);
+        Long until = p.longValue("until_date");
+        throttle(bot, null, false);
+        app.ban(bot.userId(), chat.id(), userId, until == null || until <= 0 ? null : java.time.Instant.ofEpochSecond(until));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode unbanChatMember(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        UUID userId = requireUser(p);
+        throttle(bot, null, false);
+        app.unban(bot.userId(), chat.id(), userId, p.bool("only_if_banned"));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode pinChatMessage(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        throttle(bot, null, false);
+        app.pin(bot.userId(), chat.id(), seq);
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    /** Закреплено одно сообщение: unpin без message_id и unpinAll снимают его, с message_id — только совпавшее. */
+    private JsonNode unpinChatMessage(BotStore.BotInfo bot, Params p, boolean all) {
+        BotStore.ChatRef chat = requireChat(p);
+        Long seq = all ? null : p.longValue("message_id");
+        throttle(bot, null, false);
+        app.unpin(bot.userId(), chat.id(), seq);
+        return json.getNodeFactory().booleanNode(true);
     }
 
     /** 429 с retry_after; chatId == null — лимит только на бота. */

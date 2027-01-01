@@ -24,9 +24,12 @@ public class UpdateMapper {
     public static final String INLINE_QUERY = "inline_query";
     public static final String CHOSEN_INLINE_RESULT = "chosen_inline_result";
     public static final String MESSAGE_REACTION = "message_reaction";
+    public static final String EDITED_MESSAGE = "edited_message";
+    public static final String EDITED_CHANNEL_POST = "edited_channel_post";
+    public static final String CHAT_MEMBER = "chat_member";
 
     /** Типы, которые Telegram не присылает без явного allowed_updates (#749). */
-    public static final java.util.List<String> EXCLUDED_BY_DEFAULT = java.util.List.of(MESSAGE_REACTION, "chat_member");
+    public static final java.util.List<String> EXCLUDED_BY_DEFAULT = java.util.List.of(MESSAGE_REACTION, CHAT_MEMBER);
 
     /** Готовое к сохранению обновление: тип, бот-получатель и функция «update_id -> JSON Update». */
     public record Mapped(UUID botUserId, String type, java.util.function.LongFunction<String> payload) {}
@@ -47,7 +50,10 @@ public class UpdateMapper {
         ObjectNode body = switch (type) {
             case MESSAGE -> message(e, bot, false);
             case CHANNEL_POST -> message(e, bot, true);
+            case EDITED_MESSAGE -> edited(message(e, bot, false), e);
+            case EDITED_CHANNEL_POST -> edited(message(e, bot, true), e);
             case MY_CHAT_MEMBER -> myChatMember(e, bot);
+            case CHAT_MEMBER -> chatMemberUpdate(e);
             case CALLBACK_QUERY -> callback(e, bot);
             case INLINE_QUERY -> inline(e);
             case CHOSEN_INLINE_RESULT -> chosen(e);
@@ -61,6 +67,30 @@ public class UpdateMapper {
             update.set(type, body);
             return update.toString();
         });
+    }
+
+    /** #748: правка — то же сообщение + edit_date (секунды). */
+    private ObjectNode edited(ObjectNode m, JsonNode e) {
+        if (m == null) return null;
+        m.put("edit_date", e.hasNonNull("editedAt") ? epochSeconds(e.get("editedAt")) : m.get("date").asLong());
+        return m;
+    }
+
+    /** #748: изменение членства НЕ-бота (chat_member): userId — чей статус изменился, fromUserId — кто изменил. */
+    private ObjectNode chatMemberUpdate(JsonNode e) {
+        Optional<BotStore.UserInfo> target = store.user(uuid(e, "userId"));
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
+        if (target.isEmpty() || chat.isEmpty() || !e.path("newStatus").isTextual() || !e.path("oldStatus").isTextual()) return null;
+        BotStore.UserInfo actor = from.orElse(target.get());
+        ObjectNode n = json.createObjectNode();
+        n.set("chat", chat(chat.get(), actor));
+        n.set("from", user(actor));
+        n.put("date", epochSeconds(e.get("createdAt")));
+        boolean channel = "channel".equals(chatType(chat.get().type()));
+        n.set("old_chat_member", chatMember(target.get(), e.get("oldStatus").asText(), channel));
+        n.set("new_chat_member", chatMember(target.get(), e.get("newStatus").asText(), channel));
+        return n;
     }
 
     private ObjectNode message(JsonNode e, UUID bot, boolean channelPost) {

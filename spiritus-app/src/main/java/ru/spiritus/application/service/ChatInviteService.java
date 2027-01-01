@@ -68,6 +68,7 @@ public class ChatInviteService {
             return chatService.getChat(currentUserId, chatId);
         }
         Instant now = Instant.now();
+        chatService.requireNotBanned(chatId, currentUserId); // #748
         CardStatus status = statusOf(invite, now);
         if (status == CardStatus.DECLINED) throw ApiException.gone("invite is declined");
         if (status == CardStatus.EXPIRED) throw ApiException.gone("invite is expired");
@@ -81,6 +82,7 @@ public class ChatInviteService {
         chat.touch(now);
         chatRepository.saveChat(chat);
         eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.CHAT_UPDATED, chatId, currentUserId, null, now));
+        chatService.notifyJoined(chatId, currentUserId, role); // #748: chat_member / my_chat_member
         publishCardUpdated(invite, currentUserId);
         return chatService.getChat(currentUserId, chatId);
     }

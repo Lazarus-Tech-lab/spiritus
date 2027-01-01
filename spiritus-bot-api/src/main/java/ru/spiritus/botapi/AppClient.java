@@ -262,6 +262,29 @@ public class AppClient {
         call(HttpMethod.DELETE, "/internal/bots/" + botUserId + "/messages/" + messageId + "?chatId=" + chatId, null, Void.class);
     }
 
+    /** #748: banChatMember; until == null — навсегда. */
+    public void ban(UUID botUserId, UUID chatId, UUID userId, java.time.Instant until) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("userId", userId.toString());
+        if (until != null) body.put("untilDate", until.toString());
+        call(HttpMethod.POST, "/internal/bots/" + botUserId + "/chats/" + chatId + "/bans", body, Void.class);
+    }
+
+    public void unban(UUID botUserId, UUID chatId, UUID userId, boolean onlyIfBanned) {
+        call(HttpMethod.DELETE, "/internal/bots/" + botUserId + "/chats/" + chatId + "/bans/" + userId
+                + "?onlyIfBanned=" + onlyIfBanned, null, Void.class);
+    }
+
+    public void pin(UUID botUserId, UUID chatId, long chatSeq) {
+        call(HttpMethod.PUT, "/internal/bots/" + botUserId + "/chats/" + chatId + "/pin", Map.of("chatSeq", chatSeq), Void.class);
+    }
+
+    /** chatSeq == null — снять текущее закреплённое. */
+    public void unpin(UUID botUserId, UUID chatId, Long chatSeq) {
+        call(HttpMethod.DELETE, "/internal/bots/" + botUserId + "/chats/" + chatId + "/pin"
+                + (chatSeq == null ? "" : "?chatSeq=" + chatSeq), null, Void.class);
+    }
+
     public void typing(UUID botUserId, UUID chatId) {
         call(HttpMethod.POST, "/internal/bots/" + botUserId + "/typing", Map.of("chatId", chatId.toString()), Void.class);
     }
@@ -343,6 +366,7 @@ public class AppClient {
         }
         return switch (code) {
             case 403 -> message.equals("topic is closed") ? BotApiException.badRequest("TOPIC_CLOSED")
+                    : message.startsWith("not enough rights") ? BotApiException.badRequest("not enough rights to manage the chat")
                     : new BotApiException(403, "Forbidden: " + (message.isBlank() ? "bot can't send messages to this chat" : message));
             case 404 -> BotApiException.badRequest("chat not found");
             case 413 -> BotApiException.badRequest("file is too big");

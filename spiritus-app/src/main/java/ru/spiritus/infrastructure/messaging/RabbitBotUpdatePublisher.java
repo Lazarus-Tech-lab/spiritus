@@ -32,6 +32,21 @@ public class RabbitBotUpdatePublisher implements BotUpdatePublisher {
     }
 
     @Override
+    public void publishChatMember(ChatMemberUpdate update) {
+        rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "chat_member", update);
+    }
+
+    @Override
+    public void publishEditedMessage(MessageUpdate update) {
+        rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "edited_message", update);
+    }
+
+    @Override
+    public void publishEditedChannelPost(MessageUpdate update) {
+        rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "edited_channel_post", update);
+    }
+
+    @Override
     public void publishMessageReaction(ReactionUpdate update) {
         rabbitTemplate.convertAndSend(RabbitConfig.EXCHANGE, RabbitConfig.BOT_UPDATE_PREFIX + "message_reaction", update);
     }

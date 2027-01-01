@@ -79,6 +79,28 @@ public class ChatService {
         this.botUpdatePublisher = botUpdatePublisher;
     }
 
+    private ru.spiritus.application.port.out.ChatBanRepository banRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBans(ru.spiritus.application.port.out.ChatBanRepository banRepository) {
+        this.banRepository = banRepository;
+    }
+
+    /** #748: у пользователя действующий бан в чате — вступать/принимать приглашение нельзя (403). Истёкший бан снимается. */
+    public void requireNotBanned(UUID chatId, UUID userId) {
+        var repo = banRepository;
+        if (repo == null) return;
+        var ban = repo.find(chatId, userId).orElse(null);
+        if (ban == null) return;
+        if (ban.isActive(Instant.now())) throw ApiException.forbidden("user is banned in this chat");
+        repo.delete(chatId, userId);
+    }
+
+    /** #748: пользователь вступил (ссылка/приглашение) — chat_member / my_chat_member ботам после коммита. */
+    public void notifyJoined(UUID chatId, UUID userId, ParticipantRole role) {
+        publishMyChatMember(chatId, userId, userId, null, role);
+    }
+
     /** #698: бот добавлен или сменил роль (oldRole == null — вступил) — my_chat_member после коммита. */
     private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, ParticipantRole oldRole, ParticipantRole newRole) {
         publishMyChatMember(chatId, userId, actorId, oldRole == null ? BotUpdateRouting.LEFT : BotUpdateRouting.status(oldRole),
@@ -93,15 +115,31 @@ public class ChatService {
         messageService.invalidateChatBots(chatId);
         var bots = botRepository;
         var publisher = botUpdatePublisher;
-        if (bots == null || publisher == null || !bots.isBot(userId)) return;
+        if (bots == null || publisher == null) return;
         if (userId.equals(ru.spiritus.domain.SystemAccount.ID) || userId.equals(ru.spiritus.domain.BotFather.ID)) return;
-        var update = new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
-                chatId, userId, actorId, oldStatus, newStatus, Instant.now());
+        List<ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate> updates = new ArrayList<>();
+        boolean botSelf = bots.isBot(userId);
+        if (botSelf) {
+            updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
+                    chatId, userId, actorId, oldStatus, newStatus, Instant.now()));
+        } else if (!Objects.equals(oldStatus, newStatus)) {
+            // #748: chat_member — ботам-админам чата
+            for (ChatParticipant p : chatRepository.findParticipants(chatId)) {
+                UUID botId = p.getUserId();
+                if (!BotUpdateRouting.isAdminRole(p.getRole()) || !bots.isBot(botId)) continue;
+                if (botId.equals(ru.spiritus.domain.SystemAccount.ID) || botId.equals(ru.spiritus.domain.BotFather.ID)) continue;
+                updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
+                        chatId, botId, actorId, oldStatus, newStatus, Instant.now(), userId));
+            }
+        }
+        if (updates.isEmpty()) return;
         Runnable task = () -> {
-            try {
-                publisher.publishMyChatMember(update);
-            } catch (RuntimeException e) {
-                log.warn("failed to publish bot.update.my_chat_member for chat {}: {}", chatId, e.getMessage());
+            for (var update : updates) {
+                try {
+                    if (botSelf) publisher.publishMyChatMember(update); else publisher.publishChatMember(update);
+                } catch (RuntimeException e) {
+                    log.warn("failed to publish bot.update member event for chat {}: {}", chatId, e.getMessage());
+                }
             }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -288,6 +326,7 @@ public class ChatService {
         if (userId.equals(currentUserId) || chatRepository.findParticipant(chatId, userId).isPresent()) {
             throw ApiException.conflict("user is already a participant");
         }
+        requireNotBanned(chatId, userId);
         if (invited.isBot() && botRepository != null) {
             var bot = botRepository.findByUserId(userId).orElse(null);
             if (bot != null) {
@@ -652,6 +691,97 @@ public class ChatService {
         publishChatUpdated(chatId, currentUserId);
     }
 
+    // ---- #748: модерация через Bot API ----
+
+    /** Бот — участник группы/канала с админ-ролью (OWNER/ADMIN/POSTER); иначе 404 (не участник) / 403 (не админ). */
+    private ChatParticipant requireBotAdmin(UUID botId, UUID chatId, Chat chat) {
+        if (chat.isSecret()) throw ApiException.notFound("chat");
+        if (!chat.isGroup() && !chat.isChannel()) throw ApiException.validation("only GROUP and CHANNEL chats are supported");
+        ChatParticipant me = chatRepository.findParticipant(chatId, botId).orElseThrow(() -> ApiException.notFound("chat"));
+        if (!BotUpdateRouting.isAdminRole(me.getRole())) throw ApiException.forbidden("not enough rights");
+        return me;
+    }
+
+    /** Как в Telegram: срок меньше 30 с или больше 366 суток от сейчас — навсегда (null). */
+    static Instant normalizeUntil(Instant until, Instant now) {
+        if (until == null) return null;
+        if (until.isBefore(now.plusSeconds(30)) || until.isAfter(now.plus(java.time.Duration.ofDays(366)))) return null;
+        return until;
+    }
+
+    /** #748: banChatMember — удалить участника и запретить вход до untilDate (null — навсегда). */
+    @Transactional
+    public void banByBot(UUID botId, UUID chatId, UUID userId, Instant untilDate) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant me = requireBotAdmin(botId, chatId, chat);
+        userRepository.findById(userId).orElseThrow(() -> ApiException.notFound("user"));
+        if (userId.equals(botId)) throw ApiException.validation("can't ban itself");
+        ChatParticipant target = chatRepository.findParticipant(chatId, userId).orElse(null);
+        if (userId.equals(chat.getCreatedBy()) || (target != null && target.isOwner())) {
+            throw ApiException.validation("can't remove chat owner");
+        }
+        if (target != null && BotUpdateRouting.isAdminRole(target.getRole()) && !me.isOwner()) {
+            throw ApiException.forbidden("not enough rights");
+        }
+        Instant now = Instant.now();
+        banRepository.save(new ru.spiritus.domain.ChatBan(chatId, userId, botId, normalizeUntil(untilDate, now), now));
+        if (target != null) chatRepository.deleteParticipant(chatId, userId);
+        chat.touch(now);
+        chatRepository.saveChat(chat);
+        publishMyChatMemberRemoved(chatId, userId, botId, target == null ? null : target.getRole(), BotUpdateRouting.KICKED);
+        publishChatUpdated(chatId, botId);
+    }
+
+    /** #748: unbanChatMember — снять бан; без onlyIfBanned участника, который в чате, удаляет (как в Telegram). */
+    @Transactional
+    public void unbanByBot(UUID botId, UUID chatId, UUID userId, boolean onlyIfBanned) {
+        Chat chat = requireChat(chatId);
+        requireBotAdmin(botId, chatId, chat);
+        userRepository.findById(userId).orElseThrow(() -> ApiException.notFound("user"));
+        if (banRepository.find(chatId, userId).isPresent()) {
+            banRepository.delete(chatId, userId);
+            publishMyChatMember(chatId, userId, botId, BotUpdateRouting.KICKED, BotUpdateRouting.LEFT);
+            return;
+        }
+        if (onlyIfBanned) return;
+        ChatParticipant target = chatRepository.findParticipant(chatId, userId).orElse(null);
+        if (target == null || userId.equals(botId)) return;
+        if (userId.equals(chat.getCreatedBy()) || target.isOwner()) throw ApiException.validation("can't remove chat owner");
+        chatRepository.deleteParticipant(chatId, userId);
+        chat.touch(Instant.now());
+        chatRepository.saveChat(chat);
+        publishMyChatMemberRemoved(chatId, userId, botId, target.getRole(), BotUpdateRouting.LEFT);
+        publishChatUpdated(chatId, botId);
+    }
+
+    private void requireBotCanPin(UUID botId, UUID chatId, Chat chat) {
+        if (chat.isSecret()) throw ApiException.notFound("chat");
+        ChatParticipant me = chatRepository.findParticipant(chatId, botId).orElseThrow(() -> ApiException.notFound("chat"));
+        if ((chat.isGroup() || chat.isChannel()) && !BotUpdateRouting.isAdminRole(me.getRole())) {
+            throw ApiException.forbidden("not enough rights");
+        }
+    }
+
+    /** #748: pinChatMessage; chatSeq — message_id Bot API. */
+    @Transactional
+    public void pinByBot(UUID botId, UUID chatId, long chatSeq) {
+        Chat chat = requireChat(chatId);
+        requireBotCanPin(botId, chatId, chat);
+        Message message = messageRepository.findByChatSeq(chatId, chatSeq).orElseThrow(() -> ApiException.notFound("message"));
+        pinMessage(botId, chatId, message.getId());
+    }
+
+    /** #748: unpinChatMessage / unpinAllChatMessages: chatSeq == null — снять текущее; иначе только если совпадает. */
+    @Transactional
+    public void unpinByBot(UUID botId, UUID chatId, Long chatSeq) {
+        Chat chat = requireChat(chatId);
+        requireBotCanPin(botId, chatId, chat);
+        Message pinned = messageRepository.findPinnedMessage(chatId).orElse(null);
+        if (pinned == null) return;
+        if (chatSeq != null && !chatSeq.equals(pinned.getChatSeq())) return;
+        unpinMessage(botId, chatId);
+    }
+
     /** #7 «Очистить историю»: мягко удалить все сообщения чата и его уведомления. */
     @Transactional
     public void clearHistory(UUID currentUserId, UUID chatId) {
@@ -718,6 +848,7 @@ public class ChatService {
             chatRepository.deleteParticipant(chatId, memberId);
         }
         chatInviteRepository.deleteByChatId(chatId);
+        if (banRepository != null) banRepository.deleteByChatId(chatId);
         chatRepository.deleteChat(chatId);
         if (!files.isEmpty()) {
             Runnable removeFiles = () -> files.forEach(this::deleteFileQuietly);

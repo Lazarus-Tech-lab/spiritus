@@ -150,4 +150,28 @@ class GetUpdatesTest extends AbstractBotApiTest {
                 .andExpect(jsonPath("$.result[1].message_reaction.new_reaction[0].emoji").value("\uD83D\uDC4D"));
         mvc.perform(get(url("getUpdates"))).andExpect(jsonPath("$.result.length()").value(2));
     }
+
+    @Test
+    void chatMemberIsDeliveredOnlyWithExplicitAllowedUpdates() throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode c = json.createObjectNode();
+        c.put("chatId", CHAT.toString());
+        c.put("botUserId", BOT.toString());
+        c.put("userId", HUMAN.toString());
+        c.put("fromUserId", HUMAN.toString());
+        c.put("oldStatus", "left");
+        c.put("newStatus", "member");
+        c.put("createdAt", "2026-12-31T10:00:00Z");
+        deliver("chat_member", c);
+        deliver("message", messageEvent(1, "a"));
+        com.fasterxml.jackson.databind.node.ObjectNode e = messageEvent(2, "b");
+        e.put("editedAt", "2026-12-31T10:05:00Z");
+        deliver("edited_message", e);
+        // по умолчанию: message и edited_message, но не chat_member
+        mvc.perform(get(url("getUpdates"))).andExpect(jsonPath("$.result.length()").value(2))
+                .andExpect(jsonPath("$.result[1].edited_message.edit_date").value(1798711500L));
+        mvc.perform(post(url("getUpdates")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowed_updates\":[\"chat_member\"]}"))
+                .andExpect(jsonPath("$.result.length()").value(1))
+                .andExpect(jsonPath("$.result[0].chat_member.new_chat_member.status").value("member"));
+    }
 }

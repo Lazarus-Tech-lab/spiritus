@@ -47,6 +47,12 @@ public final class InternalBotWebDtos {
     /** PATCH .../messages/{id}: text не нужен при markupOnly; replyMarkup == null — кнопки сняты. */
     public record EditRequest(UUID chatId, String text, String replyMarkup, boolean markupOnly) {}
 
+    /** POST .../chats/{c}/bans (#748): untilDate == null — навсегда. */
+    public record BanRequest(UUID userId, Instant untilDate) {}
+
+    /** PUT .../chats/{c}/pin (#748): chatSeq — message_id Bot API. */
+    public record PinRequest(Long chatSeq) {}
+
     /** POST .../typing. */
     public record TypingRequest(UUID chatId) {}
 
