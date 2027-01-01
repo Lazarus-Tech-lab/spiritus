@@ -260,6 +260,10 @@ public class MessageRepositoryAdapter implements MessageRepository {
                 .map(MessageRepositoryAdapter::toDomain);
     }
 
+    @Override public boolean existsFromOtherSender(UUID chatId, UUID senderId) {
+        return jpa.existsByChatIdAndSenderIdNot(chatId, senderId);
+    }
+
     @Override @org.springframework.transaction.annotation.Transactional
     public void saveClientNonce(UUID senderId, UUID chatId, String clientNonce, UUID messageId) {
         dedup.save(new ru.spiritus.infrastructure.persistence.entity.MessageSendDedupJpaEntity(

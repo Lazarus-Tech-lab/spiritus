@@ -9,7 +9,18 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY,
     tg_num BIGINT NOT NULL UNIQUE,
-    type VARCHAR(16) NOT NULL
+    type VARCHAR(16) NOT NULL,
+    title VARCHAR(255)
+);
+CREATE TABLE IF NOT EXISTS chat_participants (
+    chat_id UUID NOT NULL,
+    user_id UUID NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY,
+    chat_id UUID NOT NULL,
+    chat_seq BIGINT
 );
 CREATE TABLE IF NOT EXISTS bots (
     user_id UUID PRIMARY KEY,

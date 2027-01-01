@@ -155,6 +155,23 @@ public class MessageService {
                                UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
                                String clientNonce, String quoteText, Integer quoteOffset, UUID topicId,
                                UUID contactUserId) {
+        return sendMessage(senderId, chatId, body, attachmentIds, parentMessageId, stickerId, nonce, replyToMessageId,
+                clientNonce, quoteText, quoteOffset, topicId, contactUserId, null);
+    }
+
+    /** #696: предел разметки кнопок под сообщением (JSON, байт UTF-8). */
+    public static final int MAX_REPLY_MARKUP_BYTES = 8 * 1024;
+
+    /**
+     * То же, с разметкой кнопок (#696): replyMarkup — JSON, как есть (отправка ботом через Bot API);
+     * пусто — без кнопок, больше {@link #MAX_REPLY_MARKUP_BYTES} — 400.
+     */
+    @Transactional
+    public Message sendMessage(UUID senderId, UUID chatId, String body, Collection<UUID> attachmentIds,
+                               UUID parentMessageId, UUID stickerId, String nonce, UUID replyToMessageId,
+                               String clientNonce, String quoteText, Integer quoteOffset, UUID topicId,
+                               UUID contactUserId, String replyMarkup) {
+        requireMarkupSize(replyMarkup);
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
@@ -209,6 +226,7 @@ public class MessageService {
         Message message = secret
                 ? Message.createSecret(chatId, senderId, body, nonce.trim(), replyToMessageId)
                 : Message.create(chatId, senderId, body, parentMessageId, replyToMessageId, quote, quoteOff);
+        if (replyMarkup != null && !replyMarkup.isBlank()) message.withReplyMarkup(replyMarkup);
         if (chatTopics != null && parentMessageId == null) {
             chatTopics.routeMessage(chat, participant, topicId, message);
         } else if (topicId != null) {
@@ -776,17 +794,7 @@ public class MessageService {
     public Message editOwn(UUID currentUserId, UUID chatId, UUID messageId, String newBody) {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
-        if (calls != null && calls.existsByMessageId(messageId)) {
-            throw ApiException.conflict("call messages cannot be edited"); // #465: бабл звонка — служебный
-        }
-        if (message.getContactUserId() != null) {
-            throw ApiException.validation("contact messages cannot be edited"); // #586
-        }
-        Chat chat = requireChat(chatId);
-        if (chat.isSecret()) {
-            // Правка шифротекста без нового nonce = повтор nonce в AES-GCM; клиенту проще удалить и отправить заново.
-            throw ApiException.validation("secret messages cannot be edited");
-        }
+        Chat chat = requireEditable(message, chatId);
         String trimmed = newBody == null ? null : newBody.trim();
         requireBodyLength(trimmed, false);
         if ((trimmed == null || trimmed.isEmpty())
@@ -805,6 +813,100 @@ public class MessageService {
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
         return saved;
+    }
+
+    /** Общие запреты правки (звонок, контакт, SECRET); возвращает чат. Вынесено из editOwn без смены поведения. */
+    private Chat requireEditable(Message message, UUID chatId) {
+        UUID messageId = message.getId();
+        if (calls != null && calls.existsByMessageId(messageId)) {
+            throw ApiException.conflict("call messages cannot be edited"); // #465: бабл звонка — служебный
+        }
+        if (message.getContactUserId() != null) {
+            throw ApiException.validation("contact messages cannot be edited"); // #586
+        }
+        Chat chat = requireChat(chatId);
+        if (chat.isSecret()) {
+            // Правка шифротекста без нового nonce = повтор nonce в AES-GCM; клиенту проще удалить и отправить заново.
+            throw ApiException.validation("secret messages cannot be edited");
+        }
+        return chat;
+    }
+
+    private static void requireMarkupSize(String replyMarkup) {
+        if (replyMarkup != null
+                && replyMarkup.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_REPLY_MARKUP_BYTES) {
+            throw ApiException.validation("reply_markup is too long (max " + MAX_REPLY_MARKUP_BYTES + " bytes)");
+        }
+    }
+
+    /**
+     * #696: правка своего сообщения ботом. newBody == null — менять только кнопки; markup == null — кнопки сняты
+     * (как в Telegram). Не своё/удалённое/служебное — 400 «message can't be edited»; без изменений — 400
+     * «message is not modified». Событие message.updated — как у правки человеком.
+     */
+    @Transactional
+    public Message editByBot(UUID botId, UUID chatId, UUID messageId, String newBody, String markup) {
+        requireMarkupSize(markup);
+        requireParticipant(chatId, botId);
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(chatId) && !m.isDeleted() && botId.equals(m.getSenderId()))
+                .orElseThrow(() -> ApiException.validation("message can't be edited"));
+        Chat chat;
+        try {
+            chat = requireEditable(message, chatId);
+        } catch (ApiException e) {
+            throw ApiException.validation("message can't be edited");
+        }
+        String newMarkup = markup == null || markup.isBlank() ? null : markup;
+        String body = message.getBody();
+        if (newBody != null) {
+            String trimmed = newBody.trim();
+            requireBodyLength(trimmed, false);
+            if (trimmed.isEmpty() && attachmentRepository.findByMessageId(messageId).isEmpty()) {
+                throw ApiException.validation("message text is empty");
+            }
+            body = newBody;
+        }
+        boolean sameBody = java.util.Objects.equals(message.getBody(), body == null ? null : body.trim().isEmpty() ? null : body.trim());
+        if (sameBody && java.util.Objects.equals(message.getReplyMarkup(), newMarkup)) {
+            throw ApiException.validation("message is not modified");
+        }
+        Instant now = Instant.now();
+        // Правка одних кнопок (листание страниц) не ставит «изменено» — как в Telegram.
+        if (!sameBody) {
+            try {
+                message.edit(body, now);
+            } catch (IllegalArgumentException e) {
+                throw ApiException.validation(e.getMessage());
+            }
+        }
+        message.withReplyMarkup(newMarkup);
+        Message saved = messageRepository.save(message);
+        if (!sameBody) {
+            syncMentions(messageId, chat, botId, saved.getBody());
+            scheduleLinkPreview(chatId, messageId, botId, saved.getBody());
+        }
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_UPDATED, chatId, botId, messageId, now));
+        return saved;
+    }
+
+    /**
+     * #696: удаление ботом. Своё — всегда; чужое — только админу группы/канала. Нет такого — 400
+     * «message to delete not found», нельзя — 400 «message can't be deleted».
+     */
+    @Transactional
+    public void deleteByBot(UUID botId, UUID chatId, UUID messageId) {
+        requireParticipant(chatId, botId);
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(chatId) && !m.isDeleted())
+                .orElseThrow(() -> ApiException.validation("message to delete not found"));
+        try {
+            requireCanDelete(message, botId);
+        } catch (ApiException e) {
+            throw ApiException.validation("message can't be deleted");
+        }
+        deleteOwn(botId, chatId, messageId);
     }
 
     private LinkPreviewService linkPreviews;
