@@ -40,9 +40,13 @@ public class BotApiController {
     private final AnswerPublisher answers;
     private final WebhookDeliverer webhooks;
     private final ObjectMapper json;
+    private final AppClient app;
+    private final RateLimiter limiter;
 
     public BotApiController(BotStore store, LongPollHub hub, AnswerPublisher answers, WebhookDeliverer webhooks,
-                            ObjectMapper json) {
+                            ObjectMapper json, AppClient app, RateLimiter limiter) {
+        this.app = app;
+        this.limiter = limiter;
         this.store = store;
         this.hub = hub;
         this.answers = answers;
@@ -64,8 +68,9 @@ public class BotApiController {
                 case "deletewebhook" -> ok(deleteWebhook(bot, Params.of(req, json)));
                 case "getwebhookinfo" -> ok(webhookInfo(bot));
                 case "getupdates" -> getUpdates(bot, Params.of(req, json));
-                case "answercallbackquery" -> ok(answerCallback(Params.of(req, json)));
-                case "answerinlinequery" -> ok(answerInline(Params.of(req, json)));
+                case "sendmessage" -> ok(sendMessage(bot, Params.of(req, json)));
+                case "answercallbackquery" -> ok(answerCallback(bot, Params.of(req, json)));
+                case "answerinlinequery" -> ok(answerInline(bot, Params.of(req, json)));
                 default -> throw new BotApiException(404, UNKNOWN_METHOD);
             };
         } catch (BotApiException e) {
@@ -237,15 +242,51 @@ public class BotApiController {
         return arr;
     }
 
+    // ---- sendMessage (#714): только текст; права и события — в spiritus-app ----
+
+    private JsonNode sendMessage(BotStore.BotInfo bot, Params p) {
+        Long chatNum = p.longValue("chat_id");
+        if (chatNum == null) throw BotApiException.badRequest("chat_id is empty");
+        String text = p.text("text");
+        if (text == null || text.isBlank()) throw BotApiException.badRequest("message text is empty");
+        BotStore.ChatRef chat = store.chatByTgId(chatNum).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+        String type = UpdateMapper.chatType(chat.type());
+        throttle(bot, chat.id(), type == null || "private".equals(type));
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), text);
+        ObjectNode m = json.createObjectNode();
+        m.put("message_id", sent.chatSeq());
+        ObjectNode from = m.putObject("from");
+        from.put("id", bot.tgNum());
+        from.put("is_bot", true);
+        from.put("first_name", bot.displayName());
+        from.put("username", bot.username());
+        ObjectNode c = m.putObject("chat");
+        c.put("id", chat.tgNum());
+        c.put("type", type == null ? "private" : type);
+        m.put("date", sent.createdAt() == null ? java.time.Instant.now().getEpochSecond() : sent.createdAt().getEpochSecond());
+        m.put("text", text);
+        return m;
+    }
+
+    /** 429 с retry_after; chatId == null — лимит только на бота. */
+    private void throttle(BotStore.BotInfo bot, UUID chatId, boolean privateChat) {
+        int wait = limiter.acquire(bot.userId(), chatId, privateChat);
+        if (wait > 0) {
+            throw new BotApiException(429, "Too Many Requests: retry after " + wait, Map.of("retry_after", wait));
+        }
+    }
+
     // ---- ответы на callback / inline ----
 
-    private JsonNode answerCallback(Params p) {
+    private JsonNode answerCallback(BotStore.BotInfo bot, Params p) {
+        throttle(bot, null, false);
         UUID id = queryId(p.text("callback_query_id"));
         answers.callback(new AnswerPublisher.CallbackAnswer(id, p.text("text"), p.bool("show_alert"), p.text("url")));
         return json.getNodeFactory().booleanNode(true);
     }
 
-    private JsonNode answerInline(Params p) {
+    private JsonNode answerInline(BotStore.BotInfo bot, Params p) {
+        throttle(bot, null, false);
         UUID id = queryId(p.text("inline_query_id"));
         JsonNode results = p.node("results");
         if (results == null || !results.isArray()) throw BotApiException.badRequest("results must be an array");

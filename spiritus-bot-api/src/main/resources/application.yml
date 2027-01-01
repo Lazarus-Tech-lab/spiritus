@@ -18,6 +18,10 @@ spring:
 server:
   port: 8083
 spiritus:
+  # #714: внутренний API spiritus-app (отправка от имени бота); секрет общий с app (BOT_INTERNAL_SECRET).
+  app:
+    url: ${SPIRITUS_APP_URL:http://spiritus-app:8080}
+    internal-secret: ${BOT_INTERNAL_SECRET:}
   bot-api:
     # Записи bot_updates старше этого срока удаляет CleanupJob (Telegram хранит 24 ч).
     retention-hours: 24
