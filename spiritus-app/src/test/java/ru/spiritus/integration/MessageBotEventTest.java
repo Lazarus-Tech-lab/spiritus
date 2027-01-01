@@ -60,6 +60,8 @@ class MessageBotEventTest {
     @Autowired BotRepository bots;
     @Autowired MessageService messageService;
     @Autowired RecordingPublisher publisher;
+    @Autowired ru.spiritus.application.port.out.ChatRepository chatRepository;
+    @Autowired ru.spiritus.application.service.AttachmentService attachmentService;
 
     @BeforeEach
     void reset() { publisher.messages.clear(); publisher.fail = false; }
@@ -149,6 +151,40 @@ class MessageBotEventTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"c2VjcmV0\",\"nonce\":\"bm9uY2U=\"}"))
                 .andExpect(status().isCreated());
         assertTrue(publisher.messages.isEmpty());
+    }
+
+    @Test
+    void secretChatWithBotDoesNotPublish() throws Exception {
+        // #735: SECRET, где бот — участник (создан через репозиторий, API такого не допускает):
+        // без проверки isDirect сообщение человека ушло бы боту открытым шифротекстом
+        Auth alice = register();
+        User bot = newBot();
+        var secret = chatRepository.saveChat(ru.spiritus.domain.Chat.createSecret(UUID.fromString(alice.userId())));
+        chatRepository.saveParticipant(ru.spiritus.domain.ChatParticipant.create(secret.getId(),
+                UUID.fromString(alice.userId()), ru.spiritus.domain.ParticipantRole.OWNER));
+        chatRepository.saveParticipant(ru.spiritus.domain.ChatParticipant.create(secret.getId(),
+                bot.getId(), ru.spiritus.domain.ParticipantRole.MEMBER));
+        mockMvc.perform(post("/api/chats/" + secret.getId() + "/messages").header("Authorization", alice.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"c2VjcmV0\",\"nonce\":\"bm9uY2U=\"}"))
+                .andExpect(status().isCreated());
+        assertTrue(publisher.messages.isEmpty());
+    }
+
+    @Test
+    void messageWithAttachmentCarriesFileInfo() throws Exception {
+        Auth alice = register();
+        User bot = newBot();
+        String chatId = direct(alice, bot.getId().toString());
+        var file = attachmentService.upload(UUID.fromString(alice.userId()), "a.png", "image/png", 3, null, null, null,
+                new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}));
+        messageService.sendMessage(UUID.fromString(alice.userId()), UUID.fromString(chatId), "cap",
+                java.util.List.of(file.getId()), null, null, null);
+        assertEquals(1, publisher.messages.size());
+        var files = publisher.messages.get(0).attachments();
+        assertEquals(1, files.size());
+        assertEquals(file.getId(), files.get(0).fileId());
+        assertEquals("IMAGE", files.get(0).kind());
+        assertEquals(3, files.get(0).sizeBytes());
     }
 
     @Test

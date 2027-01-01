@@ -94,7 +94,12 @@ public class Attachment {
 
     /** Копия метаданных для пересылки: новый id/messageId, тот же storageKey и стикер-снапшот. */
     public Attachment copyForMessage(UUID newMessageId) {
-        Attachment copy = new Attachment(UUID.randomUUID(), newMessageId, uploaderId, kind, fileName,
+        return copyFor(uploaderId, newMessageId);
+    }
+
+    /** #735: копия файла для другого загрузчика (бот отправляет по file_id); messageId == null — не привязана. */
+    public Attachment copyFor(UUID newUploaderId, UUID newMessageId) {
+        Attachment copy = new Attachment(UUID.randomUUID(), newMessageId, newUploaderId, kind, fileName,
                 contentType, sizeBytes, durationSec, stickerId, stickerPackId, STATUS_SKIPPED,
                 null, null, null, storageKey, Instant.now());
         copy.waveform = waveform;

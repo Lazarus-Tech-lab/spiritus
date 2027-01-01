@@ -81,6 +81,12 @@ public class SafeHttpFetcher implements LinkFetcher {
 
     @Override
     public Response fetch(URI uri, long maxBytes) throws IOException {
+        return fetch(uri, maxBytes, TOTAL_TIMEOUT_MS);
+    }
+
+    /** #735: общий таймаут задаётся вызывающим (файлы ботов — 30 с); чтение сокета — не дольше 10 с при длинном лимите. */
+    @Override
+    public Response fetch(URI uri, long maxBytes, long totalTimeoutMs) throws IOException {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (!scheme.equals("http") && !scheme.equals("https")) throw new IOException("scheme not allowed");
         String host = uri.getHost();
@@ -100,11 +106,11 @@ public class SafeHttpFetcher implements LinkFetcher {
             if (!isPublicAddress(a)) throw new IOException("address not allowed");
         }
 
-        long deadline = System.currentTimeMillis() + TOTAL_TIMEOUT_MS;
+        long deadline = System.currentTimeMillis() + totalTimeoutMs;
         Socket raw = new Socket();
         try {
             raw.connect(new InetSocketAddress(addresses[0], port), CONNECT_TIMEOUT_MS);
-            raw.setSoTimeout(READ_TIMEOUT_MS);
+            raw.setSoTimeout(totalTimeoutMs > TOTAL_TIMEOUT_MS ? 10_000 : READ_TIMEOUT_MS);
             Socket socket = raw;
             if (https) {
                 SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(raw, host, port, true);

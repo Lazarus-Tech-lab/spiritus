@@ -24,7 +24,21 @@ import ru.spiritus.domain.Message;
 import ru.spiritus.domain.User;
 import ru.spiritus.web.dto.InternalBotWebDtos.CommandDto;
 import ru.spiritus.web.dto.InternalBotWebDtos.CommandsRequest;
+import ru.spiritus.web.dto.InternalBotWebDtos.CopyRequest;
 import ru.spiritus.web.dto.InternalBotWebDtos.EditRequest;
+import ru.spiritus.web.dto.InternalBotWebDtos.FileResponse;
+import ru.spiritus.web.dto.InternalBotWebDtos.ForwardRequest;
+import ru.spiritus.web.dto.InternalBotWebDtos.ProfileDto;
+import ru.spiritus.web.dto.InternalBotWebDtos.UrlFileRequest;
+import ru.spiritus.application.service.AttachmentService;
+import ru.spiritus.application.service.UserService;
+import ru.spiritus.domain.Attachment;
+import ru.spiritus.domain.Bot;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestHeader;
+import jakarta.servlet.http.HttpServletRequest;
 import ru.spiritus.web.dto.InternalBotWebDtos.SendRequest;
 import ru.spiritus.web.dto.InternalBotWebDtos.SendResponse;
 import ru.spiritus.web.dto.InternalBotWebDtos.TypingRequest;
@@ -52,9 +66,14 @@ public class InternalBotController {
     private final UserRepository users;
     private final BotActionPolicy policy;
     private final ChatRepository chats;
+    private final AttachmentService attachments;
+    private final UserService userService;
 
     public InternalBotController(MessageService messageService, BotRepository bots, UserRepository users,
-                                 BotActionPolicy policy, ChatRepository chats) {
+                                 BotActionPolicy policy, ChatRepository chats, AttachmentService attachments,
+                                 UserService userService) {
+        this.attachments = attachments;
+        this.userService = userService;
         this.messageService = messageService;
         this.bots = bots;
         this.users = users;
@@ -73,15 +92,144 @@ public class InternalBotController {
                 m.getCreatedAt(), m.getReplyMarkup(), m.getEditedAt());
     }
 
+    private SendResponse toResponseWithFiles(Message m) {
+        return new SendResponse(m.getId(), m.getChatId(), m.getChatSeq() == null ? 0L : m.getChatSeq(),
+                m.getCreatedAt(), m.getReplyMarkup(), m.getEditedAt(),
+                attachments.forMessage(m.getId()).stream().map(InternalBotController::toFile).toList());
+    }
+
+    private static FileResponse toFile(Attachment a) {
+        return new FileResponse(a.getId(), a.getKind().name(), a.getFileName(), a.getContentType(), a.getSizeBytes(),
+                a.getDurationSec());
+    }
+
     @PostMapping("/messages")
     public ResponseEntity<SendResponse> send(@PathVariable UUID botUserId, @RequestBody SendRequest request) {
         requireBot(botUserId);
         if (request == null || request.chatId() == null) throw ApiException.validation("chatId is required");
-        if (request.text() == null || request.text().isBlank()) throw ApiException.validation("text must not be blank");
+        boolean hasFiles = request.stickerId() != null
+                || (request.attachmentIds() != null && request.attachmentIds().stream().anyMatch(java.util.Objects::nonNull));
+        if (!hasFiles && (request.text() == null || request.text().isBlank())) {
+            throw ApiException.validation("text must not be blank");
+        }
         policy.checkSend(botUserId, request.chatId());
-        Message m = messageService.sendMessage(botUserId, request.chatId(), request.text(), null, null, null, null,
-                request.replyToMessageId(), null, null, null, null, null, request.replyMarkup());
+        List<UUID> files = attachments.resolveForBotSend(botUserId, request.attachmentIds());
+        Message m = messageService.sendMessage(botUserId, request.chatId(), request.text(), files, null,
+                request.stickerId(), null, request.replyToMessageId(), null, null, null, null, null, request.replyMarkup());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toResponseWithFiles(m));
+    }
+
+    // ---- пересылка и копирование (#735) ----
+
+    @PostMapping("/messages/forward")
+    public ResponseEntity<SendResponse> forward(@PathVariable UUID botUserId, @RequestBody ForwardRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.chatId() == null || request.fromChatId() == null || request.messageId() == null) {
+            throw ApiException.validation("chatId, fromChatId and messageId are required");
+        }
+        policy.checkSend(botUserId, request.chatId());
+        policy.requireAccessible(request.fromChatId());
+        Message m = messageService.forwardByBot(botUserId, request.chatId(), request.fromChatId(), request.messageId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toResponseWithFiles(m));
+    }
+
+    @PostMapping("/messages/copy")
+    public ResponseEntity<SendResponse> copy(@PathVariable UUID botUserId, @RequestBody CopyRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.chatId() == null || request.fromChatId() == null || request.messageId() == null) {
+            throw ApiException.validation("chatId, fromChatId and messageId are required");
+        }
+        policy.checkSend(botUserId, request.chatId());
+        policy.requireAccessible(request.fromChatId());
+        Message m = messageService.copyByBot(botUserId, request.chatId(), request.fromChatId(), request.messageId(),
+                request.replaceCaption(), request.caption(), request.replyMarkup(), request.replyToMessageId());
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(m));
+    }
+
+    // ---- файлы (#735): file_id Bot API = id вложения ----
+
+    /** Тело — содержимое файла (octet-stream); имя, вид и тип — в заголовках (имя в percent-encoding UTF-8). */
+    @PostMapping(value = "/files", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<FileResponse> uploadFile(@PathVariable UUID botUserId, HttpServletRequest http,
+                                                   @RequestHeader(value = "X-File-Name", required = false) String name,
+                                                   @RequestHeader(value = "X-Kind", required = false) String kind,
+                                                   @RequestHeader(value = "X-Content-Type", required = false) String contentType,
+                                                   @RequestHeader(value = "X-Duration", required = false) Integer duration)
+            throws java.io.IOException {
+        requireBot(botUserId);
+        long size = http.getContentLengthLong();
+        if (size <= 0) throw ApiException.validation("file is empty");
+        String decoded = name == null ? null : java.net.URLDecoder.decode(name, java.nio.charset.StandardCharsets.UTF_8);
+        Attachment a = attachments.upload(botUserId, decoded, contentType, size, kind, duration, null, http.getInputStream());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toFile(a));
+    }
+
+    @PostMapping("/files/url")
+    public ResponseEntity<FileResponse> uploadFileByUrl(@PathVariable UUID botUserId, @RequestBody UrlFileRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.url() == null || request.url().isBlank()) throw ApiException.validation("wrong HTTP URL");
+        Attachment a = attachments.uploadFromUrlForBot(botUserId, request.url(), request.kind(), request.durationSec());
+        return ResponseEntity.status(HttpStatus.CREATED).body(toFile(a));
+    }
+
+    @GetMapping("/files/{fileId}")
+    public FileResponse file(@PathVariable UUID botUserId, @PathVariable UUID fileId) {
+        requireBot(botUserId);
+        return toFile(attachments.requireBotAccess(botUserId, fileId));
+    }
+
+    @GetMapping("/files/{fileId}/content")
+    public ResponseEntity<InputStreamResource> fileContent(@PathVariable UUID botUserId, @PathVariable UUID fileId) {
+        requireBot(botUserId);
+        AttachmentService.AttachmentContent c = attachments.botContent(botUserId, fileId);
+        MediaType type;
+        try {
+            type = MediaType.parseMediaType(c.contentType());
+        } catch (RuntimeException e) {
+            type = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok().contentType(type).contentLength(c.sizeBytes())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment")
+                .body(new InputStreamResource(c.input()));
+    }
+
+    // ---- имя и описания бота (#735) ----
+
+    @GetMapping("/profile")
+    public ProfileDto profile(@PathVariable UUID botUserId) {
+        requireBot(botUserId);
+        Bot bot = bots.findByUserId(botUserId).orElseThrow(() -> ApiException.notFound("bot"));
+        String name = users.findById(botUserId).map(User::getDisplayName).orElse("");
+        return new ProfileDto(name, bot.getDescription() == null ? "" : bot.getDescription(),
+                bot.getAbout() == null ? "" : bot.getAbout());
+    }
+
+    @PutMapping("/profile")
+    public ProfileDto setProfile(@PathVariable UUID botUserId, @RequestBody ProfileDto request) {
+        requireBot(botUserId);
+        if (request == null) throw ApiException.validation("profile is required");
+        Bot bot = bots.findByUserId(botUserId).orElseThrow(() -> ApiException.notFound("bot"));
+        User user = users.findById(botUserId).orElseThrow(() -> ApiException.notFound("bot"));
+        boolean userChanged = false;
+        if (request.name() != null) {
+            String name = request.name().trim();
+            if (name.isEmpty() || name.codePointCount(0, name.length()) > 64) throw ApiException.validation("invalid bot name");
+            if (!name.equals(user.getDisplayName())) {
+                user.rename(name);
+                userChanged = true;
+            }
+        }
+        try {
+            bot.updateProfile(request.description(), request.shortDescription());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation(e.getMessage());
+        }
+        bots.save(bot);
+        if (userChanged) {
+            users.save(user);
+            userService.publishUserUpdated(botUserId);
+        }
+        return profile(botUserId);
     }
 
     @PatchMapping("/messages/{messageId}")

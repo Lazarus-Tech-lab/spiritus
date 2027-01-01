@@ -254,4 +254,98 @@ class InternalBotActionsTest {
         raw(put(base), commands(many)).andExpect(status().isBadRequest());
         raw(put(base + "?scope=CHAT"), commands()).andExpect(status().isBadRequest());
     }
+
+    // ---- #735: forward / copy / profile ----
+
+    private String messages(Auth who, String chat) throws Exception {
+        return mockMvc.perform(get("/api/chats/" + chat + "/messages").header("Authorization", who.bearer()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private ObjectNode transfer(String to, String from, String msg) {
+        return om.createObjectNode().put("chatId", to).put("fromChatId", from).put("messageId", msg);
+    }
+
+    @Test
+    void forwardAndCopyByBot() throws Exception {
+        Auth alice = register();
+        User bot = newBot();
+        String group = createChat(alice, "GROUP", bot.getId().toString());
+        String direct = createChat(alice, "DIRECT", bot.getId().toString());
+        human(alice, direct, "hi");
+        String src = human(alice, group, "original text");
+
+        JsonNode fwd = json(raw(post("/internal/bots/" + bot.getId() + "/messages/forward"), transfer(direct, group, src))
+                .andExpect(status().isCreated()));
+        assertTrue(fwd.get("chatSeq").asLong() > 0);
+        String list = messages(alice, direct);
+        assertTrue(list.contains("original text"));
+        assertTrue(list.contains(src), "у пересланного есть ссылка на источник");
+
+        ObjectNode copyBody = transfer(direct, group, src).put("replaceCaption", true).put("caption", "new caption")
+                .put("replyMarkup", KB);
+        JsonNode copy = json(raw(post("/internal/bots/" + bot.getId() + "/messages/copy"), copyBody).andExpect(status().isCreated()));
+        assertTrue(copy.get("chatSeq").asLong() > fwd.get("chatSeq").asLong());
+        JsonNode items = om.readTree(messages(alice, direct));
+        JsonNode arr = items.isArray() ? items : items.path("items");
+        JsonNode last = arr.get(arr.size() - 1);
+        String after = last.toString();
+        assertTrue(after.contains("new caption") && after.contains("inline_keyboard"), after);
+        assertFalse(after.contains(src), "у копии нет шапки «переслано»");
+
+        // без replaceCaption — исходный текст
+        raw(post("/internal/bots/" + bot.getId() + "/messages/copy"), transfer(direct, group, src)).andExpect(status().isCreated());
+        assertTrue(messages(alice, direct).split("original text", -1).length >= 3);
+    }
+
+    @Test
+    void forwardAndCopyAccessRules() throws Exception {
+        Auth alice = register();
+        Auth bob = register();
+        User bot = newBot();
+        String direct = createChat(alice, "DIRECT", bot.getId().toString());
+        human(alice, direct, "hi");
+        String foreign = createChat(alice, "GROUP", bob.userId());
+        String foreignMsg = human(alice, foreign, "private talk");
+        String secret = createChat(alice, "SECRET", bob.userId());
+        String path = "/internal/bots/" + bot.getId() + "/messages/";
+        // бот не участник исходного чата
+        for (String m : new String[]{"forward", "copy"}) {
+            raw(post(path + m), transfer(direct, foreign, foreignMsg)).andExpect(status().isForbidden());
+            // SECRET — как несуществующий
+            raw(post(path + m), transfer(direct, secret, UUID.randomUUID().toString())).andExpect(status().isNotFound());
+            raw(post(path + m), transfer(secret, direct, UUID.randomUUID().toString())).andExpect(status().isNotFound());
+        }
+        // бот не участник целевого чата
+        String own = human(alice, direct, "mine");
+        raw(post(path + "copy"), transfer(foreign, direct, own)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void profileNameAndDescriptions() throws Exception {
+        User bot = newBot();
+        String base = "/internal/bots/" + bot.getId() + "/profile";
+        JsonNode p = json(raw(get(base), null).andExpect(status().isOk()));
+        assertEquals("Act Bot", p.get("name").asText());
+        raw(put(base), om.createObjectNode().put("name", "Renamed").put("description", "Long text").put("shortDescription", "Short"))
+                .andExpect(status().isOk());
+        p = json(raw(get(base), null));
+        assertEquals("Renamed", p.get("name").asText());
+        assertEquals("Long text", p.get("description").asText());
+        assertEquals("Short", p.get("shortDescription").asText());
+        assertEquals("Renamed", users.findById(bot.getId()).orElseThrow().getDisplayName());
+        assertEquals("Long text", bots.findByUserId(bot.getId()).orElseThrow().getDescription());
+        assertEquals("Short", bots.findByUserId(bot.getId()).orElseThrow().getAbout());
+        // null — не менять, пустая строка — очистить
+        raw(put(base), om.createObjectNode().put("description", "")).andExpect(status().isOk());
+        p = json(raw(get(base), null));
+        assertEquals("Renamed", p.get("name").asText());
+        assertEquals("", p.get("description").asText());
+        assertEquals("Short", p.get("shortDescription").asText());
+        // валидация
+        raw(put(base), om.createObjectNode().put("name", " ")).andExpect(status().isBadRequest());
+        raw(put(base), om.createObjectNode().put("name", "n".repeat(65))).andExpect(status().isBadRequest());
+        raw(put(base), om.createObjectNode().put("description", "d".repeat(513))).andExpect(status().isBadRequest());
+        raw(put(base), om.createObjectNode().put("shortDescription", "s".repeat(121))).andExpect(status().isBadRequest());
+    }
 }
