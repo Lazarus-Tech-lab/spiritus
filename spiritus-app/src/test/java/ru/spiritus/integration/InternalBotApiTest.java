@@ -19,6 +19,7 @@ import ru.spiritus.domain.User;
 import ru.spiritus.domain.UserKind;
 import ru.spiritus.infrastructure.security.InternalSecretFilter;
 
+import java.net.URI;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,6 +87,27 @@ class InternalBotApiTest {
         mockMvc.perform(post("/internal/bots/" + bot + "/messages").header("Authorization", alice.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void encodedInternalPathStillRequiresSecret() throws Exception {
+        // /%69nternal/** раскодируется в /internal/** — фильтр секрета не должен пропускать такой путь.
+        URI uri = URI.create("/%69nternal/bots/" + UUID.randomUUID() + "/messages");
+        mockMvc.perform(post(uri).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatId\":\"" + UUID.randomUUID() + "\",\"text\":\"x\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void systemAccountIsForbidden() throws Exception {
+        // @spiritus/@botfather — SYSTEM: даже с верным секретом внутренний API им не доступен (403 до поиска чата).
+        // Bot.create требует kind=BOT, поэтому заводим бота и переводим его аккаунт в SYSTEM (запись bots остаётся).
+        User sys = newBot();
+        users.save(sys.withKind(UserKind.SYSTEM));
+        send(sys.getId(), SECRET, UUID.randomUUID().toString(), "x").andExpect(status().isForbidden());
+        // SYSTEM без записи bots тоже не проходит
+        User plain = users.save(User.createOfKind(UserKind.SYSTEM, "ib" + sfx() + "sys", "Sys", "hash"));
+        send(plain.getId(), SECRET, UUID.randomUUID().toString(), "x").andExpect(status().isNotFound());
     }
 
     @Test

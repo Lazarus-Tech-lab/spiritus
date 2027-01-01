@@ -25,7 +25,6 @@ import java.util.List;
 @Component
 public class InternalSecretFilter extends OncePerRequestFilter {
     public static final String HEADER = "X-Spiritus-Internal-Secret";
-    static final String PREFIX = "/internal/";
 
     private final ObjectMapper objectMapper;
     private volatile String secret;
@@ -36,10 +35,9 @@ public class InternalSecretFilter extends OncePerRequestFilter {
         this.secret = secret == null ? "" : secret;
     }
 
-    @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith(PREFIX);
-    }
+    // Без shouldNotFilter: область действия задаёт securityMatcher("/internal/**") цепочки в SecurityConfig
+    // (по раскодированному пути). Проверка сырого getRequestURI() пропускала /%69nternal/** без секрета.
+    // Авторегистрация фильтра в сервлет-контейнере отключена (SecurityConfig#internalSecretFilterRegistration).
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
