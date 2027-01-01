@@ -19,7 +19,7 @@ def check(name, got, want):
 
 
 check("префикс и номер убраны", rn.clean_title("feat(spiritus-android): поиск по чату (#12)"), "поиск по чату")
-check("fix без скоупа, Closes", rn.clean_title("fix: крэш при повороте #5 и #6"), "крэш при повороте и")
+check("fix без скоупа, Closes", rn.clean_title("fix: крэш при повороте #5 и #6"), "крэш при повороте")
 check("без префикса", rn.clean_title("Новые стикеры"), "Новые стикеры")
 
 with tempfile.TemporaryDirectory() as d:
@@ -35,5 +35,8 @@ with tempfile.TemporaryDirectory() as d:
     check("пустой next.md не собирается", rn.promote("1.2.4", nxt, cat), False)
     rn.append_draft("feat: ещё", nxt)
     check("существующая версия не затирается", rn.promote("1.2.3", nxt, cat), False)
+    rn.reclaim([os.path.join(cat, "1.2.3.md")], nxt)
+    check("reclaim вернул пункты в next.md", open(nxt, encoding="utf-8").read(), "• Ещё\n• Поиск\n• Звонки\n")
+    check("reclaim удалил файл версии", os.path.exists(os.path.join(cat, "1.2.3.md")), False)
 
 sys.exit(1 if fails else 0)

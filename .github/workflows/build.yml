@@ -70,7 +70,7 @@ jobs:
           old=$(git show "$BASE:spiritus-android/app/build.gradle.kts" | sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' | head -1)
           new=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' spiritus-android/app/build.gradle.kts | head -1)
           if [ "$old" != "$new" ] && [ ! -f "spiritus-app/src/main/resources/release-notes/$new.md" ]; then
-            echo "::warning::Версия Android $new поднята, а spiritus-app/src/main/resources/release-notes/$new.md нет"
+            echo "::warning::Версия Android $new поднята, а spiritus-app/src/main/resources/release-notes/$new.md нет (черновик — release-notes/$new.md в корне; после правки текста перенести в resources)"
           fi
 
   android:
