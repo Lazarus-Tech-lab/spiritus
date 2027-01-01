@@ -10,13 +10,16 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.filters import Command
 from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, ErrorEvent, InlineKeyboardButton,
-                           InlineKeyboardMarkup, InlineQuery, InlineQueryResultArticle, InputTextMessageContent,
+                           ChosenInlineResult, InlineKeyboardMarkup, InlineQuery, InlineQueryResultArticle,
+                           InlineQueryResultCachedDocument, InputTextMessageContent,
                            Message, ReplyParameters)
 
 URL = os.environ["SPIRITUS_URL"].rstrip("/")
 TOKEN = os.environ["BOT_TOKEN"]
 
 dp = Dispatcher()
+# #740: file_id своего документа (для inline-результата) и последний chosen_inline_result
+STATE = {"file_id": None, "chosen": None}
 
 
 @dp.message(Command("buttons"))
@@ -44,8 +47,14 @@ async def delete(m: Message):
 async def document(m: Message, bot: Bot):
     data = (await bot.download(m.document)).read()
     assert len(data) == m.document.file_size, (len(data), m.document.file_size)
-    await m.answer_document(BufferedInputFile(data, filename="back-" + m.document.file_name),
-                            caption="sha256:" + hashlib.sha256(data).hexdigest())
+    sent = await m.answer_document(BufferedInputFile(data, filename="back-" + m.document.file_name),
+                                   caption="sha256:" + hashlib.sha256(data).hexdigest())
+    STATE["file_id"] = sent.document.file_id
+
+
+@dp.message(Command("chosen"))
+async def chosen(m: Message):
+    await m.answer("chosen:" + str(STATE["chosen"]))
 
 
 @dp.message(F.text)
@@ -62,9 +71,16 @@ async def on_callback(q: CallbackQuery):
 
 @dp.inline_query()
 async def inline(q: InlineQuery):
-    await q.answer([InlineQueryResultArticle(id="r1", title="Upper",
-                                             input_message_content=InputTextMessageContent(message_text=q.query.upper()))],
-                   cache_time=0)
+    results = [InlineQueryResultArticle(id="r1", title="Upper",
+                                        input_message_content=InputTextMessageContent(message_text=q.query.upper()))]
+    if STATE["file_id"]:
+        results.append(InlineQueryResultCachedDocument(id="r2", title="Doc", document_file_id=STATE["file_id"]))
+    await q.answer(results, cache_time=0)
+
+
+@dp.chosen_inline_result()
+async def on_chosen(c: ChosenInlineResult):
+    STATE["chosen"] = f"{c.result_id}:{c.query}"
 
 
 @dp.errors()
