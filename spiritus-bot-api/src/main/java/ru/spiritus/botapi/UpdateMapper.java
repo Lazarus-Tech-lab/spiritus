@@ -64,7 +64,12 @@ public class UpdateMapper {
         m.set("chat", chat(chat.get(), from.get()));
         m.put("date", epochSeconds(e.get("createdAt")));
         String text = e.path("text").isTextual() ? e.get("text").asText() : null;
-        if (text != null) {
+        java.util.List<AppClient.File> files = BotMedia.fromEvent(e.get("attachments"));
+        if (!files.isEmpty()) {
+            // #735: у сообщения с файлом текст — подпись (caption), как в Telegram
+            BotMedia.put(m, files, false);
+            if (text != null && !text.isBlank()) m.put("caption", text);
+        } else if (text != null) {
             m.put("text", text);
             if (text.startsWith("/") && text.length() > 1) {
                 int end = 1;

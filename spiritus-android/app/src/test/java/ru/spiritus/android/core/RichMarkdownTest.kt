@@ -43,6 +43,8 @@ class RichMarkdownTest {
         assertEquals(listOf(RichSpan(0, 4, BOLD)), RichMarkdown.toggle("abcd", listOf(RichSpan(0, 2, BOLD)), 1, 4, BOLD))
     @Test fun quoteExpandsToLines() =
         assertEquals(listOf(RichSpan(3, 7, QUOTE)), RichMarkdown.toggle("ab\ncdef\ngh", emptyList(), 4, 5, QUOTE))
+    @Test fun unescapesOnRead() =
+        assertEquals("__init__", RichMarkdown.fromMarkdown("\\_\\_init\\_\\_").first)
     @Test fun clearAll() =
         assertEquals(emptyList<RichSpan>(), RichMarkdown.remove(listOf(RichSpan(0, 2, BOLD), RichSpan(0, 2, ITALIC)), 0, 2, null))
 }

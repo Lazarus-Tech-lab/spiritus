@@ -91,4 +91,20 @@ class SafeHttpFetcherTest {
         assertEquals("https://b.com/", r.location());
         assertFalse(r.truncated());
     }
+
+    @Test
+    void longTimeoutOverloadKeepsAddressChecks() {
+        // #735: загрузка файлов ботов по URL (общий таймаут 30 с) проверяет адрес так же строго
+        for (String url : new String[]{"http://127.0.0.1/", "http://10.0.0.1/x", "http://169.254.169.254/", "http://[fd00::1]/",
+                "http://192.168.1.1/", "file:///etc/passwd"}) {
+            assertThrows(IOException.class, () -> fetcher.fetch(URI.create(url), 20L * 1024 * 1024, 30_000), url);
+        }
+    }
+
+    @Test
+    void readResponseHonoursDeadline() {
+        byte[] raw = "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nbody".getBytes(StandardCharsets.ISO_8859_1);
+        assertThrows(IOException.class, () -> SafeHttpFetcher.readResponse(new ByteArrayInputStream(raw), 100,
+                System.currentTimeMillis() - 1));
+    }
 }

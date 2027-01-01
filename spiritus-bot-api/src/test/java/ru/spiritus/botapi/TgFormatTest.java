@@ -126,4 +126,52 @@ class TgFormatTest {
         assertEquals("**a__bc__d**\n```c\nxyz\n```", TgFormat.format("abcd\nxyz", null, ents).rich()
                 .replace("**a__bc__d** ", "**a__bc__d**"));
     }
+
+    // ---- #735: экранирование и границы entities ----
+
+    @Test
+    void plainTextWithParseModeIsEscapedMinimally() {
+        assertEquals("\\_\\_init\\_\\_", f("__init__", "HTML").rich());
+        assertEquals("**a\\_\\_b**", f("<b>a__b</b>", "HTML").rich());
+        assertEquals("snake_case and 2*3", f("snake_case and 2*3", "HTML").rich());
+        assertEquals("\\*\\*x\\*\\* \\~\\~y\\~\\~ \\|\\|z\\|\\|", f("**x** ~~y~~ ||z||", "HTML").rich());
+        assertEquals("\\`a \\[b]", f("`a [b]", "HTML").rich());
+        assertEquals("< ok", f("&lt; ok", "HTML").rich());
+        assertEquals("\\> q\nz", f("> q\nz", "HTML").rich());
+        assertEquals("a > b", f("a > b", "HTML").rich());
+        assertEquals("\\\\*x", f("\\*x", "HTML").rich());
+        assertEquals("a\\b", f("a\\b", "HTML").rich());
+        assertEquals("run \\-\\-help, a - b", f("run --help, a - b", "HTML").rich());
+    }
+
+    @Test
+    void escapesDoNotApplyInsideCodeAndNoModeIsUntouched() {
+        assertEquals("`a__b`", f("<code>a__b</code>", "HTML").rich());
+        assertEquals("__init__", f("__init__", null).rich());
+    }
+
+    @Test
+    void entitiesWithoutStylesStillEscape() throws Exception {
+        var ents = JSON.readTree("[{\"type\":\"mention\",\"offset\":0,\"length\":2}]");
+        assertEquals("\\_\\_init\\_\\_", TgFormat.format("__init__", null, ents).rich());
+        var mention = JSON.readTree("[{\"type\":\"mention\",\"offset\":0,\"length\":1}]");
+        assertEquals("\\<u>x\\</u>", TgFormat.format("<u>x</u>", null, mention).rich());
+        var bold = JSON.readTree("[{\"type\":\"bold\",\"offset\":0,\"length\":1}]");
+        assertEquals("**a**\\_\\_b", TgFormat.format("a__b", null, bold).rich());
+    }
+
+    @Test
+    void entityBoundaryInsideSurrogatePairMovesOutwards() throws Exception {
+        String text = "a😀b"; // a, emoji (2 units), b
+        var ents = JSON.readTree("[{\"type\":\"bold\",\"offset\":2,\"length\":2}]"); // начало внутри пары: [2,4) -> [1,4)
+        assertEquals("a**😀b**", TgFormat.format(text, null, ents).rich());
+        var end = JSON.readTree("[{\"type\":\"bold\",\"offset\":0,\"length\":2}]"); // конец внутри пары: [0,2) -> [0,3)
+        assertEquals("**a😀**b", TgFormat.format(text, null, end).rich());
+    }
+
+    @Test
+    void partiallyOverlappingEntitiesBecomeNested() throws Exception {
+        var ents = JSON.readTree("[{\"type\":\"bold\",\"offset\":0,\"length\":3},{\"type\":\"italic\",\"offset\":2,\"length\":3}]");
+        assertEquals("**ab__c__**__de__", TgFormat.format("abcde", null, ents).rich());
+    }
 }

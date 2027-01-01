@@ -22,18 +22,34 @@ public class AppClient {
     static final String HEADER = "X-Spiritus-Internal-Secret";
 
     /** Ответ app на отправку/правку: chatSeq = message_id Bot API; replyMarkup — JSON кнопок как сохранён. */
-    public record Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt) {}
+    public record Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt,
+                       List<File> attachments) {
+        public Sent(UUID messageId, UUID chatId, long chatSeq, Instant createdAt, String replyMarkup, Instant editedAt) {
+            this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of());
+        }
+    }
+
+    /** Файл бота (#735): fileId — id вложения (file_id Bot API), kind — IMAGE/AUDIO/VIDEO/VOICE/VIDEO_MESSAGE/DOCUMENT/STICKER. */
+    public record File(UUID fileId, String kind, String fileName, String contentType, long sizeBytes, Integer durationSec) {}
+
+    /** Имя и описания бота (#735). */
+    public record Profile(String name, String description, String shortDescription) {}
+
+    /** Содержимое файла для /file/bot<token>/<path>. */
+    public record FileContent(byte[] body, String contentType) {}
 
     /** Команда бота (setMyCommands/getMyCommands). */
     public record Command(String command, String description) {}
 
     private final RestClient http;
     private final String secret;
+    private final String base;
     private final ObjectMapper json;
 
     public AppClient(RestClient.Builder builder, ObjectMapper json,
                      @Value("${spiritus.app.url:http://spiritus-app:8080}") String url,
                      @Value("${spiritus.app.internal-secret:}") String secret) {
+        this.base = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
         this.http = builder.baseUrl(url).build();
         this.secret = secret == null ? "" : secret;
         this.json = json;
@@ -44,9 +60,16 @@ public class AppClient {
     }
 
     public Sent sendMessage(UUID botUserId, UUID chatId, String text, String replyMarkup, UUID replyToMessageId) {
+        return sendMessage(botUserId, chatId, text, replyMarkup, replyToMessageId, List.of());
+    }
+
+    /** text — подпись, если есть файлы (fileIds — id вложений: загруженных или известных боту). */
+    public Sent sendMessage(UUID botUserId, UUID chatId, String text, String replyMarkup, UUID replyToMessageId,
+                            List<UUID> fileIds) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("chatId", chatId.toString());
-        body.put("text", text);
+        if (text != null) body.put("text", text);
+        if (fileIds != null && !fileIds.isEmpty()) body.put("attachmentIds", fileIds.stream().map(UUID::toString).toList());
         if (replyMarkup != null) body.put("replyMarkup", replyMarkup);
         if (replyToMessageId != null) body.put("replyToMessageId", replyToMessageId.toString());
         return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/messages", body, Sent.class);
@@ -60,6 +83,98 @@ public class AppClient {
         if (text != null) body.put("text", text);
         if (replyMarkup != null) body.put("replyMarkup", replyMarkup);
         return call(HttpMethod.PATCH, "/internal/bots/" + botUserId + "/messages/" + messageId, body, Sent.class);
+    }
+
+    public Sent forward(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chatId", chatId.toString());
+        body.put("fromChatId", fromChatId.toString());
+        body.put("messageId", messageId.toString());
+        return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/messages/forward", body, Sent.class);
+    }
+
+    /** caption == null и !replaceCaption — текст источника без изменений. */
+    public Sent copy(UUID botUserId, UUID chatId, UUID fromChatId, UUID messageId, boolean replaceCaption, String caption,
+                     String replyMarkup, UUID replyToMessageId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chatId", chatId.toString());
+        body.put("fromChatId", fromChatId.toString());
+        body.put("messageId", messageId.toString());
+        body.put("replaceCaption", replaceCaption);
+        if (caption != null) body.put("caption", caption);
+        if (replyMarkup != null) body.put("replyMarkup", replyMarkup);
+        if (replyToMessageId != null) body.put("replyToMessageId", replyToMessageId.toString());
+        return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/messages/copy", body, Sent.class);
+    }
+
+    public Profile getProfile(UUID botUserId) {
+        return call(HttpMethod.GET, "/internal/bots/" + botUserId + "/profile", null, Profile.class);
+    }
+
+    /** field: name | description | short_description. */
+    public void setProfile(UUID botUserId, String field, String value) {
+        String key = field.equals("short_description") ? "shortDescription" : field;
+        call(HttpMethod.PUT, "/internal/bots/" + botUserId + "/profile", Map.of(key, value), Profile.class);
+    }
+
+    // ---- файлы (#735) ----
+
+    public File upload(UUID botUserId, byte[] content, String fileName, String kind, String contentType, Integer duration) {
+        if (secret.isBlank()) throw new BotApiException(500, "Internal Server Error: internal API not configured");
+        try {
+            return http.post().uri("/internal/bots/" + botUserId + "/files").header(HEADER, secret)
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .headers(h -> {
+                        h.set("X-File-Name", java.net.URLEncoder.encode(fileName == null ? "file" : fileName, java.nio.charset.StandardCharsets.UTF_8));
+                        if (kind != null) h.set("X-Kind", kind);
+                        if (contentType != null && !contentType.isBlank()) h.set("X-Content-Type", contentType);
+                        if (duration != null) h.set("X-Duration", duration.toString());
+                    })
+                    .body(content)
+                    .exchange((req, res) -> {
+                        int code = res.getStatusCode().value();
+                        String text = new String(res.getBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                        if (code >= 200 && code < 300) return read(text, File.class);
+                        throw map(code, text);
+                    });
+        } catch (BotApiException e) {
+            throw e;
+        } catch (RestClientException | java.io.UncheckedIOException e) {
+            throw new BotApiException(500, "Internal Server Error: Spiritus is unavailable");
+        }
+    }
+
+    public File uploadByUrl(UUID botUserId, String url, String kind, Integer duration) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("url", url);
+        if (kind != null) body.put("kind", kind);
+        if (duration != null) body.put("durationSec", duration);
+        return call(HttpMethod.POST, "/internal/bots/" + botUserId + "/files/url", body, File.class);
+    }
+
+    /** Метаданные файла; чужой/неизвестный -> 400 wrong file_id. */
+    public File file(UUID botUserId, UUID fileId) {
+        return call(HttpMethod.GET, "/internal/bots/" + botUserId + "/files/" + fileId, null, File.class);
+    }
+
+    public FileContent fileContent(UUID botUserId, UUID fileId) {
+        if (secret.isBlank()) throw new BotApiException(500, "Internal Server Error: internal API not configured");
+        try {
+            return http.get().uri("/internal/bots/" + botUserId + "/files/" + fileId + "/content").header(HEADER, secret)
+                    .exchange((req, res) -> {
+                        int code = res.getStatusCode().value();
+                        byte[] bytes = res.getBody().readAllBytes();
+                        if (code >= 200 && code < 300) {
+                            return new FileContent(bytes, res.getHeaders().getContentType() == null
+                                    ? "application/octet-stream" : res.getHeaders().getContentType().toString());
+                        }
+                        throw map(code, new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                    });
+        } catch (BotApiException e) {
+            throw e;
+        } catch (RestClientException | java.io.UncheckedIOException e) {
+            throw new BotApiException(500, "Internal Server Error: Spiritus is unavailable");
+        }
     }
 
     public void deleteMessage(UUID botUserId, UUID chatId, UUID messageId) {
@@ -82,20 +197,20 @@ public class AppClient {
         call(HttpMethod.DELETE, commandsUri(botUserId, scope, chatId, language), null, Void.class);
     }
 
-    private static String commandsUri(UUID bot, String scope, UUID chatId, String language) {
-        StringBuilder sb = new StringBuilder("/internal/bots/").append(bot).append("/commands?scope=").append(scope);
-        if (chatId != null) sb.append("&chatId=").append(chatId);
-        if (language != null && !language.isBlank()) {
-            sb.append("&language=").append(java.net.URLEncoder.encode(language, java.nio.charset.StandardCharsets.UTF_8));
-        }
-        return sb.toString();
+    /** Адрес собирается через UriComponentsBuilder: language вида «a%b» доходит до app как есть (кодируется один раз). */
+    private java.net.URI commandsUri(UUID bot, String scope, UUID chatId, String language) {
+        org.springframework.web.util.UriComponentsBuilder b = org.springframework.web.util.UriComponentsBuilder
+                .fromUriString(base).path("/internal/bots/{bot}/commands").queryParam("scope", scope);
+        if (chatId != null) b.queryParam("chatId", chatId);
+        if (language != null && !language.isBlank()) b.queryParam("language", language);
+        return b.buildAndExpand(bot).encode().toUri();
     }
 
-    private <T> T call(HttpMethod method, String uri, Object body, Class<T> type) {
+    private <T> T call(HttpMethod method, Object uri, Object body, Class<T> type) {
         return call(method, uri, body, (raw) -> type == Void.class || raw.isBlank() ? null : read(raw, type));
     }
 
-    private <T> T call(HttpMethod method, String uri, Object body, TypeReference<T> type) {
+    private <T> T call(HttpMethod method, Object uri, Object body, TypeReference<T> type) {
         return call(method, uri, body, (raw) -> {
             try {
                 return json.readValue(raw, type);
@@ -113,10 +228,12 @@ public class AppClient {
         }
     }
 
-    private <T> T call(HttpMethod method, String uri, Object body, java.util.function.Function<String, T> parse) {
+    private <T> T call(HttpMethod method, Object uri, Object body, java.util.function.Function<String, T> parse) {
         if (secret.isBlank()) throw new BotApiException(500, "Internal Server Error: internal API not configured");
         try {
-            RestClient.RequestBodySpec spec = http.method(method).uri(uri).header(HEADER, secret);
+            RestClient.RequestBodySpec spec = uri instanceof java.net.URI u
+                    ? http.method(method).uri(u).header(HEADER, secret)
+                    : http.method(method).uri((String) uri).header(HEADER, secret);
             if (body != null) spec = spec.contentType(MediaType.APPLICATION_JSON).body(body);
             return spec.exchange((req, res) -> {
                 int code = res.getStatusCode().value();
@@ -142,6 +259,7 @@ public class AppClient {
         return switch (code) {
             case 403 -> new BotApiException(403, "Forbidden: " + (message.isBlank() ? "bot can't send messages to this chat" : message));
             case 404 -> BotApiException.badRequest("chat not found");
+            case 413 -> BotApiException.badRequest("file is too big");
             case 400 -> BotApiException.badRequest(message.isBlank() ? "invalid request" : message);
             default -> new BotApiException(500, "Internal Server Error");
         };

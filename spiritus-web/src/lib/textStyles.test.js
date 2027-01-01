@@ -19,6 +19,20 @@ test('dash rules', () => {
   assert.equal(parseTextStyles('--u--').spans[0].kind, 'UNDERLINE');
 });
 test('escape', () => assert.equal(stripTextStyles('\\*\\*x\\*\\*'), '**x**'));
+test('escape: __init__ и маркеры из контракта #735', () => {
+  assert.equal(stripTextStyles('\\_\\_init\\_\\_'), '__init__');
+  assert.equal(stripTextStyles('\\~\\~a\\~\\~ \\|\\|b\\|\\| \\`c\\` \\[d\\] \\<u\\>'), '~~a~~ ||b|| `c` [d] <u>');
+  assert.equal(stripTextStyles('a\\\\b'), 'a\\b');
+  assert.equal(parseTextStyles('\\*\\*x\\*\\*').spans.length, 0);
+});
+test('escape: перед другим символом слеш остаётся', () => {
+  assert.equal(stripTextStyles('C:\\dir \\a'), 'C:\\dir \\a');
+  assert.equal(stripTextStyles('\\-\\-u\\-\\-'), '--u--');
+});
+test('escape: внутри кода не действует', () => {
+  assert.equal(stripTextStyles('`a\\*b`'), 'a\\*b');
+  assert.equal(stripTextStyles('```\na\\_b\n```'), 'a\\_b');
+});
 test('code block with lang', () => {
   const p = parseTextStyles('```kotlin\nval a = 1\n```');
   assert.equal(p.plain, 'val a = 1');

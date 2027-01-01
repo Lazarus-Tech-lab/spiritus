@@ -12,4 +12,9 @@ public interface LinkFetcher {
     record Response(int status, String location, String contentType, byte[] body, boolean truncated) {}
 
     Response fetch(URI uri, long maxBytes) throws IOException;
+
+    /** #735: то же с общим таймаутом на весь запрос (загрузка файлов ботов по URL); по умолчанию — обычный fetch. */
+    default Response fetch(URI uri, long maxBytes, long totalTimeoutMs) throws IOException {
+        return fetch(uri, maxBytes);
+    }
 }

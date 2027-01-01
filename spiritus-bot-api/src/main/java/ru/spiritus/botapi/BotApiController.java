@@ -28,8 +28,7 @@ import java.util.regex.Pattern;
 @RestController
 public class BotApiController {
     /** Методы, которые Spiritus принимает и ничего не делает: клиентские библиотеки вызывают их на старте. */
-    public static final Set<String> NOOP_METHODS = Set.of("logout", "close", "setmyname",
-            "setmydescription", "setmyshortdescription", "setchatmenubutton", "setmydefaultadministratorrights");
+    public static final Set<String> NOOP_METHODS = Set.of("setchatmenubutton", "setmydefaultadministratorrights");
     static final int MAX_LIMIT = 100;
     static final int MAX_TIMEOUT = 50;
     static final String UNKNOWN_METHOD = "Not Found: method not supported by Spiritus";
@@ -62,12 +61,29 @@ public class BotApiController {
             String m = method.toLowerCase(Locale.ROOT);
             if (NOOP_METHODS.contains(m)) return ok(json.getNodeFactory().booleanNode(true));
             return switch (m) {
+                case "logout" -> ok(logOut(bot));
+                case "close" -> ok(close(bot));
+                case "setmyname" -> ok(setProfile(bot, Params.of(req, json), "name", 64));
+                case "setmydescription" -> ok(setProfile(bot, Params.of(req, json), "description", 512));
+                case "setmyshortdescription" -> ok(setProfile(bot, Params.of(req, json), "short_description", 120));
+                case "getmyname" -> ok(getProfile(bot, Params.of(req, json), "name"));
+                case "getmydescription" -> ok(getProfile(bot, Params.of(req, json), "description"));
+                case "getmyshortdescription" -> ok(getProfile(bot, Params.of(req, json), "short_description"));
                 case "getme" -> ok(getMe(bot));
                 case "setwebhook" -> ok(setWebhook(bot, Params.of(req, json), req));
                 case "deletewebhook" -> ok(deleteWebhook(bot, Params.of(req, json)));
                 case "getwebhookinfo" -> ok(webhookInfo(bot));
                 case "getupdates" -> getUpdates(bot, Params.of(req, json));
                 case "sendmessage" -> ok(sendMessage(bot, Params.of(req, json)));
+                case "sendphoto" -> ok(sendMedia(bot, Params.of(req, json), req, "photo", "IMAGE", false));
+                case "senddocument" -> ok(sendMedia(bot, Params.of(req, json), req, "document", "DOCUMENT", false));
+                case "sendvoice" -> ok(sendMedia(bot, Params.of(req, json), req, "voice", "VOICE", false));
+                case "sendvideo" -> ok(sendMedia(bot, Params.of(req, json), req, "video", "VIDEO", false));
+                case "sendaudio" -> ok(sendMedia(bot, Params.of(req, json), req, "audio", "AUDIO", false));
+                case "sendsticker" -> ok(sendMedia(bot, Params.of(req, json), req, "sticker", "IMAGE", true));
+                case "getfile" -> ok(getFile(bot, Params.of(req, json)));
+                case "forwardmessage" -> ok(forwardMessage(bot, Params.of(req, json)));
+                case "copymessage" -> ok(copyMessage(bot, Params.of(req, json)));
                 case "editmessagetext" -> ok(editMessage(bot, Params.of(req, json), false));
                 case "editmessagereplymarkup" -> ok(editMessage(bot, Params.of(req, json), true));
                 case "deletemessage" -> ok(deleteMessage(bot, Params.of(req, json)));
@@ -85,11 +101,33 @@ public class BotApiController {
         }
     }
 
-    /** Файлы ботов (/file/bot<token>/...) появятся вместе с getFile; пока — единый ответ «не поддерживается». */
+    /** GET /file/bot<token>/<file_path>: file_path из getFile — «<file_id>/<имя>»; чужой файл — 400 wrong file_id. */
     @RequestMapping(value = "/file/bot{token}/**", method = {RequestMethod.GET, RequestMethod.POST})
-    public ResponseEntity<Object> file(@PathVariable String token) {
-        return error(store.authenticate(token).isPresent()
-                ? new BotApiException(404, UNKNOWN_METHOD) : new BotApiException(401, "Unauthorized"));
+    public ResponseEntity<Object> file(@PathVariable String token, HttpServletRequest req) {
+        try {
+            BotStore.BotInfo bot = store.authenticate(token).orElseThrow(() -> new BotApiException(401, "Unauthorized"));
+            String prefix = "/file/bot" + token + "/";
+            String uri = req.getRequestURI();
+            int at = uri.indexOf(prefix);
+            String rest = at < 0 ? "" : uri.substring(at + prefix.length());
+            int slash = rest.indexOf('/');
+            UUID id;
+            try {
+                id = UUID.fromString(slash < 0 ? rest : rest.substring(0, slash));
+            } catch (IllegalArgumentException e) {
+                throw BotApiException.badRequest("wrong file_id");
+            }
+            AppClient.FileContent c = app.fileContent(bot.userId(), id);
+            MediaType type;
+            try {
+                type = MediaType.parseMediaType(c.contentType());
+            } catch (RuntimeException e) {
+                type = MediaType.APPLICATION_OCTET_STREAM;
+            }
+            return ResponseEntity.ok().contentType(type).contentLength(c.body().length).body(c.body());
+        } catch (BotApiException e) {
+            return error(e);
+        }
     }
 
     private JsonNode getMe(BotStore.BotInfo bot) {
@@ -178,6 +216,52 @@ public class BotApiController {
         return n;
     }
 
+    // ---- logOut / close (#735) ----
+
+    /** Снимает webhook (очередь обновлений сохраняется), сбрасывает бэкофф и завершает ждущие getUpdates. */
+    private JsonNode logOut(BotStore.BotInfo bot) {
+        store.clearWebhook(bot.userId());
+        webhooks.reset(bot.userId());
+        hub.releaseAll(bot.userId());
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    /** Завершает getUpdates и сбрасывает состояние доставки; webhook остаётся. */
+    private JsonNode close(BotStore.BotInfo bot) {
+        webhooks.reset(bot.userId());
+        hub.releaseAll(bot.userId());
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    // ---- имя и описания бота (#735) ----
+
+    private JsonNode setProfile(BotStore.BotInfo bot, Params p, String field, int max) {
+        String value = p.text(field);
+        String lang = language(p);
+        if (field.equals("name") && value != null && value.isBlank()) {
+            throw BotApiException.badRequest("bot name must not be empty");
+        }
+        if (value != null && value.codePointCount(0, value.length()) > max) {
+            throw BotApiException.badRequest("" + field.replace('_', ' ') + " is too long (max " + max + " characters)");
+        }
+        if (lang != null) return json.getNodeFactory().booleanNode(true); // локализаций в Spiritus нет
+        throttle(bot, null, false);
+        app.setProfile(bot.userId(), field, value == null ? "" : value);
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    private JsonNode getProfile(BotStore.BotInfo bot, Params p, String field) {
+        AppClient.Profile profile = app.getProfile(bot.userId());
+        String value = switch (field) {
+            case "name" -> profile.name();
+            case "description" -> profile.description();
+            default -> profile.shortDescription();
+        };
+        ObjectNode n = json.createObjectNode();
+        n.put(field, value == null ? "" : value);
+        return n;
+    }
+
     // ---- getUpdates ----
 
     private Object getUpdates(BotStore.BotInfo bot, Params p) {
@@ -198,12 +282,20 @@ public class BotApiController {
         if (!first.isEmpty() || timeout == 0) return ok(updatesArray(first));
 
         DeferredResult<ResponseEntity<Object>> result = new DeferredResult<>(timeout * 1000L);
-        LongPollHub.Waiter waiter = () -> {
-            if (result.isSetOrExpired()) return true;
-            List<BotStore.StoredUpdate> found = store.fetch(bot.userId(), from, limit, allowed);
-            if (found.isEmpty()) return false;
-            result.setResult(ok(updatesArray(found)));
-            return true;
+        LongPollHub.Waiter waiter = new LongPollHub.Waiter() {
+            @Override
+            public boolean getAsBoolean() {
+                if (result.isSetOrExpired()) return true;
+                List<BotStore.StoredUpdate> found = store.fetch(bot.userId(), from, limit, allowed);
+                if (found.isEmpty()) return false;
+                result.setResult(ok(updatesArray(found)));
+                return true;
+            }
+
+            @Override
+            public void release() {
+                if (!result.isSetOrExpired()) result.setResult(ok(json.createArrayNode()));
+            }
         };
         result.onTimeout(() -> result.setResult(ok(json.createArrayNode())));
         result.onCompletion(() -> hub.remove(bot.userId(), waiter));
@@ -297,6 +389,12 @@ public class BotApiController {
 
     /** Message для ответа: text без разметки + entities; reply_markup — только inline_keyboard (как у Telegram). */
     private ObjectNode messageJson(BotStore.BotInfo bot, BotStore.ChatRef chat, AppClient.Sent sent, TgFormat.Result f) {
+        return messageJson(bot, chat, sent, f, false);
+    }
+
+    private ObjectNode messageJson(BotStore.BotInfo bot, BotStore.ChatRef chat, AppClient.Sent sent, TgFormat.Result f,
+                                   boolean asSticker) {
+        boolean media = sent.attachments() != null && !sent.attachments().isEmpty();
         ObjectNode m = json.createObjectNode();
         m.put("message_id", sent.chatSeq());
         ObjectNode from = m.putObject("from");
@@ -310,10 +408,11 @@ public class BotApiController {
         c.put("type", type == null ? "private" : type);
         m.put("date", sent.createdAt() == null ? java.time.Instant.now().getEpochSecond() : sent.createdAt().getEpochSecond());
         if (sent.editedAt() != null) m.put("edit_date", sent.editedAt().getEpochSecond());
+        if (media) BotMedia.put(m, sent.attachments(), asSticker);
         if (f != null) {
-            m.put("text", f.plain());
+            m.put(media ? "caption" : "text", f.plain());
             if (!f.spans().isEmpty()) {
-                ArrayNode ents = m.putArray("entities");
+                ArrayNode ents = m.putArray(media ? "caption_entities" : "entities");
                 for (TgFormat.Span sp : f.spans()) {
                     ObjectNode e = ents.addObject();
                     e.put("type", sp.type());
@@ -333,6 +432,130 @@ public class BotApiController {
             }
         }
         return m;
+    }
+
+    // ---- медиа, getFile, forward/copy (#735) ----
+
+    private static final Pattern FILE_ID = Pattern.compile("[0-9a-fA-F-]{36}");
+
+    /** Источник файла: multipart-часть, attach://имя, http(s)-URL или file_id (UUID). Возвращает id вложения для отправки. */
+    private UUID resolveFile(BotStore.BotInfo bot, Params p, HttpServletRequest req, String field, String kind, Integer duration) {
+        Params.Upload part = Params.partFile(req, field);
+        String value = p.text(field);
+        if (part == null && (value == null || value.isBlank())) {
+            throw BotApiException.badRequest("there is no " + field + " in the request");
+        }
+        if (part == null && value.startsWith("attach://")) {
+            part = Params.partFile(req, value.substring("attach://".length()));
+            if (part == null) throw BotApiException.badRequest("wrong file identifier/HTTP URL specified");
+        }
+        if (part != null) {
+            if (part.bytes().length == 0) throw BotApiException.badRequest("file must be non-empty");
+            return app.upload(bot.userId(), part.bytes(), part.fileName(), kind, part.contentType(), duration).fileId();
+        }
+        String v = value.trim();
+        String lower = v.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return app.uploadByUrl(bot.userId(), v, kind, duration).fileId();
+        }
+        if (FILE_ID.matcher(v).matches()) {
+            try {
+                return app.file(bot.userId(), UUID.fromString(v)).fileId();
+            } catch (IllegalArgumentException ignored) {
+                // падаем ниже
+            }
+        }
+        throw BotApiException.badRequest("wrong file_id");
+    }
+
+    private JsonNode sendMedia(BotStore.BotInfo bot, Params p, HttpServletRequest req, String field, String kind, boolean sticker) {
+        BotStore.ChatRef chat = requireChat(p);
+        Integer dur = null;
+        if ("VOICE".equals(kind)) {
+            Long d = p.longValue("duration");
+            dur = (int) Math.max(1, d == null ? 1 : Math.min(d, 86_400));
+        }
+        String markup = replyMarkup(p);
+        UUID replyTo = null;
+        Long replySeq = replySeq(p);
+        if (replySeq != null) {
+            replyTo = store.messageIdBySeq(chat.id(), replySeq)
+                    .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
+        }
+        String caption = p.text("caption");
+        TgFormat.Result f = caption == null || caption.isBlank() ? null
+                : TgFormat.format(caption, p.text("parse_mode"), p.node("caption_entities"));
+        String type = UpdateMapper.chatType(chat.type());
+        throttle(bot, chat.id(), type == null || "private".equals(type));
+        UUID fileId = resolveFile(bot, p, req, field, kind, dur);
+        AppClient.Sent sent = app.sendMessage(bot.userId(), chat.id(), f == null ? null : f.rich(), markup, replyTo, List.of(fileId));
+        return messageJson(bot, chat, sent, f, sticker);
+    }
+
+    private JsonNode getFile(BotStore.BotInfo bot, Params p) {
+        String raw = p.text("file_id");
+        if (raw == null || raw.isBlank()) throw BotApiException.badRequest("file_id is empty");
+        UUID id;
+        try {
+            id = UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException e) {
+            throw BotApiException.badRequest("wrong file_id");
+        }
+        AppClient.File file = app.file(bot.userId(), id);
+        ObjectNode n = json.createObjectNode();
+        n.put("file_id", file.fileId().toString());
+        n.put("file_unique_id", file.fileId().toString().replace("-", ""));
+        n.put("file_size", file.sizeBytes());
+        n.put("file_path", file.fileId() + "/" + file.fileName());
+        return n;
+    }
+
+    private BotStore.ChatRef requireBotChat(BotStore.BotInfo bot, Params p, String field) {
+        Long num = p.longValue(field);
+        if (num == null) throw BotApiException.badRequest(field + " is empty");
+        BotStore.ChatView v = store.chatForBot(num, bot.userId()).orElseThrow(() -> BotApiException.badRequest("chat not found"));
+        return new BotStore.ChatRef(v.id(), v.tgNum(), v.type());
+    }
+
+    /** Общие проверки forward/copy: оба чата доступны боту (участник, не SECRET), сообщение найдено. */
+    private record Transfer(BotStore.ChatRef target, BotStore.ChatRef source, UUID messageId) {}
+
+    private Transfer transfer(BotStore.BotInfo bot, Params p, String what) {
+        BotStore.ChatRef target = requireBotChat(bot, p, "chat_id");
+        BotStore.ChatRef source = requireBotChat(bot, p, "from_chat_id");
+        Long seq = p.longValue("message_id");
+        if (seq == null) throw BotApiException.badRequest("message_id is empty");
+        UUID id = store.messageIdBySeq(source.id(), seq)
+                .orElseThrow(() -> BotApiException.badRequest("message to " + what + " not found"));
+        String type = UpdateMapper.chatType(target.type());
+        throttle(bot, target.id(), type == null || "private".equals(type));
+        return new Transfer(target, source, id);
+    }
+
+    private JsonNode forwardMessage(BotStore.BotInfo bot, Params p) {
+        Transfer t = transfer(bot, p, "forward");
+        AppClient.Sent sent = app.forward(bot.userId(), t.target().id(), t.source().id(), t.messageId());
+        return messageJson(bot, t.target(), sent, null, false);
+    }
+
+    private JsonNode copyMessage(BotStore.BotInfo bot, Params p) {
+        Transfer t = transfer(bot, p, "copy");
+        String caption = p.text("caption");
+        boolean replace = p.has("caption");
+        TgFormat.Result f = !replace || caption == null || caption.isBlank() ? null
+                : TgFormat.format(caption, p.text("parse_mode"), p.node("caption_entities"));
+        String markup = replyMarkup(p);
+        UUID replyTo = null;
+        Long replySeq = replySeq(p);
+        if (replySeq != null) {
+            replyTo = store.messageIdBySeq(t.target().id(), replySeq)
+                    .orElseThrow(() -> BotApiException.badRequest("message to be replied not found"));
+        }
+        AppClient.Sent sent = app.copy(bot.userId(), t.target().id(), t.source().id(), t.messageId(), replace,
+                replace ? (f == null ? "" : f.rich()) : null, markup, replyTo);
+        ObjectNode n = json.createObjectNode();
+        n.put("message_id", sent.chatSeq());
+        return n;
     }
 
     // ---- правка, удаление, «печатает» (#696) ----

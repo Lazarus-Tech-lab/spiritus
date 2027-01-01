@@ -41,6 +41,10 @@ public class AttachmentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ru.spiritus.application.port.out.RetentionPort retentionPort;
 
+    /** #735: загрузка файлов ботов по URL; в unit-тестах может отсутствовать. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ru.spiritus.application.port.out.LinkFetcher linkFetcher;
+
     public AttachmentService(AttachmentRepository attachmentRepository, FileStorage fileStorage,
                              ChatRepository chatRepository, MessageRepository messageRepository,
                              SystemSettingRepository settingsRepository, MediaEventPublisher mediaEventPublisher,
@@ -355,6 +359,112 @@ public class AttachmentService {
     public Attachment getById(UUID attachmentId) {
         return attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> ApiException.notFound("attachment"));
+    }
+
+    // ---- #735: файлы ботов (Bot API: file_id = id вложения) ----
+
+    public static final long BOT_URL_PHOTO_MAX_BYTES = 5L * 1024 * 1024;
+    public static final long BOT_URL_FILE_MAX_BYTES = 20L * 1024 * 1024;
+    public static final long BOT_URL_TOTAL_TIMEOUT_MS = 30_000;
+    public static final int BOT_URL_MAX_REDIRECTS = 3;
+    private static final java.util.Set<String> URL_REJECTED = java.util.Set.of("address not allowed", "scheme not allowed",
+            "no host", "userinfo not allowed", "cannot resolve host");
+
+    /**
+     * Загрузка файла по http(s)-ссылке от имени бота. Адрес каждого хопа проверяет {@code LinkFetcher} (SSRF),
+     * редиректов — не больше {@link #BOT_URL_MAX_REDIRECTS}, фото до 5 МБ, остальное до 20 МБ, 30 с на весь запрос.
+     */
+    public Attachment uploadFromUrlForBot(UUID botId, String url, String kindParam, Integer durationSec) {
+        if (linkFetcher == null) throw ApiException.validation("wrong HTTP URL");
+        AttachmentKind kind = resolveKind(kindParam, "application/octet-stream");
+        long max = kind == AttachmentKind.IMAGE ? BOT_URL_PHOTO_MAX_BYTES : BOT_URL_FILE_MAX_BYTES;
+        java.net.URI uri;
+        try {
+            uri = new java.net.URI(url == null ? "" : url.trim());
+        } catch (java.net.URISyntaxException e) {
+            throw ApiException.validation("wrong HTTP URL");
+        }
+        long deadline = System.currentTimeMillis() + BOT_URL_TOTAL_TIMEOUT_MS;
+        ru.spiritus.application.port.out.LinkFetcher.Response response;
+        int redirects = 0;
+        while (true) {
+            long left = deadline - System.currentTimeMillis();
+            if (left <= 0) throw ApiException.validation("failed to get HTTP URL content");
+            try {
+                response = linkFetcher.fetch(uri, max, left);
+            } catch (java.io.IOException e) {
+                throw ApiException.validation(URL_REJECTED.contains(String.valueOf(e.getMessage()))
+                        ? "wrong HTTP URL" : "failed to get HTTP URL content");
+            }
+            int st = response.status();
+            if ((st == 301 || st == 302 || st == 303 || st == 307 || st == 308) && response.location() != null) {
+                if (++redirects > BOT_URL_MAX_REDIRECTS) throw ApiException.validation("wrong HTTP URL");
+                try {
+                    uri = uri.resolve(response.location().trim());
+                } catch (IllegalArgumentException e) {
+                    throw ApiException.validation("wrong HTTP URL");
+                }
+                continue;
+            }
+            break;
+        }
+        if (response.status() != 200 || response.body() == null || response.body().length == 0) {
+            throw ApiException.validation("failed to get HTTP URL content");
+        }
+        if (response.truncated()) throw ApiException.validation("file is too big");
+        String type = response.contentType() == null ? "application/octet-stream"
+                : response.contentType().split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (type.isEmpty()) type = "application/octet-stream";
+        if (kind == AttachmentKind.IMAGE && !type.startsWith("image/")) {
+            throw ApiException.validation("wrong type of the web page content");
+        }
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        String name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
+        byte[] body = response.body();
+        return upload(botId, name, type, body.length, kindParam, durationSec, null, new java.io.ByteArrayInputStream(body));
+    }
+
+    /** Вложение, к которому у бота есть доступ: он загрузчик либо участник живого не-SECRET чата сообщения. Иначе 400. */
+    @Transactional(readOnly = true)
+    public Attachment requireBotAccess(UUID botId, UUID attachmentId) {
+        Attachment a = attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> ApiException.validation("wrong file_id"));
+        if (a.getUploaderId().equals(botId)) return a;
+        if (a.getMessageId() == null) throw ApiException.validation("wrong file_id");
+        var message = messageRepository.findById(a.getMessageId()).orElse(null);
+        if (message == null || message.isDeleted()) throw ApiException.validation("wrong file_id");
+        boolean secret = chatRepository.findChatById(message.getChatId()).map(c -> c.isSecret()).orElse(true);
+        if (secret || chatRepository.findParticipant(message.getChatId(), botId).isEmpty()) {
+            throw ApiException.validation("wrong file_id");
+        }
+        return a;
+    }
+
+    /** Содержимое оригинала файла для бота (getFile / GET /file/bot..). */
+    @Transactional(readOnly = true)
+    public AttachmentContent botContent(UUID botId, UUID attachmentId) {
+        Attachment a = requireBotAccess(botId, attachmentId);
+        return new AttachmentContent(fileStorage.get(a.getStorageKey()), a.getFileName(), a.getContentType(), a.getSizeBytes());
+    }
+
+    /**
+     * file_id из запроса отправки -> id вложений, которые можно привязать к сообщению бота: свежезагруженный файл
+     * берётся как есть, остальные (уже отправленные, из входящих) клонируются — как при пересылке.
+     */
+    @Transactional
+    public List<UUID> resolveForBotSend(UUID botId, Collection<UUID> fileIds) {
+        List<UUID> out = new java.util.ArrayList<>();
+        if (fileIds == null) return out;
+        for (UUID id : fileIds) {
+            if (id == null) continue;
+            Attachment a = requireBotAccess(botId, id);
+            if (!a.isAttached() && a.getUploaderId().equals(botId)) {
+                out.add(a.getId());
+            } else {
+                out.add(attachmentRepository.save(a.copyFor(botId, null)).getId());
+            }
+        }
+        return out;
     }
 
     static AttachmentKind resolveKind(String kindParam, String normalizedContentType) {

@@ -1,6 +1,7 @@
 // Порт Android core/TextStyles.kt + core/Hashtags.kt (#148, #157, #159) — тот же синтаксис,
 // индексы span'ов — по тексту без маркеров (plain). Менять синхронно с Android.
 
+// Экранирование (#159, #735): `\` + символ набора — символ буквально; перед другим символом `\` остаётся.
 const ESCAPABLE = '\\*_~|`[]()<>-#';
 const isLetterOrDigit = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 const isWhitespace = (ch) => ch !== undefined && /\s/.test(ch);

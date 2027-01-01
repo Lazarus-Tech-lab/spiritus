@@ -124,4 +124,38 @@ class UpdateMapperTest extends AbstractBotApiTest {
         assertEquals("message", jdbc.queryForObject(
                 "SELECT type FROM bot_updates WHERE update_id = 1", String.class));
     }
+
+    @Test
+    void messageWithAttachmentCarriesFileIdAndCaption() throws Exception {
+        UUID file = UUID.randomUUID();
+        ObjectNode e = messageEvent(1, "look");
+        var arr = e.putArray("attachments");
+        arr.addObject().put("fileId", file.toString()).put("kind", "IMAGE").put("fileName", "a.png")
+                .put("contentType", "image/png").put("sizeBytes", 12);
+        JsonNode m = map("message", e).get("message");
+        assertEquals("look", m.get("caption").asText());
+        assertTrue(m.path("text").isMissingNode());
+        assertEquals(file.toString(), m.get("photo").get(0).get("file_id").asText());
+        assertEquals(12, m.get("photo").get(0).get("file_size").asInt());
+
+        e = messageEvent(2, "");
+        e.putArray("attachments").addObject().put("fileId", file.toString()).put("kind", "VOICE").put("fileName", "v.ogg")
+                .put("contentType", "audio/ogg").put("sizeBytes", 5).put("durationSec", 7);
+        m = map("message", e).get("message");
+        assertEquals(7, m.get("voice").get("duration").asInt());
+        assertEquals(file.toString(), m.get("voice").get("file_id").asText());
+
+        e = messageEvent(3, null);
+        e.putArray("attachments").addObject().put("fileId", file.toString()).put("kind", "DOCUMENT").put("fileName", "d.pdf")
+                .put("contentType", "application/pdf").put("sizeBytes", 9);
+        m = map("message", e).get("message");
+        assertEquals("d.pdf", m.get("document").get("file_name").asText());
+    }
+
+    @Test
+    void messageWithoutAttachmentsFieldStillMaps() throws Exception {
+        JsonNode m = map("message", messageEvent(1, "hello")).get("message");
+        assertEquals("hello", m.get("text").asText());
+        assertTrue(m.path("photo").isMissingNode());
+    }
 }

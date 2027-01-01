@@ -383,8 +383,12 @@ public class MessageService {
         if (message.getReplyToMessageId() != null) {
             replySeq = messageRepository.findById(message.getReplyToMessageId()).map(Message::getChatSeq).orElse(null);
         }
+        var files = attachmentRepository.findByMessageId(message.getId()).stream()
+                .map(a -> new ru.spiritus.application.port.out.BotUpdatePublisher.FileInfo(a.getId(), a.getKind().name(),
+                        a.getFileName(), a.getContentType(), a.getSizeBytes(), a.getDurationSec()))
+                .toList();
         var update = new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
-                peer, senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt());
+                peer, senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(), files);
         Runnable task = () -> {
             try {
                 publisher.publishMessage(update);
@@ -541,6 +545,59 @@ public class MessageService {
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_CREATED, targetChatId, senderId, copy.getId(), copy.getCreatedAt()));
         return copy;
+    }
+
+    /** Источник для пересылки/копирования ботом: живое сообщение чата, в котором бот участник (SECRET — 404). */
+    private Message botSource(UUID botId, UUID fromChatId, UUID messageId, String what) {
+        Chat from = requireChat(fromChatId);
+        if (from.isSecret()) throw ApiException.notFound("chat");
+        requireParticipant(fromChatId, botId);
+        return messageRepository.findById(messageId)
+                .filter(m -> m.getChatId().equals(fromChatId) && !m.isDeleted())
+                .orElseThrow(() -> ApiException.validation("message to " + what + " not found"));
+    }
+
+    /** #735: пересылка ботом (forwardMessage) — бот участник обоих чатов, SECRET недоступен (404), остальное как у людей. */
+    @Transactional
+    public Message forwardByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId) {
+        if (requireChat(targetChatId).isSecret()) throw ApiException.notFound("chat");
+        botSource(botId, fromChatId, messageId, "forward");
+        return forwardMessage(botId, targetChatId, messageId);
+    }
+
+    /**
+     * #735: копирование ботом (copyMessage): новое сообщение без шапки «переслано», вложения копируются.
+     * replaceCaption — подставить {@code caption} вместо исходного текста; replyMarkup — кнопки нового сообщения.
+     */
+    @Transactional
+    public Message copyByBot(UUID botId, UUID targetChatId, UUID fromChatId, UUID messageId, boolean replaceCaption,
+                             String caption, String replyMarkup, UUID replyToMessageId) {
+        requireMarkupSize(replyMarkup);
+        Chat target = requireChat(targetChatId);
+        if (target.isSecret()) throw ApiException.notFound("chat");
+        Message source = botSource(botId, fromChatId, messageId, "copy");
+        ChatParticipant participant = requireParticipant(targetChatId, botId);
+        requireWriteRight(target, participant, false);
+        validateReplyTo(target, null, replyToMessageId);
+        List<Attachment> files = attachmentRepository.findByMessageId(source.getId());
+        String body = replaceCaption ? caption : source.getBody();
+        String normalized = body == null ? null : body.trim();
+        requireBodyLength(normalized, false);
+        if ((normalized == null || normalized.isEmpty()) && files.isEmpty()) {
+            throw ApiException.validation("message can't be copied");
+        }
+        Message message = Message.create(targetChatId, botId, normalized, null, replyToMessageId);
+        if (replyMarkup != null && !replyMarkup.isBlank()) message.withReplyMarkup(replyMarkup);
+        if (chatTopics != null) chatTopics.routeMessage(target, participant, null, message);
+        message = messageRepository.save(message);
+        for (Attachment original : files) attachmentRepository.save(original.copyForMessage(message.getId()));
+        syncMentions(message.getId(), target, botId, message.getBody());
+        chatRepository.touchChatIfStale(targetChatId, message.getCreatedAt());
+        scheduleLinkPreview(targetChatId, message.getId(), botId, message.getBody());
+        messageEventPublisher.publishMessageCreated(message);
+        messageEventPublisher.publishChatEvent(new ChatEvent(
+                ChatEvent.MESSAGE_CREATED, targetChatId, botId, message.getId(), message.getCreatedAt()));
+        return message;
     }
 
     @Transactional(readOnly = true)

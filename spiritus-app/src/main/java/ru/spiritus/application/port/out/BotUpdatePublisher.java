@@ -1,6 +1,7 @@
 package ru.spiritus.application.port.out;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** #690: доставка обновлений боту (RabbitMQ, ключ {@code bot.update.<type>}); сбой брокера не должен ронять запрос. */
@@ -13,7 +14,15 @@ public interface BotUpdatePublisher {
 
     /** #695: новое сообщение человека в личном чате с ботом (bot.update.message). replyMarkup — JSON или null. */
     record MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
-                         String replyMarkup, Long replyToSeq, Instant createdAt) {}
+                         String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments) {
+        public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
+                             String replyMarkup, Long replyToSeq, Instant createdAt) {
+            this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt, List.of());
+        }
+    }
+
+    /** #735: вложение сообщения для бота; fileId = id вложения (file_id Bot API), kind — AttachmentKind. */
+    record FileInfo(UUID fileId, String kind, String fileName, String contentType, long sizeBytes, Integer durationSec) {}
 
     void publishMessage(MessageUpdate update);
 
