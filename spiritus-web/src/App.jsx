@@ -1533,12 +1533,13 @@ export default function App() {
     }
   }, []);
 
-  // Версия веб-сборки → сервер (#697), после входа; только если изменилась.
+  // Версия веб-сборки → сервер (#697), после входа: раз за загрузку страницы на пользователя, не чаще раза в сутки.
   const signedInUserId = user?.id;
   useEffect(() => {
     if (!signedInUserId) return;
     reportVersionIfChanged({
       version: currentAppVersion(),
+      userId: signedInUserId,
       storage: typeof localStorage !== 'undefined' ? localStorage : null,
       send: (v) => api.reportAppVersion('web', v),
     });
