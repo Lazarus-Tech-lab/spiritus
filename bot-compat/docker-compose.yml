@@ -1,0 +1,97 @@
+# #736: тестовый стек для проверки совместимости Bot API с библиотеками Telegram.
+# Запуск — только через scripts/harness/bot-compat.sh: он собирает jar-ы, генерирует секреты и сертификат
+# (переменные ниже обязательны) и после прогона удаляет стек вместе с томами.
+# app и bot-api запускаются из jar-ов, собранных на хосте (кэш ~/.m2), а не из Dockerfile-ов модулей:
+# так Maven не ходит в Central при каждом прогоне.
+name: spiritus-botcompat
+
+x-db: &db
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: spiritus
+  DB_USERNAME: spiritus
+  DB_PASSWORD: ${DB_PASSWORD:?}
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USERNAME: spiritus
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: spiritus
+      POSTGRES_USER: spiritus
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spiritus -d spiritus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+
+  rabbitmq:
+    image: rabbitmq:3.13-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: spiritus
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  spiritus-app:
+    image: eclipse-temurin:21-jre
+    command: ["java", "-jar", "/jars/app.jar"]
+    environment:
+      <<: *db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      JWT_SECRET: ${JWT_SECRET:?}
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:?}
+      STORAGE_DIR: /data/spiritus-files
+    tmpfs: [/data/spiritus-files]
+    volumes:
+      - ${COMPAT_WORK:?}/app.jar:/jars/app.jar:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  spiritus-bot-api:
+    image: eclipse-temurin:21-jre
+    command: ["java", "-jar", "/jars/bot-api.jar"]
+    environment:
+      <<: *db
+      SPIRITUS_APP_URL: http://spiritus-app:8080
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:?}
+    volumes:
+      - ${COMPAT_WORK:?}/bot-api.jar:/jars/bot-api.jar:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      spiritus-app: { condition: service_started }
+
+  # TLS с самоподписанным сертификатом (как на проде): библиотеки подключаются к https://nginx с cert.pem.
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${COMPAT_WORK:?}/certs:/etc/nginx/certs:ro
+    depends_on: [spiritus-app, spiritus-bot-api]
+
+  # Сценарии: driver.py играет роль пользователя (REST API app), боты на четырёх библиотеках — дочерние процессы.
+  runner:
+    image: spiritus-botcompat-runner:local
+    build: .
+    profiles: [run]
+    environment:
+      SPIRITUS_URL: https://nginx
+      SPIRITUS_CA: /certs/server.crt
+    volumes:
+      - ${COMPAT_WORK:?}/certs/server.crt:/certs/server.crt:ro
+    depends_on: [nginx]

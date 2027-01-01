@@ -54,7 +54,7 @@ public class BotFatherService {
     static final String HELP = "Я BotFather — помогу создать и настроить ботов.\n\n"
             + "/newbot — создать бота\n/mybots — мои боты\n/token — начало токена бота\n/revoke — перевыпустить токен\n"
             + "/setdescription — описание\n/setabouttext — короткое «О боте»\n/setcommands — команды бота\n"
-            + "/setuserpic — аватар бота\n/setprivacy — режим приватности\n/setjoingroups — добавление в группы\n"
+            + "/setuserpic — аватар бота\n/setinline — inline-режим (@бот запрос)\n/setprivacy — режим приватности\n/setjoingroups — добавление в группы\n"
             + "/deletebot — удалить бота\n/cancel — отменить текущее действие";
 
     private final BotFatherDialogRepository dialogs;
@@ -154,6 +154,18 @@ public class BotFatherService {
             }
             case BotFatherDialog.SET_COMMANDS -> setCommands(userId, chatId, d, text);
             case BotFatherDialog.SET_USERPIC -> setUserpic(userId, chatId, d, messageId);
+            case BotFatherDialog.SET_INLINE -> {
+                Bot bot = ownedBot(userId, d.getBotUserId());
+                boolean off = "-".equals(text);
+                if (!off && (text.isEmpty() || text.length() > Bot.MAX_INLINE_PLACEHOLDER)) {
+                    reply(chatId, "Подсказка — от 1 до " + Bot.MAX_INLINE_PLACEHOLDER + " символов. Попробуйте ещё раз или /cancel.", null);
+                    return;
+                }
+                bot.configureInline(!off, off ? null : text);
+                bots.save(bot);
+                dialogs.clear(userId);
+                reply(chatId, off ? "Inline-режим выключен." : "Inline-режим включён: «@бот запрос» в любом чате.", null);
+            }
             default -> {
                 dialogs.clear(userId);
                 reply(chatId, "Не понял. Список команд — /help", null);
@@ -185,6 +197,7 @@ public class BotFatherService {
             case "setabouttext" -> pickBot(userId, chatId, "about");
             case "setcommands" -> pickBot(userId, chatId, "cmds");
             case "setuserpic" -> pickBot(userId, chatId, "pic");
+            case "setinline" -> pickBot(userId, chatId, "inline");
             case "setprivacy" -> pickBot(userId, chatId, "priv");
             case "setjoingroups" -> pickBot(userId, chatId, "groups");
             case "deletebot" -> pickBot(userId, chatId, "del");
@@ -364,6 +377,12 @@ public class BotFatherService {
                 saveDialog(userId, BotFatherDialog.SET_USERPIC, bot.getUserId(), null);
                 reply(chatId, "Пришлите фото для аватара @" + username + ". /cancel — отмена.", null);
             }
+            case "inline" -> {
+                saveDialog(userId, BotFatherDialog.SET_INLINE, bot.getUserId(), null);
+                reply(chatId, "Inline-режим @" + username + " сейчас " + (bot.isInlineEnabled() ? "включён" : "выключен")
+                        + ". Пришлите подсказку для поля ввода (до " + Bot.MAX_INLINE_PLACEHOLDER
+                        + " символов, например «Поиск…») — режим включится. «-» — выключить. /cancel — отмена.", null);
+            }
             case "priv" -> {
                 bot.setPrivacyMode(!bot.isPrivacyMode());
                 bots.save(bot);
@@ -430,6 +449,7 @@ public class BotFatherService {
         sb.append("\nОписание: ").append(b.getDescription() == null ? "—" : b.getDescription());
         sb.append("\nО боте: ").append(b.getAbout() == null ? "—" : b.getAbout());
         sb.append("\nПриватность: ").append(b.isPrivacyMode() ? "включена" : "выключена");
+        sb.append("\nInline-режим: ").append(b.isInlineEnabled() ? "включён" : "выключен");
         sb.append("\nДобавление в группы: ").append(b.isCanJoinGroups() ? "разрешено" : "запрещено");
         sb.append("\nТокен: ").append(b.getTokenPrefix() == null ? "нет действующего" : b.getTokenPrefix() + "…");
         return sb.toString();
@@ -442,6 +462,7 @@ public class BotFatherService {
                 List.of(button("Описание", CB + "desc:" + n), button("О боте", CB + "about:" + n)),
                 List.of(button("Команды", CB + "cmds:" + n), button("Аватар", CB + "pic:" + n)),
                 List.of(button("Приватность", CB + "priv:" + n), button("Группы", CB + "groups:" + n)),
+                java.util.Collections.singletonList(button("Inline", CB + "inline:" + n)),
                 List.of(button("Удалить", CB + "del:" + n), button("« Назад", CB + "list:0"))));
     }
 

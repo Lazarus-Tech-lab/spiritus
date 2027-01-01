@@ -8,6 +8,7 @@ import java.util.UUID;
 public class Bot {
     public static final int MAX_ABOUT = 120;
     public static final int MAX_DESCRIPTION = 512;
+    public static final int MAX_INLINE_PLACEHOLDER = 64;
 
     private final UUID userId;
     private final UUID ownerId;
@@ -55,7 +56,7 @@ public class Bot {
 
     /** #700: включить/выключить inline-режим; placeholder — необязательная подсказка (до 64 символов). */
     public void configureInline(boolean enabled, String placeholder) {
-        if (placeholder != null && placeholder.length() > 64) {
+        if (placeholder != null && placeholder.length() > MAX_INLINE_PLACEHOLDER) {
             throw new IllegalArgumentException("inline placeholder must be <= 64 characters");
         }
         this.inlineEnabled = enabled;

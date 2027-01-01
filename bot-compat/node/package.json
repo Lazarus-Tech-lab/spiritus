@@ -1,0 +1,9 @@
+{
+  "name": "spiritus-bot-compat",
+  "private": true,
+  "description": "#736: боты-сценарии на Telegraf и grammY для проверки совместимости Bot API Spiritus",
+  "dependencies": {
+    "grammy": "1.48.1",
+    "telegraf": "4.16.3"
+  }
+}

@@ -11,6 +11,8 @@ public class BotFatherDialog {
     public static final String SET_ABOUT = "SET_ABOUT";
     public static final String SET_COMMANDS = "SET_COMMANDS";
     public static final String SET_USERPIC = "SET_USERPIC";
+    /** #736: /setinline — ждём подсказку inline-режима («-» — выключить). */
+    public static final String SET_INLINE = "SET_INLINE";
 
     private final UUID userId;
     private final String state;

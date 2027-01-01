@@ -107,7 +107,8 @@ public class BotApiController {
         try {
             BotStore.BotInfo bot = store.authenticate(token).orElseThrow(() -> new BotApiException(401, "Unauthorized"));
             String prefix = "/file/bot" + token + "/";
-            String uri = req.getRequestURI();
+            // #736: путь может прийти percent-encoded (python-telegram-bot кодирует «:» токена как %3A) — сверяем декодированный.
+            String uri = org.springframework.web.util.UriUtils.decode(req.getRequestURI(), java.nio.charset.StandardCharsets.UTF_8);
             int at = uri.indexOf(prefix);
             String rest = at < 0 ? "" : uri.substring(at + prefix.length());
             int slash = rest.indexOf('/');

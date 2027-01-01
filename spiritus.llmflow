@@ -3520,7 +3520,7 @@
           "y": 160.0,
           "width": 176,
           "height": 78,
-          "notes": "Bot: tokenPrefix, about (MAX_ABOUT=120), privacyMode (по умолчанию true), canJoinGroups (по умолчанию true), revokedAt; методы rotateToken(hash, prefix), revoke(), updateProfile(description, about), setPrivacyMode, setCanJoinGroups, withBotFatherFields. Константа MAX_DESCRIPTION=512.",
+          "notes": "Bot: tokenPrefix, about (MAX_ABOUT=120), privacyMode (по умолчанию true), canJoinGroups (по умолчанию true), revokedAt; методы rotateToken(hash, prefix), revoke(), updateProfile(description, about), setPrivacyMode, setCanJoinGroups, withBotFatherFields. Константа MAX_DESCRIPTION=512. Bot: константа MAX_INLINE_PLACEHOLDER = 64 (раньше литерал 64 в configureInline); configureInline проверяет по ней.",
           "desc": "Бот — расширение учётной записи (users.kind=BOT, username оканчивается на «bot»); команды бота для подсказки по «/».",
           "group_id": "grp_domain",
           "db_type": "",
@@ -3532,7 +3532,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 3,
+          "template_version": 4,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3688,7 +3688,7 @@
           "y": 720.0,
           "width": 176,
           "height": 78,
-          "notes": "BotFather (domain/BotFather.java, ID, isReservedUsername), BotFatherService (диалог, создание бота: username на «bot», kind=BOT, запись в bots), BotTokenService (токен <tg_num>:<35 симв.>, SHA-256 + префикс), BotFatherCallbackHandler (inline-кнопки bf:…), BotFatherInitializer (seed аккаунта), BotFatherDialogRepository (порт, JPA-адаптер, BotFatherDialog). Миграция V20261231_7__botfather. ServerCertService + ServerCertController GET /api/server-cert.pem (файл /etc/spiritus/server.crt, смонтирован docker-compose; без файла — 404). Диалог идёт через общий поток MessageService.sendSystemMessage(systemUserId,…).",
+          "notes": "BotFather (domain/BotFather.java, ID, isReservedUsername), BotFatherService (диалог, создание бота: username на «bot», kind=BOT, запись в bots), BotTokenService (токен <tg_num>:<35 симв.>, SHA-256 + префикс), BotFatherCallbackHandler (inline-кнопки bf:…), BotFatherInitializer (seed аккаунта), BotFatherDialogRepository (порт, JPA-адаптер, BotFatherDialog). Миграция V20261231_7__botfather. ServerCertService + ServerCertController GET /api/server-cert.pem (файл /etc/spiritus/server.crt, смонтирован docker-compose; без файла — 404). Диалог идёт через общий поток MessageService.sendSystemMessage(systemUserId,…). BotFatherService: состояние диалога SET_INLINE (обработка текста: проверка длины, configureInline, сохранение, сброс диалога), кейс setinline → pickBot(\"inline\"), в карточке строка «Inline-режим: включён/выключен», кнопка «Inline» (callback inline:<n>) в клавиатуре бота; справка HELP дополнена /setinline. BotFatherDialog.SET_INLINE. Тест: BotFatherIntegrationTest.",
           "desc": "План: #694 — системный бот @botfather для создания и настройки ботов из чата.",
           "group_id": "grp_application",
           "db_type": "",
@@ -3700,7 +3700,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 2,
+          "template_version": 3,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3814,7 +3814,7 @@
           "y": 300.0,
           "width": 176,
           "height": 78,
-          "notes": "План: #695 — отдельный сервис spiritus-bot-api; nginx проксирует /bot<token>/<method> и /file/bot<token>/<path>. Аутентификация — токен бота (сверка с bots.token_hash). Методы (docs/plans/BOTS.md): #696 волна A — личка с ботом: getMe, getUpdates, setWebhook/deleteWebhook/getWebhookInfo, sendMessage, editMessageText/ReplyMarkup, deleteMessage, answerCallbackQuery, sendChatAction, set/get/deleteMyCommands, медиа (sendPhoto/Document/Voice/Video/Audio/Sticker, getFile), forward/copyMessage, getChat, setMyName/Description; тест совместимости в CI. #698 волна B — группы и каналы: privacy mode, /cmd@botname, бот-админ канала, getChatMember/Administrators, ban/restrict, pin, опросы, реакции, sendMediaGroup, темы форума, chat_member-апдейты. Волна C (по необходимости): answerInlineQuery, Web Apps, editMessageMedia, sendLocation/sendContact. Неподдерживаемый метод — 404 «method not supported by Spiritus». Отправка сообщений — через внутренний API spiritus-app (общий поток MessageService). Пока не реализовано. Модуль spiritus-bot-api (порт 8083). BotApiController: /bot<token>/<method>, проверка токена через BotStore.authenticate (SHA-256, отозванный — отказ). Методы getMe, getUpdates (long polling через LongPollHub), answerCallbackQuery и answerInlineQuery (AnswerPublisher -> bot-callback-answers / bot-inline-answers). Params, BotApiException, UpdateMapper (событие очереди -> Telegram Update). Остальные методы (send*, getChat, группы и т.д.) пока не реализованы — 404. Добавлены методы setWebhook (url, certificate, secret_token, max_connections, allowed_updates; без allowed_updates прежний список сохраняется), deleteWebhook и getWebhookInfo. Параметр certificate больше 1 МБ или невалидный → 400. getUpdates при активном webhook → 409. Изменены BotApiController и Params (параметры webhook). Клиенты (Android/web) не менялись. Новые классы: AppClient (POST /internal/bots/{botUserId}/messages на spiritus-app с заголовком X-Spiritus-Internal-Secret; ошибки app маппятся в BotApiException, 403/404/400 → Telegram-подобные коды, прочее → 500), RateLimiter (окна по боту, по паре бот+чат в личке и в группе; при превышении 429 с retry_after). Изменены BotApiController (метод sendMessage, только text; chat_id → чат через BotStore.chatByTgId), BotStore (chatByTgId). Конфиг: spiritus.app.url (SPIRITUS_APP_URL, по умолчанию http://spiritus-app:8080), spiritus.app.internal-secret (BOT_INTERNAL_SECRET); docker-compose передаёт оба в spiritus-bot-api. Тесты: RateLimiterTest, SendMessageTest, TransportTest (правка). Добавлены TgFormat (parse_mode HTML/MarkdownV2/Markdown и entities → RichMarkdown Spiritus; при ошибке разбора уходит исходный текст) и методы editMessageText, editMessageReplyMarkup, deleteMessage, sendChatAction, setMyCommands, getMyCommands, deleteMyCommands, getChat; NOOP_METHODS (logout, close и др.). sendMessage принимает reply_markup (до 8 КБ) и reply_to. BotApiController, BotStore (messageIdBySeq, chatForBot/ChatView), AppClient — вызовы arch_ctrl_internalbot вместо прямой отправки в app. Тесты: TgFormatTest, BotMethodsTest, SendMessageTest, InternalBotActionsTest (app). BotApiController: отправка медиа через sendMedia (фото, документы, аудио, видео, голос, видеосообщения, стикеры; multipart, file_id или URL), getFile и GET /file/bot<token>/<path> (BotMedia, AppClient.FileContent), forwardMessage, copyMessage, getMyName/setMyName, getMyDescription/setMyDescription, getMyShortDescription/setMyShortDescription, logOut, close (logOut и close — приватные обработчики, снимают ждущие getUpdates). Params: partFile для multipart-полей. AppClient: sendMessage с fileIds, forward, copy, getProfile/setProfile, upload, uploadByUrl, file, fileContent, commandsUri. BotMedia: выбор поля по виду и сборка файлов ответа и обновления. TgFormat: экранирование спецсимволов по набору Telegram, суррогатные пары, entities → разметка Spiritus; набранная разметка не экранируется; -- экранируется. application.yml: multipart до 50 МБ на файл, 55 МБ на запрос. Тесты: BotMediaTest, BotForwardCopyTest, BotMethodsTest, BotUrlFetchTest, TgFormatTest, UpdateMapperTest, TransportTest.",
+          "notes": "План: #695 — отдельный сервис spiritus-bot-api; nginx проксирует /bot<token>/<method> и /file/bot<token>/<path>. Аутентификация — токен бота (сверка с bots.token_hash). Методы (docs/plans/BOTS.md): #696 волна A — личка с ботом: getMe, getUpdates, setWebhook/deleteWebhook/getWebhookInfo, sendMessage, editMessageText/ReplyMarkup, deleteMessage, answerCallbackQuery, sendChatAction, set/get/deleteMyCommands, медиа (sendPhoto/Document/Voice/Video/Audio/Sticker, getFile), forward/copyMessage, getChat, setMyName/Description; тест совместимости в CI. #698 волна B — группы и каналы: privacy mode, /cmd@botname, бот-админ канала, getChatMember/Administrators, ban/restrict, pin, опросы, реакции, sendMediaGroup, темы форума, chat_member-апдейты. Волна C (по необходимости): answerInlineQuery, Web Apps, editMessageMedia, sendLocation/sendContact. Неподдерживаемый метод — 404 «method not supported by Spiritus». Отправка сообщений — через внутренний API spiritus-app (общий поток MessageService). Пока не реализовано. Модуль spiritus-bot-api (порт 8083). BotApiController: /bot<token>/<method>, проверка токена через BotStore.authenticate (SHA-256, отозванный — отказ). Методы getMe, getUpdates (long polling через LongPollHub), answerCallbackQuery и answerInlineQuery (AnswerPublisher -> bot-callback-answers / bot-inline-answers). Params, BotApiException, UpdateMapper (событие очереди -> Telegram Update). Остальные методы (send*, getChat, группы и т.д.) пока не реализованы — 404. Добавлены методы setWebhook (url, certificate, secret_token, max_connections, allowed_updates; без allowed_updates прежний список сохраняется), deleteWebhook и getWebhookInfo. Параметр certificate больше 1 МБ или невалидный → 400. getUpdates при активном webhook → 409. Изменены BotApiController и Params (параметры webhook). Клиенты (Android/web) не менялись. Новые классы: AppClient (POST /internal/bots/{botUserId}/messages на spiritus-app с заголовком X-Spiritus-Internal-Secret; ошибки app маппятся в BotApiException, 403/404/400 → Telegram-подобные коды, прочее → 500), RateLimiter (окна по боту, по паре бот+чат в личке и в группе; при превышении 429 с retry_after). Изменены BotApiController (метод sendMessage, только text; chat_id → чат через BotStore.chatByTgId), BotStore (chatByTgId). Конфиг: spiritus.app.url (SPIRITUS_APP_URL, по умолчанию http://spiritus-app:8080), spiritus.app.internal-secret (BOT_INTERNAL_SECRET); docker-compose передаёт оба в spiritus-bot-api. Тесты: RateLimiterTest, SendMessageTest, TransportTest (правка). Добавлены TgFormat (parse_mode HTML/MarkdownV2/Markdown и entities → RichMarkdown Spiritus; при ошибке разбора уходит исходный текст) и методы editMessageText, editMessageReplyMarkup, deleteMessage, sendChatAction, setMyCommands, getMyCommands, deleteMyCommands, getChat; NOOP_METHODS (logout, close и др.). sendMessage принимает reply_markup (до 8 КБ) и reply_to. BotApiController, BotStore (messageIdBySeq, chatForBot/ChatView), AppClient — вызовы arch_ctrl_internalbot вместо прямой отправки в app. Тесты: TgFormatTest, BotMethodsTest, SendMessageTest, InternalBotActionsTest (app). BotApiController: отправка медиа через sendMedia (фото, документы, аудио, видео, голос, видеосообщения, стикеры; multipart, file_id или URL), getFile и GET /file/bot<token>/<path> (BotMedia, AppClient.FileContent), forwardMessage, copyMessage, getMyName/setMyName, getMyDescription/setMyDescription, getMyShortDescription/setMyShortDescription, logOut, close (logOut и close — приватные обработчики, снимают ждущие getUpdates). Params: partFile для multipart-полей. AppClient: sendMessage с fileIds, forward, copy, getProfile/setProfile, upload, uploadByUrl, file, fileContent, commandsUri. BotMedia: выбор поля по виду и сборка файлов ответа и обновления. TgFormat: экранирование спецсимволов по набору Telegram, суррогатные пары, entities → разметка Spiritus; набранная разметка не экранируется; -- экранируется. application.yml: multipart до 50 МБ на файл, 55 МБ на запрос. Тесты: BotMediaTest, BotForwardCopyTest, BotMethodsTest, BotUrlFetchTest, TgFormatTest, UpdateMapperTest, TransportTest. BotApiController (file-эндпоинт /file/bot<token>/<path>): uri = UriUtils.decode(req.getRequestURI(), UTF-8) перед поиском префикса токена и пути. Остальное без изменений.",
           "desc": "План: #695/#696 — HTTP Bot API, совместимый по форме с Telegram Bot API: /bot<token>/<method> и /file/bot<token>/<path>.",
           "group_id": "grp_bot_api",
           "db_type": "",
@@ -3826,7 +3826,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 7,
+          "template_version": 8,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -3856,7 +3856,7 @@
           "y": 440.0,
           "width": 176,
           "height": 78,
-          "notes": "План: #695 — потребляет очередь bot-updates (arch_queue_bot), сохраняет обновления с монотонным update_id в bot_updates (arch_repo_botupdates); getUpdates(offset, limit, timeout) — long polling, offset подтверждает и удаляет полученные; при заданном webhook — передаёт доставку arch_worker_webhook. Пока не реализовано. BotUpdatesListener (@RabbitListener на bot-updates): UpdateMapper.map -> BotStore.append (UPDATE bots.last_update_id + INSERT bot_updates) -> LongPollHub.wake. BotStore.fetch(from, limit, allowed_updates), acknowledge(offset) удаляет update_id < offset. Сбой одного события — только лог, без requeue. CleanupJob удаляет старше 24 ч. Webhook-доставка не реализована. При активном webhook getUpdates отвечает 409 (BotApiController), обновления передаются в arch_worker_webhook (WebhookDeliverer). BotUpdatesListener: правка 5 строк для учёта webhook. Пункт «Webhook-доставка не реализована» выше снят. UpdateMapper: attachments события → BotMedia.fromEvent → BotMedia.put (фото, документ, аудио, видео, голос и т. д.); если у сообщения есть файл, текст становится caption. LongPollHub: Waiter.release() по умолчанию пустой, releaseAll(botUserId) вызывается из logOut и close.",
+          "notes": "План: #695 — потребляет очередь bot-updates (arch_queue_bot), сохраняет обновления с монотонным update_id в bot_updates (arch_repo_botupdates); getUpdates(offset, limit, timeout) — long polling, offset подтверждает и удаляет полученные; при заданном webhook — передаёт доставку arch_worker_webhook. Пока не реализовано. BotUpdatesListener (@RabbitListener на bot-updates): UpdateMapper.map -> BotStore.append (UPDATE bots.last_update_id + INSERT bot_updates) -> LongPollHub.wake. BotStore.fetch(from, limit, allowed_updates), acknowledge(offset) удаляет update_id < offset. Сбой одного события — только лог, без requeue. CleanupJob удаляет старше 24 ч. Webhook-доставка не реализована. При активном webhook getUpdates отвечает 409 (BotApiController), обновления передаются в arch_worker_webhook (WebhookDeliverer). BotUpdatesListener: правка 5 строк для учёта webhook. Пункт «Webhook-доставка не реализована» выше снят. UpdateMapper: attachments события → BotMedia.fromEvent → BotMedia.put (фото, документ, аудио, видео, голос и т. д.); если у сообщения есть файл, текст становится caption. LongPollHub: Waiter.release() по умолчанию пустой, releaseAll(botUserId) вызывается из logOut и close. RabbitConfig.messageConverter(): Jackson2JsonMessageConverter с setAlwaysConvertToInferredType(true) — тип берётся из параметра слушателя, заголовок __TypeId__ игнорируется. Тесты: BotApiRabbitIntegrationTest (сообщение из spiritus.events доходит до getUpdates).",
           "desc": "План: #695 — приём обновлений из bot-updates, хранение в bot_updates и выдача боту через getUpdates (long polling) или webhook.",
           "group_id": "grp_bot_api",
           "db_type": "",
@@ -3868,7 +3868,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 4,
+          "template_version": 5,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -16314,6 +16314,30 @@
       "at": "2027-01-01 12:43:04",
       "kind": "docs",
       "text": "Экранирование в тексте сообщений выровнено между Android, веб и Bot API: набор экранируемых символов один и тот же, набранная разметка не экранируется."
+    },
+    {
+      "id": "changelog_736_fix",
+      "at": "2027-01-01 14:15:15",
+      "kind": "fix",
+      "text": "Путь /file/bot<token>/… сверяется после percent-decode: python-telegram-bot кодирует «:» токена как %3A, и раньше такой запрос файла не находил префикс."
+    },
+    {
+      "id": "changelog_736_fix_2",
+      "at": "2027-01-01 14:15:15",
+      "kind": "fix",
+      "text": "Обновления из app не разбирались в bot-api: слушатели принимают JsonNode, а конвертер шёл по __TypeId__ (классы app), которых в bot-api нет — ни одно обновление не доходило до ботов."
+    },
+    {
+      "id": "changelog_736_feat",
+      "at": "2027-01-01 14:15:15",
+      "kind": "feat",
+      "text": "Команда /setinline: настройка inline-режима бота (подсказка до 64 символов, «-» выключает) и кнопка «Inline» в карточке бота."
+    },
+    {
+      "id": "changelog_736_refactor",
+      "at": "2027-01-01 14:15:15",
+      "kind": "refactor",
+      "text": "Лимит подсказки inline-режима вынесен в константу, чтобы BotFatherService и configureInline использовали одно значение."
     }
   ],
   "saved_services": [

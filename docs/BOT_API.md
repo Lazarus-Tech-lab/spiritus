@@ -4,6 +4,98 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 
 Токен выдаёт @botfather (`<tg_num>:<35 символов>`). Сервер использует самоподписанный сертификат: клиент закрепляет его (`/api/server-cert.pem`), как и приложение.
 
+## Подключение библиотек (#736)
+Готовые библиотеки для Telegram работают со Spiritus без правок кода бота: меняются только адрес сервера и доверенный сертификат.
+
+1. Создайте бота у @botfather (`/newbot`), сохраните токен. Для inline-режима — `/setinline` и подсказка для поля ввода («-» — выключить).
+2. Скачайте сертификат сервера: `curl -k -o cert.pem https://<хост>:<порт>/api/server-cert.pem` и сверьте отпечаток (`openssl x509 -in cert.pem -noout -fingerprint -sha256`) с отпечатком, который знает администратор сервера (ссылку на сертификат даёт и @botfather вместе с токеном). Сертификат самоподписанный — бот должен доверять **только** ему, отключать проверку TLS не нужно.
+3. Укажите адрес `https://<хост>:<порт>` вместо `https://api.telegram.org` — файлы библиотеки сами берут с `/file/bot<token>/…`.
+
+Ниже `URL = "https://<хост>:<порт>"`, `CA = "cert.pem"`. Проверенные версии — `bot-compat/python/requirements.txt` и `bot-compat/node/package.json`.
+
+**python-telegram-bot** (v21.6+)
+```python
+import ssl
+from telegram.ext import Application
+from telegram.request import HTTPXRequest
+
+ctx = ssl.create_default_context(cafile=CA)
+app = (Application.builder().token(TOKEN)
+       .base_url(f"{URL}/bot").base_file_url(f"{URL}/file/bot")
+       .request(HTTPXRequest(httpx_kwargs={"verify": ctx}))
+       .get_updates_request(HTTPXRequest(httpx_kwargs={"verify": ctx}, read_timeout=60))
+       .build())
+```
+
+**aiogram 3**
+```python
+import ssl
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+
+session = AiohttpSession(api=TelegramAPIServer.from_base(URL))
+session._connector_init["ssl"] = ssl.create_default_context(cafile=CA)  # публичного параметра для CA у aiogram нет
+bot = Bot(TOKEN, session=session)
+```
+
+**Telegraf 4**
+```js
+const https = require('https');
+const agent = new https.Agent({ ca: require('fs').readFileSync(CA) });
+const bot = new Telegraf(TOKEN, { telegram: { apiRoot: URL, agent } });
+// файл: (await ctx.telegram.getFileLink(file_id)).href — качать с тем же agent
+```
+
+**grammY**
+```js
+const bot = new Bot(TOKEN, { client: { apiRoot: URL, baseFetchConfig: { agent } } }); // agent — как у Telegraf
+// файл: `${URL}/file/bot${TOKEN}/${(await ctx.getFile()).file_path}`
+```
+Для Node-ботов вместо `agent` можно задать переменную окружения `NODE_EXTRA_CA_CERTS=cert.pem`.
+
+### Один процесс — Telegram и Spiritus
+aiogram поллит несколько ботов одним диспетчером; ответ уходит тому серверу, откуда пришло обновление (aiogram привязывает бота к объектам апдейта):
+```python
+tg_bot = Bot(TG_TOKEN)                           # api.telegram.org
+sp_bot = Bot(SP_TOKEN, session=session)          # сессия Spiritus из примера выше
+dp = Dispatcher()
+
+@dp.message(F.text)
+async def echo(m: Message):
+    await m.answer(m.text)                       # в Telegram или в Spiritus — откуда пришло
+
+await dp.start_polling(tg_bot, sp_bot)
+```
+В python-telegram-bot и Telegraf то же — два экземпляра `Application`/`Telegraf` в одном процессе (`asyncio.gather` / два `launch()`).
+
+### Кросспостер каналов
+Бот — админ Telegram-канала и канала Spiritus; посты из Telegram повторяются в Spiritus:
+```python
+@dp.channel_post(F.text)
+async def repost(post: Message):
+    if post.bot is tg_bot:
+        await sp_bot.send_message(SP_CHANNEL_ID, post.html_text, parse_mode="HTML")
+```
+Ограничение: `chat_id` канала Spiritus (`chats.tg_num`) сейчас нигде не показывается, а `channel_post`/`my_chat_member` боту в Spiritus не приходят — узнать `SP_CHANNEL_ID` без доступа к БД нельзя (#743). Направление Spiritus → Telegram пока невозможно по той же причине.
+
+### Проверка совместимости
+`bash scripts/harness/bot-compat.sh [ptb aiogram telegraf grammy]` поднимает тестовый стек (`bot-compat/docker-compose.yml`: postgres, redis, rabbitmq, app, bot-api, nginx с самоподписанным TLS), создаёт ботов через @botfather и прогоняет на каждой библиотеке сценарии: `setMyCommands`, эхо с `parse_mode=HTML` и `reply_parameters`, кнопки + `answerCallbackQuery` + `editMessageText`, inline (`answerInlineQuery` и отправка результата), файл туда-обратно (`getFile` + скачивание + `sendDocument`, сверка SHA-256), правка и удаление. Проверяются полученные сообщения и ответы, любая ошибка внутри бота — провал. В CI — workflow `bot-compat` на PR, затрагивающих ботов (не обязательная проверка).
+
+## Сводка поддержки
+| Область | Методы | Статус |
+|---|---|---|
+| Бот | `getMe`, `logOut`, `close` | поддержано (`logOut`/`close` — см. отличия) |
+| Обновления | `getUpdates`, `setWebhook`, `deleteWebhook`, `getWebhookInfo` | поддержано; `max_connections` не распараллеливает доставку |
+| Сообщения | `sendMessage`, `editMessageText`, `editMessageReplyMarkup`, `deleteMessage`, `forwardMessage`, `copyMessage`, `sendChatAction` | поддержано; `inline_message_id` — нет; `sendChatAction` — всегда «печатает» |
+| Файлы | `sendPhoto`, `sendDocument`, `sendVoice`, `sendVideo`, `sendAudio`, `sendSticker`, `getFile` | поддержано; `width`/`height` = 0, без `thumbnail`/`has_spoiler` |
+| Кнопки | `answerCallbackQuery`, `reply_markup` всех четырёх видов | поддержано; `cache_time` игнорируется |
+| Inline | `answerInlineQuery` | частично: `article`, `photo`, файлы самого бота; gif/sticker/document — #740 |
+| Команды и профиль | `setMyCommands`/`getMyCommands`/`deleteMyCommands`, `setMyName`, `setMyDescription`, `setMyShortDescription` и `get*` | поддержано; `language_code` — только у команд |
+| Чаты | `getChat` | частично: только id, тип, название/имя; `getChatMember`, `getChatAdministrators`, бан, приглашения — нет |
+| Заглушки | `setChatMenuButton`, `setMyDefaultAdministratorRights` | отвечают `true`, ничего не делают |
+| Нет | `sendMediaGroup`, `sendLocation`, `sendContact`, `sendPoll`, `editMessageMedia`/`Caption`, `pinChatMessage`, платежи, игры, стикер-паки, форумы, `setMessageReaction` | `404 Not Found: method not supported by Spiritus` |
+
 ## Транспорт
 - `GET` и `POST` на `/bot<token>/<method>`; параметры — в query, `application/x-www-form-urlencoded`, `multipart/form-data` или `application/json`. Структурные поля в form/multipart (`allowed_updates`, `results`) — JSON-строкой.
 - Имя метода регистронезависимо.
@@ -93,4 +185,5 @@ Telegram-совместимый HTTP API для ботов (#695). Сервис 
 - `message` приходит только в личке с ботом; пересылки, контакты и сообщения в группах боту пока не уходят.
 - `forwardMessage`/`copyMessage` в личку с другим ботом не порождают у него `message` (как и пересылка людьми).
 - У сообщения с несколькими вложениями в `message` уходит только первое; `width`/`height` у фото, видео и стикеров — 0 (размеры не хранятся).
+- Лимит `sendMessage` в личке — строго 1 в секунду (скользящее окно), Telegram допускает короткие всплески: бот, отвечающий двумя сообщениями подряд, получит `429` с `retry_after`. Все четыре проверенные библиотеки разбирают его штатно (`RetryAfter` / `TelegramRetryAfter` / `429` в Telegraf и grammY), но повтор не делают — нужен свой ретрай или пауза.
 - Текст с `parse_mode`/entities экранируется под разметку клиентов (`\_\_init\_\_` остаётся `__init__`, `--help` не станет подчёркиванием).
