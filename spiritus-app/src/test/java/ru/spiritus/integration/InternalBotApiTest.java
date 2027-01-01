@@ -96,16 +96,20 @@ class InternalBotApiTest {
         mockMvc.perform(post(uri).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"chatId\":\"" + UUID.randomUUID() + "\",\"text\":\"x\"}"))
                 .andExpect(status().isUnauthorized());
+        // 403 на неверный секрет даёт только InternalSecretFilter — значит, путь попал во внутреннюю цепочку
+        mockMvc.perform(post(uri).header(InternalSecretFilter.HEADER, "wrong").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatId\":\"" + UUID.randomUUID() + "\",\"text\":\"x\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
     void systemAccountIsForbidden() throws Exception {
-        // @spiritus/@botfather — SYSTEM: даже с верным секретом внутренний API им не доступен (403 до поиска чата).
+        // @spiritus/@botfather — SYSTEM: даже с верным секретом внутренний API им не доступен (403 раньше поиска чата).
         // Bot.create требует kind=BOT, поэтому заводим бота и переводим его аккаунт в SYSTEM (запись bots остаётся).
         User sys = newBot();
         users.save(sys.withKind(UserKind.SYSTEM));
         send(sys.getId(), SECRET, UUID.randomUUID().toString(), "x").andExpect(status().isForbidden());
-        // SYSTEM без записи bots тоже не проходит
+        // SYSTEM без записи bots тоже не проходит (404 «bot» — поиск бота идёт раньше проверки kind)
         User plain = users.save(User.createOfKind(UserKind.SYSTEM, "ib" + sfx() + "sys", "Sys", "hash"));
         send(plain.getId(), SECRET, UUID.randomUUID().toString(), "x").andExpect(status().isNotFound());
     }
