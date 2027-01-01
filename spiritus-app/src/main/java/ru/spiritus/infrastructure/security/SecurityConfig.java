@@ -2,6 +2,7 @@ package ru.spiritus.infrastructure.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -26,14 +27,43 @@ public class SecurityConfig {
     };
 
     private final JwtAuthenticationFilter jwtFilter;
+    private final InternalSecretFilter internalFilter;
     private final ObjectMapper objectMapper;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper) {
+    public SecurityConfig(JwtAuthenticationFilter jwtFilter, InternalSecretFilter internalFilter, ObjectMapper objectMapper) {
         this.jwtFilter = jwtFilter;
+        this.internalFilter = internalFilter;
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * #714: InternalSecretFilter — @Component, и Spring Boot по умолчанию вешает его на все запросы сервлет-контейнера.
+     * Отключаем: фильтр работает только внутри internalFilterChain.
+     */
     @Bean
+    public FilterRegistrationBean<InternalSecretFilter> internalSecretFilterRegistration(InternalSecretFilter filter) {
+        FilterRegistrationBean<InternalSecretFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
+    /** #714: /internal/** — отдельная цепочка без JWT, доступ решает InternalSecretFilter (401/403). */
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    public SecurityFilterChain internalFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher("/internal/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(a -> a.anyRequest().permitAll())
+                .addFilterBefore(internalFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+
+    @Bean
+    @org.springframework.core.annotation.Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)

@@ -60,6 +60,8 @@ services:
       # Обязателен: с публичным дефолтом любой мог выпустить себе токен (в т.ч. ADMIN).
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
       SPIRITUS_ADMIN_USERNAMES: ${SPIRITUS_ADMIN_USERNAMES:-}
+      # #714: общий секрет внутреннего API /internal/bots/** (с spiritus-bot-api); пусто — путь закрыт (403).
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:-}
       STORAGE_DIR: /data/spiritus-files
       # #371: расшифровка голосовых — адрес OpenAI-совместимого сервиса (напр. http://whisper:8000/v1); пусто — выключено.
       TRANSCRIBE_API_URL: ${TRANSCRIBE_API_URL:-}
@@ -132,6 +134,9 @@ services:
       RABBITMQ_PORT: "5672"
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-spiritus}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-spiritus}
+      # #714: sendMessage идёт во внутренний API app; секрет тот же, что у spiritus-app.
+      SPIRITUS_APP_URL: http://spiritus-app:8080
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
