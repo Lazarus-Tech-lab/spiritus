@@ -22,7 +22,7 @@ class SettingsKeysCoverageTest {
         "servers_json", "current_server_id", "onboarding_done", "record_mode",
         "emoji_recents", "emoji_tone", "reaction_recents", "sticker_recents", "sticker_favorites",
         "chat_backgrounds_cache", "push_endpoint_id", "push_distributor", "push_endpoint_url", "push_registration_id",
-        "call_thumb_corner", "call_split_side",
+        "call_thumb_corner", "call_split_side", "last_reported_version",
     )
 
     /** Все ключи `SettingsStore`: литералы в `*PreferencesKey("…")`; `$id` в имени — шаблон (`*`). */
