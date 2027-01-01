@@ -837,6 +837,23 @@ class ApiClient {
     return res.blob();
   }
 
+  // --- Версия приложения и настройки уведомлений (#697) ---
+
+  /** POST /api/users/me/app-version { platform, version } -> 204. */
+  reportAppVersion(platform, version) {
+    return this.post('/api/users/me/app-version', { platform, version });
+  }
+
+  /** GET /api/users/me/notification-settings -> { releaseNotesOptOut }. */
+  getNotificationSettings() {
+    return this.get('/api/users/me/notification-settings');
+  }
+
+  /** PATCH /api/users/me/notification-settings { releaseNotesOptOut } -> { releaseNotesOptOut }. */
+  patchNotificationSettings(body) {
+    return this.patch('/api/users/me/notification-settings', body);
+  }
+
   /** GET /api/chats/{chatId}/bot-commands — команды ботов чата. */
   botCommands(chatId) {
     return this.get(`/api/chats/${chatId}/bot-commands`);
