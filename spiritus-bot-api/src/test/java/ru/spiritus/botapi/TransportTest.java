@@ -29,7 +29,7 @@ class TransportTest extends AbstractBotApiTest {
 
     @Test
     void unknownMethodIs404WithTelegramShape() throws Exception {
-        mvc.perform(get("/bot" + TOKEN + "/sendMessage")).andExpect(status().isNotFound())
+        mvc.perform(get("/bot" + TOKEN + "/sendPhoto")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.ok").value(false)).andExpect(jsonPath("$.error_code").value(404))
                 .andExpect(jsonPath("$.description").value("Not Found: method not supported by Spiritus"));
     }
