@@ -2203,7 +2203,7 @@
           "y": 40.0,
           "width": 176.0,
           "height": 78.0,
-          "notes": "Stateless: фильтр проверяет access JWT (claims: sub, sid=sessionId, role) на защищённых эндпоинтах, без токена — 401; административные endpoint-ы требуют role=ADMIN (403). BCrypt для паролей. JWT_SECRET обязателен (без публичного дефолта в docker-compose): иначе можно подделать access-токен. #252: JWT-фильтр проверяет sid access-токена через SessionStatusCache (user_sessions, кэш 30 с, сброс при отзыве/выходе) — отозванная сессия сразу получает 401, а не живёт до конца TTL. SessionStatusCache.onSessionRevoked: переведён с @EventListener на @TransactionalEventListener(phase=AFTER_COMMIT, fallbackExecution=true), чтобы параллельный запрос не закэшировал ещё активную сессию. Событие SessionRevoked публикуется из SessionCallbackHandler. SecurityConfig.PUBLIC_PATHS: + /api/server-cert.pem (без авторизации). AuthService.register: имя резервируется для SYSTEM-аккаунта @spiritus и для @botfather (BotFather.isReservedUsername) — validation «username is reserved». SecurityConfig: новый bean internalFilterChain (@Order(1), securityMatcher /internal/**, без JWT, STATELESS, addFilterBefore InternalSecretFilter); основная цепочка securityFilterChain получила @Order(2). Новый InternalSecretFilter (OncePerRequestFilter, только для /internal/**): заголовок X-Spiritus-Internal-Secret сравнивается с spiritus.bots.internal-secret (BOT_INTERNAL_SECRET) через MessageDigest.isEqual; нет заголовка — 401, неверный — 403, секрет не задан — 403 (fail-closed); ответ ErrorResponse JSON.",
+          "notes": "Stateless: фильтр проверяет access JWT (claims: sub, sid=sessionId, role) на защищённых эндпоинтах, без токена — 401; административные endpoint-ы требуют role=ADMIN (403). BCrypt для паролей. JWT_SECRET обязателен (без публичного дефолта в docker-compose): иначе можно подделать access-токен. #252: JWT-фильтр проверяет sid access-токена через SessionStatusCache (user_sessions, кэш 30 с, сброс при отзыве/выходе) — отозванная сессия сразу получает 401, а не живёт до конца TTL. SessionStatusCache.onSessionRevoked: переведён с @EventListener на @TransactionalEventListener(phase=AFTER_COMMIT, fallbackExecution=true), чтобы параллельный запрос не закэшировал ещё активную сессию. Событие SessionRevoked публикуется из SessionCallbackHandler. SecurityConfig.PUBLIC_PATHS: + /api/server-cert.pem (без авторизации). AuthService.register: имя резервируется для SYSTEM-аккаунта @spiritus и для @botfather (BotFather.isReservedUsername) — validation «username is reserved». SecurityConfig: новый bean internalFilterChain (@Order(1), securityMatcher /internal/**, без JWT, STATELESS, addFilterBefore InternalSecretFilter); основная цепочка securityFilterChain получила @Order(2). Новый InternalSecretFilter (OncePerRequestFilter, только для /internal/**): заголовок X-Spiritus-Internal-Secret сравнивается с spiritus.bots.internal-secret (BOT_INTERNAL_SECRET) через MessageDigest.isEqual; нет заголовка — 401, неверный — 403, секрет не задан — 403 (fail-closed); ответ ErrorResponse JSON.  Фикс #714: у InternalSecretFilter нет shouldNotFilter — область задаёт только securityMatcher цепочки (раскодированный путь), проверка сырого getRequestURI() пропускала /%69nternal/** без секрета; bean internalSecretFilterRegistration (FilterRegistrationBean#setEnabled(false)) отключает авторегистрацию @Component-фильтра на все запросы контейнера.",
           "desc": "",
           "group_id": "grp_infra",
           "db_type": "",
@@ -2215,7 +2215,7 @@
           "sequence": "",
           "component_id": "",
           "template_id": "",
-          "template_version": 6,
+          "template_version": 7,
           "instance_id": "",
           "requires_auth": false,
           "fs_path": "",
@@ -16071,6 +16071,12 @@
       "at": "2027-01-01 11:02:48",
       "kind": "docs",
       "text": "Уточнение отчёта версии по клиентам."
+    },
+    {
+      "id": "changelog_714_fix",
+      "at": "2027-01-01 11:19:13",
+      "kind": "fix",
+      "text": "InternalSecretFilter: убран shouldNotFilter по сырому URI (обход /%69nternal/**), авторегистрация в контейнере отключена"
     }
   ],
   "saved_services": [
