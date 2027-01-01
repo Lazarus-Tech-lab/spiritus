@@ -18,6 +18,8 @@ import java.util.UUID;
 @Component
 public class UpdateMapper {
     public static final String MESSAGE = "message";
+    public static final String CHANNEL_POST = "channel_post";
+    public static final String MY_CHAT_MEMBER = "my_chat_member";
     public static final String CALLBACK_QUERY = "callback_query";
     public static final String INLINE_QUERY = "inline_query";
     public static final String CHOSEN_INLINE_RESULT = "chosen_inline_result";
@@ -39,7 +41,9 @@ public class UpdateMapper {
         UUID bot = uuid(e, "botUserId");
         if (bot == null) return null;
         ObjectNode body = switch (type) {
-            case MESSAGE -> message(e, bot);
+            case MESSAGE -> message(e, bot, false);
+            case CHANNEL_POST -> message(e, bot, true);
+            case MY_CHAT_MEMBER -> myChatMember(e, bot);
             case CALLBACK_QUERY -> callback(e, bot);
             case INLINE_QUERY -> inline(e);
             case CHOSEN_INLINE_RESULT -> chosen(e);
@@ -54,15 +58,22 @@ public class UpdateMapper {
         });
     }
 
-    private ObjectNode message(JsonNode e, UUID bot) {
+    private ObjectNode message(JsonNode e, UUID bot, boolean channelPost) {
         Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
         Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
         if (from.isEmpty() || chat.isEmpty()) return null;
         ObjectNode m = json.createObjectNode();
         m.put("message_id", e.path("chatSeq").asLong());
-        m.set("from", user(from.get()));
+        boolean channel = channelPost || "channel".equals(chatType(chat.get().type()));
+        if (channel) {
+            // пост канала: без from, автор — сам канал (sender_chat)
+            m.set("sender_chat", chat(chat.get(), from.get()));
+        } else {
+            m.set("from", user(from.get()));
+        }
         m.set("chat", chat(chat.get(), from.get()));
         m.put("date", epochSeconds(e.get("createdAt")));
+        boolean shared = !"private".equals(chatType(chat.get().type()));
         String text = e.path("text").isTextual() ? e.get("text").asText() : null;
         java.util.List<AppClient.File> files = BotMedia.fromEvent(e.get("attachments"));
         if (!files.isEmpty()) {
@@ -80,6 +91,7 @@ public class UpdateMapper {
                 ent.put("offset", 0);
                 ent.put("length", end);
             }
+            if (shared) addMentions(m, text);
         }
         JsonNode markup = markup(e.get("replyMarkup"));
         if (markup != null) m.set("reply_markup", markup);
@@ -91,6 +103,67 @@ public class UpdateMapper {
             reply.put("date", m.get("date").asLong());
         }
         return m;
+    }
+
+    /** #698: @упоминания в тексте группы/канала -> entities type=mention (смещения в UTF-16, как в Telegram). */
+    private void addMentions(ObjectNode m, String text) {
+        java.util.regex.Matcher mt = MENTION.matcher(text);
+        while (mt.find()) {
+            ArrayNode entities = m.has("entities") ? (ArrayNode) m.get("entities") : m.putArray("entities");
+            ObjectNode ent = entities.addObject();
+            ent.put("type", "mention");
+            ent.put("offset", mt.start());
+            ent.put("length", mt.end() - mt.start());
+        }
+    }
+
+    private static final java.util.regex.Pattern MENTION =
+            java.util.regex.Pattern.compile("(?<![A-Za-z0-9_@])@[A-Za-z][A-Za-z0-9_]{2,31}");
+
+    /** #698: изменение членства бота в чате (my_chat_member). */
+    private ObjectNode myChatMember(JsonNode e, UUID bot) {
+        Optional<BotStore.UserInfo> botUser = store.user(bot);
+        Optional<BotStore.UserInfo> from = store.user(uuid(e, "fromUserId"));
+        Optional<BotStore.ChatInfo> chat = store.chat(uuid(e, "chatId"));
+        if (botUser.isEmpty() || chat.isEmpty() || !e.path("newStatus").isTextual() || !e.path("oldStatus").isTextual()) return null;
+        BotStore.UserInfo actor = from.orElse(botUser.get());
+        ObjectNode n = json.createObjectNode();
+        n.set("chat", chat(chat.get(), actor));
+        n.set("from", user(actor));
+        n.put("date", epochSeconds(e.get("createdAt")));
+        boolean channel = "channel".equals(chatType(chat.get().type()));
+        n.set("old_chat_member", chatMember(botUser.get(), e.get("oldStatus").asText(), channel));
+        n.set("new_chat_member", chatMember(botUser.get(), e.get("newStatus").asText(), channel));
+        return n;
+    }
+
+    /** Bot API ChatMember: обязательные поля всех статусов заполнены (aiogram/PTB падают без них). */
+    ObjectNode chatMember(BotStore.UserInfo u, String status, boolean channel) {
+        ObjectNode n = json.createObjectNode();
+        n.set("user", user(u));
+        n.put("status", status);
+        switch (status) {
+            case "creator" -> n.put("is_anonymous", false);
+            case "administrator" -> {
+                n.put("can_be_edited", false);
+                n.put("is_anonymous", false);
+                for (String right : new String[]{"can_manage_chat", "can_delete_messages", "can_manage_video_chats",
+                        "can_restrict_members", "can_promote_members", "can_change_info", "can_invite_users",
+                        "can_post_stories", "can_edit_stories", "can_delete_stories"}) {
+                    n.put(right, false);
+                }
+                n.put("can_manage_chat", true);
+                if (channel) {
+                    n.put("can_post_messages", true);
+                    n.put("can_edit_messages", true);
+                    n.put("can_delete_messages", true);
+                }
+            }
+            case "member" -> { }
+            case "kicked" -> n.put("until_date", 0);
+            default -> { }
+        }
+        return n;
     }
 
     private ObjectNode callback(JsonNode e, UUID bot) {
@@ -151,6 +224,8 @@ public class UpdateMapper {
         if ("private".equals(n.get("type").asText())) {
             n.put("first_name", peer.displayName());
             if (peer.username() != null) n.put("username", peer.username());
+        } else if (c.title() != null) {
+            n.put("title", c.title());
         }
         return n;
     }

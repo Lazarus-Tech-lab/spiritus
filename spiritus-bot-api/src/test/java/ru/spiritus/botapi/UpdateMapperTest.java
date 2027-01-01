@@ -158,4 +158,69 @@ class UpdateMapperTest extends AbstractBotApiTest {
         assertEquals("hello", m.get("text").asText());
         assertTrue(m.path("photo").isMissingNode());
     }
+
+    private UUID group(String type, String title) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO chats (id, tg_num, type, title) VALUES (?, 444, ?, ?)", id, type, title);
+        return id;
+    }
+
+    @Test
+    void groupMessageHasGroupChatTitleAndEntities() throws Exception {
+        UUID g = group("GROUP", "Team");
+        ObjectNode e = messageEvent(10, "/cmd@testbot hi @alice");
+        e.put("chatId", g.toString());
+        JsonNode m = map("message", e).get("message");
+        assertEquals("group", m.get("chat").get("type").asText());
+        assertEquals("Team", m.get("chat").get("title").asText());
+        assertEquals(222, m.get("from").get("id").asLong());
+        assertEquals("bot_command", m.get("entities").get(0).get("type").asText());
+        assertEquals(12, m.get("entities").get(0).get("length").asInt());
+        assertEquals("mention", m.get("entities").get(1).get("type").asText());
+        assertEquals(16, m.get("entities").get(1).get("offset").asInt());
+        assertEquals(6, m.get("entities").get(1).get("length").asInt());
+    }
+
+    @Test
+    void channelPostHasSenderChatAndNoFrom() throws Exception {
+        UUID c = group("CHANNEL", "News");
+        ObjectNode e = messageEvent(11, "новость");
+        e.put("chatId", c.toString());
+        JsonNode u = map("channel_post", e);
+        assertNull(u.get("message"));
+        JsonNode m = u.get("channel_post");
+        assertNull(m.get("from"));
+        assertEquals("channel", m.get("chat").get("type").asText());
+        assertEquals(444, m.get("sender_chat").get("id").asLong());
+        assertEquals("News", m.get("sender_chat").get("title").asText());
+        assertEquals("новость", m.get("text").asText());
+    }
+
+    @Test
+    void myChatMemberCarriesStatuses() throws Exception {
+        UUID c = group("CHANNEL", "News");
+        ObjectNode e = json.createObjectNode();
+        e.put("chatId", c.toString());
+        e.put("botUserId", BOT.toString());
+        e.put("fromUserId", HUMAN.toString());
+        e.put("oldStatus", "left");
+        e.put("newStatus", "administrator");
+        e.put("createdAt", "2026-12-31T10:00:00Z");
+        JsonNode u = map("my_chat_member", e);
+        JsonNode m = u.get("my_chat_member");
+        assertEquals(444, m.get("chat").get("id").asLong());
+        assertEquals("channel", m.get("chat").get("type").asText());
+        assertEquals(222, m.get("from").get("id").asLong());
+        assertEquals("left", m.get("old_chat_member").get("status").asText());
+        assertEquals(111, m.get("old_chat_member").get("user").get("id").asLong());
+        JsonNode admin = m.get("new_chat_member");
+        assertEquals("administrator", admin.get("status").asText());
+        assertTrue(admin.get("can_post_messages").asBoolean());
+        assertTrue(admin.has("can_be_edited") && admin.has("is_anonymous") && admin.has("can_invite_users"));
+
+        e.put("newStatus", "kicked");
+        assertEquals(0, map("my_chat_member", e).get("my_chat_member").get("new_chat_member").get("until_date").asInt());
+        e.remove("newStatus");
+        assertNull(mapper.map("my_chat_member", e));
+    }
 }

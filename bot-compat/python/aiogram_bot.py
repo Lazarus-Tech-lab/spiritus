@@ -12,7 +12,7 @@ from aiogram.filters import Command
 from aiogram.types import (BotCommand, BufferedInputFile, CallbackQuery, ErrorEvent, InlineKeyboardButton,
                            ChosenInlineResult, InlineKeyboardMarkup, InlineQuery, InlineQueryResultArticle,
                            InlineQueryResultCachedDocument, InputTextMessageContent,
-                           Message, ReplyParameters)
+                           ChatMemberUpdated, Message, ReplyParameters)
 
 URL = os.environ["SPIRITUS_URL"].rstrip("/")
 TOKEN = os.environ["BOT_TOKEN"]
@@ -81,6 +81,12 @@ async def inline(q: InlineQuery):
 @dp.chosen_inline_result()
 async def on_chosen(c: ChosenInlineResult):
     STATE["chosen"] = f"{c.result_id}:{c.query}"
+
+
+@dp.my_chat_member()
+async def on_my_chat_member(event: ChatMemberUpdated, bot: Bot):
+    # #698: бота добавили в канал/группу — публикуем пост со своим новым статусом
+    await bot.send_message(event.chat.id, "joined:" + event.new_chat_member.status)
 
 
 @dp.errors()

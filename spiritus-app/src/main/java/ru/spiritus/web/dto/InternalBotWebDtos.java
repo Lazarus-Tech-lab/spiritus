@@ -50,4 +50,10 @@ public final class InternalBotWebDtos {
             this(messageId, chatId, chatSeq, createdAt, replyMarkup, editedAt, List.of());
         }
     }
+
+    /** #698: участник чата глазами Bot API — статус creator/administrator/member/left. */
+    public record MemberDto(UUID userId, String status) {}
+
+    /** #698: число участников чата. */
+    public record CountDto(long count) {}
 }

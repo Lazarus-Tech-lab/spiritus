@@ -360,6 +360,89 @@ public class MessageService {
     private final java.util.Map<UUID, UUID> directPeerCache = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int DIRECT_PEER_CACHE_MAX = 50_000;
 
+    /** #698: боты-участники группы/канала (privacy, ник, админство) — кеш на чат с TTL; сбрасывается при смене состава/ролей. */
+    private record BotMember(UUID userId, String username, boolean privacyMode, boolean admin) {}
+    private record BotMembers(java.util.List<BotMember> bots, long loadedAtMillis) {}
+    private final java.util.Map<UUID, BotMembers> chatBotsCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long CHAT_BOTS_TTL_MS = 60_000L;
+
+    /** #698: состав ботов чата изменился (добавили/удалили/сменили роль или настройки) — забыть кеш. */
+    public void invalidateChatBots(UUID chatId) { chatBotsCache.remove(chatId); }
+
+    private java.util.List<BotMember> botMembers(UUID chatId) {
+        long now = System.currentTimeMillis();
+        BotMembers cached = chatBotsCache.get(chatId);
+        if (cached != null && now - cached.loadedAtMillis() < CHAT_BOTS_TTL_MS) return cached.bots();
+        java.util.List<BotMember> list = new java.util.ArrayList<>();
+        for (ChatParticipant p : chatRepository.findParticipants(chatId)) {
+            UUID uid = p.getUserId();
+            if (!botRepository.isBot(uid)) continue;
+            boolean system = false;
+            for (UUID sid : SYSTEM_IDS) if (sid.equals(uid)) system = true;
+            if (system) continue;
+            var bot = botRepository.findByUserId(uid);
+            var user = userRepository.findById(uid);
+            if (bot.isEmpty() || user.isEmpty()) continue;
+            list.add(new BotMember(uid, user.get().getUsername(), bot.get().isPrivacyMode(),
+                    BotUpdateRouting.isAdminRole(p.getRole())));
+        }
+        if (chatBotsCache.size() > DIRECT_PEER_CACHE_MAX) chatBotsCache.clear();
+        chatBotsCache.put(chatId, new BotMembers(java.util.List.copyOf(list), now));
+        return list;
+    }
+
+    /** #698: сообщение человека в группе/канале → каждому боту-участнику по правилам privacy mode (канал — все). */
+    private void publishToChatBots(Chat chat, Message message, UUID senderId) {
+        var publisher = botUpdatePublisher;
+        UUID chatId = chat.getId();
+        Long seq = message.getChatSeq();
+        if (seq == null) return;
+        java.util.List<BotMember> members = botMembers(chatId);
+        if (members.isEmpty()) return;
+        Long replySeq = null;
+        UUID replySender = null;
+        if (message.getReplyToMessageId() != null) {
+            var reply = messageRepository.findById(message.getReplyToMessageId());
+            replySeq = reply.map(Message::getChatSeq).orElse(null);
+            replySender = reply.map(Message::getSenderId).orElse(null);
+        }
+        boolean channel = chat.isChannel();
+        var files = attachmentRepository.findByMessageId(message.getId()).stream()
+                .map(a -> new ru.spiritus.application.port.out.BotUpdatePublisher.FileInfo(a.getId(), a.getKind().name(),
+                        a.getFileName(), a.getContentType(), a.getSizeBytes(), a.getDurationSec()))
+                .toList();
+        java.util.List<ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate> updates = new java.util.ArrayList<>();
+        for (BotMember b : members) {
+            if (b.userId().equals(senderId)) continue;
+            if (!channel && !BotUpdateRouting.deliverGroupMessage(b.privacyMode(), b.admin(), message.getBody(),
+                    b.username(), b.userId().equals(replySender))) continue;
+            updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
+                    b.userId(), senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(),
+                    files, channel ? "CHANNEL" : "GROUP", replySender));
+        }
+        if (updates.isEmpty()) return;
+        runAfterCommit(() -> {
+            for (var update : updates) {
+                try {
+                    if (channel) publisher.publishChannelPost(update); else publisher.publishMessage(update);
+                } catch (RuntimeException e) {
+                    log.warn("failed to publish bot update for chat {}: {}", chatId, e.getMessage());
+                }
+            }
+        });
+    }
+
+    private static void runAfterCommit(Runnable task) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { task.run(); }
+                    });
+        } else {
+            task.run();
+        }
+    }
+
     /**
      * #695: новое сообщение человека в DIRECT с ботом → bot.update.message после коммита. Проверка «собеседник — бот»
      * не ходит в БД на каждое сообщение: собеседник чата кешируется (один запрос на чат), id ботов — в памяти
@@ -369,8 +452,13 @@ public class MessageService {
     private void publishToBotAfterCommit(Chat chat, Message message, UUID senderId) {
         ru.spiritus.application.port.out.BotRepository bots = botRepository;
         ru.spiritus.application.port.out.BotUpdatePublisher publisher = botUpdatePublisher;
-        if (bots == null || publisher == null || !chat.isDirect()) return;
+        if (bots == null || publisher == null) return;
         if (bots.isBot(senderId)) return;
+        if (chat.isGroup() || chat.isChannel()) {
+            publishToChatBots(chat, message, senderId);
+            return;
+        }
+        if (!chat.isDirect()) return;
         UUID chatId = chat.getId();
         UUID peer = directPeerCache.computeIfAbsent(chatId, id -> chatRepository.findParticipants(id).stream()
                 .map(ChatParticipant::getUserId).filter(u -> !u.equals(senderId)).findFirst().orElse(NONE));
