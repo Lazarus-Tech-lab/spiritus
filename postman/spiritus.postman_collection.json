@@ -3,7 +3,7 @@
     "_postman_id": "spiritus-0000-0000-0000-000000000001",
     "name": "spiritus",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "version": "1.36.37",
+    "version": "1.36.38",
     "description": "spiritus: Java/Spring Boot 3 мессенджер. Основное приложение :8080, сервис уведомлений/SSE :8081. Ошибки: ErrorResponse {code,message,details,timestamp,path} (err_validation 400, err_unauthorized 401, err_forbidden 403, err_not_found 404, err_conflict 409, err_payload_too_large 413)."
   },
   "variable": [
@@ -4177,6 +4177,12 @@
           "url": {"raw": "{{baseUrlApp}}/api/users/me/app-version", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "app-version"]},
           "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
           "description": "Клиент сообщает платформу (android|web) и версию (^\\d+(\\.\\d+){0,3}$). 204. Сервер один раз шлёт от @spiritus «Что нового» (склейка пропущенных версий; первый отчёт — только текущая версия). Для web текущей считается новейшая версия каталога. 400 — неверные platform/version."}},
+        {"name": "Release notes - between versions", "request": {
+          "method": "GET",
+          "header": [],
+          "url": {"raw": "{{baseUrlApp}}/api/users/me/release-notes?from=1.38.70&to=1.38.78", "host": ["{{baseUrlApp}}"], "path": ["api", "users", "me", "release-notes"], "query": [{"key": "from", "value": "1.38.70"}, {"key": "to", "value": "1.38.78"}]},
+          "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{accessToken}}", "type": "string"}]},
+          "description": "{text} — склейка заметок «Что нового» версий (from, to], от новой к старой; text=null — заметок нет. 400 — неверные версии (#733)."}},
         {"name": "Notification settings - get", "request": {
           "method": "GET",
           "header": [],

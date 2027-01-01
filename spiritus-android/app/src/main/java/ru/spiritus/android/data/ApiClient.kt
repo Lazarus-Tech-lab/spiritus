@@ -787,6 +787,12 @@ class ApiClient(
         execute(builder(path).post(jsonBody(AppVersionRequest("android", version))).build()).requireSuccess(path).close()
     }
 
+    /** #733: заметки «Что нового» версий (from, to] — для диалога обновления; null — заметок нет. */
+    suspend fun releaseNotes(from: String, to: String): String? {
+        val path = "/api/users/me/release-notes?from=${java.net.URLEncoder.encode(from, "UTF-8")}&to=${java.net.URLEncoder.encode(to, "UTF-8")}"
+        return requestJson<ReleaseNotesResponse>(builder(path).get().build(), path).text
+    }
+
     suspend fun userNotificationSettings(): UserNotificationSettings =
         requestJson(builder("/api/users/me/notification-settings").get().build(), "/api/users/me/notification-settings")
 

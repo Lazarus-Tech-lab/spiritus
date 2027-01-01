@@ -57,6 +57,14 @@ class ReleaseNotesServiceTest {
     }
 
     @Test
+    void notesBetweenGluesRangeNewestFirst() {
+        assertEquals("Версия 1.11.0\nзаметка 1.11\n\nВерсия 1.10.0\nзаметка 1.10", service.notesBetween("1.9.0", "1.12.0"));
+        assertEquals("заметка 1.13", service.notesBetween("1.11.0", "1.13.0"));
+        assertNull(service.notesBetween("1.13.0", "1.14.0"));
+        assertThrows(ApiException.class, () -> service.notesBetween("x", "1.14.0"));
+    }
+
+    @Test
     void firstReportSendsOnlyCurrentVersion() {
         service.reportVersion(uid, "android", "1.11.0");
         assertEquals("Что нового в 1.11.0\n\nзаметка 1.11", sent());

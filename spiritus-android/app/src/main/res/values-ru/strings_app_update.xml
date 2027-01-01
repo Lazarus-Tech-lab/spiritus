@@ -7,4 +7,5 @@
     <string name="update_banner_downloading">Обновление скачивается… %1$d%%</string>
     <string name="update_banner_downloading_unknown">Обновление скачивается…</string>
     <string name="update_banner_ready">Обновить приложение</string>
+    <string name="update_whats_new">Что нового</string>
 </resources>

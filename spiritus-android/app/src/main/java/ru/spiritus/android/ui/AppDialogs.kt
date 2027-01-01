@@ -17,6 +17,7 @@ import ru.spiritus.android.core.ServerConfig
 import ru.spiritus.android.data.AppUpdateWork
 import ru.spiritus.android.data.AppUpdater
 import ru.spiritus.android.data.CertMonitor
+import ru.spiritus.android.data.UpdateNotes
 import ru.spiritus.android.ui.kit.Dialog
 import ru.spiritus.android.ui.kit.MATCH
 import ru.spiritus.android.ui.kit.Theme
@@ -69,10 +70,22 @@ class AppUpdates(private val app: App) {
 
     private fun toast(res: Int) = Toast.makeText(ctx, ctx.getString(res), Toast.LENGTH_SHORT).show()
 
+    /** #733: «Что нового» берём с сервера (склейка версий между установленной и новой); нет/ошибка — без заметок. */
+    private suspend fun serverNotes(info: AppUpdater.UpdateInfo): String? {
+        val from = ru.spiritus.android.BuildConfig.VERSION_NAME
+        if (!UpdateNotes.canRequest(from, info.versionName)) return info.notes
+        val text = runCatching { app.vm.api.releaseNotes(from, info.versionName) }.getOrNull()
+        return UpdateNotes.message(ctx.getString(R.string.update_whats_new), text) ?: info.notes
+    }
+
     private fun show(info: AppUpdater.UpdateInfo) {
         if (showing) return
         showing = true
-        val d = Dialog(ctx, ctx.getString(R.string.update_title, info.versionName), info.notes, buttons = listOf(
+        scope.launch { showDialog(info, serverNotes(info)) }
+    }
+
+    private fun showDialog(info: AppUpdater.UpdateInfo, notes: String?) {
+        val d = Dialog(ctx, ctx.getString(R.string.update_title, info.versionName), notes, buttons = listOf(
             ctx.getString(R.string.update_later) to { updater.postpone(info.versionCode); true },
             ctx.getString(R.string.update_install) to {
                 // #597: скачивание идёт в фоне (WorkManager), диалог закрывается; прогресс — в плашке и уведомлении.
