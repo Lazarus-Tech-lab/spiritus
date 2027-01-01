@@ -13,6 +13,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import ru.spiritus.application.event.AllSessionsRevoked;
 import ru.spiritus.application.event.NewSessionCreated;
+import ru.spiritus.application.event.PasswordChanged;
 import ru.spiritus.application.event.UserWroteToSystem;
 import ru.spiritus.application.port.out.GeoIpPort;
 import ru.spiritus.application.port.out.SystemHelpReplyRepository;
@@ -83,7 +84,13 @@ public class SystemNotifier {
         }
     }
 
-    /** Заготовка под смену пароля (эндпоинта пока нет, #691 п. 4): вызвать из сервиса смены пароля. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPasswordChanged(PasswordChanged e) {
+        passwordChanged(e.userId());
+    }
+
+    /** Уведомление о смене пароля (#691 п. 4, #704). */
     public void passwordChanged(UUID userId) {
         try {
             send(userId, "Пароль вашего аккаунта был изменён. Если это были не вы, завершите все сеансы.", null);

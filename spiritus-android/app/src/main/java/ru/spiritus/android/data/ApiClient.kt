@@ -356,6 +356,12 @@ class ApiClient(
         return json.decodeFromString(raw)
     }
 
+    /** #704: смена пароля; сервер отзывает остальные сеансы, текущий остаётся. 400 err_wrong_password — неверный текущий. */
+    suspend fun changePassword(currentPassword: String, newPassword: String) {
+        execute(builder("/api/users/me/password").post(jsonBody(ChangePasswordRequest(currentPassword, newPassword))).build())
+            .requireSuccess("/api/users/me/password").close()
+    }
+
     suspend fun revokeSession(sessionId: String) {
         execute(builder("/api/auth/sessions/$sessionId").delete().build())
             .requireSuccess("/api/auth/sessions/$sessionId").close()

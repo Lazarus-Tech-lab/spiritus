@@ -116,6 +116,7 @@ object SettingsSections {
         col.settingsGroup(null) {
             settingsRow(ctx.getString(R.string.privacy_avatar_title)) { owner.open(Dest.AvatarPrivacy) }
             settingsRow(ctx.getString(R.string.privacy_calls_title)) { owner.open(Dest.CallsPrivacy) }
+            settingsRow(ctx.getString(R.string.change_password_title)) { owner.open(Dest.ChangePassword) }
             // #334: «Сейчас слушаю» — выкл. по умолчанию; без доступа к уведомлениям не включается.
             var npSync = false
             val npc = (ctx.applicationContext as ru.spiritus.android.SpiritusApp).container

@@ -35,6 +35,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(409, "err_pin_limit", "pinned chats limit reached: " + max, List.of(String.valueOf(max)));
     }
 
+    /** #704: неверный текущий пароль при смене (400, не 401 — клиенты на 401 делают refresh/выход). */
+    public static ApiException wrongPassword() {
+        return new ApiException(400, "err_wrong_password", "current password is incorrect", List.of());
+    }
+
     public static ApiException conflict(String message) {
         return new ApiException(409, "err_conflict", message, List.of());
     }

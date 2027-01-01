@@ -71,6 +71,9 @@ data class LoginRequest(
 )
 
 @Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+
+@Serializable
 data class SessionResponse(
     val id: String,
     val userId: String? = null,

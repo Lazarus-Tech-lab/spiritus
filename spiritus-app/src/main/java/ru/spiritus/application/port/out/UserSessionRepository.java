@@ -15,4 +15,6 @@ public interface UserSessionRepository {
     /** Активные = revokedAt is null и expiresAt > now. */
     List<UserSession> findActiveByUserId(UUID userId, Instant now);
     void revokeAllActive(UUID userId, Instant now);
+    /** #704: отозвать все активные сеансы, кроме keepId (null — отозвать все). */
+    void revokeAllActiveExcept(UUID userId, UUID keepId, Instant now);
 }
