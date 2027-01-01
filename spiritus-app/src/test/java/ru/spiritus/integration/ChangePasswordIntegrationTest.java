@@ -106,11 +106,12 @@ class ChangePasswordIntegrationTest {
             if (chat == null) Thread.sleep(100);
         }
         assertNotNull(chat);
+        String token = login(u, "newpassword1").token();
         boolean found = false;
         boolean loggedOutAll = false;
         for (int i = 0; i < 100 && !found; i++) {
             JsonNode page = json(mockMvc.perform(get("/api/chats/{c}/messages", chat).param("limit", "100")
-                    .header("Authorization", "Bearer " + login(u, "newpassword1").token())).andReturn());
+                    .header("Authorization", "Bearer " + token)).andReturn());
             for (JsonNode m : page.get("items")) {
                 String body = m.get("body").asText();
                 if (body.contains("Пароль вашего аккаунта был изменён")) found = true;

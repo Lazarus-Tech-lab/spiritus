@@ -12,10 +12,10 @@ public final class UserWebDtos {
     public record AppVersionRequest(@jakarta.validation.constraints.NotBlank String platform,
                                     @jakarta.validation.constraints.NotBlank String version) {}
 
-    /** #697: настройки уведомлений (GET/PATCH). */
     /** #704: смена пароля. */
     public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank @Size(min = 8, max = 72) String newPassword) {}
 
+    /** #697: настройки уведомлений (GET/PATCH). */
     public record NotificationSettings(boolean releaseNotesOptOut) {}
 
     /** #733: заметки «Что нового» для диалога обновления (text = null — заметок нет). */
