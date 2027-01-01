@@ -64,6 +64,7 @@ fun viewScreen(dest: Dest): AppScreen = when (dest) {
     Dest.Permissions -> ru.spiritus.android.ui.settings.PermissionsScreen()
     Dest.EditProfile -> ru.spiritus.android.ui.settings.EditProfileScreen()
     Dest.Sessions -> ru.spiritus.android.ui.settings.SessionsScreen()
+    Dest.ChangePassword -> ru.spiritus.android.ui.settings.ChangePasswordScreen()
     Dest.Accounts -> ru.spiritus.android.ui.settings.AccountsScreen()
     Dest.Admin -> ru.spiritus.android.ui.settings.AdminScreen()
     Dest.DataStorage -> ru.spiritus.android.ui.settings.DataStorageScreen()

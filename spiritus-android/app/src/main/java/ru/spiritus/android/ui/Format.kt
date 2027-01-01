@@ -20,6 +20,8 @@ fun apiErrorText(context: Context, e: Throwable?): String {
     if (e is ApiException) {
         // #254: лимит закреплённых чатов — свой текст по коду (число — в details).
         if (e.code == "err_pin_limit") return context.getString(R.string.chat_pin_limit, e.details.firstOrNull()?.toIntOrNull() ?: 10)
+        // #704: неверный текущий пароль при смене (400, не 401 - иначе клиент разлогинит).
+        if (e.code == "err_wrong_password") return context.getString(R.string.change_password_wrong)
         // #30: ссылка-приглашение истекла, отозвана или исчерпана.
         if (e.code == "err_gone") return context.getString(R.string.invite_join_invalid)
         return when (e.status) {

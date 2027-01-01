@@ -179,6 +179,7 @@ _Группы, помеченные как микросервисы, реали�
 | AuthController | DELETE | /api/auth/sessions/{sessionId} | Завершить указанную сессию (только свою). С #252 её access JWT сразу перестаёт приниматься (401), открытый SSE-поток закрывается на ближайшем heartbeat (~60 с) |
 | UserController | GET | /api/users/me | Мой профиль |
 | UserController | PATCH | /api/users/me | Обновить displayName и statusText (до 255 символов, без разметки и управляющих символов; пустая строка очищает статус) |
+| UserController | POST | /api/users/me/password | Сменить пароль: `{currentPassword, newPassword(8..72)}` → 204. Неверный текущий — 400 `err_wrong_password` (не 401); совпадает со старым / длина — 400 `err_validation`. Остальные сеансы отзываются, текущий остаётся; после коммита @spiritus присылает уведомление (#704) |
 | UserController | POST | /api/users/me/avatar | Установить аватарку (multipart; JPEG/PNG/WebP; до 10 МБ) |
 | UserController | DELETE | /api/users/me/avatar | Удалить аватарку |
 | UserController | POST | /api/users/me/presence | Я на переднем плане: продлить online (TTL ~150 с, клиент шлёт раз в ~60 с; #93) |

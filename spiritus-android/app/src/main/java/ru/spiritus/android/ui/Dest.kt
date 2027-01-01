@@ -23,6 +23,8 @@ sealed interface Dest {
     data object CreateChannel : Dest
     data object Folders : Dest
     data object Sessions : Dest
+    /** #704: смена пароля. */
+    data object ChangePassword : Dest
     /** #492: шит аккаунтов (мультиаккаунт): активный, «Добавить аккаунт», «Выйти». */
     data object Accounts : Dest
     data object Admin : Dest
@@ -95,6 +97,7 @@ fun Dest.encode(): String = when (this) {
     Dest.CreateChannel -> "CreateChannel"
     Dest.Folders -> "Folders"
     Dest.Sessions -> "Sessions"
+    Dest.ChangePassword -> "ChangePassword"
     Dest.Accounts -> "Accounts"
     Dest.Admin -> "Admin"
     Dest.ThemePicker -> "ThemePicker"
@@ -156,6 +159,7 @@ fun destFromKey(s: String): Dest? {
         "CreateChannel" -> Dest.CreateChannel
         "Folders" -> Dest.Folders
         "Sessions" -> Dest.Sessions
+        "ChangePassword" -> Dest.ChangePassword
         "Accounts" -> Dest.Accounts
         "Admin" -> Dest.Admin
         "ThemePicker" -> Dest.ThemePicker

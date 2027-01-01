@@ -464,4 +464,12 @@
     <string name="action_download">Скачать</string>
     <string name="downloads_saved">Сохранено</string>
     <string name="downloads_failed">Не удалось скачать</string>
+    <string name="change_password_title">Сменить пароль</string>
+    <string name="change_password_current">Текущий пароль</string>
+    <string name="change_password_new">Новый пароль</string>
+    <string name="change_password_repeat">Повторите новый пароль</string>
+    <string name="change_password_hint">Не короче 8 символов. На других устройствах вы выйдете из аккаунта.</string>
+    <string name="change_password_save">Сменить пароль</string>
+    <string name="change_password_done">Пароль изменён</string>
+    <string name="change_password_wrong">Неверный текущий пароль</string>
 </resources>

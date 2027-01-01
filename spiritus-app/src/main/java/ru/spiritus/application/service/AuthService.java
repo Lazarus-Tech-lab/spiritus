@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.spiritus.application.event.AllSessionsRevoked;
 import ru.spiritus.application.event.NewSessionCreated;
+import ru.spiritus.application.event.PasswordChanged;
 import ru.spiritus.application.exception.ApiException;
 import ru.spiritus.application.port.out.PasswordHasherPort;
 import ru.spiritus.application.port.out.TokenPort;
@@ -159,6 +160,25 @@ public class AuthService {
     public void logoutAll(UUID userId) {
         sessionRepository.revokeAllActive(userId, Instant.now());
         events.publishEvent(new AllSessionsRevoked(userId)); // #691
+    }
+
+    /** #704: смена пароля; остальные сеансы отзываются, текущий (sid) остаётся. */
+    @Transactional
+    public void changePassword(UUID userId, UUID currentSessionId, String currentPassword, String newPassword) {
+        User user = userRepository.findById(userId).orElseThrow(() -> ApiException.unauthorized("user not found"));
+        if (currentPassword == null || !passwordHasher.matches(currentPassword, user.getPasswordHash())) {
+            throw ApiException.wrongPassword();
+        }
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 72) {
+            throw ApiException.validation("newPassword must be 8..72 characters");
+        }
+        if (newPassword.equals(currentPassword)) {
+            throw ApiException.validation("newPassword must differ from current password");
+        }
+        user.changePasswordHash(passwordHasher.hash(newPassword));
+        userRepository.save(user);
+        sessionRepository.revokeAllActiveExcept(userId, currentSessionId, Instant.now());
+        events.publishEvent(new PasswordChanged(userId));
     }
 
     /** Отозвать указанную сессию, только если она принадлежит текущему пользователю (иначе 404). */
