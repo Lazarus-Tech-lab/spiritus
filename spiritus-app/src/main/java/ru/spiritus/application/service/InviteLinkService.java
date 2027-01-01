@@ -81,6 +81,7 @@ public class InviteLinkService {
             return chatService.getChat(currentUserId, chatId);
         }
         Instant now = Instant.now();
+        chatService.requireNotBanned(chatId, currentUserId); // #748
         if (!link.isActive(now)) throw gone(link, now);
         Chat chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("invite link"));
         requireJoinable(chat);
@@ -97,6 +98,7 @@ public class InviteLinkService {
         chat.touch(now);
         chatRepository.saveChat(chat);
         eventPublisher.publishChatEvent(new ChatEvent(ChatEvent.CHAT_UPDATED, chatId, currentUserId, null, Instant.now()));
+        chatService.notifyJoined(chatId, currentUserId, role); // #748: chat_member / my_chat_member
         return chatService.getChat(currentUserId, chatId);
     }
 

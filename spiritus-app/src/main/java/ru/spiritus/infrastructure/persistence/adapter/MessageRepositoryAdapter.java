@@ -166,6 +166,10 @@ public class MessageRepositoryAdapter implements MessageRepository {
         return result;
     }
 
+    @Override public Optional<Message> findByChatSeq(UUID chatId, long chatSeq) {
+        return jpa.findFirstByChatIdAndChatSeq(chatId, chatSeq).map(MessageRepositoryAdapter::toDomain);
+    }
+
     @Override public Optional<Message> findLastByChatId(UUID chatId) {
         return jpa.findFirstByChatIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(chatId).map(MessageRepositoryAdapter::toDomain);
     }

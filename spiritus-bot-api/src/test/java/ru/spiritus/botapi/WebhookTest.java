@@ -354,4 +354,21 @@ class WebhookTest extends AbstractBotApiTest {
         assertTrue(await(() -> !r2.hits.isEmpty() && pending() == 0));
         assertEquals(1, r2.hits.size());
     }
+
+    @Test
+    void chatMemberIsNotDeliveredWithoutExplicitAllowedUpdates() throws Exception {
+        Receiver r = http();
+        setWebhook("{\"url\":\"" + r.url("http") + "\"}").andExpect(status().isOk());
+        insertRaw(5, "chat_member", Instant.now());
+        deliver("message", messageEvent(1, "hello"));
+        assertTrue(await(() -> !r.hits.isEmpty() && pending() == 0));
+        assertEquals(1, r.hits.size());
+
+        Receiver r2 = http();
+        setWebhook("{\"url\":\"" + r2.url("http") + "\",\"allowed_updates\":[\"chat_member\"]}").andExpect(status().isOk());
+        insertRaw(6, "chat_member", Instant.now());
+        deliver("message", messageEvent(2, "filtered"));
+        assertTrue(await(() -> !r2.hits.isEmpty() && pending() == 0));
+        assertEquals(1, r2.hits.size());
+    }
 }

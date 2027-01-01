@@ -302,4 +302,51 @@ class UpdateMapperTest extends AbstractBotApiTest {
         e.put("messageId", UUID.randomUUID().toString());
         assertNull(map("callback_query", e).get("callback_query").get("message").get("message_thread_id"));
     }
+
+    @Test
+    void editedMessageCarriesEditDate() throws Exception {
+        ObjectNode e = messageEvent(5, "правка");
+        e.put("editedAt", "2026-12-31T10:05:00Z");
+        JsonNode m = map("edited_message", e).get("edited_message");
+        assertEquals(5, m.get("message_id").asLong());
+        assertEquals("правка", m.get("text").asText());
+        assertEquals(1798711500L, m.get("edit_date").asLong());
+        assertEquals(1798711200L, m.get("date").asLong());
+        assertNull(map("edited_message", e).get("message"));
+    }
+
+    @Test
+    void editedChannelPostHasSenderChat() throws Exception {
+        UUID c = group("CHANNEL", "News");
+        ObjectNode e = messageEvent(8, "пост 2");
+        e.put("chatId", c.toString());
+        e.put("editedAt", 1798711500);
+        JsonNode m = map("edited_channel_post", e).get("edited_channel_post");
+        assertEquals("channel", m.get("chat").get("type").asText());
+        assertEquals("channel", m.get("sender_chat").get("type").asText());
+        assertNull(m.get("from"));
+        assertEquals(1798711500L, m.get("edit_date").asLong());
+    }
+
+    @Test
+    void chatMemberDescribesTargetUserNotBot() throws Exception {
+        UUID c = group("GROUP", "Team");
+        ObjectNode e = json.createObjectNode();
+        e.put("chatId", c.toString());
+        e.put("botUserId", BOT.toString());
+        e.put("userId", HUMAN.toString());
+        e.put("fromUserId", BOT.toString());
+        e.put("oldStatus", "member");
+        e.put("newStatus", "kicked");
+        e.put("createdAt", "2026-12-31T10:00:00Z");
+        JsonNode m = map("chat_member", e).get("chat_member");
+        assertEquals(444, m.get("chat").get("id").asLong());
+        assertEquals(111, m.get("from").get("id").asLong());
+        assertEquals(222, m.get("old_chat_member").get("user").get("id").asLong());
+        assertEquals("member", m.get("old_chat_member").get("status").asText());
+        assertEquals("kicked", m.get("new_chat_member").get("status").asText());
+        assertEquals(0, m.get("new_chat_member").get("until_date").asInt());
+        e.remove("userId");
+        assertNull(mapper.map("chat_member", e));
+    }
 }

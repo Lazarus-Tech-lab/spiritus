@@ -15,7 +15,20 @@ public interface BotUpdatePublisher {
     /** #695: новое сообщение человека в личном чате с ботом (bot.update.message). replyMarkup — JSON или null. */
     record MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
                          String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
-                         String chatType, UUID replyToSenderId, Long threadNum) {
+                         String chatType, UUID replyToSenderId, Long threadNum, Instant editedAt) {
+        /** #748: editedAt — время правки (только для edited_message / edited_channel_post), иначе null. */
+        public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
+                             String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
+                             String chatType, UUID replyToSenderId, Long threadNum) {
+            this(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq, createdAt,
+                    attachments, chatType, replyToSenderId, threadNum, null);
+        }
+
+        public MessageUpdate withEditedAt(Instant at) {
+            return new MessageUpdate(messageId, chatId, chatSeq, botUserId, fromUserId, text, replyMarkup, replyToSeq,
+                    createdAt, attachments, chatType, replyToSenderId, threadNum, at);
+        }
+
         /** #750: threadNum — номер темы форума (message_thread_id); null — не тема (General или не форум). */
         public MessageUpdate(UUID messageId, UUID chatId, long chatSeq, UUID botUserId, UUID fromUserId, String text,
                              String replyMarkup, Long replyToSeq, Instant createdAt, List<FileInfo> attachments,
@@ -47,9 +60,23 @@ public interface BotUpdatePublisher {
 
     /** #698: изменение членства бота (bot.update.my_chat_member); статусы: creator/administrator/member/left/kicked. */
     record ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
-                            Instant createdAt) {}
+                            Instant createdAt, UUID userId) {
+        /** my_chat_member: статус меняется у самого бота (userId == botUserId). */
+        public ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
+                                Instant createdAt) {
+            this(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt, botUserId);
+        }
+    }
 
     default void publishMyChatMember(ChatMemberUpdate update) {}
+
+    /** #748: изменение членства НЕ-бота — ботам-админам чата (bot.update.chat_member); userId — чей статус изменился. */
+    default void publishChatMember(ChatMemberUpdate update) {}
+
+    /** #748: правка сообщения человеком (bot.update.edited_message / edited_channel_post); update.editedAt() задан. */
+    default void publishEditedMessage(MessageUpdate update) {}
+
+    default void publishEditedChannelPost(MessageUpdate update) {}
 
     /** #700: inline-запрос «@bot запрос»; chatId/chatType — null, если запрос не из чата. */
     record InlineQuery(UUID queryId, UUID botUserId, UUID fromUserId, String query, String offset,

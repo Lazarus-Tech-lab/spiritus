@@ -46,6 +46,8 @@ public interface MessageRepository {
     /** #83: батч непрочитанных комментариев для постов С отметкой прочтения (только после read_at). */
     Map<UUID, Long> countUnreadCommentsAfterRead(UUID readerId, Collection<UUID> postIds);
     Optional<Message> findLastByChatId(UUID chatId);
+    /** #748: сообщение по номеру в чате (message_id Bot API). */
+    Optional<Message> findByChatSeq(UUID chatId, long chatSeq);
     /** Батч последних сообщений по чатам (устранение N+1 в списке чатов). */
     Map<UUID, Message> findLastByChatIds(Collection<UUID> chatIds);
     long countUnread(UUID chatId, UUID readerId, Instant lastReadAt);

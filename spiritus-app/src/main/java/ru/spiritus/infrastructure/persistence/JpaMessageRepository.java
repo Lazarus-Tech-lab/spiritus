@@ -16,6 +16,9 @@ import java.util.UUID;
 
 public interface JpaMessageRepository extends JpaRepository<MessageJpaEntity, UUID> {
 
+    /** #748: сообщение по message_id Bot API (= chat_seq). */
+    java.util.Optional<MessageJpaEntity> findFirstByChatIdAndChatSeq(UUID chatId, Long chatSeq);
+
     /** #696: есть сообщение в чате от другого отправителя. */
     boolean existsByChatIdAndSenderIdNot(UUID chatId, UUID senderId);
 

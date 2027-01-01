@@ -79,11 +79,14 @@ public class InternalBotController {
     private final PollService pollService;
     private final ReactionService reactionService;
     private final ru.spiritus.application.service.ChatTopicService chatTopics;
+    private final ru.spiritus.application.service.ChatService chatService;
 
     public InternalBotController(MessageService messageService, BotRepository bots, UserRepository users,
                                  BotActionPolicy policy, ChatRepository chats, AttachmentService attachments,
                                  UserService userService, PollService pollService, ReactionService reactionService,
-                                 ru.spiritus.application.service.ChatTopicService chatTopics) {
+                                 ru.spiritus.application.service.ChatTopicService chatTopics,
+                                 ru.spiritus.application.service.ChatService chatService) {
+        this.chatService = chatService;
         this.chatTopics = chatTopics;
         this.pollService = pollService;
         this.reactionService = reactionService;
@@ -371,6 +374,42 @@ public class InternalBotController {
     public ru.spiritus.web.dto.InternalBotWebDtos.CountDto memberCount(@PathVariable UUID botUserId, @PathVariable UUID chatId) {
         requireBot(botUserId);
         return new ru.spiritus.web.dto.InternalBotWebDtos.CountDto(policy.requireBotMember(botUserId, chatId).size());
+    }
+
+    // ---- модерация и закрепление (#748) ----
+
+    @PostMapping("/chats/{chatId}/bans")
+    public ResponseEntity<Void> ban(@PathVariable UUID botUserId, @PathVariable UUID chatId,
+                                    @RequestBody ru.spiritus.web.dto.InternalBotWebDtos.BanRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.userId() == null) throw ApiException.validation("userId is required");
+        chatService.banByBot(botUserId, chatId, request.userId(), request.untilDate());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/chats/{chatId}/bans/{userId}")
+    public ResponseEntity<Void> unban(@PathVariable UUID botUserId, @PathVariable UUID chatId, @PathVariable UUID userId,
+                                      @RequestParam(defaultValue = "false") boolean onlyIfBanned) {
+        requireBot(botUserId);
+        chatService.unbanByBot(botUserId, chatId, userId, onlyIfBanned);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/chats/{chatId}/pin")
+    public ResponseEntity<Void> pin(@PathVariable UUID botUserId, @PathVariable UUID chatId,
+                                    @RequestBody ru.spiritus.web.dto.InternalBotWebDtos.PinRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.chatSeq() == null) throw ApiException.validation("chatSeq is required");
+        chatService.pinByBot(botUserId, chatId, request.chatSeq());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/chats/{chatId}/pin")
+    public ResponseEntity<Void> unpin(@PathVariable UUID botUserId, @PathVariable UUID chatId,
+                                      @RequestParam(required = false) Long chatSeq) {
+        requireBot(botUserId);
+        chatService.unpinByBot(botUserId, chatId, chatSeq);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/commands")

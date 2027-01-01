@@ -392,7 +392,7 @@ public class MessageService {
     }
 
     /** #698: сообщение человека в группе/канале → каждому боту-участнику по правилам privacy mode (канал — все). */
-    private void publishToChatBots(Chat chat, Message message, UUID senderId) {
+    private void publishToChatBots(Chat chat, Message message, UUID senderId, Instant editedAt) {
         var publisher = botUpdatePublisher;
         UUID chatId = chat.getId();
         Long seq = message.getChatSeq();
@@ -419,13 +419,15 @@ public class MessageService {
                     b.username(), b.userId().equals(replySender))) continue;
             updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
                     b.userId(), senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(),
-                    files, channel ? "CHANNEL" : "GROUP", replySender, threadNum));
+                    files, channel ? "CHANNEL" : "GROUP", replySender, threadNum, editedAt));
         }
         if (updates.isEmpty()) return;
         runAfterCommit(() -> {
             for (var update : updates) {
                 try {
-                    if (channel) publisher.publishChannelPost(update); else publisher.publishMessage(update);
+                    if (editedAt != null) {
+                        if (channel) publisher.publishEditedChannelPost(update); else publisher.publishEditedMessage(update);
+                    } else if (channel) publisher.publishChannelPost(update); else publisher.publishMessage(update);
                 } catch (RuntimeException e) {
                     log.warn("failed to publish bot update for chat {}: {}", chatId, e.getMessage());
                 }
@@ -451,12 +453,17 @@ public class MessageService {
      * Сбой брокера только в лог — отправка сообщения не падает.
      */
     private void publishToBotAfterCommit(Chat chat, Message message, UUID senderId) {
+        publishToBotAfterCommit(chat, message, senderId, null);
+    }
+
+    /** #748: editedAt != null — правка человеком (edited_message / edited_channel_post), иначе новое сообщение. */
+    private void publishToBotAfterCommit(Chat chat, Message message, UUID senderId, Instant editedAt) {
         ru.spiritus.application.port.out.BotRepository bots = botRepository;
         ru.spiritus.application.port.out.BotUpdatePublisher publisher = botUpdatePublisher;
         if (bots == null || publisher == null) return;
         if (bots.isBot(senderId)) return;
         if (chat.isGroup() || chat.isChannel()) {
-            publishToChatBots(chat, message, senderId);
+            publishToChatBots(chat, message, senderId, editedAt);
             return;
         }
         if (!chat.isDirect()) return;
@@ -477,12 +484,14 @@ public class MessageService {
                         a.getFileName(), a.getContentType(), a.getSizeBytes(), a.getDurationSec()))
                 .toList();
         var update = new ru.spiritus.application.port.out.BotUpdatePublisher.MessageUpdate(message.getId(), chatId, seq,
-                peer, senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(), files);
+                peer, senderId, message.getBody(), message.getReplyMarkup(), replySeq, message.getCreatedAt(), files)
+                .withEditedAt(editedAt);
         Runnable task = () -> {
             try {
-                publisher.publishMessage(update);
+                if (editedAt != null) publisher.publishEditedMessage(update); else publisher.publishMessage(update);
             } catch (RuntimeException e) {
-                log.warn("failed to publish bot.update.message for chat {}: {}", chatId, e.getMessage());
+                log.warn("failed to publish bot.update.{} for chat {}: {}", editedAt != null ? "edited_message" : "message",
+                        chatId, e.getMessage());
             }
         };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -984,6 +993,12 @@ public class MessageService {
         scheduleLinkPreview(chatId, messageId, currentUserId, saved.getBody());
         messageEventPublisher.publishChatEvent(new ChatEvent(
                 ChatEvent.MESSAGE_UPDATED, chatId, currentUserId, messageId, saved.getEditedAt()));
+        try {
+            // #748: боту — edited_message / edited_channel_post (после коммита; сбой не ломает правку)
+            publishToBotAfterCommit(chat, saved, currentUserId, saved.getEditedAt() == null ? Instant.now() : saved.getEditedAt());
+        } catch (RuntimeException e) {
+            log.warn("failed to route edited message {} to bots: {}", messageId, e.getMessage());
+        }
         return saved;
     }
 
