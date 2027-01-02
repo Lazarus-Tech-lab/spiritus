@@ -36,6 +36,15 @@ object ChatScrollStore {
         edit.apply()
     }
 
+    /** #679: id последнего сообщения, которое было в ленте при уходе из чата (чтобы понять, что пришло новое). */
+    fun loadLastSeen(context: Context, chatId: String): String? = prefs(context).getString("last:$chatId", null)
+
+    fun saveLastSeen(context: Context, chatId: String, messageId: String?) {
+        val edit = prefs(context).edit()
+        if (messageId == null) edit.remove("last:$chatId") else edit.putString("last:$chatId", messageId)
+        edit.apply()
+    }
+
     fun clearAll(context: Context) {
         prefs(context).edit().clear().apply()
     }

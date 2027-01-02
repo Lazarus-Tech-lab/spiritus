@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #679: полоска непрочитанных в ленте чата. -->
+<resources>
+    <string name="chat_unread_divider">Непрочитанные сообщения</string>
+</resources>

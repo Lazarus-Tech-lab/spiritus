@@ -726,6 +726,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun renderList() {
         if (!isBuilt) return
         val msgs = timeline.displayMessages
+        decideUnreadBoundary(msgs)
         val items = ArrayList<ChatItem>(msgs.size + outboxRows.size + 8)
         if (timeline.loadingOlder) items += ChatItem.Older
         var prevDay: LocalDate? = null
@@ -738,6 +739,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
             }
             items += ChatItem.Msg(m, highlighted == m.id, m.id in selectedIds)
         }
+        ru.spiritus.android.ui.unreadDividerIndex(items.map { it.key }, unreadBoundary)?.let { items.add(it, ChatItem.UnreadDivider) }
         for (row in outboxRows) items += ChatItem.Outbox(row, outboxBody(row), outboxProgress[row.id])
         // Отправленные строки, чьих сообщений ещё нет в ленте (#259).
         val now = System.currentTimeMillis()
@@ -798,29 +800,58 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
     }
 
-    /** #349: переход к первому непрочитанному ещё не делался (ждём свежие сведения о чате). */
-    private var unreadPending = true
+    /** #679: граница непрочитанного зафиксирована (один раз при входе) — новые сообщения её не сдвигают. */
+    private var boundaryDecided = false
+    private var unreadBoundary: String? = null
+    private var entryScrolled = false
+    /** Открыто на конкретном сообщении (поиск/закреп/ответ) — входную прокрутку не делаем, чтобы не перебить jumpTo. */
+    private val openedAtMessage = highlightId != null
 
     /**
-     * #349: есть непрочитанные — к первому из них (в т.ч. при переходе из уведомления). Граница — моя отметка
-     * прочтения из свежих сведений о чате (кэш устаревает); пока их нет, экран не отмечает прочтение сам.
+     * #349/#679: первое непрочитанное фиксируем один раз, когда первая загрузка завершена. Чат — по моей отметке
+     * прочтения из свежих сведений (кэш устаревает), тема — по счётчику непрочитанных, снятому до отметки прочтения.
      */
-    private fun jumpToFirstUnread(msgs: List<MessageResponse>) {
-        if (!unreadPending || !timeline.chatFresh || msgs.isEmpty()) return
-        // #424: общий lastReadAt чата не годится для ленты темы — не прыгаем.
-        if (topicId != null) { unreadPending = false; return }
-        val readAt = timeline.chat?.participants?.firstOrNull { it.userId == selfId }?.lastReadAt
-        val id = ru.spiritus.android.ui.firstUnreadId(msgs, selfId, readAt)
-        if (id == null) { unreadPending = false; return } // непрочитанных нет
-        // сообщение ещё не в адаптере (лента из кэша) — попробуем при следующем обновлении
-        val idx = adapter.currentList.indexOfFirst { it is ChatItem.Msg && it.m.id == id }.takeIf { it >= 0 } ?: return
-        unreadPending = false
-        lm.scrollToPositionWithOffset(idx, 24.dp)
+    private fun decideUnreadBoundary(msgs: List<MessageResponse>) {
+        if (boundaryDecided || !timeline.entryDone || msgs.isEmpty()) return
+        boundaryDecided = true
+        unreadBoundary = when {
+            topicId != null -> timeline.entryTopicUnread?.let { ru.spiritus.android.ui.firstUnreadIdByCount(msgs, selfId, it) }
+            !timeline.chatFresh -> null
+            else -> {
+                val readAt = timeline.chat?.participants?.firstOrNull { it.userId == selfId }?.lastReadAt
+                ru.spiritus.android.ui.firstUnreadId(msgs, selfId, readAt)
+            }
+        }
+    }
+
+    /**
+     * #679: прокрутка при входе. Есть непрочитанные — к низу, а если они не помещаются на экран, то полоска у верха;
+     * нет непрочитанных, но пришло новое с момента ухода — вниз, иначе сохранённая позиция (#152).
+     */
+    private fun entryScroll(msgs: List<MessageResponse>) {
+        if (entryScrolled || !boundaryDecided) return
+        entryScrolled = true
+        if (openedAtMessage) return
+        if (unreadBoundary != null) {
+            if (adapter.currentList.none { it is ChatItem.UnreadDivider }) return
+            scrollToBottom(false)
+            list.post {
+                val idx = adapter.currentList.indexOfFirst { it is ChatItem.UnreadDivider }
+                if (idx >= 0 && !ru.spiritus.android.ui.unreadFitsOnScreen(lm.findFirstCompletelyVisibleItemPosition(), idx)) lm.scrollToPositionWithOffset(idx, 0)
+            }
+        } else if (ChatScrollStore.load(context, scrollKey) != null &&
+            ru.spiritus.android.ui.hasNewSinceLeave(ChatScrollStore.loadLastSeen(context, scrollKey), msgs.lastOrNull()?.id)) {
+            scrollToBottom(false)
+        }
     }
 
     /** Прокрутка после смены ленты: первая загрузка — к сохранённой позиции (#152), новое — вниз. */
     private fun afterListChanged(msgs: List<MessageResponse>, wasAtBottom: Boolean) {
-        jumpToFirstUnread(msgs)
+        scrollAfterChange(msgs, wasAtBottom)
+        entryScroll(msgs)
+    }
+
+    private fun scrollAfterChange(msgs: List<MessageResponse>, wasAtBottom: Boolean) {
         val target = highlightId
         if (target != null && !timeline.loading) {
             if (msgs.any { it.id == target }) { highlightId = null; jumpTo(target, pendingQuote); pendingQuote = null }
@@ -858,8 +889,12 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     private fun saveAnchor() {
         if (!positionRestored || !isBuilt) return
         val pos = lm.findFirstVisibleItemPosition()
-        val item = adapter.currentList.getOrNull(pos) as? ChatItem.Msg
-        val offset = lm.findViewByPosition(pos)?.top ?: 0
+        val cur = adapter.currentList
+        var ap = pos
+        while (ap in cur.indices && cur[ap] !is ChatItem.Msg && ap < pos + 3) ap++
+        val item = cur.getOrNull(ap) as? ChatItem.Msg
+        val offset = lm.findViewByPosition(ap)?.top ?: 0
+        ChatScrollStore.saveLastSeen(context, scrollKey, timeline.displayMessages.lastOrNull()?.id)
         ChatScrollStore.save(context, scrollKey, if (list.canScrollVertically(1) && item != null) ScrollAnchor(item.m.id, offset) else null)
     }
 

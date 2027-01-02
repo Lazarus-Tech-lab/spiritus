@@ -37,3 +37,30 @@ fun firstUnreadId(messages: List<ru.spiritus.android.data.MessageResponse>, self
     }?.id
 }
 
+
+/**
+ * #679: первое непрочитанное в ленте темы — [unreadCount]-е с конца чужое неудалённое сообщение
+ * (у темы есть только счётчик непрочитанных, а не отметка прочтения). Счётчик больше загруженного —
+ * самое раннее чужое из загруженных. null — непрочитанных нет.
+ */
+fun firstUnreadIdByCount(messages: List<ru.spiritus.android.data.MessageResponse>, selfId: String?, unreadCount: Long): String? {
+    if (unreadCount <= 0) return null
+    val foreign = messages.filter { !it.deleted && it.senderId != selfId }
+    if (foreign.isEmpty()) return null
+    return foreign[(foreign.size - unreadCount.coerceAtMost(foreign.size.toLong()).toInt())].id
+}
+
+/** #679: индекс в списке, куда вставить полоску «Непрочитанные сообщения» (перед сообщением [boundaryId]). */
+fun unreadDividerIndex(keys: List<String>, boundaryId: String?): Int? =
+    boundaryId?.let { keys.indexOf(it) }?.takeIf { it >= 0 }
+
+/**
+ * #679: все непрочитанные помещаются на экран — при прокрутке к низу полоска (позиция [dividerPos])
+ * уже видна целиком ([firstCompletelyVisible] — первая полностью видимая позиция ленты); тогда остаёмся внизу.
+ */
+fun unreadFitsOnScreen(firstCompletelyVisible: Int, dividerPos: Int): Boolean =
+    firstCompletelyVisible >= 0 && dividerPos >= firstCompletelyVisible
+
+/** #679: при входе без непрочитанных — вниз, если последнее сообщение не то, что было при уходе (пришло новое). */
+fun hasNewSinceLeave(lastSeenId: String?, currentLastId: String?): Boolean =
+    lastSeenId != null && currentLastId != null && lastSeenId != currentLastId
