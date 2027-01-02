@@ -4,3 +4,4 @@
 • Bot API волна B3 — sendPoll/stopPoll, реакции
 • Bot API волна B4 — sendMediaGroup, message_thread_id
 • Bot API волна B2 — ban/unban, pin/unpin, edited_*, chat_member
+• N+1 в публикации chat_member
