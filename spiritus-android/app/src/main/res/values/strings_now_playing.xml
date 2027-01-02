@@ -6,4 +6,9 @@
     <string name="now_playing_access_text">To see what is playing, Spiritus needs access to notifications (it only reads media sessions of other apps, not your notifications). Enable Spiritus in the list and come back, then turn this on again.</string>
     <string name="now_playing_open_settings">Open settings</string>
     <string name="now_playing_status">🎵 %1$s</string>
+    <string name="now_playing_apps_title">Apps</string>
+    <string name="now_playing_apps_desc">Which apps to take music from</string>
+    <string name="now_playing_apps_music">Music services</string>
+    <string name="now_playing_apps_other">Other</string>
+    <string name="now_playing_apps_empty">No suitable apps found</string>
 </resources>

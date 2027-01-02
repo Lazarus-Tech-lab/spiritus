@@ -23,7 +23,7 @@ class SettingsSectionsTest {
         SettingsSectionKind.CHATS to listOf(R.string.settings_theme, R.string.bg_title_all, R.string.settings_folders, R.string.settings_stickers,
             R.string.emoji_title, R.string.redesign_reactions_title, R.string.redesign_scroll_on_keyboard, R.string.emojisuggest_setting,
             R.string.emojisuggest_auto, R.string.settings_sticker_hints, R.string.settings_sticker_hints_mine),
-        SettingsSectionKind.PRIVACY to listOf(R.string.privacy_avatar_title, R.string.privacy_calls_title, R.string.now_playing_title, R.string.settings_permissions),
+        SettingsSectionKind.PRIVACY to listOf(R.string.privacy_avatar_title, R.string.privacy_calls_title, R.string.now_playing_title, R.string.now_playing_apps_title, R.string.settings_permissions),
         SettingsSectionKind.NOTIFICATIONS to listOf(R.string.settings_notifications, R.string.settings_notifications_daemon),
         SettingsSectionKind.DATA to listOf(R.string.settings_data, R.string.autodl_title),
     )

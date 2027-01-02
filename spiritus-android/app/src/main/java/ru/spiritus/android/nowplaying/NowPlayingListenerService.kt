@@ -38,6 +38,9 @@ class NowPlayingListenerService : NotificationListenerService() {
     private var controllers: List<MediaController> = emptyList()
     private var connected = false
     private var flagJob: Job? = null
+    private var appsJob: Job? = null
+    /** #741: переопределения выбора приложений; при смене сразу пересчитываем статус. */
+    private var selectedOverrides: Set<String> = emptySet()
 
     /** Не привязан к [scope]: переживает onDestroy, чтобы DELETE статуса дошёл. */
     private val fireAndForget = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -61,6 +64,15 @@ class NowPlayingListenerService : NotificationListenerService() {
         connected = true
         val app = application as SpiritusApp
         flagJob?.cancel()
+        appsJob?.cancel()
+        appsJob = scope.launch {
+            app.container.nowPlayingApps().collect {
+                selectedOverrides = it
+                // #741: отметку сняли с играющего приложения — статус пропадает сразу, без паузы-ожидания трекера.
+                val hasSource = NowPlayingApps.pickSource(controllers, { c -> c.packageName }, { c -> c.playbackState?.state == PlaybackState.STATE_PLAYING }, it) != null
+                if (enabled && !hasSource) apply(tracker.disable()) else evaluate()
+            }
+        }
         flagJob = scope.launch {
             app.container.nowPlayingFlag().collect { on ->
                 // #573: доступ к уведомлениям отозван, а флаг остался — сбрасываем (переключатель = поведение).
@@ -78,6 +90,8 @@ class NowPlayingListenerService : NotificationListenerService() {
         connected = false
         flagJob?.cancel()
         flagJob = null
+        appsJob?.cancel()
+        appsJob = null
         stop()
         // #573: отключение слушателя из-за отзыва доступа — флаг сбрасываем.
         if (!hasNowPlayingAccess(this)) {
@@ -88,6 +102,7 @@ class NowPlayingListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         flagJob?.cancel()
+        appsJob?.cancel()
         stop()
         // DELETE из stop() не должен оборваться отменой scope: шлём в отдельном, живущем до ответа.
         scope.cancel()
@@ -123,12 +138,15 @@ class NowPlayingListenerService : NotificationListenerService() {
         controllers = runCatching { manager().getActiveSessions(cn) }.getOrDefault(emptyList())
             .filter { it.packageName != packageName }
         controllers.forEach { runCatching { it.registerCallback(callback, handler) } }
+        // #741: запоминаем приложения с медиасессией — они появятся в списке выбора («Прочее»).
+        val pkgs = controllers.map { it.packageName }.toSet()
+        if (pkgs.isNotEmpty()) scope.launch { runCatching { (application as SpiritusApp).container.markNowPlayingSeen(pkgs) } }
         evaluate()
     }
 
     private fun evaluate() {
         if (!enabled) return
-        val playing = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        val playing = NowPlayingApps.pickSource(controllers, { it.packageName }, { it.playbackState?.state == PlaybackState.STATE_PLAYING }, selectedOverrides)
         val md = playing?.metadata
         val track = md?.let {
             val title = it.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()

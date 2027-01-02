@@ -32,6 +32,7 @@ class MainNavTest {
             Dest.ThemePicker,
             Dest.LanguagePicker,
             Dest.Permissions,
+            Dest.NowPlayingApps,
             Dest.ServerManage,
             Dest.SearchInChat("c1"),
             Dest.SearchInChat("c1", "#tag"),

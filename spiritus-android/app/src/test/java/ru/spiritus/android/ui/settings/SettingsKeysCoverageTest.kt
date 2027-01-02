@@ -29,7 +29,7 @@ class SettingsKeysCoverageTest {
     private fun storeKeys(): Set<String> {
         val src = listOf("src/main/java/ru/spiritus/android/core/SettingsStore.kt", "app/src/main/java/ru/spiritus/android/core/SettingsStore.kt")
             .map { java.io.File(it) }.first { it.exists() }.readText()
-        return Regex("""(?:string|boolean|int|float|long|double)PreferencesKey\("([^"]+)"\)""").findAll(src)
+        return Regex("""(?:stringSet|string|boolean|int|float|long|double)PreferencesKey\("([^"]+)"\)""").findAll(src)
             .map { it.groupValues[1].replace(Regex("""\$\w+"""), "*") }.toSet()
     }
 
@@ -74,6 +74,7 @@ class SettingsKeysCoverageTest {
         val before = setOf(
             "scroll_on_keyboard", "emoji_suggest", "emoji_auto_replace", "sticker_hints", "sticker_hints_mine_only",
             "tablet_folders", "daemon_enabled", "now_playing_a_*",
+            "now_playing_apps_a_*", "now_playing_seen_a_*",
         )
         assertEquals(before, SettingsSections.keys.values.flatten().toSet())
     }

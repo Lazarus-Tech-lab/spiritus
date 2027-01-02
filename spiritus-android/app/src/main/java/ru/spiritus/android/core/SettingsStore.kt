@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -116,6 +117,20 @@ class SettingsStore(context: Context) {
     /** #469: угол миниатюры своего видео в звонке (имя [ru.spiritus.android.core.call.Corner]). */
     val callThumbCorner: Flow<String?> = ds.data.map { it[stringPreferencesKey("call_thumb_corner")] }
     suspend fun setCallThumbCorner(corner: String) = ds.edit { it[stringPreferencesKey("call_thumb_corner")] = corner }
+    /** #741: переопределения выбора приложений ("+pkg" / "-pkg", см. NowPlayingApps) на аккаунт. */
+    fun nowPlayingApps(accountId: String): Flow<Set<String>> =
+        ds.data.map { it[stringSetPreferencesKey("now_playing_apps_a_$accountId")] ?: emptySet() }
+    suspend fun setNowPlayingApps(accountId: String, overrides: Set<String>) =
+        ds.edit { it[stringSetPreferencesKey("now_playing_apps_a_$accountId")] = overrides }
+    /** #741: пакеты, у которых замечена медиасессия (попадают в список «Прочее»). */
+    fun nowPlayingSeen(accountId: String): Flow<Set<String>> =
+        ds.data.map { it[stringSetPreferencesKey("now_playing_seen_a_$accountId")] ?: emptySet() }
+    suspend fun addNowPlayingSeen(accountId: String, pkgs: Set<String>) =
+        ds.edit {
+            val k = stringSetPreferencesKey("now_playing_seen_a_$accountId")
+            val cur = it[k] ?: emptySet()
+            if (!cur.containsAll(pkgs)) it[k] = cur + pkgs
+        }
     /** #334/#573: показывать собеседникам, что я слушаю — флаг на аккаунт (#491/#492), по умолчанию выкл. */
     fun nowPlayingEnabled(accountId: String): Flow<Boolean> =
         ds.data.map { it[booleanPreferencesKey("now_playing_a_$accountId")] ?: false }
