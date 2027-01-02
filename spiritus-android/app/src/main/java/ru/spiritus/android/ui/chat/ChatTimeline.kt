@@ -44,6 +44,13 @@ class ChatTimeline(
     /** #424: лента — General (его сообщения приходят с topicId=null). */
     val topicGeneral: Boolean get() = topic?.general ?: generalHint
 
+    /** #679: счётчик непрочитанных темы, снятый при входе до отметки прочтения. */
+    var entryTopicUnread: Long? = null
+        private set
+    /** #679: первая загрузка завершена (успешно или нет) — границу непрочитанного можно фиксировать. */
+    var entryDone by state(false)
+        private set
+
     suspend fun refreshTopic() {
         val id = topicId ?: return
         runCatching { vm.api.topics(chatId) }.getOrNull()?.firstOrNull { it.id == id }?.let { topic = it }
@@ -211,9 +218,10 @@ class ChatTimeline(
         }
         try {
             runCatching { vm.repo.refreshChat(chatId) }.getOrNull()?.let { chat = it; chatFresh = true }
-            if (topicId != null && topic == null) {
-                topic = vm.api.topics(chatId).firstOrNull { it.id == topicId }
-                    ?: throw ru.spiritus.android.data.ApiException(404, null, "topic not found")
+            if (topicId != null && (topic == null || entryTopicUnread == null)) {
+                val fresh = if (topic == null) vm.api.topics(chatId).firstOrNull { it.id == topicId } else runCatching { vm.api.topics(chatId).firstOrNull { it.id == topicId } }.getOrNull()
+                if (fresh != null) { topic = fresh; entryTopicUnread = fresh.unreadCount }
+                else if (topic == null) throw ru.spiritus.android.data.ApiException(404, null, "topic not found")
             }
             val page = vm.repo.refreshHistory(chatId, messages, topicId)
             messages = page.messages.filterForTopic(topicId, topicGeneral)
@@ -224,6 +232,7 @@ class ChatTimeline(
             if (messages.isEmpty()) errorText = apiErrorText(context, e)
         } finally {
             loading = false
+            entryDone = true
         }
     }
 

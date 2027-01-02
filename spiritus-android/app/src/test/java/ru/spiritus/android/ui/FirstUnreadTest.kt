@@ -27,4 +27,42 @@ class FirstUnreadTest {
 
     /** Разное число знаков дробной части: строками "…00.5Z" < "…00.123456Z" было бы неверно. */
     @Test fun comparesAsInstants() = assertEquals("3", firstUnreadId(msgs, "me", "2026-12-23T10:02:00.12Z"))
+
+    /** #679: тема — N-е с конца чужое сообщение, свои и удалённые не считаются. */
+    @Test fun topicByCount() {
+        assertEquals("4", firstUnreadIdByCount(msgs, "me", 1))
+        assertEquals("3", firstUnreadIdByCount(msgs, "me", 2))
+        assertEquals("1", firstUnreadIdByCount(msgs, "me", 3))
+    }
+
+    @Test fun topicCountBeyondLoadedTakesEarliest() = assertEquals("1", firstUnreadIdByCount(msgs, "me", 50))
+
+    @Test fun topicNoUnread() {
+        assertNull(firstUnreadIdByCount(msgs, "me", 0))
+        assertNull(firstUnreadIdByCount(emptyList(), "me", 3))
+    }
+
+    @Test fun topicSkipsDeleted() {
+        val withDeleted = msgs.map { if (it.id == "4") it.copy(deleted = true) else it }
+        assertEquals("1", firstUnreadIdByCount(withDeleted, "me", 2))
+    }
+
+    @Test fun dividerIndex() {
+        assertEquals(2, unreadDividerIndex(listOf("d:x", "1", "2", "3"), "2"))
+        assertNull(unreadDividerIndex(listOf("1"), "9"))
+        assertNull(unreadDividerIndex(listOf("1"), null))
+    }
+
+    @Test fun fitsOnScreen() {
+        assertEquals(true, unreadFitsOnScreen(3, 5))
+        assertEquals(true, unreadFitsOnScreen(5, 5))
+        assertEquals(false, unreadFitsOnScreen(6, 5))
+        assertEquals(false, unreadFitsOnScreen(-1, 5))
+    }
+
+    @Test fun newSinceLeave() {
+        assertEquals(true, hasNewSinceLeave("a", "b"))
+        assertEquals(false, hasNewSinceLeave("a", "a"))
+        assertEquals(false, hasNewSinceLeave(null, "b"))
+    }
 }

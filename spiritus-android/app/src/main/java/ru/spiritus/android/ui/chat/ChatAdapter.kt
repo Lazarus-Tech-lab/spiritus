@@ -37,6 +37,8 @@ sealed class ChatItem(val key: String) {
     class Msg(val m: MessageResponse, val highlighted: Boolean, val selected: Boolean) : ChatItem(m.id)
     class Outbox(val e: OutboxEntry, val body: String?, val progress: Float?) : ChatItem("o:${e.id}")
     object Older : ChatItem("older")
+    /** #679: полоска «Непрочитанные сообщения» перед первым непрочитанным. */
+    object UnreadDivider : ChatItem("unread-divider")
 }
 
 /** Действия строк очереди исходящих (#31). */
@@ -64,6 +66,7 @@ class ChatAdapter(
         is ChatItem.Msg -> 1
         is ChatItem.Outbox -> 2
         ChatItem.Older -> 3
+        ChatItem.UnreadDivider -> 4
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -75,6 +78,10 @@ class ChatAdapter(
             }
             1 -> MessageView(ctx, env, actions)
             2 -> OutboxView(ctx, env, outboxActions)
+            4 -> FrameLayout(ctx).apply {
+                setPadding(0, 6.dp, 0, 6.dp)
+                addView(ctx.textView(null, Type.Chip).apply { gravity = Gravity.CENTER; setPadding(12.dp, 5.dp, 12.dp, 5.dp) }, FrameLayout.LayoutParams(MATCH, WRAP))
+            }
             else -> FrameLayout(ctx).apply {
                 setPadding(0, 8.dp, 0, 8.dp)
                 addView(ProgressBar(ctx).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(Theme.palette.accent) }, FrameLayout.LayoutParams(28.dp, 28.dp, Gravity.CENTER))
@@ -95,6 +102,11 @@ class ChatAdapter(
             is ChatItem.Msg -> (holder.itemView as MessageView).bind(item.m, bindState(item.m, item))
             is ChatItem.Outbox -> (holder.itemView as OutboxView).bind(item)
             ChatItem.Older -> {}
+            ChatItem.UnreadDivider -> ((holder.itemView as FrameLayout).getChildAt(0) as TextView).apply {
+                text = context.getString(R.string.chat_unread_divider)
+                setTextColor(p.accent)
+                setBackgroundColor(withAlpha(p.accent, 0.12f))
+            }
         }
     }
 
