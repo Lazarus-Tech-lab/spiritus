@@ -27,6 +27,8 @@ public interface ChatRepository {
     /** #253: каналы, где пользователь — OWNER или ADMIN (строки «Комментарии канала»). */
     List<Chat> findAdministeredChannels(UUID userId);
     List<ChatParticipant> findParticipants(UUID chatId);
+    /** #757: id участников с админскими ролями (OWNER/ADMIN/POSTER) одним запросом. */
+    List<UUID> findAdminUserIds(UUID chatId);
     /** Батч: участники сразу для нескольких чатов (устранение N+1 в списке чатов). */
     List<ChatParticipant> findParticipantsByChatIds(java.util.Collection<UUID> chatIds);
     Optional<ChatParticipant> findParticipant(UUID chatId, UUID userId);

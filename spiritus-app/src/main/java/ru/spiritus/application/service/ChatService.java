@@ -101,10 +101,21 @@ public class ChatService {
         publishMyChatMember(chatId, userId, userId, null, role);
     }
 
+    /** #757: боты-админы чата — один запрос по ролям; isBot — кеш в памяти. */
+    private List<UUID> findBotAdmins(UUID chatId) {
+        var bots = botRepository;
+        if (bots == null) return List.of();
+        return chatRepository.findAdminUserIds(chatId).stream().filter(bots::isBot).toList();
+    }
+
     /** #698: бот добавлен или сменил роль (oldRole == null — вступил) — my_chat_member после коммита. */
     private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, ParticipantRole oldRole, ParticipantRole newRole) {
         publishMyChatMember(chatId, userId, actorId, oldRole == null ? BotUpdateRouting.LEFT : BotUpdateRouting.status(oldRole),
                 BotUpdateRouting.status(newRole));
+    }
+
+    private void publishMyChatMemberBulk(UUID chatId, UUID userId, UUID actorId, ParticipantRole role, List<UUID> botAdmins) {
+        publishMyChatMember(chatId, userId, actorId, BotUpdateRouting.LEFT, BotUpdateRouting.status(role), botAdmins);
     }
 
     private void publishMyChatMemberRemoved(UUID chatId, UUID userId, UUID actorId, ParticipantRole oldRole, String newStatus) {
@@ -112,6 +123,12 @@ public class ChatService {
     }
 
     private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, String oldStatus, String newStatus) {
+        publishMyChatMember(chatId, userId, actorId, oldStatus, newStatus, null);
+    }
+
+    /** #757: botAdmins — заранее найденные боты-админы чата (массовое добавление); null — запросить. */
+    private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, String oldStatus, String newStatus,
+                                     List<UUID> botAdmins) {
         messageService.invalidateChatBots(chatId);
         var bots = botRepository;
         var publisher = botUpdatePublisher;
@@ -124,9 +141,7 @@ public class ChatService {
                     chatId, userId, actorId, oldStatus, newStatus, Instant.now()));
         } else if (!Objects.equals(oldStatus, newStatus)) {
             // #748: chat_member — ботам-админам чата
-            for (ChatParticipant p : chatRepository.findParticipants(chatId)) {
-                UUID botId = p.getUserId();
-                if (!BotUpdateRouting.isAdminRole(p.getRole()) || !bots.isBot(botId)) continue;
+            for (UUID botId : botAdmins != null ? botAdmins : findBotAdmins(chatId)) {
                 if (botId.equals(ru.spiritus.domain.SystemAccount.ID) || botId.equals(ru.spiritus.domain.BotFather.ID)) continue;
                 updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
                         chatId, botId, actorId, oldStatus, newStatus, Instant.now(), userId));
@@ -233,8 +248,9 @@ public class ChatService {
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         for (UUID id : others) {
             chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), id, ParticipantRole.MEMBER));
-            publishMyChatMember(chat.getId(), id, creatorId, null, ParticipantRole.MEMBER);
         }
+        List<UUID> botAdmins = findBotAdmins(chat.getId());
+        for (UUID id : others) publishMyChatMemberBulk(chat.getId(), id, creatorId, ParticipantRole.MEMBER, botAdmins);
         List<UUID> all = new ArrayList<>(others);
         all.add(creatorId);
         publishChatUpdated(chat.getId(), creatorId);
@@ -261,7 +277,10 @@ public class ChatService {
         chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), creatorId, ParticipantRole.OWNER));
         for (var entry : others.entrySet()) {
             chatRepository.saveParticipant(ChatParticipant.create(chat.getId(), entry.getKey(), entry.getValue()));
-            publishMyChatMember(chat.getId(), entry.getKey(), creatorId, null, entry.getValue());
+        }
+        List<UUID> botAdmins = findBotAdmins(chat.getId());
+        for (var entry : others.entrySet()) {
+            publishMyChatMemberBulk(chat.getId(), entry.getKey(), creatorId, entry.getValue(), botAdmins);
         }
         List<UUID> all = new ArrayList<>(others.keySet());
         all.add(creatorId);

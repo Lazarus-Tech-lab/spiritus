@@ -105,6 +105,38 @@ class ChatServiceTest {
         assertEquals(alice, captor.getValue().actorId());
     }
 
+    /** #757: массовое добавление не грузит список участников и не делает запрос на каждого. */
+    @Test
+    void bulkGroupCreateFindsBotAdminsOnce() {
+        UUID chatId = UUID.randomUUID();
+        UUID carol = UUID.randomUUID();
+        UUID dave = UUID.randomUUID();
+        UUID botId = UUID.randomUUID();
+        var bots = mock(ru.spiritus.application.port.out.BotRepository.class);
+        var publisher = mock(ru.spiritus.application.port.out.BotUpdatePublisher.class);
+        service.setBotUpdates(bots, publisher);
+        lenient().when(bots.isBot(any())).thenReturn(false);
+        lenient().when(bots.isBot(botId)).thenReturn(true);
+        when(chatRepository.findAdminUserIds(chatId)).thenReturn(List.of(alice, botId));
+        when(userRepository.findById(any())).thenAnswer(inv -> Optional.of(user(inv.getArgument(0))));
+        when(chatRepository.saveChat(any(Chat.class))).thenAnswer(inv -> {
+            Chat c = inv.getArgument(0);
+            return new Chat(chatId, c.getType(), c.getTitle(), c.isAllowComments(), c.getCreatedBy(), c.getCreatedAt(), c.getUpdatedAt());
+        });
+        when(chatRepository.findChatById(chatId))
+                .thenReturn(Optional.of(new Chat(chatId, ru.spiritus.domain.ChatType.GROUP, "team", false, alice, Instant.now(), Instant.now())));
+        when(chatRepository.findParticipant(chatId, alice))
+                .thenReturn(Optional.of(new ChatParticipant(UUID.randomUUID(), chatId, alice, ParticipantRole.OWNER, null, Instant.now(), null)));
+        when(chatRepository.findParticipants(chatId)).thenReturn(List.of());
+
+        service.createGroupChat(alice, "team", List.of(bob, carol, dave));
+
+        verify(chatRepository, times(1)).findAdminUserIds(chatId);
+        // findParticipants — только из getChatView, не из публикации chat_member
+        verify(chatRepository, times(1)).findParticipants(chatId);
+        verify(publisher, times(3)).publishChatMember(any());
+    }
+
     @Test
     void directChatWithSelfIsValidationError() {
         ApiException ex = assertThrows(ApiException.class, () -> service.createDirectChat(alice, alice));
