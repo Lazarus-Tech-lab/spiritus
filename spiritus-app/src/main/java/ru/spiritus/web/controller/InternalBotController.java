@@ -80,12 +80,15 @@ public class InternalBotController {
     private final ReactionService reactionService;
     private final ru.spiritus.application.service.ChatTopicService chatTopics;
     private final ru.spiritus.application.service.ChatService chatService;
+    private final ru.spiritus.application.service.ChatRestrictionPolicy restrictions;
 
     public InternalBotController(MessageService messageService, BotRepository bots, UserRepository users,
                                  BotActionPolicy policy, ChatRepository chats, AttachmentService attachments,
                                  UserService userService, PollService pollService, ReactionService reactionService,
                                  ru.spiritus.application.service.ChatTopicService chatTopics,
-                                 ru.spiritus.application.service.ChatService chatService) {
+                                 ru.spiritus.application.service.ChatService chatService,
+                                 ru.spiritus.application.service.ChatRestrictionPolicy restrictions) {
+        this.restrictions = restrictions;
         this.chatService = chatService;
         this.chatTopics = chatTopics;
         this.pollService = pollService;
@@ -355,7 +358,13 @@ public class InternalBotController {
         var participants = policy.requireBotMember(botUserId, chatId);
         var role = participants.stream().filter(p -> p.getUserId().equals(userId)).findFirst()
                 .map(ru.spiritus.domain.ChatParticipant::getRole).orElse(null);
-        return new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(userId, ru.spiritus.application.service.BotUpdateRouting.status(role));
+        String status = ru.spiritus.application.service.BotUpdateRouting.status(role);
+        if (role == null) return new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(userId, status);
+        var restriction = restrictions.findActive(chatId, userId, java.time.Instant.now()).orElse(null); // #752
+        if (restriction == null) return new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(userId, status);
+        return new ru.spiritus.web.dto.InternalBotWebDtos.MemberDto(userId, ru.spiritus.application.service.BotUpdateRouting.RESTRICTED,
+                new ru.spiritus.web.dto.InternalBotWebDtos.RestrictionsDto(restriction.canSendMessages(), restriction.canSendMedia(),
+                        restriction.canSendPolls(), restriction.canSendOther(), restriction.untilDate()));
     }
 
     /** Администраторы и владелец чата (creator первым). */
@@ -384,6 +393,17 @@ public class InternalBotController {
         requireBot(botUserId);
         if (request == null || request.userId() == null) throw ApiException.validation("userId is required");
         chatService.banByBot(botUserId, chatId, request.userId(), request.untilDate());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** #752: restrictChatMember — права участника без исключения из чата; полный набор прав снимает ограничение. */
+    @PostMapping("/chats/{chatId}/restrictions")
+    public ResponseEntity<Void> restrict(@PathVariable UUID botUserId, @PathVariable UUID chatId,
+                                         @RequestBody ru.spiritus.web.dto.InternalBotWebDtos.RestrictRequest request) {
+        requireBot(botUserId);
+        if (request == null || request.userId() == null) throw ApiException.validation("userId is required");
+        chatService.restrictByBot(botUserId, chatId, request.userId(), request.canSendMessages(), request.canSendMedia(),
+                request.canSendPolls(), request.canSendOther(), request.untilDate());
         return ResponseEntity.noContent().build();
     }
 

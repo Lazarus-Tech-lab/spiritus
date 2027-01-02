@@ -328,6 +328,40 @@ class UpdateMapperTest extends AbstractBotApiTest {
         assertEquals(1798711500L, m.get("edit_date").asLong());
     }
 
+    /** #752: member -> restricted несёт права и until_date; restricted -> member — обычный member. */
+    @Test
+    void chatMemberRestrictedCarriesPermissions() throws Exception {
+        UUID c = group("GROUP", "Team");
+        ObjectNode e = json.createObjectNode();
+        e.put("chatId", c.toString());
+        e.put("botUserId", BOT.toString());
+        e.put("userId", HUMAN.toString());
+        e.put("fromUserId", BOT.toString());
+        e.put("oldStatus", "member");
+        e.put("newStatus", "restricted");
+        e.put("createdAt", "2026-12-31T10:00:00Z");
+        ObjectNode r = e.putObject("restrictions");
+        r.put("canSendMessages", true).put("canSendMedia", false).put("canSendPolls", true).put("canSendOther", false);
+        r.put("untilDate", "2027-01-05T10:00:00Z");
+        JsonNode m = map("chat_member", e).get("chat_member");
+        assertEquals("member", m.get("old_chat_member").get("status").asText());
+        JsonNode n = m.get("new_chat_member");
+        assertEquals("restricted", n.get("status").asText());
+        assertEquals(222, n.get("user").get("id").asLong());
+        assertTrue(n.get("is_member").asBoolean());
+        assertTrue(n.get("can_send_messages").asBoolean() && n.get("can_send_polls").asBoolean());
+        assertFalse(n.get("can_send_photos").asBoolean() || n.get("can_send_video_notes").asBoolean()
+                || n.get("can_send_other_messages").asBoolean());
+        assertEquals(java.time.Instant.parse("2027-01-05T10:00:00Z").getEpochSecond(), n.get("until_date").asLong());
+
+        e.put("oldStatus", "restricted").put("newStatus", "member");
+        e.remove("restrictions");
+        JsonNode back = map("chat_member", e).get("chat_member");
+        assertEquals("restricted", back.get("old_chat_member").get("status").asText());
+        assertTrue(back.get("old_chat_member").has("can_send_messages"), "обязательные поля restricted есть и без прав в событии");
+        assertEquals("member", back.get("new_chat_member").get("status").asText());
+    }
+
     @Test
     void chatMemberDescribesTargetUserNotBot() throws Exception {
         UUID c = group("GROUP", "Team");

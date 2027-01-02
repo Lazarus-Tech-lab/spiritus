@@ -32,6 +32,8 @@ class BotMethodsTest extends AbstractBotApiTest {
     static final String SECRET = "stub-secret";
     static final HttpServer APP;
     static final AtomicInteger RESPONSE_CODE = new AtomicInteger(200);
+    /** #752: getChatMember отдаёт ограниченного участника. */
+    static final java.util.concurrent.atomic.AtomicBoolean RESTRICTED_MEMBER = new java.util.concurrent.atomic.AtomicBoolean();
     /** «METHOD uri body» — все запросы к заглушке. */
     static final List<String> CALLS = new CopyOnWriteArrayList<>();
     static final UUID MSG = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
@@ -56,7 +58,11 @@ class BotMethodsTest extends AbstractBotApiTest {
                 out = "{\"name\":\"Test Bot\",\"description\":\"D\",\"shortDescription\":\"S\"}";
             } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().contains("/members/")) {
                 String path = ex.getRequestURI().getPath();
-                out = "{\"userId\":\"" + path.substring(path.lastIndexOf('/') + 1) + "\",\"status\":\"administrator\"}";
+                String uid = path.substring(path.lastIndexOf('/') + 1);
+                out = RESTRICTED_MEMBER.get()
+                        ? "{\"userId\":\"" + uid + "\",\"status\":\"restricted\",\"restrictions\":{\"canSendMessages\":true,"
+                            + "\"canSendMedia\":false,\"canSendPolls\":true,\"canSendOther\":false,\"untilDate\":\"2027-01-05T10:00:00Z\"}}"
+                        : "{\"userId\":\"" + uid + "\",\"status\":\"administrator\"}";
             } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/admins")) {
                 out = "[{\"userId\":\"" + HUMAN + "\",\"status\":\"creator\"},{\"userId\":\"" + BOT + "\",\"status\":\"administrator\"}]";
             } else if (ex.getRequestMethod().equals("GET") && ex.getRequestURI().getPath().endsWith("/member-count")) {
@@ -93,6 +99,7 @@ class BotMethodsTest extends AbstractBotApiTest {
     void reset() {
         limiter.reset();
         RESPONSE_CODE.set(200);
+        RESTRICTED_MEMBER.set(false);
         CALLS.clear();
         jdbc.update("INSERT INTO messages (id, chat_id, chat_seq) VALUES (?, ?, 42)", MSG, CHAT);
     }
@@ -217,6 +224,24 @@ class BotMethodsTest extends AbstractBotApiTest {
         jdbc.update("INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?)", secret, BOT);
         call("getChat", "{\"chat_id\":666}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.description").value("Bad Request: chat not found"));
+    }
+
+    /** #752: getChatMember ограниченного — status=restricted, is_member, can_send_*, until_date. */
+    @Test
+    void getChatMemberRestricted() throws Exception {
+        UUID group = UUID.randomUUID();
+        jdbc.update("INSERT INTO chats (id, tg_num, type, title) VALUES (?, 778, 'GROUP', 'Team')", group);
+        jdbc.update("INSERT INTO chat_participants (chat_id, user_id) VALUES (?, ?)", group, BOT);
+        RESTRICTED_MEMBER.set(true);
+        call("getChatMember", "{\"chat_id\":778,\"user_id\":222}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("restricted"))
+                .andExpect(jsonPath("$.result.is_member").value(true))
+                .andExpect(jsonPath("$.result.can_send_messages").value(true))
+                .andExpect(jsonPath("$.result.can_send_photos").value(false))
+                .andExpect(jsonPath("$.result.can_send_voice_notes").value(false))
+                .andExpect(jsonPath("$.result.can_send_polls").value(true))
+                .andExpect(jsonPath("$.result.can_send_other_messages").value(false))
+                .andExpect(jsonPath("$.result.until_date").value(java.time.Instant.parse("2027-01-05T10:00:00Z").getEpochSecond()));
     }
 
     @Test

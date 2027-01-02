@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import ru.spiritus.android.R
 import ru.spiritus.android.data.ChatResponse
 import ru.spiritus.android.data.ParticipantResponse
+import ru.spiritus.android.ui.restrictedLabel
 import ru.spiritus.android.ui.chat.showMediaViewer
 import ru.spiritus.android.ui.AppScreen
 import ru.spiritus.android.ui.Dest
@@ -210,6 +211,7 @@ class ChatInfoScreen(private val chatId: String) : AppScreen() {
             weight = 1f; margins(start = 12.dp)
             text(p.displayName, Type.RowTitle) { singleLine() }
             text("@${p.username}" + if (p.online) " · " + string(R.string.presence_online) else "", Type.Subtitle) { color { it.muted }; singleLine() }
+            p.restrictions?.let { r -> text(restrictedLabel(context, r), Type.Caption) { color { it.muted }; singleLine() } }
         }
         text(string(roleLabel(p.role)), Type.Caption) { color { it.muted } }
         clickable { if (p.userId != selfId) open(Dest.UserProfile(p.userId)) }

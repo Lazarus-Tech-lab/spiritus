@@ -472,4 +472,11 @@
     <string name="change_password_save">Change password</string>
     <string name="change_password_done">Password changed</string>
     <string name="change_password_wrong">Current password is incorrect</string>
+    <string name="restricted_label">Restricted</string>
+    <string name="restricted_until_label">Restricted until %1$s</string>
+    <string name="restricted_messages">You can\'t send messages here</string>
+    <string name="restricted_messages_until">You can\'t send messages here until %1$s</string>
+    <string name="restricted_media">You can\'t send media here</string>
+    <string name="restricted_polls">You can\'t send polls here</string>
+    <string name="restricted_other">You can\'t send stickers or GIFs here</string>
 </resources>

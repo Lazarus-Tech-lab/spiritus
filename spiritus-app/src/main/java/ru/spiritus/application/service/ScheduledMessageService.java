@@ -53,6 +53,11 @@ public class ScheduledMessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setChatTopics(ChatTopicService chatTopics) { this.chatTopics = chatTopics; }
 
+    private ChatRestrictionPolicy restrictions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRestrictions(ChatRestrictionPolicy restrictions) { this.restrictions = restrictions; }
+
     @Transactional
     public ScheduledMessage create(UUID userId, UUID chatId, String body, Instant sendAt, UUID replyToMessageId,
                                    UUID topicId) {
@@ -62,6 +67,7 @@ public class ScheduledMessageService {
         if (chat.isChannel() && !participant.getRole().canWriteToChannel()) {
             throw ApiException.forbidden("subscribers cannot post to a channel");
         }
+        if (restrictions != null) restrictions.require(chat, userId, ru.spiritus.domain.ChatRestriction.Kind.MESSAGE); // #752
         if (chat.isSecret()) throw ApiException.validation("scheduled messages are not available in secret chats");
         if (topicId != null) {
             if (chatTopics == null) throw ApiException.validation("chat is not a forum");

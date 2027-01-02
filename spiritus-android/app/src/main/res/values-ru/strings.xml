@@ -472,4 +472,11 @@
     <string name="change_password_save">Сменить пароль</string>
     <string name="change_password_done">Пароль изменён</string>
     <string name="change_password_wrong">Неверный текущий пароль</string>
+    <string name="restricted_label">Ограничен</string>
+    <string name="restricted_until_label">Ограничен (до %1$s)</string>
+    <string name="restricted_messages">Вам запрещено писать в этом чате</string>
+    <string name="restricted_messages_until">Вам запрещено писать в этом чате до %1$s</string>
+    <string name="restricted_media">Вам запрещено отправлять медиа</string>
+    <string name="restricted_polls">Вам запрещено отправлять опросы</string>
+    <string name="restricted_other">Вам запрещено отправлять стикеры и GIF</string>
 </resources>

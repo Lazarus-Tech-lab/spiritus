@@ -60,13 +60,23 @@ public interface BotUpdatePublisher {
 
     /** #698: изменение членства бота (bot.update.my_chat_member); статусы: creator/administrator/member/left/kicked. */
     record ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
-                            Instant createdAt, UUID userId) {
+                            Instant createdAt, UUID userId, Permissions restrictions) {
+        /** chat_member без ограничений (#748). */
+        public ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
+                                Instant createdAt, UUID userId) {
+            this(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt, userId, null);
+        }
+
         /** my_chat_member: статус меняется у самого бота (userId == botUserId). */
         public ChatMemberUpdate(UUID chatId, UUID botUserId, UUID fromUserId, String oldStatus, String newStatus,
                                 Instant createdAt) {
-            this(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt, botUserId);
+            this(chatId, botUserId, fromUserId, oldStatus, newStatus, createdAt, botUserId, null);
         }
     }
+
+    /** #752: права ограниченного участника (статус restricted); untilDate null — навсегда. */
+    record Permissions(boolean canSendMessages, boolean canSendMedia, boolean canSendPolls, boolean canSendOther,
+                       Instant untilDate) {}
 
     default void publishMyChatMember(ChatMemberUpdate update) {}
 

@@ -75,7 +75,17 @@ public final class InternalBotWebDtos {
     }
 
     /** #698: участник чата глазами Bot API — статус creator/administrator/member/left. */
-    public record MemberDto(UUID userId, String status) {}
+    public record MemberDto(UUID userId, String status, RestrictionsDto restrictions) {
+        public MemberDto(UUID userId, String status) { this(userId, status, null); }
+    }
+
+    /** #752: действующие ограничения участника (для getChatMember и ParticipantResponse). */
+    public record RestrictionsDto(boolean canSendMessages, boolean canSendMedia, boolean canSendPolls,
+                                  boolean canSendOther, Instant untilDate) {}
+
+    /** POST .../chats/{c}/restrictions (#752): untilDate null — навсегда. */
+    public record RestrictRequest(UUID userId, boolean canSendMessages, boolean canSendMedia, boolean canSendPolls,
+                                  boolean canSendOther, Instant untilDate) {}
 
     /** #698: число участников чата. */
     public record CountDto(long count) {}

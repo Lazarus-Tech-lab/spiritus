@@ -39,6 +39,7 @@ import { activeReplyMarkup, callbackOutcome, filterCommands, formatCommand, comm
 import { parseBotPath, rememberPendingBot, readPendingBot, clearPendingBot, startText } from './lib/botLink.js';
 import { parseInlineTrigger, inlineText } from './lib/inlineQuery.js';
 import { safeUrl } from './lib/textStyles.js';
+import { participantLabel, reasonFor } from './lib/restrictions.js';
 import { canPostInTopic, topicIdForSend, topicQuery } from './lib/topics.js';
 import { applyOverride, applyOverridesToChat, overridesMap } from './lib/contactOverrides.js';
 import StickerImage from './StickerImage.jsx';
@@ -3733,6 +3734,7 @@ export default function App() {
                           <small>в чате с {formatListTime(p.joinedAt)}</small>
                           {status && <small className="status-line">«{status}»</small>}
                         </span>
+                        {participantLabel(p.restrictions) && <small className="status-line">{participantLabel(p.restrictions)}</small>}
                         <span className={`role-badge ${p.role === 'OWNER' ? 'owner' : ''}`}>{p.role}</span>
                         {isGroupOwner && p.userId !== meId && (
                           <button type="button" className="link-button danger" onClick={() => removeParticipant(p)}>
@@ -4017,9 +4019,12 @@ export default function App() {
               )}
             </section>
 
+            {reasonFor(myParticipant?.restrictions, 'messages') && (
+              <div className="composer muted center" role="status">{reasonFor(myParticipant?.restrictions, 'messages')}</div>
+            )}
             <form
               className="composer"
-              hidden={Boolean(chatDetail?.forum && !activeTopic)}
+              hidden={Boolean(reasonFor(myParticipant?.restrictions, 'messages')) || Boolean(chatDetail?.forum && !activeTopic)}
               onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
             >
               {!!pendingFiles.length && (
@@ -4174,7 +4179,7 @@ export default function App() {
                   {activeKb?.kind === 'keyboard' && (
                     <button type="button" className="composer-tool bot-tool" onClick={toggleKeyboard} aria-label="Клавиатура бота" aria-pressed={kbShown} title="Клавиатура бота">⌨</button>
                   )}
-                  <button type="button" className="composer-tool" onClick={() => fileInputRef.current?.click()} aria-label="Прикрепить файл" title="Прикрепить файл">
+                  <button type="button" className="composer-tool" onClick={() => { const why = reasonFor(myParticipant?.restrictions, 'media'); if (why) showToast(why); else fileInputRef.current?.click(); }} aria-label="Прикрепить файл" title="Прикрепить файл">
                     <Icon name="attach" size={22} />
                   </button>
                 </div>

@@ -17,6 +17,8 @@ public final class BotUpdateRouting {
     public static final String MEMBER = "member";
     public static final String LEFT = "left";
     public static final String KICKED = "kicked";
+    /** #752: участник с ограничениями (restrictChatMember). */
+    public static final String RESTRICTED = "restricted";
 
     /** Роль участника -> статус Bot API; null (не участник) -> left. */
     public static String status(ParticipantRole role) {

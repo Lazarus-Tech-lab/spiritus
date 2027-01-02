@@ -89,7 +89,7 @@ public class UpdateMapper {
         n.put("date", epochSeconds(e.get("createdAt")));
         boolean channel = "channel".equals(chatType(chat.get().type()));
         n.set("old_chat_member", chatMember(target.get(), e.get("oldStatus").asText(), channel));
-        n.set("new_chat_member", chatMember(target.get(), e.get("newStatus").asText(), channel));
+        n.set("new_chat_member", chatMember(target.get(), e.get("newStatus").asText(), channel, perms(e.get("restrictions"))));
         return n;
     }
 
@@ -173,12 +173,28 @@ public class UpdateMapper {
         n.put("date", epochSeconds(e.get("createdAt")));
         boolean channel = "channel".equals(chatType(chat.get().type()));
         n.set("old_chat_member", chatMember(botUser.get(), e.get("oldStatus").asText(), channel));
-        n.set("new_chat_member", chatMember(botUser.get(), e.get("newStatus").asText(), channel));
+        n.set("new_chat_member", chatMember(botUser.get(), e.get("newStatus").asText(), channel, perms(e.get("restrictions"))));
         return n;
     }
 
     /** Bot API ChatMember: обязательные поля всех статусов заполнены (aiogram/PTB падают без них). */
     ObjectNode chatMember(BotStore.UserInfo u, String status, boolean channel) {
+        return chatMember(u, status, channel, null);
+    }
+
+    /** #752: права ограниченного участника, свёрнутые app до четырёх групп; untilEpoch 0 — навсегда. */
+    record Perms(boolean messages, boolean media, boolean polls, boolean other, long untilEpoch) {}
+
+    /** Права из поля restrictions события app (null — поля нет). */
+    static Perms perms(JsonNode r) {
+        if (r == null || r.isNull()) return null;
+        JsonNode until = r.get("untilDate");
+        return new Perms(r.path("canSendMessages").asBoolean(), r.path("canSendMedia").asBoolean(),
+                r.path("canSendPolls").asBoolean(), r.path("canSendOther").asBoolean(),
+                until == null || until.isNull() ? 0 : epochSeconds(until));
+    }
+
+    ObjectNode chatMember(BotStore.UserInfo u, String status, boolean channel, Perms perms) {
         ObjectNode n = json.createObjectNode();
         n.set("user", user(u));
         n.put("status", status);
@@ -201,6 +217,24 @@ public class UpdateMapper {
             }
             case "member" -> { }
             case "kicked" -> n.put("until_date", 0);
+            case "restricted" -> {
+                // #752: права неизвестны (старое состояние в событии) — как «всё запрещено»
+                Perms p = perms != null ? perms : new Perms(false, false, false, false, 0);
+                n.put("is_member", true);
+                n.put("can_send_messages", p.messages());
+                for (String f : new String[]{"can_send_audios", "can_send_documents", "can_send_photos", "can_send_videos",
+                        "can_send_video_notes", "can_send_voice_notes"}) {
+                    n.put(f, p.media());
+                }
+                n.put("can_send_polls", p.polls());
+                n.put("can_send_other_messages", p.other());
+                n.put("can_add_web_page_previews", p.other() && p.messages());
+                n.put("can_change_info", false);
+                n.put("can_invite_users", false);
+                n.put("can_pin_messages", false);
+                n.put("can_manage_topics", false);
+                n.put("until_date", p.untilEpoch());
+            }
             default -> { }
         }
         return n;
