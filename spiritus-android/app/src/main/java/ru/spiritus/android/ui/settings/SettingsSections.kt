@@ -31,7 +31,7 @@ class SectionRows(var themeRow: SettingsRowView? = null, var tabletFoldersRow: S
 object SettingsSections {
     val keys: Map<SettingsSectionKind, Set<String>> = mapOf(
         SettingsSectionKind.CHATS to setOf("scroll_on_keyboard", "emoji_suggest", "emoji_auto_replace", "sticker_hints", "sticker_hints_mine_only", "tablet_folders"),
-        SettingsSectionKind.PRIVACY to setOf("now_playing_a_*"),
+        SettingsSectionKind.PRIVACY to setOf("now_playing_a_*", "now_playing_apps_a_*", "now_playing_seen_a_*"),
         SettingsSectionKind.NOTIFICATIONS to setOf("daemon_enabled"),
         SettingsSectionKind.DATA to emptySet(),
     )
@@ -121,6 +121,7 @@ object SettingsSections {
             var npSync = false
             val npc = (ctx.applicationContext as ru.spiritus.android.SpiritusApp).container
             var npSwitchOff: (() -> Unit)? = null
+            var npAppsRow: ru.spiritus.android.ui.widgets.SettingsRowView? = null
             val npSwitch = switchRow(ctx.getString(R.string.now_playing_title), ctx.getString(R.string.now_playing_desc), checked = false) { v ->
                 if (npSync) return@switchRow
                 if (v && !ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)) {
@@ -140,10 +141,15 @@ object SettingsSections {
                 npc.nowPlayingFlag().collect {
                     val access = ru.spiritus.android.nowplaying.hasNowPlayingAccess(ctx)
                     npSync = true; npSwitch.isChecked = it && access; npSync = false
+                    npAppsRow?.view?.alpha = if (it && access) 1f else 0.4f
                     // #573: доступ отозван, флаг остался — сбросить, чтобы переключатель и поведение совпадали.
                     if (it && !access) npc.setNowPlayingFlag(false)
                 }
             }
+            // #741: выбор приложений — доступен, только когда показ включён.
+            val appsRow = settingsRow(ctx.getString(R.string.now_playing_apps_title), subtitle = ctx.getString(R.string.now_playing_apps_desc)) { if (npSwitch.isChecked) owner.open(Dest.NowPlayingApps) }
+            appsRow.view.alpha = if (npSwitch.isChecked) 1f else 0.4f
+            npAppsRow = appsRow
             settingsRow(ctx.getString(R.string.settings_permissions)) { owner.open(Dest.Permissions) }
         }
     }

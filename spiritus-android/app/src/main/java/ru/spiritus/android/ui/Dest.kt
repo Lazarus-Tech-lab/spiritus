@@ -59,6 +59,8 @@ sealed interface Dest {
     data object AvatarPrivacy : Dest
     /** #471: «Кто может мне звонить». */
     data object CallsPrivacy : Dest
+    /** #741: выбор приложений, из которых берётся «Сейчас слушаю». */
+    data object NowPlayingApps : Dest
     /** #327: новый опрос или список задач в чате. */
     data class CreatePoll(val chatId: String) : Dest
     /** #29: проверка ключа секретного чата (эмодзи-отпечаток). */
@@ -123,6 +125,7 @@ fun Dest.encode(): String = when (this) {
     is Dest.ChatBackground -> "ChatBackground$FIELD_SEP${chatId ?: "-"}" + if (forAll) "${FIELD_SEP}all" else ""
     Dest.AvatarPrivacy -> "AvatarPrivacy"
     Dest.CallsPrivacy -> "CallsPrivacy"
+    Dest.NowPlayingApps -> "NowPlayingApps"
     is Dest.CreatePoll -> "CreatePoll$FIELD_SEP$chatId"
     is Dest.SecretKeyVerify -> "SecretKeyVerify$FIELD_SEP$chatId"
     is Dest.InviteLinks -> "InviteLinks$FIELD_SEP$chatId"
@@ -189,6 +192,7 @@ fun destFromKey(s: String): Dest? {
         "ReactionSettings" -> Dest.ReactionSettings
         "AvatarPrivacy" -> Dest.AvatarPrivacy
         "CallsPrivacy" -> Dest.CallsPrivacy
+        "NowPlayingApps" -> Dest.NowPlayingApps
         "Call" -> Dest.Call
         "Calls" -> Dest.Calls
         "CallSettings" -> Dest.CallSettings
