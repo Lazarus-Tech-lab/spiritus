@@ -14,6 +14,9 @@ import java.util.UUID;
 public interface JpaChatParticipantRepository extends JpaRepository<ChatParticipantJpaEntity, UUID> {
     List<ChatParticipantJpaEntity> findByChatId(UUID chatId);
     List<ChatParticipantJpaEntity> findByChatIdIn(Collection<UUID> chatIds);
+    /** #757: id участников чата с одной из ролей — одним запросом. */
+    @Query("select p.userId from ChatParticipantJpaEntity p where p.chatId = :chatId and p.role in :roles")
+    List<UUID> findUserIdsByChatIdAndRoleIn(@Param("chatId") UUID chatId, @Param("roles") Collection<ru.spiritus.domain.ParticipantRole> roles);
     Optional<ChatParticipantJpaEntity> findByChatIdAndUserId(UUID chatId, UUID userId);
     List<ChatParticipantJpaEntity> findByUserId(UUID userId);
     void deleteByChatIdAndUserId(UUID chatId, UUID userId);
