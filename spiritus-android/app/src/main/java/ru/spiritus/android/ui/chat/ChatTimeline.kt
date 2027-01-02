@@ -23,6 +23,10 @@ import ru.spiritus.android.ui.kit.Reactive
 import ru.spiritus.android.ui.requiresSecureFlag
 
 private const val PAGE = 50
+private const val MAX_READ_REFRESH = 100 // серверный потолок limit истории
+
+/** #678: сколько сообщений перечитать по `chat.read`, чтобы обновить `readCount` у всех загруженных постов. */
+internal fun readRefreshLimit(loaded: Int): Int = loaded.coerceIn(PAGE, MAX_READ_REFRESH)
 
 /**
  * Лента чата (перенос `ChatTimelineState` на View, #253): история, пагинация вверх, обновление
@@ -295,7 +299,7 @@ class ChatTimeline(
             }
             ChatEventPayload.CHAT_READ -> {
                 if (event.actorId == selfId) return
-                val recent = runCatching { vm.repo.history(chatId, limit = PAGE, topicId = topicId) }.getOrNull() ?: return
+                val recent = runCatching { vm.repo.history(chatId, limit = readRefreshLimit(messages.size), topicId = topicId) }.getOrNull() ?: return
                 val byId = recent.filterForTopic(topicId, topicGeneral).associateBy { it.id }
                 messages = messages.map { byId[it.id] ?: it }
                 cacheNow()
