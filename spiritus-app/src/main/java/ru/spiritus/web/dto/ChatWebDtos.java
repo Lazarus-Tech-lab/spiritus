@@ -59,7 +59,13 @@ public final class ChatWebDtos {
             boolean isBot,
             boolean isSystem,
             /** #710: описание бота; null, если не бот или описания нет. */
-            String botDescription) {}
+            String botDescription,
+            /** #752: действующие ограничения участника (null — нет). */
+            ParticipantRestrictions restrictions) {}
+
+    /** #752: что участнику запрещено в группе/канале (Bot API restrictChatMember); untilDate null — навсегда. */
+    public record ParticipantRestrictions(boolean canSendMessages, boolean canSendMedia, boolean canSendPolls,
+                                          boolean canSendOther, Instant untilDate) {}
 
     /** role и chatFolderId — собственные для текущего пользователя. */
     public record ChatResponse(

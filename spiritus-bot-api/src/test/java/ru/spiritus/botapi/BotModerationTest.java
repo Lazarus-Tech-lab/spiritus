@@ -34,6 +34,48 @@ class BotModerationTest extends AbstractAppStubTest {
         assertTrue(CALLS.get(0).contains("onlyIfBanned=false"), CALLS.get(0));
     }
 
+    /** #752: права Telegram сворачиваются: медиа — «и», other_messages — стикеры/GIF; без independent media/polls/other дают messages. */
+    @Test
+    void restrictFoldsPermissions() throws Exception {
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222,\"until_date\":1798711200,\"permissions\":{"
+                + "\"can_send_messages\":true,\"can_send_photos\":true,\"can_send_videos\":true,\"can_send_audios\":true,"
+                + "\"can_send_documents\":true,\"can_send_voice_notes\":true,\"can_send_video_notes\":false,"
+                + "\"can_send_polls\":true,\"can_send_other_messages\":false}}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result").value(true));
+        String c = CALLS.get(0);
+        assertTrue(c.startsWith("POST " + BASE + "/restrictions"), c);
+        assertTrue(c.contains("\"userId\":\"" + HUMAN + "\"") && c.contains("\"canSendMessages\":true")
+                && c.contains("\"canSendMedia\":false") && c.contains("\"canSendPolls\":true")
+                && c.contains("\"canSendOther\":false") && c.contains("\"untilDate\":\"2026-12-31T10:00:00Z\""), c);
+
+        // без use_independent_chat_permissions медиа подразумевает право писать; form-значение permissions — JSON-строка
+        CALLS.clear();
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222,\"permissions\":\"{\\\"can_send_other_messages\\\":true}\"}")
+                .andExpect(status().isOk());
+        assertTrue(CALLS.get(0).contains("\"canSendMessages\":true") && CALLS.get(0).contains("\"canSendOther\":true")
+                && !CALLS.get(0).contains("untilDate"), CALLS.get(0));
+
+        CALLS.clear();
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222,\"use_independent_chat_permissions\":true,"
+                + "\"permissions\":{\"can_send_other_messages\":true}}").andExpect(status().isOk());
+        assertTrue(CALLS.get(0).contains("\"canSendMessages\":false"), CALLS.get(0));
+    }
+
+    @Test
+    void restrictValidationAndErrors() throws Exception {
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: permissions is empty"));
+        call("restrictChatMember", "{\"chat_id\":333,\"permissions\":{}}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: user_id is empty"));
+        assertEquals(0, CALLS.size());
+        genericError = "403:not enough rights";
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222,\"permissions\":{}}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: not enough rights to manage the chat"));
+        genericError = "400:can't restrict chat owner";
+        call("restrictChatMember", "{\"chat_id\":333,\"user_id\":222,\"permissions\":{}}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.description").value("Bad Request: can't restrict chat owner"));
+    }
+
     @Test
     void pinAndUnpin() throws Exception {
         call("pinChatMessage", "{\"chat_id\":333,\"message_id\":5,\"disable_notification\":true}")

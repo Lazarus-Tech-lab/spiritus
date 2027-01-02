@@ -47,6 +47,11 @@ public class ReactionService {
         this.eventPublisher = eventPublisher;
     }
 
+    private ChatRestrictionPolicy restrictions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRestrictions(ChatRestrictionPolicy restrictions) { this.restrictions = restrictions; }
+
     /** Сводка по эмодзи: сколько поставили и есть ли среди них текущий пользователь. */
     /**
      * #408: [userIds] — кто поставил эту реакцию (свежие первыми), только если на сообщении всего не больше
@@ -190,9 +195,10 @@ public class ReactionService {
     }
 
     private Message requireReactable(UUID userId, UUID chatId, UUID messageId) {
-        chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
+        var chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         chatRepository.findParticipant(chatId, userId)
                 .orElseThrow(() -> ApiException.forbidden("not a chat participant"));
+        if (restrictions != null) restrictions.require(chat, userId, ru.spiritus.domain.ChatRestriction.Kind.MESSAGE); // #752
         Message message = messageRepository.findById(messageId)
                 .filter(m -> m.getChatId().equals(chatId))
                 .filter(m -> !m.isExpired(Instant.now()))

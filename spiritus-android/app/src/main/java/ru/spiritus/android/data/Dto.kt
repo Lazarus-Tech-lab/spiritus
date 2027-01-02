@@ -168,6 +168,18 @@ data class ParticipantResponse(
     val isSystem: Boolean = false,
     /** #710: описание бота (/setdescription); null для не-ботов и ботов без описания. */
     val botDescription: String? = null,
+    /** #752: ограничения, выданные ботом-админом (restrictChatMember); null — без ограничений. */
+    val restrictions: ParticipantRestrictions? = null,
+)
+
+/** #752: права участника; false = запрещено. [untilDate] — ISO-время окончания, null = навсегда. */
+@Serializable
+data class ParticipantRestrictions(
+    val canSendMessages: Boolean = true,
+    val canSendMedia: Boolean = true,
+    val canSendPolls: Boolean = true,
+    val canSendOther: Boolean = true,
+    val untilDate: String? = null,
 )
 
 @Serializable
@@ -417,6 +429,9 @@ data class ChatResponse(
 
     fun selfParticipant(selfId: String?): ParticipantResponse? =
         participants.firstOrNull { it.userId == selfId }
+
+    /** #752: мои ограничения в этом чате (null — нет). */
+    fun myRestrictions(selfId: String?): ParticipantRestrictions? = selfParticipant(selfId)?.restrictions
 
     val canPost: Boolean
         get() = when (type) {

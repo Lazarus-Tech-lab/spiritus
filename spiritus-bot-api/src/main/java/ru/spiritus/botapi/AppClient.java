@@ -47,7 +47,13 @@ public class AppClient {
     public record Command(String command, String description) {}
 
     /** #698: участник чата — id пользователя и статус creator/administrator/member/left. */
-    public record Member(UUID userId, String status) {}
+    public record Member(UUID userId, String status, Restrictions restrictions) {
+        public Member(UUID userId, String status) { this(userId, status, null); }
+    }
+
+    /** #752: действующие ограничения участника (status restricted); untilDate null — навсегда. */
+    public record Restrictions(boolean canSendMessages, boolean canSendMedia, boolean canSendPolls,
+                               boolean canSendOther, java.time.Instant untilDate) {}
 
     public record MemberCount(long count) {}
 
@@ -268,6 +274,18 @@ public class AppClient {
         body.put("userId", userId.toString());
         if (until != null) body.put("untilDate", until.toString());
         call(HttpMethod.POST, "/internal/bots/" + botUserId + "/chats/" + chatId + "/bans", body, Void.class);
+    }
+
+    /** #752: restrictChatMember; права уже свёрнуты до четырёх групп; until == null — навсегда. */
+    public void restrict(UUID botUserId, UUID chatId, UUID userId, Restrictions r) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("userId", userId.toString());
+        body.put("canSendMessages", r.canSendMessages());
+        body.put("canSendMedia", r.canSendMedia());
+        body.put("canSendPolls", r.canSendPolls());
+        body.put("canSendOther", r.canSendOther());
+        if (r.untilDate() != null) body.put("untilDate", r.untilDate().toString());
+        call(HttpMethod.POST, "/internal/bots/" + botUserId + "/chats/" + chatId + "/restrictions", body, Void.class);
     }
 
     public void unban(UUID botUserId, UUID chatId, UUID userId, boolean onlyIfBanned) {

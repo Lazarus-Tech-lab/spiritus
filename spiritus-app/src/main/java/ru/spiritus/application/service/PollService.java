@@ -49,6 +49,11 @@ public class PollService {
         this.events = events;
     }
 
+    private ChatRestrictionPolicy restrictions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRestrictions(ChatRestrictionPolicy restrictions) { this.restrictions = restrictions; }
+
     /** Вариант для клиента: голоса, мой ли выбор, кто отметил пункт. */
     public record OptionView(UUID id, String text, long votes, boolean chosen, UUID doneBy, Instant doneAt) {}
     public record PollView(UUID id, String kind, String question, boolean multiple, boolean anonymous, boolean closed,
@@ -73,6 +78,7 @@ public class PollService {
                           boolean multiple, boolean anonymous, String clientNonce, UUID replyToMessageId, UUID topicId) {
         Chat chat = chatRepository.findChatById(chatId).orElseThrow(() -> ApiException.notFound("chat"));
         if (chat.isSecret()) throw ApiException.validation("polls are not available in secret chats");
+        if (restrictions != null) restrictions.require(chat, userId, ru.spiritus.domain.ChatRestriction.Kind.POLLS); // #752
         String k = kind == null ? Poll.POLL : kind.trim().toUpperCase(java.util.Locale.ROOT);
         if (!Poll.POLL.equals(k) && !Poll.CHECKLIST.equals(k)) throw ApiException.validation("kind must be POLL or CHECKLIST");
         String q = question == null ? "" : question.strip();

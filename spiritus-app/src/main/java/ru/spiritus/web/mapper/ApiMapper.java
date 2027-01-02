@@ -26,6 +26,9 @@ public class ApiMapper {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ru.spiritus.application.port.out.ChatWallpaperRepository wallpaperRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ru.spiritus.application.port.out.ChatRestrictionRepository restrictionRepository;
+
     private final AttachmentService attachmentService;
     private final UserService userService;
     private final MessageService messageService;
@@ -425,7 +428,7 @@ public class ApiMapper {
                 participant.getRole().name(), participant.getJoinedAt(), user.getUpdatedAt(), realName(user),
                 view.nowPlaying() != null && (avatarPrivacy == null || avatarPrivacy.canSeeMain(currentUserId(), user))
                         ? view.nowPlaying() : null,
-                user.getKind().name(), user.isBot(), user.isSystem(), view.botDescription());
+                user.getKind().name(), user.isBot(), user.isSystem(), view.botDescription(), null);
     }
 
     public UserWebDtos.ChatFolderResponse toChatFolderResponse(UserService.ChatFolderView view) {
@@ -540,8 +543,10 @@ public class ApiMapper {
         List<UUID> chatIds = views.stream().map(v -> v.chat().getId()).toList();
         java.util.Map<UUID, ru.spiritus.domain.ChatWallpaper> walls = wallpaperRepository == null ? java.util.Map.of() : wallpaperRepository.findByChatIds(chatIds);
         java.util.Set<UUID> hidden = wallpaperRepository == null || walls.isEmpty() ? java.util.Set.of() : wallpaperRepository.hiddenFor(viewer, walls.keySet());
-        return views.stream().map(v -> withWallpaper(toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles, pinned),
-                walls.get(v.chat().getId()), hidden.contains(v.chat().getId()))).toList();
+        // #752: ограничения участников групп/каналов — одним запросом на весь список
+        java.util.Map<UUID, java.util.Map<UUID, ChatWebDtos.ParticipantRestrictions>> restricted = restrictionsByChat(views);
+        return views.stream().map(v -> withRestrictions(withWallpaper(toChatResponse(v, atts, commentCounts, reactionsByMessage, viewer, replies, profiles, pinned),
+                walls.get(v.chat().getId()), hidden.contains(v.chat().getId())), restricted.get(v.chat().getId()))).toList();
     }
 
     private ChatWebDtos.ChatResponse toChatResponse(ChatService.ChatView view,
@@ -604,6 +609,37 @@ public class ApiMapper {
     }
 
     /** #405: фон чата от администратора в ответе. */
+    private java.util.Map<UUID, java.util.Map<UUID, ChatWebDtos.ParticipantRestrictions>> restrictionsByChat(List<ChatService.ChatView> views) {
+        if (restrictionRepository == null) return java.util.Map.of();
+        List<UUID> ids = views.stream().map(ChatService.ChatView::chat).filter(c -> c.isGroup() || c.isChannel())
+                .map(ru.spiritus.domain.Chat::getId).toList();
+        if (ids.isEmpty()) return java.util.Map.of();
+        java.time.Instant now = java.time.Instant.now();
+        java.util.Map<UUID, java.util.Map<UUID, ChatWebDtos.ParticipantRestrictions>> out = new java.util.HashMap<>();
+        for (var r : restrictionRepository.findByChatIds(ids)) {
+            if (!r.isActive(now)) continue;
+            out.computeIfAbsent(r.chatId(), k -> new java.util.HashMap<>()).put(r.userId(),
+                    new ChatWebDtos.ParticipantRestrictions(r.canSendMessages(), r.canSendMedia(), r.canSendPolls(),
+                            r.canSendOther(), r.untilDate()));
+        }
+        return out;
+    }
+
+    private static ChatWebDtos.ChatResponse withRestrictions(ChatWebDtos.ChatResponse r,
+                                                             java.util.Map<UUID, ChatWebDtos.ParticipantRestrictions> byUser) {
+        if (byUser == null || byUser.isEmpty()) return r;
+        List<ChatWebDtos.ParticipantResponse> participants = r.participants().stream().map(p -> {
+            var rs = byUser.get(p.userId());
+            return rs == null ? p : new ChatWebDtos.ParticipantResponse(p.userId(), p.username(), p.displayName(), p.avatarUrl(),
+                    p.statusText(), p.online(), p.lastSeenAt(), p.lastReadAt(), p.role(), p.joinedAt(), p.updatedAt(),
+                    p.realDisplayName(), p.nowPlaying(), p.kind(), p.isBot(), p.isSystem(), p.botDescription(), rs);
+        }).toList();
+        return new ChatWebDtos.ChatResponse(r.id(), r.type(), r.title(), r.description(), r.avatarUrl(), r.allowComments(),
+                r.createdAt(), r.updatedAt(), participants, r.lastMessage(), r.unreadCount(), r.mentionUnreadCount(),
+                r.role(), r.chatFolderId(), r.mutedUntil(), r.pinnedAt(), r.notifyPreview(), r.notifySound(), r.notifyVibrate(),
+                r.pinnedMessage(), r.wallpaper(), r.wallpaperHidden(), r.forum());
+    }
+
     private static ChatWebDtos.ChatResponse withWallpaper(ChatWebDtos.ChatResponse r, ru.spiritus.domain.ChatWallpaper w, boolean hidden) {
         if (w == null) return r;
         return new ChatWebDtos.ChatResponse(r.id(), r.type(), r.title(), r.description(), r.avatarUrl(), r.allowComments(),

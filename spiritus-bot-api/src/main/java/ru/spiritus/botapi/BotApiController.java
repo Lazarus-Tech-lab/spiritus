@@ -103,6 +103,7 @@ public class BotApiController {
                 case "getchatmembercount" -> ok(getChatMemberCount(bot, Params.of(req, json)));
                 case "banchatmember" -> ok(banChatMember(bot, Params.of(req, json)));
                 case "unbanchatmember" -> ok(unbanChatMember(bot, Params.of(req, json)));
+                case "restrictchatmember" -> ok(restrictChatMember(bot, Params.of(req, json)));
                 case "pinchatmessage" -> ok(pinChatMessage(bot, Params.of(req, json)));
                 case "unpinchatmessage" -> ok(unpinChatMessage(bot, Params.of(req, json), false));
                 case "unpinallchatmessages" -> ok(unpinChatMessage(bot, Params.of(req, json), true));
@@ -929,7 +930,10 @@ public class BotApiController {
 
     private ObjectNode chatMemberJson(AppClient.Member m, boolean channel) {
         BotStore.UserInfo u = store.user(m.userId()).orElseThrow(() -> BotApiException.badRequest("user not found"));
-        return mapper.chatMember(u, m.status(), channel);
+        AppClient.Restrictions r = m.restrictions();
+        return mapper.chatMember(u, m.status(), channel, r == null ? null
+                : new UpdateMapper.Perms(r.canSendMessages(), r.canSendMedia(), r.canSendPolls(), r.canSendOther(),
+                        r.untilDate() == null ? 0 : r.untilDate().getEpochSecond()));
     }
 
     private JsonNode getChatMember(BotStore.BotInfo bot, Params p) {
@@ -968,6 +972,32 @@ public class BotApiController {
         Long until = p.longValue("until_date");
         throttle(bot, null, false);
         app.ban(bot.userId(), chat.id(), userId, until == null || until <= 0 ? null : java.time.Instant.ofEpochSecond(until));
+        return json.getNodeFactory().booleanNode(true);
+    }
+
+    /**
+     * #752: restrictChatMember. Медиа-права Telegram (photos/videos/audios/documents/voice_notes/video_notes) сворачиваются
+     * в одно can_send_media (любое false — запрещено), other_messages — стикеры/GIF/inline. Отсутствующее право = false,
+     * как в Telegram. Без use_independent_chat_permissions media/polls/other подразумевают can_send_messages.
+     */
+    private JsonNode restrictChatMember(BotStore.BotInfo bot, Params p) {
+        BotStore.ChatRef chat = requireChat(p);
+        UUID userId = requireUser(p);
+        JsonNode perms = p.node("permissions");
+        if (perms == null || !perms.isObject()) throw BotApiException.badRequest("permissions is empty");
+        boolean media = true;
+        for (String f : new String[]{"can_send_photos", "can_send_videos", "can_send_audios", "can_send_documents",
+                "can_send_voice_notes", "can_send_video_notes"}) {
+            media &= perms.path(f).asBoolean(false);
+        }
+        boolean polls = perms.path("can_send_polls").asBoolean(false);
+        boolean other = perms.path("can_send_other_messages").asBoolean(false);
+        boolean messages = perms.path("can_send_messages").asBoolean(false);
+        if (!p.bool("use_independent_chat_permissions")) messages = messages || media || polls || other;
+        Long until = p.longValue("until_date");
+        throttle(bot, null, false);
+        app.restrict(bot.userId(), chat.id(), userId, new AppClient.Restrictions(messages, media, polls, other,
+                until == null || until <= 0 ? null : java.time.Instant.ofEpochSecond(until)));
         return json.getNodeFactory().booleanNode(true);
     }
 

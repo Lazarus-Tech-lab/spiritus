@@ -86,6 +86,13 @@ public class ChatService {
         this.banRepository = banRepository;
     }
 
+    private ru.spiritus.application.port.out.ChatRestrictionRepository restrictionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRestrictionRepository(ru.spiritus.application.port.out.ChatRestrictionRepository restrictionRepository) {
+        this.restrictionRepository = restrictionRepository;
+    }
+
     /** #748: у пользователя действующий бан в чате — вступать/принимать приглашение нельзя (403). Истёкший бан снимается. */
     public void requireNotBanned(UUID chatId, UUID userId) {
         var repo = banRepository;
@@ -129,6 +136,13 @@ public class ChatService {
     /** #757: botAdmins — заранее найденные боты-админы чата (массовое добавление); null — запросить. */
     private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, String oldStatus, String newStatus,
                                      List<UUID> botAdmins) {
+        publishMyChatMember(chatId, userId, actorId, oldStatus, newStatus, botAdmins, null);
+    }
+
+    /** #752: restrictions — действующие права при статусе restricted (иначе null). */
+    private void publishMyChatMember(UUID chatId, UUID userId, UUID actorId, String oldStatus, String newStatus,
+                                     List<UUID> botAdmins,
+                                     ru.spiritus.application.port.out.BotUpdatePublisher.Permissions restrictions) {
         messageService.invalidateChatBots(chatId);
         var bots = botRepository;
         var publisher = botUpdatePublisher;
@@ -138,13 +152,13 @@ public class ChatService {
         boolean botSelf = bots.isBot(userId);
         if (botSelf) {
             updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
-                    chatId, userId, actorId, oldStatus, newStatus, Instant.now()));
+                    chatId, userId, actorId, oldStatus, newStatus, Instant.now(), userId, restrictions));
         } else if (!Objects.equals(oldStatus, newStatus)) {
             // #748: chat_member — ботам-админам чата
             for (UUID botId : botAdmins != null ? botAdmins : findBotAdmins(chatId)) {
                 if (botId.equals(ru.spiritus.domain.SystemAccount.ID) || botId.equals(ru.spiritus.domain.BotFather.ID)) continue;
                 updates.add(new ru.spiritus.application.port.out.BotUpdatePublisher.ChatMemberUpdate(
-                        chatId, botId, actorId, oldStatus, newStatus, Instant.now(), userId));
+                        chatId, botId, actorId, oldStatus, newStatus, Instant.now(), userId, restrictions));
             }
         }
         if (updates.isEmpty()) return;
@@ -748,6 +762,43 @@ public class ChatService {
         chat.touch(now);
         chatRepository.saveChat(chat);
         publishMyChatMemberRemoved(chatId, userId, botId, target == null ? null : target.getRole(), BotUpdateRouting.KICKED);
+        publishChatUpdated(chatId, botId);
+    }
+
+    /**
+     * #752: restrictChatMember — права участника без исключения из чата. Полный набор прав снимает ограничение.
+     * Владельца ограничить нельзя; админа — только владельцу-боту (как {@link #banByBot}). until: {@link #normalizeUntil}.
+     * Боты-админы получают chat_member member-&gt;restricted / restricted-&gt;member.
+     */
+    @Transactional
+    public void restrictByBot(UUID botId, UUID chatId, UUID userId, boolean canSendMessages, boolean canSendMedia,
+                              boolean canSendPolls, boolean canSendOther, Instant untilDate) {
+        Chat chat = requireChat(chatId);
+        ChatParticipant me = requireBotAdmin(botId, chatId, chat);
+        if (userId.equals(botId)) throw ApiException.validation("can't restrict itself");
+        ChatParticipant target = chatRepository.findParticipant(chatId, userId)
+                .orElseThrow(() -> ApiException.validation("user is not a member of this chat"));
+        if (userId.equals(chat.getCreatedBy()) || target.isOwner()) {
+            throw ApiException.validation("can't restrict chat owner");
+        }
+        if (BotUpdateRouting.isAdminRole(target.getRole()) && !me.isOwner()) {
+            throw ApiException.forbidden("not enough rights");
+        }
+        Instant now = Instant.now();
+        var repo = restrictionRepository;
+        var previous = repo.find(chatId, userId).filter(r -> r.isActive(now)).orElse(null);
+        var next = new ru.spiritus.domain.ChatRestriction(chatId, userId, canSendMessages, canSendMedia, canSendPolls,
+                canSendOther, botId, normalizeUntil(untilDate, now), now);
+        boolean restricted = !next.isFull();
+        if (restricted) repo.save(next); else repo.delete(chatId, userId);
+        if (previous == null && !restricted) return; // снимать нечего — без событий
+        String roleStatus = BotUpdateRouting.status(target.getRole());
+        publishMyChatMember(chatId, userId, botId, previous != null ? BotUpdateRouting.RESTRICTED : roleStatus,
+                restricted ? BotUpdateRouting.RESTRICTED : roleStatus, null,
+                restricted ? new ru.spiritus.application.port.out.BotUpdatePublisher.Permissions(canSendMessages, canSendMedia,
+                        canSendPolls, canSendOther, next.untilDate()) : null);
+        chat.touch(now);
+        chatRepository.saveChat(chat);
         publishChatUpdated(chatId, botId);
     }
 

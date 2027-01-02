@@ -133,6 +133,17 @@ public class MessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setChatTopics(ChatTopicService chatTopics) { this.chatTopics = chatTopics; }
 
+    private ChatRestrictionPolicy restrictions;
+
+    /** #752: ограничения участника (опционально — в юнит-тестах без контекста проверки нет). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRestrictions(ChatRestrictionPolicy restrictions) { this.restrictions = restrictions; }
+
+    private void requireAllowed(Chat chat, UUID userId, ru.spiritus.domain.ChatRestriction.Kind kind) {
+        var policy = restrictions;
+        if (policy != null) policy.require(chat, userId, kind);
+    }
+
     /**
      * То же, с темой форума (#424): topicId — тема группы-форума; null в форуме — «General».
      * Вне форума topicId недопустим (400); чужая тема — 400; закрытая — только автору темы и OWNER/ADMIN (403).
@@ -175,6 +186,9 @@ public class MessageService {
         Chat chat = requireChat(chatId);
         ChatParticipant participant = requireParticipant(chatId, senderId);
         requireWriteRight(chat, participant, parentMessageId != null);
+        boolean filesForPolicy = attachmentIds != null && attachmentIds.stream().anyMatch(Objects::nonNull);
+        requireAllowed(chat, senderId, contactUserId != null || filesForPolicy ? ru.spiritus.domain.ChatRestriction.Kind.MEDIA
+                : stickerId != null ? ru.spiritus.domain.ChatRestriction.Kind.OTHER : ru.spiritus.domain.ChatRestriction.Kind.MESSAGE);
         if (contactUserId != null) {
             return sendContact(senderId, chat, participant, attachmentIds, parentMessageId, stickerId,
                     replyToMessageId, clientNonce, quoteText, topicId, contactUserId);
@@ -276,6 +290,7 @@ public class MessageService {
             throw ApiException.forbidden("inline results are not allowed in secret chats");
         }
         requireWriteRight(chat, participant, false);
+        requireAllowed(chat, senderId, ru.spiritus.domain.ChatRestriction.Kind.OTHER);
         validateReplyTo(chat, null, replyToMessageId);
         String normalizedBody = body == null ? null : body.trim();
         requireBodyLength(normalizedBody, false);
@@ -633,6 +648,10 @@ public class MessageService {
         requireParticipant(source.getChatId(), senderId);
         ChatParticipant targetParticipant = requireParticipant(targetChatId, senderId);
         requireWriteRight(targetChat, targetParticipant, false);
+        requireAllowed(targetChat, senderId, ru.spiritus.domain.ChatRestriction.Kind.MESSAGE);
+        if (source.getContactUserId() != null || !attachmentRepository.findByMessageId(source.getId()).isEmpty()) {
+            requireAllowed(targetChat, senderId, ru.spiritus.domain.ChatRestriction.Kind.MEDIA);
+        }
 
         String nickname = userRepository.findById(source.getSenderId())
                 .map(u -> u.getUsername()).orElse("unknown");
@@ -701,6 +720,7 @@ public class MessageService {
         Message source = botSource(botId, fromChatId, messageId, "copy");
         ChatParticipant participant = requireParticipant(targetChatId, botId);
         requireWriteRight(target, participant, false);
+        requireAllowed(target, botId, ru.spiritus.domain.ChatRestriction.Kind.MESSAGE);
         validateReplyTo(target, null, replyToMessageId);
         List<Attachment> files = attachmentRepository.findByMessageId(source.getId());
         String body = replaceCaption ? caption : source.getBody();
@@ -976,6 +996,7 @@ public class MessageService {
         Message message = requireMessageInChat(chatId, messageId);
         requireAuthor(message, currentUserId);
         Chat chat = requireEditable(message, chatId);
+        requireAllowed(chat, currentUserId, ru.spiritus.domain.ChatRestriction.Kind.MESSAGE);
         String trimmed = newBody == null ? null : newBody.trim();
         requireBodyLength(trimmed, false);
         if ((trimmed == null || trimmed.isEmpty())

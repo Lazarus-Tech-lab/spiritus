@@ -101,7 +101,10 @@ import ru.spiritus.android.ui.kit.visible
 import ru.spiritus.android.ui.kit.weight
 import ru.spiritus.android.ui.localeOf
 import ru.spiritus.android.ui.previewCaptionFromInput
+import ru.spiritus.android.ui.RestrictionKind
 import ru.spiritus.android.ui.canPostInTopic
+import ru.spiritus.android.ui.restrictionBlocks
+import ru.spiritus.android.ui.restrictionText
 import ru.spiritus.android.ui.reactionAfterPick
 import ru.spiritus.android.ui.requiresSecureFlag
 import ru.spiritus.android.ui.saveAttachmentToDevice
@@ -915,9 +918,15 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         val c = chat
         val tp = timeline.topic
         val topicOpen = tp == null || canPostInTopic(c?.role, tp.createdBy, selfId, tp.general, tp.closed)
-        val canPost = (c?.canPost ?: true) && topicOpen
+        val mine = c?.myRestrictions(selfId)
+        val muted = mine != null && !mine.canSendMessages
+        val canPost = (c?.canPost ?: true) && topicOpen && !muted
         composer.visible = selectedIds.isEmpty()
-        composer.setReadOnly(!canPost, string(if (topicOpen) R.string.chat_readonly_channel else R.string.topic_closed_hint))
+        composer.setReadOnly(!canPost, when {
+            muted && mine != null -> restrictionText(context, RestrictionKind.MESSAGES, mine)
+            topicOpen -> string(R.string.chat_readonly_channel)
+            else -> string(R.string.topic_closed_hint)
+        })
         updateBotReply(canPost)
         val ph = if (c?.type == "CHANNEL" || editing != null || !canPost) "" else when (val m = botReply?.markup) {
             is ReplyKeyboard -> m.placeholder
@@ -1839,6 +1848,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
     }
 
     private fun sendSticker(stickerId: String) = launch {
+        if (blockedByRestriction(RestrictionKind.OTHER)) return@launch
         applyOutcome(vm.repo.enqueue(SendSpec(chatId = chatId, stickerId = stickerId, replyToMessageId = replyTo?.id, topicId = sendTopicId)))
     }
 
@@ -1882,7 +1892,16 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
 
     // ---------- Вложения ----------
 
+    /** #752: true и тост с причиной, если мне запрещена отправка такого вида. */
+    private fun blockedByRestriction(kind: RestrictionKind): Boolean {
+        val r = chat?.myRestrictions(selfId) ?: return false
+        if (!restrictionBlocks(r, kind)) return false
+        app.toast(restrictionText(context, kind, r))
+        return true
+    }
+
     private fun openAttach() {
+        if (blockedByRestriction(RestrictionKind.MEDIA)) return
         setPanel(false)
         input.hideKeyboard()
         app.overlays.show(AttachSheet(context, scope, object : AttachActions {
@@ -2075,6 +2094,7 @@ class ChatScreen(private val chatId: String, private var highlightId: String?, p
         }
 
         override fun onRecordStart(mode: String): Boolean {
+            if (blockedByRestriction(RestrictionKind.MEDIA)) return false
             if (mode == "voice") {
                 if (!AppPermissions.has(context, Manifest.permission.RECORD_AUDIO)) {
                     lastStartAskedPermission = true
